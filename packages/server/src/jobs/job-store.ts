@@ -143,6 +143,10 @@ export interface JobStore {
      * whose task is in `tasks`, when it is given. A worker never claims work it
      * cannot run: a claim spends an attempt, so an instance running older code
      * during a rollout would otherwise dead-letter the newer code's jobs.
+     *
+     * Of the jobs taken back from a worker that died, a worker is given one at
+     * a time: any of them may be what killed it, and would spend an attempt of
+     * each of the others with every worker it kills.
      */
     claim(limit: number, workerId: string, tasks?: readonly string[]): Promise<JobRecord[]>;
     /** Mark the job `succeeded` — a no-op once `claim` no longer holds it. */
@@ -188,6 +192,16 @@ export interface JobStore {
     sweepExpired?(): Promise<number>;
     fetch(id: string): Promise<JobRecord | null>;
 }
+
+/**
+ * What the reaper leaves as `last_error` on a job it takes back from a dead
+ * worker, and how `claim` and the worker know one again: it stays there while
+ * the job runs, until its outcome replaces it.
+ */
+export const RECLAIMED_ERROR = "Worker stopped responding; the job was reclaimed";
+
+/** How far into the due jobs `claim` looks for a reclaimed one. They keep their `run_at`, so they are near the front. */
+const RECLAIMED_LOOK = 200;
 
 /** The rows a claim's writes may touch: `$1` the job, `$2` the worker, `$3` the attempt. */
 const HELD_BY_CLAIM = "id = $1 AND status = 'running' AND locked_by = $2 AND attempts = $3";
@@ -407,8 +421,9 @@ export function createJobStore(
             // One placeholder per task rather than an array parameter: every
             // driver binds a string, and not every driver binds an array.
             const taskFilter = tasks
-                ? `AND task IN (${tasks.map((_, i) => `$${i + 3}`).join(", ")})`
+                ? `AND task IN (${tasks.map((_, i) => `$${i + 4}`).join(", ")})`
                 : "";
+            const due = `status = 'pending' AND run_at <= now() ${taskFilter}`;
             // `FOR UPDATE SKIP LOCKED` is the whole design. The inner select
             // takes row locks on the jobs it picks and *skips* any a concurrent
             // worker already holds, so N workers polling the same table divide
@@ -429,13 +444,26 @@ export function createJobStore(
                     updated_at = now()
                  WHERE id IN (
                      SELECT id FROM ${TABLE}
-                     WHERE status = 'pending' AND run_at <= now() ${taskFilter}
+                     WHERE ${due} AND (last_error IS DISTINCT FROM $3 OR id = (
+                         SELECT id FROM (
+                             SELECT id, last_error, run_at, created_at FROM ${TABLE}
+                             WHERE ${due}
+                             ORDER BY run_at, created_at
+                             LIMIT ${RECLAIMED_LOOK}
+                         ) AS front
+                         WHERE last_error = $3 AND NOT EXISTS (
+                             SELECT 1 FROM ${TABLE}
+                             WHERE status = 'running' AND locked_by = $2 AND last_error = $3
+                         )
+                         ORDER BY run_at, created_at
+                         LIMIT 1
+                     ))
                      ORDER BY run_at, created_at
                      LIMIT $1
                      FOR UPDATE SKIP LOCKED
                  )
                  RETURNING *`,
-                [limit, workerId, ...(tasks ?? [])]
+                [limit, workerId, RECLAIMED_ERROR, ...(tasks ?? [])]
             );
             return sqlRows<JobRow>(rows).map(toRecord);
         },
@@ -508,12 +536,12 @@ export function createJobStore(
 
             const revived = await exec(
                 `UPDATE ${TABLE} SET status = 'pending', locked_at = NULL, locked_by = NULL,
-                        last_error = 'Worker stopped responding; the job was reclaimed', updated_at = now()
+                        last_error = $2, updated_at = now()
                  WHERE status = 'running'
                    AND locked_at < now() - make_interval(secs => $1)
                    AND attempts < max_attempts
                  RETURNING id`,
-                [seconds]
+                [seconds, RECLAIMED_ERROR]
             );
 
             const buried = await exec(

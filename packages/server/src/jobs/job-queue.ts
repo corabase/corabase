@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { logger } from "../utils/logger.js";
 import { timerDelay } from "../utils/timer-delay.js";
 import { currentAmbientTransaction } from "../db/ambient-transaction.js";
-import type { JobClaim, JobStore } from "./job-store.js";
+import { RECLAIMED_ERROR, type JobClaim, type JobStore } from "./job-store.js";
 import type { EnqueueOptions, JobContext, JobHandler, JobQueueClient, JobQueueOptions, JobRecord } from "./types.js";
 
 /**
@@ -471,8 +471,9 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
                     active.delete(run);
                     activeOf.set(job.task, (activeOf.get(job.task) ?? 1) - 1);
                     // A slot just came free and there is work waiting: take the
-                    // next job now, not a poll interval from now.
-                    if (backlog || heldBack) schedule(0);
+                    // next job now, not a poll interval from now. There may be
+                    // more after a reclaimed job: the store hands those out singly.
+                    if (backlog || heldBack || job.lastError === RECLAIMED_ERROR) schedule(0);
                 });
             active.add(run);
             return run;

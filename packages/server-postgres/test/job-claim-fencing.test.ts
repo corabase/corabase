@@ -138,3 +138,71 @@ describe("a handler that outlives the visibility timeout", () => {
         expect(await row(id)).toEqual({ status: "succeeded", attempts: 1, lockedBy: null });
     });
 });
+
+/**
+ * A worker that dies takes all its jobs with it, and nothing says which one
+ * killed it. Claimed together again, a harmless job spends an attempt each
+ * time beside the one that kills, and ends as failed with it.
+ */
+describe("the jobs of a worker that died", () => {
+    const claimed = async (limit: number, worker: string) => (await store.claim(limit, worker)).map(job => job.task).sort();
+
+    it("are claimed one at a time, beside the jobs that were not its own", async () => {
+        for (const task of ["one", "two", "three"]) await enqueue(task);
+        await store.claim(5, "dead");
+        await expireClaims();
+        for (const task of ["new", "newer"]) await enqueue(task);
+
+        const first = await store.claim(5, "worker");
+        expect(first.map(job => job.task).sort()).toEqual(["new", "newer", "one"]);
+        expect(await store.claim(5, "worker")).toEqual([]);
+
+        const one = first.find(job => job.task === "one")!;
+        await store.complete(one.id, { workerId: "worker", attempt: one.attempts });
+        expect(await claimed(5, "worker")).toEqual(["two"]);
+        // Another worker does not die with this one.
+        expect(await claimed(5, "other")).toEqual(["three"]);
+    });
+
+    it("do not fail with the one that kills every worker", async () => {
+        const killer = await enqueue("killer", 3);
+        const harmless = await enqueue("harmless", 3);
+        for (let life = 1; life <= 6; life++) {
+            for (let look = 0; look < 3; look++) {
+                const jobs = await store.claim(5, `life-${life}`);
+                if (jobs.some(job => job.task === "killer")) break;
+                for (const job of jobs) await store.complete(job.id, { workerId: `life-${life}`, attempt: job.attempts });
+            }
+            await expireClaims();
+        }
+
+        expect(await row(killer)).toMatchObject({ status: "failed", attempts: 3 });
+        expect(await row(harmless)).toMatchObject({ status: "succeeded" });
+    });
+
+    it("are run one after the other without waiting for the next poll", async () => {
+        const ids = [await enqueue("job"), await enqueue("job"), await enqueue("job")];
+        await store.claim(5, "dead");
+        await expireClaims();
+        let running = 0;
+        let most = 0;
+        const queue = createJobQueue(store, {
+            pollIntervalMs: 60_000,
+            tasks: {
+                job: async () => {
+                    most = Math.max(most, ++running);
+                    await new Promise(resolve => setTimeout(resolve, 20));
+                    running--;
+                }
+            }
+        });
+        queue.start();
+        try {
+            for (let i = 0; i < 100 && (await row(ids[2])).status !== "succeeded"; i++) await new Promise(resolve => setTimeout(resolve, 20));
+        } finally {
+            await queue.stop();
+        }
+        expect(await Promise.all(ids.map(async id => (await row(id)).status))).toEqual(["succeeded", "succeeded", "succeeded"]);
+        expect(most).toBe(1);
+    });
+});
