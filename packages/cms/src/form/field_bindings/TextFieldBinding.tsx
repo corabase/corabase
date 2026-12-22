@@ -1,7 +1,7 @@
 import { useTranslation } from "@corabase/app";
 import type { FieldProps } from "@corabase/cms-types";
 import type { NumberProperty, StringProperty } from "@corabase/cms-types";
-import React, { useCallback } from "react";
+import React, { useCallback, useId } from "react";
 
 import {
     cls,
@@ -57,6 +57,8 @@ export function TextFieldBinding<T extends string | number>({
     // compares strings and rewrites `"1.0"` to `"1"` as the zero is typed, so
     // `1.05` could not be entered.
     const inputValue: string | number = typeof value === "number" ? value : displayValue;
+
+    const errorId = useId();
 
     const handleClearClick = useCallback((e: React.MouseEvent) => {
         e.stopPropagation();
@@ -125,6 +127,7 @@ export function TextFieldBinding<T extends string | number>({
     // The single-line TextField is already handled by the kit when a label is
     // present — it wires `aria-labelledby` — so it only needs this as a fallback.
     const accessibleName = property.name ?? propertyKey;
+    const describedBy = showError && error ? errorId : undefined;
     return (<>
             {isMultiline ? (
                 <div className={cls(
@@ -153,6 +156,8 @@ export function TextFieldBinding<T extends string | number>({
                         autoFocus={autoFocus}
                         disabled={disabled}
                         aria-label={accessibleName}
+                        aria-invalid={describedBy ? true : undefined}
+                        aria-describedby={describedBy}
                         className={cls(
                             "rounded-md resize-none w-full outline-none text-sm bg-transparent min-h-[64px] px-3",
                             valueText,
@@ -178,6 +183,7 @@ export function TextFieldBinding<T extends string | number>({
                     autoFocus={autoFocus}
                     label={label}
                     aria-label={label ? undefined : accessibleName}
+                    aria-describedby={describedBy}
                     type={inputType}
                     disabled={disabled}
                     endAdornment={
@@ -189,7 +195,8 @@ export function TextFieldBinding<T extends string | number>({
                     error={showError ? !!error : undefined}
                     inputClassName={cls(valueText, error && "text-red-500 dark:text-red-600")}/>
             )}
-            <FieldHelperText includeDescription={includeDescription}
+            <FieldHelperText id={errorId}
+                             includeDescription={includeDescription}
                              showError={showError}
                              error={error}
                              disabled={disabled}

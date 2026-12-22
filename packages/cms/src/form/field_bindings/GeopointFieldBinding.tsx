@@ -1,6 +1,6 @@
 import type { FieldProps } from "@corabase/cms-types";
 import type { GeopointProperty } from "@corabase/cms-types";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import { IconButton, TextField, Trash2Icon } from "@corabase/ui";
 
 import { FieldHelperText } from "../components/FieldHelperText";
@@ -81,6 +81,7 @@ export function GeopointFieldBinding({
 
     // Held as text while editing: a half-typed "-" or "12." is not a number
     // yet, and rounding it through `Number` on every keystroke fights the user.
+    const errorId = useId();
     const [texts, setTexts] = useState(() => textsOf(coordinates));
 
     // The coordinates the text was last written as. The text is the user's
@@ -182,6 +183,7 @@ export function GeopointFieldBinding({
                     autoFocus={autoFocus}
                     disabled={disabled}
                     error={showError ? Boolean(error) || latInvalid : latInvalid}
+                    aria-describedby={latInvalid || (showError && error) ? errorId : undefined}
                     onChange={(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
                         edit({ ...texts, lat: e.target.value });
                     }}
@@ -195,6 +197,7 @@ export function GeopointFieldBinding({
                     value={texts.lng}
                     disabled={disabled}
                     error={showError ? Boolean(error) || lngInvalid : lngInvalid}
+                    aria-describedby={lngInvalid || (showError && error) ? errorId : undefined}
                     onChange={(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
                         edit({ ...texts, lng: e.target.value });
                     }}
@@ -214,6 +217,7 @@ export function GeopointFieldBinding({
             </div>
 
             <FieldHelperText
+                id={errorId}
                 includeDescription={includeDescription}
                 showError={showError || Boolean(localError)}
                 error={localError || error}

@@ -1,6 +1,6 @@
 import type { FieldProps } from "@corabase/cms-types";
 import type { BinaryProperty } from "@corabase/cms-types";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useId, useState } from "react";
 import { Button, CheckIcon, cls, defaultBorderMixin, IconButton, PencilIcon, TextField, Trash2Icon } from "@corabase/ui";
 
 import { FieldHelperText } from "../components/FieldHelperText";
@@ -55,6 +55,7 @@ export function BinaryFieldBinding({
 }: FieldProps<BinaryProperty>) {
 
     const stored = typeof value === "string" ? value : "";
+    const errorId = useId();
     const [text, setText] = useState(stored);
     const [isEditing, setIsEditing] = useState(false);
 
@@ -143,6 +144,7 @@ export function BinaryFieldBinding({
                             disabled={disabled}
                             placeholder="Base64-encoded bytes, e.g. iVBORw0KGgo…"
                             error={showError ? Boolean(error) || malformed : malformed}
+                            aria-describedby={malformed || (showError && error) ? errorId : undefined}
                             inputClassName={`font-mono text-xs ${malformed ? "text-red-500" : ""}`}
                         />
                         <div className="flex justify-end">
@@ -160,6 +162,7 @@ export function BinaryFieldBinding({
             </div>
 
             <FieldHelperText
+                id={errorId}
                 includeDescription={includeDescription}
                 showError={showError || malformed}
                 error={error || localError}
