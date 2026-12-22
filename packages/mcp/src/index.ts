@@ -3424,29 +3424,38 @@ roles });
             const projectDir = getProjectDir();
             const pm = detectPackageManager(projectDir);
             const { command: runCmd, args: runArgs } = getRunCommand(pm);
-            devProcess = spawn(resolvePackageManagerBinary(runCmd, projectDir), [...runArgs, "dev"], {
+            const child = spawn(resolvePackageManagerBinary(runCmd, projectDir), [...runArgs, "dev"], {
                 cwd: findDevDir(),
                 shell: false,
                 env: childProcessEnv()
             });
+            devProcess = child;
+            let ended = false;
+            // One that was stopped can close after its replacement started,
+            // and must not take the replacement's place with nothing.
+            const onEnd = () => {
+                ended = true;
+                if (devProcess === child) devProcess = null;
+            };
             // Without this, a spawn failure — a missing directory, a package
             // manager that is not installed — is an unhandled 'error' event.
             // It throws outside this handler's try/catch, and it does not fail
             // the tool call: it kills the MCP server, so the agent loses every
             // Corabase tool rather than one of them.
-            devProcess.on("error", (err: Error) => {
+            child.on("error", (err: Error) => {
                 appendDevLog(`\n[dev server could not start: ${err.message}]`);
-                devProcess = null;
+                onEnd();
             });
-            devProcess.stdout?.on("data", (d: Buffer) => appendDevLog(d.toString()));
-            devProcess.stderr?.on("data", (d: Buffer) => appendDevLog(d.toString()));
-            devProcess.on("close", (code) => {
+            child.stdout?.on("data", (d: Buffer) => appendDevLog(d.toString()));
+            child.stderr?.on("data", (d: Buffer) => appendDevLog(d.toString()));
+            child.on("close", (code) => {
                 appendDevLog(`\n[dev server exited with code ${code}]`);
-                devProcess = null;
+                onEnd();
             });
             // Wait a moment for initial output
             await new Promise((r) => setTimeout(r, 2000));
-            return untrustedTextResult("the dev server's output", `Dev server started (PID ${devProcess?.pid})\n\n${devLogs.join("")}`);
+            if (ended) return untrustedTextResult("the dev server's output", `Dev server is not running: it ended as it started.\n\n${devLogs.join("")}`, true);
+            return untrustedTextResult("the dev server's output", `Dev server started (PID ${child.pid})\n\n${devLogs.join("")}`);
         }
 
         case "corabase_dev_logs": {
