@@ -87,7 +87,7 @@ import { requestAtlasDevDatabase } from "./atlas-dev-database-request";
 import { baselineVersionProblem, describeBaselinePlan, latestRecordedMigration, planBaseline } from "./schema/migrate-baseline";
 import { existingTables, provisionedWithoutHistoryProblem, pushOnMigratedDatabaseNote, tablesCreatedBy } from "./schema/migrate-path-guard";
 import { promptConfirm } from "./cli-prompt";
-import { applyPoliciesFile, applyPushPlan, dryRunPolicyPlan, stampableTables, type PolicyStamping } from "./cli-push";
+import { applyDeclaredPolicies, applyPushPlan, dryRunPolicyPlan, stampableTables, type PolicyStamping } from "./cli-push";
 import { branchNameIn, branchSourceIn, resolveBranchSwitches, unexpectedBranchArgs } from "./branch-argv";
 import { assertKnownFlags, parseDriverLine, resolveDriverSwitches, schemaDirIn, type RELAYED_FLAGS } from "./cli-flags";
 import {
@@ -1412,7 +1412,7 @@ async function dbSchemaCommand(
                     // moved every one.
                     await ensureRlsUserRole(databaseUrl, schemaDir);
                     await applyPolicies(databaseUrl, schemaDir, pruned);
-                    await reconcilePolicies(databaseUrl, schemaDir);
+                    await reportPolicyDrift(databaseUrl, schemaDir);
                     if (target.isDefault) {
                         await retireLegacyAuthSchema(databaseUrl);
                         // Last: the push has applied the whole schema, tables and
@@ -2001,12 +2001,17 @@ async function applyPolicies(databaseUrl: string, schemaDir: string, pruned: rea
             policiesContent = (await policiesToPublic(schemaDir, policiesContent)).split(`${ADMIN_POLICY_ROLE_SQL};`).join("");
         }
         const stamping = await policyStamping(databaseUrl, schemaDir, policiesContent, adminRoleAvailable);
-        // `--prune-policies`: in the same transaction, so a table gets its
-        // declared policies and loses the undeclared ones at once, or neither.
-        const { describePrunedPolicy, prunePoliciesSql } = await import("./schema/prune-policies");
-        if (pruned.length > 0) policiesContent = `${policiesContent}\n${prunePoliciesSql(pruned)}\n`;
-        const { stampError } = await withAppClient(databaseUrl, client => applyPoliciesFile(client, policiesContent, stamping));
+        // The policies no rule makes any more, and `--prune-policies`: in the
+        // same transaction, so a table gets its declared policies and loses
+        // the others at once, or neither.
+        const { describePrunedPolicy } = await import("./schema/prune-policies");
+        const { loadTables } = await import("./schema/load-tables");
+        const tables = await loadTables(schemaDir);
+        const { superseded, stampError } = await withAppClient(databaseUrl, client =>
+            applyDeclaredPolicies(client, tables, policiesContent, stamping, { adminRoleAvailable, pruned }));
         out(chalk.green("  ✓ RLS policies applied successfully."));
+        for (const p of superseded) out(chalk.gray(`  ✓ Dropped superseded policy "${p.name}" on ${p.schema}.${p.table}`));
+        if (superseded.length > 0) out(chalk.green(`  ✓ Removed ${superseded.length} superseded RLS ${superseded.length === 1 ? "policy" : "policies"}.`));
         for (const policy of pruned) out(chalk.gray(`  ✓ Dropped policy ${describePrunedPolicy(policy)}, which no table declares (--prune-policies)`));
         if (stampError) {
             // The policies are in; only the boot's shortcut is not. See applyPoliciesFile.
@@ -2231,51 +2236,34 @@ async function readPolicyPushPlan(databaseUrl: string, schemaDir: string, option
 }
 
 /**
- * Remove the policies an earlier push superseded but never dropped.
- *
- * `policies.sql` only DROPs the names it is about to CREATE, and a rule's
- * generated name contains a hash of its own semantics — so editing a rule
- * writes a *new* policy and abandons the old one. Postgres ORs PERMISSIVE
- * policies together, which makes an abandoned grant outrank every tightening
- * that replaced it, and push reported success the whole time.
- *
- * Runs after `applyPolicies` so the current policies are already in place: the
- * drift check then sees exactly the set that should survive, and anything else
- * on a managed table is by definition left over.
+ * Say how the database's row-level security still differs from the tables once
+ * the policies are applied: the policies no table describes, which stay, and
+ * any declared one that is missing or defined otherwise.
  */
-async function reconcilePolicies(databaseUrl: string, schemaDir: string): Promise<void> {
+async function reportPolicyDrift(databaseUrl: string, schemaDir: string): Promise<void> {
     try {
-        const { checkPolicyDrift, dropOrphanedPolicies, formatPolicyDrift, hasDrift } =
-            await import("./security/policy-drift");
+        const { checkPolicyDrift, formatPolicyDrift, hasDrift } = await import("./security/policy-drift");
         const { loadTables } = await import("./schema/load-tables");
 
         const tables = await loadTables(schemaDir);
         const adminRoleAvailable = await readAdminPoliciesLive(databaseUrl);
         await withAppClient(databaseUrl, async client => {
             const drift = await checkPolicyDrift(client, tables, { adminRoleAvailable });
-            const { dropped, kept } = await dropOrphanedPolicies(client, drift, tables);
-
-            for (const p of dropped) {
-                out(chalk.gray(`  ✓ Dropped superseded policy "${p.name}" on ${p.schema}.${p.table}`));
-            }
-            if (dropped.length > 0) {
-                out(chalk.green(`  ✓ Removed ${dropped.length} superseded RLS ${dropped.length === 1 ? "policy" : "policies"}.`));
-            }
 
             // Nothing says Corabase wrote these, so someone may have, on
             // purpose: they are reported, never dropped.
-            reportKeptPolicies(kept);
+            reportKeptPolicies(drift.orphaned);
 
             // Missing/diverged are not push's to fix, but staying silent about
             // them is how a database ends up not matching its config.
-            const remaining = { ...drift, orphaned: kept };
+            const remaining = { ...drift, orphaned: [] };
             if (hasDrift(remaining) && (remaining.missing.length > 0 || remaining.diverged.length > 0)) {
                 outWarn(chalk.yellow("  ⚠️  RLS policies do not match your tables:"));
-                outWarn(formatPolicyDrift({ ...remaining, orphaned: [] }));
+                outWarn(formatPolicyDrift(remaining));
             }
         });
     } catch (err) {
-        outWarn(chalk.yellow(`  ⚠️  Could not reconcile RLS policies: ${err instanceof Error ? err.message : String(err)}`));
+        outWarn(chalk.yellow(`  ⚠️  Could not compare the RLS policies with your tables: ${err instanceof Error ? err.message : String(err)}`));
     }
 }
 

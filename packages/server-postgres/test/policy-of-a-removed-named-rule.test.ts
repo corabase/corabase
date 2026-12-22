@@ -11,11 +11,11 @@ import type { PGlite } from "@electric-sql/pglite";
 import { col, defineTable, type AnyTableDef, type SecurityRule } from "@corabase/types";
 import { compileSchema } from "@corabase/common";
 
-import { applyPoliciesFile, stampableTables } from "../src/cli-push";
+import { applyDeclaredPolicies, stampableTables } from "../src/cli-push";
 import { describeNamedDropped, ensureTablePolicies, policyStampSql } from "../src/schema/ensure-policies";
 import { generatePostgresPoliciesDdl, planTablePolicies } from "../src/schema/generate-postgres-ddl-logic";
 import { formatPolicyPushPlan, planPolicyPush } from "../src/schema/push-policy-plan";
-import { checkPolicyDrift, dropOrphanedPolicies, formatPolicyDrift, type Queryable } from "../src/security/policy-drift";
+import { checkPolicyDrift, formatPolicyDrift, type Queryable } from "../src/security/policy-drift";
 import { policyStand, runAs } from "./helpers/policy-stand";
 
 const table = (slug: string, rls: SecurityRule[] | "admin-only" | "unmanaged"): AnyTableDef => defineTable(slug, {
@@ -49,10 +49,9 @@ const boot = (on: PGlite, defs: AnyTableDef[]) => ensureTablePolicies(client(on)
 async function push(on: PGlite, defs: AnyTableDef[]) {
     const compiled = compileSchema(defs);
     const ddl = generatePostgresPoliciesDdl(compiled);
-    await applyPoliciesFile(client(on), ddl, {
+    await applyDeclaredPolicies(client(on), compiled, ddl, {
         statements: stampableTables(planTablePolicies(compiled), ddl).map(plan => policyStampSql(plan)).filter((sql): sql is string => sql !== undefined)
-    });
-    return dropOrphanedPolicies(client(on), await checkPolicyDrift(client(on), compiled, { adminRoleAvailable: true }), compiled);
+    }, { adminRoleAvailable: true });
 }
 const reads = async (on: PGlite, uid: string): Promise<unknown[]> =>
     (await runAs(on, { uid, roles: ["user"] }, "SELECT id FROM docs ORDER BY id")).map(row => row.id);

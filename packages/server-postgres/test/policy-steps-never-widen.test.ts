@@ -10,6 +10,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import { col, defineTable, type AnyTableDef, type SecurityRule } from "@corabase/types";
 import { compileSchema } from "@corabase/common";
 
+import { applyDeclaredPolicies } from "../src/cli-push";
+import { generatePostgresPoliciesDdl } from "../src/schema/generate-postgres-ddl-logic";
 import { ensureTablePolicies } from "../src/schema/ensure-policies";
 import { checkPolicyDrift, dropOrphanedPolicies, type Queryable } from "../src/security/policy-drift";
 import { policyStand, runAs } from "./helpers/policy-stand";
@@ -54,6 +56,29 @@ function watched(on: PGlite): { connection: Queryable; seen: unknown[][] } {
 }
 
 describe("`cora db push`, dropping what the rules before it left", () => {
+    // Two permissive policies admit an update neither admits alone: the old one
+    // lets the row be changed, the new one lets the changed row stay.
+    it("never has the old rules and the new ones in force together", async () => {
+        const on = await served([EVERYONE, { operation: "update", using: "{org_id} = 'A'" }]);
+        const now = compileSchema(docs([EVERYONE, { operation: "update", using: "{owner_id} = 'u1' AND {org_id} = 'B'" }]));
+        // Row 3 is u2's in A: the old rule keeps it in A, the new one gives it to nobody.
+        const steal = async () => (await runAs(on, { uid: "u1", roles: ["user"] }, "UPDATE docs SET owner_id = 'u1', org_id = 'B' WHERE id = 3 RETURNING id").catch(() => [])).length;
+        expect(await steal()).toBe(0);
+        const stolen: number[] = [];
+        const { connection } = watched(on);
+        const stepping: Queryable = {
+            async query<R>(text: string, values?: unknown[]): Promise<{ rows: R[] }> {
+                const result = await connection.query<R>(text, values);
+                if (text === "COMMIT") stolen.push(await steal());
+                return result;
+            }
+        };
+        const { superseded } = await applyDeclaredPolicies(stepping, now, generatePostgresPoliciesDdl(now), { statements: [] }, { adminRoleAvailable: true });
+        expect(superseded).toHaveLength(1);
+        expect(stolen).toEqual([0]);
+        expect((await checkPolicyDrift(connection, now, { adminRoleAvailable: true })).orphaned).toEqual([]);
+    }, 60_000);
+
     it("drops a grant and the gate that narrowed it at once", async () => {
         const on = await served([EVERYONE, ORG_A]);
         const now = compileSchema(docs([{ operation: "insert", ownerField: "ownerId" }]));

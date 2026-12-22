@@ -1,4 +1,7 @@
+import type { CompiledTable } from "@corabase/types";
 import { isSyncedPlan } from "./schema/destructive-sql";
+import { prunePoliciesSql } from "./schema/prune-policies";
+import { checkPolicyDrift, partitionOrphans, type PolicyRef, type Queryable } from "./security/policy-drift";
 
 /**
  * The steps `cora db push` takes once the dry-run has been read and gated.
@@ -168,4 +171,30 @@ export async function applyPoliciesFile(
         throw err;
     }
     return { stamped, stampError };
+}
+
+/**
+ * The policies step of `cora db push`: `policies.sql`, the drop of every policy
+ * Corabase wrote for a rule edited or removed since, and `pruned`
+ * (`--prune-policies`), in the one transaction of {@link applyPoliciesFile}.
+ *
+ * Dropped in a transaction after it, the policies of the old rules answered
+ * beside the new ones in between, and together two permissive policies admit an
+ * update neither admits alone: one lets the row be changed, the other lets the
+ * changed row stay. When that second transaction failed, they did so for good.
+ *
+ * @returns what was dropped for no rule making it, and `applyPoliciesFile`'s answer.
+ */
+export async function applyDeclaredPolicies(
+    client: PolicyConnection & Queryable,
+    compiledTables: readonly CompiledTable[],
+    policiesSql: string,
+    stamping: PolicyStamping,
+    options: { adminRoleAvailable: boolean; pruned?: readonly PolicyRef[] }
+): Promise<{ superseded: PolicyRef[]; stamped: number; stampError?: string }> {
+    const drift = await checkPolicyDrift(client, compiledTables, { adminRoleAvailable: options.adminRoleAvailable });
+    const superseded = partitionOrphans(drift, compiledTables).dropped;
+    const drops = [...superseded, ...options.pruned ?? []];
+    const sql = drops.length > 0 ? `${policiesSql}\n${prunePoliciesSql(drops)}\n` : policiesSql;
+    return { superseded, ...await applyPoliciesFile(client, sql, stamping) };
 }

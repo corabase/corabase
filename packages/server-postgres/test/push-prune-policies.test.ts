@@ -9,18 +9,17 @@
  * went into a hand-written `extras.sql`.
  *
  * Read the way `push-policy-plan.test.ts` reads the push: the plan, then the
- * push's own policy steps against the same database — `policies.sql` with the
- * prune statements in its one transaction, as `applyPolicies` runs it, and the
- * reconcile — and the catalogue held to what the plan said.
+ * push's own policies step against the same database, the prune statements in
+ * its one transaction, and the catalogue held to what the plan said.
  */
 import { PGlite } from "@electric-sql/pglite";
 import type { LegacyCollectionConfig, LegacyPostgresCollectionConfig } from "@corabase/common/migrate";
-import { applyPoliciesFile } from "../src/cli-push";
+import { applyDeclaredPolicies } from "../src/cli-push";
 import { lockTables } from "../src/schema/ensure-policies";
 import { generatePostgresPoliciesDdl } from "../src/schema/generate-postgres-ddl-logic";
 import { formatPolicyPushPlan, planPolicyPush, policyPlanChanges, summarizePolicyPushPlan } from "../src/schema/push-policy-plan";
 import { prunablePolicies, prunedPolicyLines, prunePoliciesSql } from "../src/schema/prune-policies";
-import { checkPolicyDrift, dropOrphanedPolicies, type PolicyRef, type Queryable } from "../src/security/policy-drift";
+import type { PolicyRef, Queryable } from "../src/security/policy-drift";
 import { RLS_BOOTSTRAP_STATEMENTS } from "../src/schema/rls-bootstrap-sql";
 import { compileSet } from "./helpers/plan-tables";
 
@@ -65,10 +64,8 @@ async function database(): Promise<{ db: PGlite; client: Queryable }> {
 /** What `cora db push` does after Atlas, to row-level security, with `pruned` as `--prune-policies` hands it over. */
 async function push(client: Queryable, collections: LegacyCollectionConfig[], pruned: PolicyRef[]): Promise<void> {
     await lockTables(client, compileSet(collections));
-    let policiesSql = generatePostgresPoliciesDdl(compileSet(collections));
-    if (pruned.length > 0) policiesSql = `${policiesSql}\n${prunePoliciesSql(pruned)}\n`;
-    await applyPoliciesFile(client, policiesSql, { statements: [] });
-    await dropOrphanedPolicies(client, await checkPolicyDrift(client, compileSet(collections)), compileSet(collections));
+    const compiled = compileSet(collections);
+    await applyDeclaredPolicies(client, compiled, generatePostgresPoliciesDdl(compiled), { statements: [] }, { adminRoleAvailable: true, pruned });
 }
 
 async function policies(db: PGlite): Promise<string[]> {
