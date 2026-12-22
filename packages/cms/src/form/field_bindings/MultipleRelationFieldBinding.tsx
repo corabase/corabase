@@ -7,6 +7,7 @@ import { FieldHelperText } from "../components/FieldHelperText";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { ArrayContainer, ArrayEntryParams } from "../../components/ArrayContainer";
 import { getIconForProperty } from "../../util/property_utils";
+import { keepHeld } from "../../util/keep_held";
 import { getRelationFrom, resolveRelationProperty, getCollectionDataPath, AdminRow } from "@corabase/cms-types";
 
 import { ErrorView, useTranslation } from "@corabase/app";
@@ -68,8 +69,8 @@ export function MultipleRelationFieldBinding({
     const collection = relation.target();
 
     const onMultipleEntitiesSelected = useCallback((entities: AdminRow<Record<string, unknown>>[]) => {
-        setValue(entities.map(e => getRelationFrom(e)));
-    }, [setValue]);
+        setValue(keepHeld(value, entities, getRelationFrom));
+    }, [setValue, valueProp]);
 
     const referenceDialogController = useEntitySelectionDialog({
         multiselect: true,

@@ -3,6 +3,7 @@ import {
     FindResult,
     LogicalCondition,
     FilterCondition,
+    NullsPlacement,
     OrderBySpec,
     WhereFilterOp,
     toCanonicalOp,
@@ -133,17 +134,23 @@ function toTime(value: unknown): number | undefined {
     return undefined;
 }
 
+/** A full ISO timestamp with its zone: what a `timestamptz` travels as. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
 /**
  * Equality with a string filter value allowed to name a number, a boolean or
  * an instant, but never across NULL. Two strings are equal only when they are
- * the same string, as text is in Postgres.
+ * the same string, as text is in Postgres, or two spellings of one timestamp.
  */
 export function looseEquals(a: unknown, b: unknown): boolean {
     const left = toComparable(a);
     const right = toComparable(b);
     if (isNullish(left) || isNullish(right)) return isNullish(left) && isNullish(right);
     if (left === right) return true;
-    if (typeof left === "string" && typeof right === "string") return false;
+    if (typeof left === "string" && typeof right === "string") {
+        // One instant has several spellings (`…00Z`, `…00.000Z`, an offset).
+        return INSTANT.test(left) && INSTANT.test(right) && Date.parse(left) === Date.parse(right);
+    }
     const cmp = compareValues(left, right);
     return cmp === 0;
 }
@@ -381,8 +388,8 @@ export function sortRows<M extends Record<string, unknown>>(rows: M[], orderBy?:
     const keys = normalizeOrderBy(orderBy);
     if (!keys) return rows;
     return rows.sort((a, b) => {
-        for (const [field, direction = "asc"] of keys) {
-            const cmp = compareOnKey(a, b, field, direction);
+        for (const [field, direction = "asc", nulls] of keys) {
+            const cmp = compareOnKey(a, b, field, direction, nulls);
             // Equal on this key — and equal is not a decision, so the next key
             // gets to make one. Returning the tiebreak here instead is what a
             // single-key sort does at the end, and doing it per key would order
@@ -393,12 +400,31 @@ export function sortRows<M extends Record<string, unknown>>(rows: M[], orderBy?:
     });
 }
 
+/**
+ * Are the rows already in this order, whatever the order of rows equal on every
+ * key? A page the server sorted is, and sorting it again could only move its
+ * ties: the server breaks those by its own collation.
+ */
+export function isInOrder(rows: readonly Record<string, unknown>[], orderBy?: OrderBySpec): boolean {
+    const keys = normalizeOrderBy(orderBy);
+    if (!keys) return true;
+    return rows.every((row, i) => {
+        if (i === 0) return true;
+        for (const [field, direction = "asc", nulls] of keys) {
+            const cmp = compareOnKey(rows[i - 1], row, field, direction, nulls);
+            if (cmp !== 0) return cmp < 0;
+        }
+        return true;
+    });
+}
+
 /** One key's verdict: negative, positive, or 0 for "these two are equal here". */
 function compareOnKey(
     a: Record<string, unknown>,
     b: Record<string, unknown>,
     field: string,
-    direction: "asc" | "desc"
+    direction: "asc" | "desc",
+    nulls?: NullsPlacement
 ): number {
     const av = a[field];
     const bv = b[field];
@@ -406,8 +432,9 @@ function compareOnKey(
     const bNull = isNullish(toComparable(bv));
     if (aNull || bNull) {
         if (aNull && bNull) return 0;
-        // NULLS LAST ascending, NULLS FIRST descending.
-        return (aNull ? 1 : -1) * (direction === "desc" ? -1 : 1);
+        // Where the query puts them, else NULLS LAST ascending, FIRST descending.
+        const last = nulls === undefined ? direction !== "desc" : nulls === "last";
+        return aNull === last ? 1 : -1;
     }
     const cmp = compareValues(av, bv);
     if (cmp === undefined || cmp === 0) return 0;

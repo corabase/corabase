@@ -170,6 +170,28 @@ function renderCreatePolicySql(schema: string, table: string, policy: PolicySpec
     return `${parts.join(" ")};`;
 }
 
+/** The settings of a table declared in code, in the shape its `cora.table_meta` row would have. */
+function declaredTableMeta(table: TableDescriptor): Record<string, unknown> {
+    const columnOf = (key: string | undefined) => key === undefined
+        ? null
+        : table.columns.find(column => column.key === key)?.column ?? key;
+    return {
+        slug: table.slug,
+        exposed: true,
+        description: table.description ?? null,
+        softDeleteColumn: columnOf(table.softDelete?.field),
+        historyEnabled: table.history === true,
+        tenantColumn: columnOf(table.tenant?.field),
+        tenantSource: table.tenant?.from ?? null,
+        tenantBypassRoles: table.tenant?.bypassRoles ?? ["admin"],
+        searchConfig: table.search ?? null,
+        columnAccess: Object.fromEntries(table.columns.flatMap(column => column.access ? [[column.key, column.access]] : [])),
+        columnStorage: Object.fromEntries(table.columns.flatMap(column => column.storage ? [[column.key, column.storage]] : [])),
+        privateColumns: table.columns.filter(column => column.private).map(column => column.column),
+        readonlyColumns: table.columns.filter(column => column.readOnly).map(column => column.column)
+    };
+}
+
 export interface DbAdminRoutesOptions {
     admin: SQLAdmin;
     /** Currently served descriptors, so GET /tables marks which tables are served. */
@@ -186,7 +208,24 @@ export interface DbAdminRoutesOptions {
  * `cora.table_meta`, broadcasts `NOTIFY cora_schema_changed`, and
  * hot-reloads the running server without restarting.
  */
-export function createDbAdminRoutes({ admin, getServedTables, reloadSchema }: DbAdminRoutesOptions): Hono<HonoEnv> {
+export function createDbAdminRoutes(options: DbAdminRoutesOptions): Hono<HonoEnv> {
+    return dbAdminRoutes(options, { tablesDeclared: false });
+}
+
+/**
+ * {@link createDbAdminRoutes}, told where the tables come from.
+ *
+ * With `tablesDeclared`, the served tables are the ones the project declares
+ * in code. They run on their declaration, and nothing reads a
+ * `cora.table_meta` row for one, so the table list answers with what the
+ * declaration says.
+ *
+ * @internal
+ */
+export function dbAdminRoutes(
+    { admin, getServedTables, reloadSchema }: DbAdminRoutesOptions,
+    { tablesDeclared }: { tablesDeclared: boolean }
+): Hono<HonoEnv> {
     const router = new Hono<HonoEnv>();
     router.onError(errorHandler);
 
@@ -411,12 +450,14 @@ export function createDbAdminRoutes({ admin, getServedTables, reloadSchema }: Db
         const tables = tablesRows.map(row => {
             const name = String(row.table_name ?? "");
             const served = servedByTable.get(name);
-            const meta = metaByTable.get(name) ?? null;
+            const declared = tablesDeclared && served !== undefined;
+            const meta = declared ? declaredTableMeta(served) : metaByTable.get(name) ?? null;
             return {
                 schema,
                 name,
                 slug: served?.slug ?? (meta && typeof meta.slug === "string" ? meta.slug : null),
                 served: Boolean(served),
+                declared,
                 exposed: meta ? meta.exposed !== false : true,
                 kind: row.relkind === "v" || row.relkind === "m" ? "view" : "table",
                 materialized: row.relkind === "m",

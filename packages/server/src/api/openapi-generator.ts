@@ -1000,7 +1000,10 @@ description: "Whether more records exist beyond this page" },
                     "Each entry names its row and the fields to change. `{ id, data }` rather than " +
                     "flat rows carrying their own key, because on a table keyed on something other " +
                     "than `id` a flat row cannot say whether a column is the address or a value to " +
-                    "write. An id matching no row fails the batch.",
+                    "write. An id matching no row fails the batch.\n\nOr send a filter (`where`, " +
+                    "`logical`, or both) with one `data`, written to every row it matches; a filter " +
+                    "with no condition is refused. The table whose rows are the users takes " +
+                    "`updates` only.",
                 operationId: `updateMany${schemaName}`,
                 parameters: [idempotencyHeader, preferHeader],
                 requestBody: {
@@ -1009,7 +1012,11 @@ description: "Whether more records exist beyond this page" },
                         "application/json": {
                             schema: {
                                 type: "object",
-                                required: ["updates"],
+                                anyOf: [
+                                    { required: ["updates"] },
+                                    { required: ["where", "data"] },
+                                    { required: ["logical", "data"] }
+                                ],
                                 properties: {
                                     updates: {
                                         type: "array",
@@ -1021,7 +1028,9 @@ description: "Whether more records exist beyond this page" },
                                                 data: { $ref: `#/components/schemas/${schemaName}Update` }
                                             }
                                         }
-                                    }
+                                    },
+                                    ...FILTERED_WRITE_PROPERTIES,
+                                    data: { $ref: `#/components/schemas/${schemaName}Update` }
                                 }
                             }
                         }
@@ -1059,9 +1068,10 @@ description: "Whether more records exist beyond this page" },
                     "A POST, not `DELETE /bulk` with a body. Bodies on DELETE are permitted but " +
                     "widely dropped by proxies and CDNs, and several generators ignore " +
                     "`requestBody` on a DELETE operation — a generated client would send the " +
-                    "request with no ids at all. Takes ids rather than a filter: a mistyped " +
-                    "condition that empties a table cannot be reviewed at the call site the way " +
-                    "an explicit list can. `beforeDelete`/`afterDelete` fire per row." +
+                    "request with no ids at all. Takes `ids`, or a filter (`where`, `logical`, or " +
+                    "both) that deletes every row it matches; a filter with no condition is " +
+                    "refused. The table whose rows are the users takes `ids` only. " +
+                    "`beforeDelete`/`afterDelete` fire per row." +
                     (softDeleteNote ? `\n\n${softDeleteNote}` : ""),
                 operationId: `deleteMany${schemaName}`,
                 parameters: [idempotencyHeader, ...hardDeleteParameters(collection)],
@@ -1071,13 +1081,14 @@ description: "Whether more records exist beyond this page" },
                         "application/json": {
                             schema: {
                                 type: "object",
-                                required: ["ids"],
                                 properties: {
                                     ids: {
                                         type: "array",
                                         items: { oneOf: [{ type: "string" }, { type: "integer" }] }
-                                    }
-                                }
+                                    },
+                                    ...FILTERED_WRITE_PROPERTIES
+                                },
+                                anyOf: [{ required: ["ids"] }, { required: ["where"] }, { required: ["logical"] }]
                             }
                         }
                     }
@@ -1676,7 +1687,7 @@ function updateOperation(
                         description:
                             "The version this write produced — the tag a `GET` of the row now answers. Send " +
                             "it as `If-Match` on the next write to chain conditional edits without reading " +
-                            "the row back. Absent on an answer replayed from an `Idempotency-Key`."
+                            "the row back."
                     }
                 },
                 content: {
@@ -1927,6 +1938,31 @@ function geopointSchema(base: Record<string, unknown>): Record<string, unknown> 
     return base;
 }
 
+/** The filter a bulk update or delete takes in place of a list of rows. */
+const FILTERED_WRITE_PROPERTIES = {
+    where: {
+        type: "object",
+        additionalProperties: true,
+        description: "Fields mapped to conditions, as the `where` query parameter spells them: `{\"status\":[\"==\",\"draft\"]}`."
+    },
+    logical: {
+        type: "string",
+        description: "An `or(...)`, `and(...)` or `not(...)` group: `or(status.eq.draft,views.lt.10)`."
+    }
+};
+
+/**
+ * A date or time as the API serves it: a `date` is `2026-01-31`, a `time` is
+ * `10:00:00`. JSON Schema's own `time` needs an offset, so that one is
+ * described rather than named.
+ */
+function temporalSchema(base: Record<string, unknown>, kind: ColumnType["kind"]): Record<string, unknown> {
+    base.type = "string";
+    if (kind === "time") base.description = (base.description ? `${base.description} ` : "") + "(A time of day, HH:MM:SS)";
+    else base.format = kind === "date" ? "date" : "date-time";
+    return base;
+}
+
 /** A time the server stamps: read-only, and said so. */
 function stampedSchema(base: Record<string, unknown>, on: "create" | "update"): Record<string, unknown> {
     base.readOnly = true;
@@ -1951,11 +1987,7 @@ function elementSchema(column: ColumnDescriptor, of: ColumnType): Record<string,
         base.type = "boolean";
         return base;
     }
-    if (isTemporalColumnType(of)) {
-        base.type = "string";
-        base.format = "date-time";
-        return base;
-    }
+    if (isTemporalColumnType(of)) return temporalSchema(base, of.kind);
     return numberSchema(base, { validate: element?.validate, oneOf: element?.oneOf, integer: element?.validate?.integer === true });
 }
 
@@ -2061,16 +2093,13 @@ function columnTypeSchema(column: ColumnDescriptor): Record<string, unknown> {
         case "timestamptz":
         case "date":
         case "time":
-            base.type = "string";
-            base.format = "date-time";
+            temporalSchema(base, type.kind);
             return column.stamp?.value === "now" ? stampedSchema(base, column.stamp.on) : base;
         case "json":
         case "jsonb": {
             const shape = column.json;
-            if (shape === undefined || shape.kind === "unknown") {
-                base.type = "object";
-                return base;
-            }
+            // Nothing declared: an object, a list or a scalar is served and accepted alike.
+            if (shape === undefined || shape.kind === "unknown") return base;
             const schema = jsonNodeSchema(shape, shape.kind === "array" ? column.validate : undefined);
             return base.description !== undefined ? { ...schema, description: base.description } : schema;
         }

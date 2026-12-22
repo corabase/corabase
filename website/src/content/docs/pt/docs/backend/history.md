@@ -1,5 +1,5 @@
 ---
-sourceHash: 239d88428649dd18
+sourceHash: 2347005ef0057d66
 title: Histórico de Entidades
 sidebar_label: Histórico de Entidades
 description: Rastreie cada alteração em suas entidades com uma trilha de auditoria completa — quem alterou o quê, quando e a entidade completa antes/depois.
@@ -194,7 +194,9 @@ o `afterRead` a exibia), ou uma relação armazenada como a visualização dela 
 Uma reversão grava as colunas da linha e omite essas chaves, com uma relação proprietária
 retornando como sua chave estrangeira, e indica o que foi omitido em
 `meta.dropped_fields`. Um valor mascarado por um `afterRead` antigo (`********`) possui uma
-coluna, portanto é gravado de volta como foi registrado.
+coluna, portanto é gravado de volta como foi registrado. O mesmo vale para uma entrada da
+versão 0.42 ou anterior cujo autor recebe uma coluna mascarada (`.access({ mask })`): ela
+contém a máscara. Verifique o valor antes de reverter para uma delas.
 
 ## Configuração de Retenção
 

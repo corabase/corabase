@@ -1,10 +1,10 @@
-import { eq, and, isNotNull, isNull, sql, SQL } from "drizzle-orm";
+import { eq, and, isNotNull, isNull, or, sql, SQL } from "drizzle-orm";
 import { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 // import { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { FilterValues, JUNCTION_PIVOT_KEY, CorabaseApiError, type LogicalCondition, joinConditions } from "@corabase/types";
 import { createStampKeys } from "@corabase/common";
 import { DrizzleConditionBuilder } from "../utils/drizzle-conditions";
-import {
+import { deriveRowAddress,
     assertWritableColumns,
     requireTableAt,
     pgTableOf,
@@ -40,6 +40,7 @@ import { declaredCheckViolation } from "../utils/check-violation";
 import { explainZeroRowWrite } from "./write-denial";
 import { currentWriteDepth } from "./write-depth";
 import { currentWriteScope } from "./write-transaction-scope";
+import { canonicalValue } from "./realtime-prefilter";
 import { resolveSoftDelete, rowInTrashError, softDeleteColumn } from "./soft-delete";
 import { commitWithNextStatement } from "../pipelined-transaction";
 
@@ -118,6 +119,15 @@ function inOwnTransactionUnlessTopLevel<T>(db: DrizzleClient, write: (tx: Drizzl
     if ("rollback" in db && currentWriteDepth() === 1 && currentWriteScope()?.tx !== undefined) return write(db);
     return db.transaction(tx => write(tx));
 }
+
+/** What a filtered write matches rows on. */
+export interface RowFilter {
+    filter?: FilterValues<string>;
+    logical?: LogicalCondition;
+}
+
+/** A row a filtered write read is not there under its filter any more. */
+export class RowLeftFilterError extends Error {}
 
 /**
  * A filtered write whose filter compiled to no condition: it would address
@@ -252,14 +262,48 @@ export class PersistService {
     }
 
     /**
+     * {@link lockRow} for the rows `ids` address in one table, in key order,
+     * so two callers locking the same rows wait for each other instead of
+     * deadlocking. Answers the ids it locked: Postgres locks only a row the
+     * caller may update, and refuses the lock to a role with no UPDATE
+     * privilege, which may be allowed to delete all the same.
+     */
+    async lockRows(collectionPath: string, ids: readonly string[]): Promise<Set<string>> {
+        const runtime = requireTableAt(collectionPath, this.registry);
+        const table = pgTableOf(runtime, this.registry);
+        const idInfoArray = requirePrimaryKeys(runtime, this.registry);
+        const keyColumns = idInfoArray.map(info => table[info.fieldName as keyof typeof table] as AnyPgColumn);
+        const keys: Record<string, AnyPgColumn> = Object.fromEntries(idInfoArray.map((info, i) => [info.fieldName, keyColumns[i]]));
+        const ordered = [...ids].sort();
+        const locked = new Set<string>();
+        try {
+            // A savepoint inside a transaction, so a refused lock does not abort it.
+            await this.db.transaction(async tx => {
+                for (let start = 0; start < ordered.length; start += BATCH_MAX_ROWS) {
+                    const named = ordered.slice(start, start + BATCH_MAX_ROWS)
+                        .map(id => rowIdentityCondition(table, idInfoArray, id, collectionPath));
+                    const rows = await tx.select(keys).from(table).where(or(...named)).orderBy(...keyColumns).for("no key update");
+                    for (const row of rows) locked.add(deriveRowAddress(row, runtime, this.registry, idInfoArray));
+                }
+            });
+        } catch (error) {
+            if (extractPgError(error)?.code !== "42501") throw error;
+            return new Set();
+        }
+        return locked;
+    }
+
+    /**
      * Delete a row by ID. `options.commitsTransaction`: see
-     * {@link PersistSaveOptions.commitsTransaction}.
+     * {@link PersistSaveOptions.commitsTransaction}. `options.matching`: a
+     * filter the statement restates, so a row another write moved out of it is
+     * kept — {@link RowLeftFilterError}.
      */
     async delete(
         collectionPath: string,
         id: string | number,
         _databaseId?: string,
-        options?: { commitsTransaction?: boolean }
+        options?: { commitsTransaction?: boolean; matching?: RowFilter }
     ): Promise<void> {
         // A nested address deletes *through* a relation, and what that removes
         // depends on who owns the target row.
@@ -292,7 +336,11 @@ export class PersistService {
         const table = pgTableOf(runtime, this.registry);
         // `requirePrimaryKeys`: with no key there is no condition, and a DELETE
         // without one empties the table.
-        const condition = rowIdentityCondition(table, requirePrimaryKeys(runtime, this.registry), id, collectionPath);
+        const named = rowIdentityCondition(table, requirePrimaryKeys(runtime, this.registry), id, collectionPath);
+        const matching = options?.matching
+            ? await this.fetchService.buildWriteConditions(options.matching.filter, options.matching.logical, table, collectionPath)
+            : [];
+        const condition = and(named, ...matching) ?? named;
 
         // In a transaction of its own, as `save` is: inside a write's
         // transaction that is a SAVEPOINT, so a delete the database refuses (a
@@ -313,7 +361,9 @@ export class PersistService {
         }
 
         if ((result.rowCount ?? 0) === 0) {
-            throw await this.explainZeroRowWrite(this.db, table, [condition], collectionPath, id, "delete");
+            const refusal = await this.explainZeroRowWrite(this.db, table, [condition], collectionPath, id, "delete");
+            // Not there under the filter: moved out of it, or gone.
+            throw options?.matching && refusal.statusCode === 404 ? new RowLeftFilterError() : refusal;
         }
     }
 
@@ -747,7 +797,7 @@ export class PersistService {
                         // The caller's condition on the stored row, beside the
                         // scope: `ON CONFLICT DO UPDATE … WHERE`.
                         const condition = options.conflictWhere
-                            ? this.fetchService.buildFilterConditions(options.conflictWhere, table, effectiveCollectionPath)
+                            ? await this.fetchService.buildFilterConditions(options.conflictWhere, table, effectiveCollectionPath)
                             : [];
                         const setWhere = condition.length > 0 ? and(...(writable ? [writable] : []), ...condition) : writable;
                         // The whole row, when it can stand in for the read back
@@ -903,7 +953,10 @@ export class PersistService {
      *
      * Run inside the caller's transaction, which a statement the database
      * refuses aborts: the caller undoes the batch and replays its rows one by
-     * one to say which row failed.
+     * one to say which row failed. So no statement here carries the `COMMIT`
+     * (`commitWithNextStatement`): a refusal the commit itself raises (a
+     * deferred constraint), or fewer rows back than were sent (a trigger that
+     * skips one), would leave no transaction to undo and replay in.
      *
      * Rows go out in order, in consecutive runs: a run ends where the next
      * row's conflict-update would set other columns, or where an upsert names
@@ -913,7 +966,7 @@ export class PersistService {
     async saveRows(
         collectionPath: string,
         rows: readonly PersistBatchRow[],
-        options?: { upsert?: boolean; onConflict?: readonly string[]; commitsTransaction?: boolean } & ConflictRule
+        options?: { upsert?: boolean; onConflict?: readonly string[] } & ConflictRule
     ): Promise<(Record<string, unknown> | undefined)[] | undefined> {
         if (isNestedPath(collectionPath)) return undefined;
         const runtime = requireTableAt(collectionPath, this.registry);
@@ -927,6 +980,16 @@ export class PersistService {
             ? [...options.onConflict]
             : idInfoArray.map(info => info.fieldName);
         const createStamps = createStampKeys(runtime.descriptor);
+        // The conflict key as Postgres compares it, so a uuid sent in upper
+        // case is the one stored in lower. A value with no spelling of its own
+        // here (an instant, a decimal) goes by its text, and is matched by
+        // position or not at all.
+        const canonical = (field: string, value: unknown): string | undefined => {
+            const column = runtime.columnsByKey.get(field);
+            return column && canonicalValue(column.type.kind, value);
+        };
+        const keyOf = (row: Record<string, unknown>): string =>
+            JSON.stringify(targetFields.map(field => canonical(field, row[field]) ?? String(row[field])));
 
         // Each row as `save` would write it, or `undefined` for the batch.
         const prepared: { data: Record<string, unknown>; set: string[]; key: string }[] = [];
@@ -950,7 +1013,7 @@ export class PersistService {
                 if (targetFields.length === 0 || targetFields.some(field => data[field] === undefined)) return undefined;
                 const excluded = new Set([...idInfoArray.map(info => info.fieldName), ...targetFields, ...createStamps, ...(row.insertOnlyKeys ?? [])]);
                 set = Object.keys(data).filter(field => !excluded.has(field)).sort();
-                key = JSON.stringify(targetFields.map(field => String(data[field])));
+                key = keyOf(data);
             }
             prepared.push({ data, set, key });
         }
@@ -971,15 +1034,9 @@ export class PersistService {
         const writable = trashColumn ? (scope ? and(scope, isNull(trashColumn)) : isNull(trashColumn)) : scope;
         const conditional = Boolean(options?.ignoreDuplicates || options?.conflictWhere);
         const condition = upsert && options?.conflictWhere
-            ? this.fetchService.buildFilterConditions(options.conflictWhere, table, collectionPath)
+            ? await this.fetchService.buildFilterConditions(options.conflictWhere, table, collectionPath)
             : [];
         const setWhere = condition.length > 0 ? and(...(writable ? [writable] : []), ...condition) : writable;
-        // The last statement may carry the COMMIT unless a row it leaves out
-        // is then saved on its own below, which may write: an upsert onto a
-        // row out of the caller's scope or in the trash.
-        const lastCommits = options?.commitsTransaction === true
-            && (!upsert || options.ignoreDuplicates === true || (!scope && !trashColumn));
-
         // Consecutive runs, as the method comment says.
         const runs: { start: number; end: number }[] = [];
         let start = 0;
@@ -1008,11 +1065,8 @@ export class PersistService {
         for (const run of runs) {
             const slice = prepared.slice(run.start, run.end);
             const insertQuery = this.db.insert(table).values(slice.map(row => row.data));
-            const last = run === runs[runs.length - 1];
             if (!upsert) {
-                const statement = insertQuery.returning(returning.columns);
-                if (last && lastCommits) commitWithNextStatement();
-                const result = await statement;
+                const result = await insertQuery.returning(returning.columns);
                 if (result.length !== slice.length) {
                     throw new Error(`Inserted ${slice.length} rows into "${collectionPath}" and got ${result.length} back.`);
                 }
@@ -1028,18 +1082,22 @@ export class PersistService {
             const statement = setColumns.length > 0 && !options?.ignoreDuplicates
                 ? insertQuery.onConflictDoUpdate({ target, set, setWhere }).returning(returning.columns)
                 : insertQuery.onConflictDoNothing({ target }).returning(returning.columns);
-            if (last && lastCommits) commitWithNextStatement();
             const result = await statement;
-            // Matched back by key: a row the conflict branch left alone
-            // (out of scope, in the trash, nothing to set) is not returned.
-            const byKey = new Map<string, Record<string, unknown>>();
-            for (const row of result) {
-                byKey.set(JSON.stringify(targetFields.map(field => String(row[field]))), row);
+            // Every row came back, in the order sent.
+            if (result.length === slice.length) {
+                result.forEach((row, i) => { written[run.start + i] = returning.render(row); });
+                continue;
             }
-            slice.forEach((row, i) => {
-                const stored = byKey.get(row.key);
-                if (stored) written[run.start + i] = returning.render(stored);
-            });
+            // Otherwise matched back by key: a row the conflict branch left
+            // alone (out of scope, in the trash, nothing to set) is not returned.
+            const sent = new Map(slice.map((row, i) => [row.key, run.start + i]));
+            for (const row of result) {
+                const index = sent.get(keyOf(row));
+                if (index === undefined) {
+                    throw new Error(`A row upserted into "${collectionPath}" came back under a key none was sent with.`);
+                }
+                written[index] = returning.render(row);
+            }
         }
 
         // A row its statement did not return is saved on its own, which
@@ -1221,7 +1279,7 @@ export class PersistService {
         const bounds = fieldOpKeys.length > 0
             ? compileFieldOpBounds(table, fieldOps, runtime, { collectionPath })
             : [];
-        const conditions = this.fetchService.buildWriteConditions(filter, logical, table, collectionPath);
+        const conditions = await this.fetchService.buildWriteConditions(filter, logical, table, collectionPath);
         if (conditions.length === 0) throw filterRequired(collectionPath);
         try {
             const statement = this.db.update(table)
@@ -1256,7 +1314,7 @@ export class PersistService {
         const keyColumns: Record<string, AnyPgColumn> = Object.fromEntries(
             requirePrimaryKeys(runtime, this.registry).map(info => [info.fieldName, table[info.fieldName as keyof typeof table] as AnyPgColumn])
         );
-        const conditions = this.fetchService.buildWriteConditions(filter, logical, table, collectionPath);
+        const conditions = await this.fetchService.buildWriteConditions(filter, logical, table, collectionPath);
         if (conditions.length === 0) throw filterRequired(collectionPath);
         try {
             const statement = this.db.delete(table).where(and(...conditions)).returning(keyColumns);
@@ -1276,7 +1334,7 @@ export class PersistService {
         const table = pgTableOf(runtime, this.registry);
         const condition = rowIdentityCondition(table, requirePrimaryKeys(runtime, this.registry), id, collectionPath);
         const [row] = await this.db.select({ one: sql`1` }).from(table)
-            .where(and(condition, ...this.fetchService.buildFilterConditions(filter, table, collectionPath))).limit(1);
+            .where(and(condition, ...await this.fetchService.buildFilterConditions(filter, table, collectionPath))).limit(1);
         return row !== undefined;
     }
 

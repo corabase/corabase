@@ -293,6 +293,24 @@ export const SDK_ALLOWED_DIFFERENCES: AllowedDifference[] = [
         }
     },
     {
+        id: "key-is-a-link",
+        reason: "A primary key that is also a foreign key was required on `Insert` under both its names, and offered on `Update`. " +
+            "The server takes either name on a create, and never changes a key: `Insert` asks for one of the two, and `Update` has neither.",
+        explains: (d, c) => {
+            const links = (c.table?.relations ?? []).flatMap(relation => relation.kind === "belongsTo"
+                && c.table?.columns.some(column => column.key === relation.localField && column.primaryKey === true)
+                ? [{ field: relation.localField, name: relation.name }]
+                : []);
+            if (d.key === "&") {
+                // The golden's own choices, and one more per such link.
+                const rest = links.reduce((text, { field, name }) =>
+                    text.replace(new RegExp(` & \\(\\{ ${field}: \\w+ \\} \\| \\{ ${name}: \\w+ \\}\\)`), ""), (d.generated ?? "").replace(/;$/, ""));
+                return d.block === "Insert" && rest !== (d.generated ?? "").replace(/;$/, "") && rest === (d.golden ?? "").replace(/;$/, "");
+            }
+            return d.kind === "removed" && d.block === "Update" && links.some(({ field, name }) => d.key === field || d.key === name);
+        }
+    },
+    {
         id: "undeclared-key",
         reason: "A property named `id` with no `isId` is the table's key to the planner (`id` is the key when nothing else is " +
             "marked), but the collection generator typed it as an ordinary nullable, updatable column.",

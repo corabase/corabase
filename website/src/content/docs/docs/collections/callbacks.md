@@ -216,8 +216,10 @@ row as stored, after [field access](/docs/collections/field-access/) has
 removed what the caller may not read.
 
 It shapes what a caller receives and nothing else: `afterSave`, the delete
-hooks and [history](/docs/backend/history/) get the row as stored, so a value
-masked here is never what an audit records or a revert writes back. History
+hooks and [history](/docs/backend/history/) get the row before it, so a value
+masked here is never what an audit records or a revert writes back. The hooks
+get `values` narrowed by the caller's field access too; history records what the
+column holds. History
 *serves* its entries through `afterRead` too, so a snapshot shows the value
 masked as the row does.
 

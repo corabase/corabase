@@ -412,8 +412,10 @@ describe("relations and foreign keys", () => {
         });
         const ts = generate(posts, uuidAuthors);
         expect(keysOf(block(ts, "Row", "posts"))).toEqual(["id", "authorRef", "title", "author"]);
-        expect(block(ts, "Insert", "posts")).toContain("authorRef: string;");
-        expect(block(ts, "Insert", "posts")).toContain("author: string;");
+        // Required under either name, not under both: they are one column.
+        expect(block(ts, "Insert", "posts")).toContain("authorRef?: string;");
+        expect(block(ts, "Insert", "posts")).toContain("author?: string;");
+        expect(ts).toContain("} & ({ authorRef: string } | { author: string });");
     });
 
     it("lists a column that is nothing but the link with the relations, as a derived one is", () => {

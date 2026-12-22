@@ -12,7 +12,8 @@
  *   dropped) rather than trusted;
  * - registered keys (`rowActions`, `rowViews`, `customViews`) are added
  *   beside what the code declares, not instead of it: code can hold objects a
- *   preference cannot, and a preference must not delete them.
+ *   preference cannot, and a preference must not delete them. A `display`
+ *   preference likewise sets the slots it names and keeps the others.
  */
 import type { AnyFieldCustomization, EnumLabel, TableCustomizationOptions, UserConfigurationPersistence, EnumValueConditions, PropertyConditions, ColorKey } from "@corabase/cms-types";
 import type { UiFieldPreferences, UiPreferences, UiTablePreferences } from "@corabase/types";
@@ -137,7 +138,7 @@ function keepCodeEntries(before: TableCollection, after: TableCollection, prefer
         Reflect.set(out, key, merged);
         if (out.admin) out.admin = { ...out.admin, [key]: merged };
     }
-    return out;
+    return preferences.display ? { ...out, display: { ...before.display, ...after.display } } : out;
 }
 
 /**
@@ -165,6 +166,20 @@ export function uiConfigPreferences(config: { tables?: { [slug: string]: object 
         }
     }
     return { tables };
+}
+
+/**
+ * A user's persistence that keeps in the browser what the server has no place
+ * for: it stores preferences for the tables it serves, and refuses one for a
+ * collection whose rows live elsewhere.
+ */
+export function withBrowserTables(server: UserConfigurationPersistence, browser: UserConfigurationPersistence, served: ReadonlySet<string>): UserConfigurationPersistence {
+    const storeOf = (path: string) => served.has(stripCollectionPath(path)) ? server : browser;
+    return {
+        ...server,
+        getTablePreferences: (path: string) => storeOf(path).getTablePreferences(path),
+        saveTablePreferences: (path: string, delta: UiTablePreferences) => storeOf(path).saveTablePreferences(path, delta)
+    };
 }
 
 /**

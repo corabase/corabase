@@ -1584,6 +1584,7 @@ export const fr: CorabaseTranslations = {
     studio_tables_soft_delete_label: "Suppression logique (deleted_at)",
     studio_tables_history_label: "Suivre l'historique des lignes",
     studio_tables_save_settings: "Enregistrer les paramètres",
+    studio_tables_settings_declared: "Cette table est déclarée dans le code, et sa déclaration détermine ces paramètres. Modifiez-les dans le fichier de la table, dans backend/schema.",
     studio_tables_danger_zone: "Zone de danger",
     studio_tables_drop_description: "Supprimer définitivement la table {{name}} et toutes ses lignes.",
     studio_tables_drop_table: "Supprimer la table",

@@ -1,8 +1,11 @@
 import { toDriverAggregate, toDriverAggregateGroup } from "@corabase/types";
 import {
+    CorabaseClientError,
     DataDriver,
     DEFAULT_VECTOR_LIST_LIMIT,
     FindParams,
+    ListLimitError,
+    MAX_LIST_LIMIT,
     PaginationMeta,
     type AggregateGroup,
     type AggregateMeta,
@@ -91,6 +94,34 @@ export interface DriverTableRowsOptions {
     storedPath?: () => string;
 }
 
+/**
+ * Why a read cannot take this `limit`, or `undefined` when it can. It has to
+ * be a number of rows, as over HTTP: a driver reads `0` as "no limit". The
+ * ceiling HTTP adds is not applied — code on the server may read as many rows
+ * as it asks for.
+ */
+function limitRefusal(limit: number | undefined): ListLimitError | undefined {
+    if (limit === undefined || limit === null || (Number.isInteger(limit) && limit >= 1)) return undefined;
+    return new ListLimitError(`Invalid \`limit\`: ${String(limit)}. Expected a whole number of at least 1.`, MAX_LIST_LIMIT);
+}
+
+/**
+ * Why a subscription cannot be opened for these parameters, or `undefined`
+ * when it can. Handed to `onError`, where the refusals of a subscription
+ * arrive, as the browser client's are.
+ */
+function listenRefusal(params: FindParams | undefined): Error | undefined {
+    if (params?.after) {
+        return new CorabaseClientError(
+            "listen() cannot continue from a cursor: a subscription re-runs its query on every write, and "
+            + "`after` names a place in one run of it. Use `offset` or `page` for a live window, or "
+            + "`find({ after })` to read the page once.",
+            { code: "CURSOR_NOT_LIVE" }
+        );
+    }
+    return limitRefusal(params?.limit);
+}
+
 /** A driver row, typed as the rows of the table it was read from. */
 function asRow<M extends Record<string, unknown>>(row: Record<string, unknown>): M {
     return row as M;
@@ -118,6 +149,8 @@ export function createDriverTableRows<M extends Record<string, unknown> = Record
     async function findRows(params?: FindParams<M>, withDeleted?: "only"): Promise<DriverRowPage<M>> {
         // Ensure filters are in canonical [op, value] format even if passed as PostgREST strings
         const filter = params?.where ? deserializeFilter(params.where as Record<string, unknown>) : undefined;
+        const refusal = limitRefusal(params?.limit);
+        if (refusal) throw refusal;
         const window = resolveFindWindow(params);
         const { offset, driverOffset } = window;
         // A vector search nobody bounded reads the nearest
@@ -428,13 +461,24 @@ export function createDriverTableRows<M extends Record<string, unknown> = Record
 
         listen: driver.listenCollection
             ? (params, onUpdate, onError) => {
+                const refusal = listenRefusal(params);
+                if (refusal) {
+                    let active = true;
+                    queueMicrotask(() => {
+                        if (active) onError?.(refusal);
+                    });
+                    return () => { active = false; };
+                }
                 const { limit, offset, driverOffset } = resolveFindWindow(params);
                 return driver.listenCollection!<M>({
                     path: storedPath(),
                     limit,
                     offset: driverOffset,
-                    filter: params?.where,
+                    filter: params?.where ? deserializeFilter(params.where as Record<string, unknown>) : undefined,
                     logical: params?.logical,
+                    include: params?.include,
+                    fields: params?.fields,
+                    distinct: params?.distinct,
                     orderBy: normalizeOrderBy(params?.orderBy),
                     searchString: params?.searchString,
                     searchExplain: params?.searchExplain,

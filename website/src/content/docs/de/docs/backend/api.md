@@ -1,5 +1,5 @@
 ---
-sourceHash: 6fccfece69a4e1c3
+sourceHash: 931016589147d6da
 title: REST API
 sidebar_label: REST API
 description: Automatisch generierte REST-API-Endpunkte für jede Tabelle mit Filterung, Sortierung, Paginierung und Einbindung von Relationen.
@@ -153,13 +153,13 @@ GET /api/data/orders?orderBy=createdAt:desc&limit=100
 GET /api/data/orders?orderBy=createdAt:desc&limit=100&after=eyJrIjpbWyJjcmVhdGVkX2F0Iiw…
 ```
 
-Der Cursor ist **opak** — er codiert die Sortierschlüssel *und* die Werte der letzten Zeile dafür — woraus drei Regeln folgen, die jeweils zu einem 400-Fehler statt zu einer falschen Seite führen:
+Der Cursor ist **opak** — er codiert die Sortierschlüssel *und* die Werte der letzten Zeile dafür, ohne die, die ein `afterRead`-Hook geändert hat — woraus drei Regeln folgen, die jeweils zu einem 400-Fehler statt zu einer falschen Seite führen:
 
 | Situation | Code |
 |-----------|------|
 | `after` mit `offset` oder `page` | `CURSOR_WITH_OFFSET` — beide definieren, wo die Seite beginnt |
 | `after` mit einem anderen `orderBy` als bei der Ausstellung | `CURSOR_ORDER_MISMATCH` |
-| Ein Cursor, der nicht von dieser API ausgestellt wurde | `INVALID_CURSOR` |
+| Ein Cursor, der nicht von dieser API ausgestellt wurde, oder einer, dessen Zeile nicht mehr existiert, wenn ein Sortierwert aus ihr gelesen werden muss | `INVALID_CURSOR` |
 
 Eine Anfrage, die kein `orderBy` angibt, **übernimmt das des Cursors**, sodass das Zurücksenden von `meta.nextCursor` ohne erneute Angabe der Sortierung funktioniert.
 

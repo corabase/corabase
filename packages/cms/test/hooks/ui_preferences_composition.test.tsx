@@ -9,13 +9,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react";
-import type { AdminCollection, TableCustomizationOptions } from "@corabase/cms-types";
+import type { AdminCollection, AuthController, TableCustomizationOptions } from "@corabase/cms-types";
+import { resolveProperty } from "@corabase/cms-types";
 import type { TableDescriptor, UiTablePreferences } from "@corabase/types";
 import { col, defineTable } from "@corabase/types";
 import { compileTables } from "@corabase/common";
 
 import { composeCollections } from "../../src/hooks/navigation/compose_collections";
-import { applyUiPreferences, isColorKey } from "../../src/hooks/navigation/ui_preferences";
+import { applyUiPreferences, isColorKey, withBrowserTables } from "../../src/hooks/navigation/ui_preferences";
 import { userPreferencesOverlay } from "../../src/hooks/navigation/user_preferences_overlay";
 import { useBuildCollectionRegistryController } from "../../src/hooks/navigation/useBuildCollectionRegistryController";
 import { customizeTable } from "../../src/tables/customize_table";
@@ -97,6 +98,63 @@ describe("the composition order", () => {
         const applied = applyUiPreferences(base, { fields: { status: { enumLabels: { draft: { label: "D", color: "#ff0000" } } } } });
         const status = applied.properties.status;
         expect(status.type === "string" && Array.isArray(status.enum) && status.enum[0]).toEqual(expect.not.objectContaining({ color: "#ff0000" }));
+    });
+});
+
+describe("a preference over what code declares for the same thing", () => {
+    it("keeps its label in a form whose field has dynamicProps, which still apply", () => {
+        const collection = compose({
+            code: { fields: { title: { dynamicProps: ({ values }) => values.status === "published" ? { readOnly: true } : undefined } } },
+            file: { fields: { title: { name: "File title", columnWidth: 320 } } },
+            workspace: { fields: { title: { name: "Headline" } } }
+        });
+        const authController: AuthController = { user: null, initialLoading: false, authLoading: false, signOut: async () => undefined, getAuthToken: async () => "", loginSkipped: false, extra: null, setExtra: () => undefined };
+        const inForm = (status: string) => resolveProperty({
+            property: collection.properties.title, propertyKey: "title", path: "posts", values: { status }, authController
+        });
+        expect(inForm("published")).toMatchObject({ name: "Headline", admin: { columnWidth: 320, readOnly: true } });
+        expect(inForm("draft")).toMatchObject({ name: "Headline" });
+        expect(inForm("draft")?.admin?.readOnly).toBeUndefined();
+    });
+
+    it("naming the board's order field leaves the column as code shows it", () => {
+        const kanban = { columnField: "status", orderField: "title" };
+        const shown = compose({
+            code: { kanban, fields: { title: { hidden: false, disabled: false } } },
+            workspace: { kanban }
+        });
+        expect(shown.properties.title.admin).toMatchObject({ hideFromCollection: false, disabled: false });
+        expect(compose({ workspace: { kanban } }).properties.title.admin).toMatchObject({ hideFromCollection: true, disabled: true });
+    });
+
+    it("sets the display slots it names and keeps the others", () => {
+        const image = () => "https://example.com/cover.png";
+        const collection = compose({ code: { display: { title: "title", image } }, workspace: { display: { title: "status" } } });
+        expect(collection.display).toEqual({ title: "status", image });
+    });
+});
+
+describe("where a user's preferences are kept", () => {
+    it("the server for a table it serves, the browser for anything else", () => {
+        const store = () => {
+            const kept: Record<string, UiTablePreferences> = {};
+            return {
+                kept,
+                persistence: fakeUserConfigPersistence({
+                    getTablePreferences: (path: string) => kept[path] ?? {},
+                    saveTablePreferences: (path: string, delta: UiTablePreferences) => { kept[path] = delta; }
+                })
+            };
+        };
+        const server = store();
+        const browser = store();
+        const persistence = withBrowserTables(server.persistence, browser.persistence, new Set(["posts"]));
+        for (const path of ["posts", "fs_orders", "posts/1/comments"]) {
+            persistence.saveTablePreferences(path, { defaultViewMode: "cards" });
+            expect(persistence.getTablePreferences(path)).toEqual({ defaultViewMode: "cards" });
+        }
+        expect(Object.keys(server.kept)).toEqual(["posts"]);
+        expect(Object.keys(browser.kept)).toEqual(["fs_orders", "posts/1/comments"]);
     });
 });
 

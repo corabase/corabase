@@ -505,7 +505,11 @@ export class ColumnBuilder<TData, TKind extends BuilderKind = BuilderKind, F ext
     /** Rules the API checks before a write. */
     validate(rules: ValidationFor<TKind>): ColumnBuilder<TData, TKind, F> {
         const input: ValidationInput = rules;
-        return this.with<TData, TKind, F>({ validate: { ...this.def.validate, ...normalizeValidation(input) } });
+        const added = normalizeValidation(input);
+        const validate = { ...this.def.validate, ...added };
+        // The flags belong to their pattern: a new pattern does not take the old one's.
+        if (added.matches !== undefined && added.matchesFlags === undefined) delete validate.matchesFlags;
+        return this.with<TData, TKind, F>({ validate });
     }
 
     /**

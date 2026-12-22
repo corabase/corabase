@@ -1,5 +1,8 @@
 import type { SubscriptionAuthContext } from "./services/realtimeService";
 import { BranchingUnsupportedError } from "./services/BranchService";
+import { saveStatusOf } from "./services/save-status";
+import { invalidValueRefusal } from "./utils/pg-error-utils";
+import { windowOffset } from "./services/read-window";
 import { SQL_RESULT_BYTE_BUDGET, SqlResultTooLargeError } from "./services/sql-script";
 import { effectiveSqlRole, sqlRoleRanAs } from "./PostgresBackendDriver";
 import { assertReadRequestReadable } from "./services/read-field-access";
@@ -1769,7 +1772,7 @@ roles: verifiedUser.roles }
                 switch (type) {
                     case "FETCH_COLLECTION": {
                         wsDebug("📋 [WebSocket Server] Processing FETCH_COLLECTION request");
-                        const request: FetchCollectionProps = withDecodedFilter(payload);
+                        const { page, ...request }: FetchCollectionProps & { page?: unknown } = withDecodedFilter(payload);
                         assertReadRequest(request.path, request);
                         const delegate = await getScopedDelegate();
                         // Bound the client-supplied limit with the SAME guarantee
@@ -1779,11 +1782,13 @@ roles: verifiedUser.roles }
                         // clause — one socket frame streamed the whole table, on
                         // the one transport that skipped the ceiling every other
                         // read path enforces.
+                        const limit = resolveClientListLimit(request.limit, {
+                            vectorSearch: !!request.vectorSearch
+                        });
                         const rows = await delegate.fetchCollection({
                             ...request,
-                            limit: resolveClientListLimit(request.limit, {
-                                vectorSearch: !!request.vectorSearch
-                            })
+                            limit,
+                            offset: windowOffset({ offset: request.offset, page }, limit)
                         });
                         wsDebug("📋 [WebSocket Server] FETCH_COLLECTION result - rows count:", rows.length);
                         const response = {
@@ -1820,7 +1825,14 @@ roles: verifiedUser.roles }
 
                     case "SAVE": {
                         wsDebug("💾 [WebSocket Server] Processing SAVE_ENTITY request");
-                        const request: SaveProps = payload;
+                        // The status decides which of the checks below, and
+                        // which of the driver's, this write gets: settled
+                        // before any of them reads it.
+                        const sent: Omit<SaveProps, "status"> & { status?: unknown } = payload;
+                        const request: SaveProps = { ...sent, status: saveStatusOf(sent) };
+                        if (request.status === "existing" && request.upsert !== true && (request.id === undefined || request.id === null || request.id === "")) {
+                            throw ApiError.badRequest("A save with status \"existing\" updates a row, so it must name that row's `id`.");
+                        }
                         wsDebug("💾 [WebSocket Server] Saving row with request:", inspect(request, { depth: null,
 colors: true }));
                         // The same two checks the REST write routes run, on the
@@ -2358,8 +2370,11 @@ code: "BRANCHING_UNSUPPORTED" } }
                 // admin panel as "An unexpected error occurred".
                 // The database unreachable is said as that, the answer the
                 // HTTP doors give, rather than as a server fault.
+                // So is a value the column's type cannot hold, which REST
+                // answers 400 INVALID_FILTER_VALUE.
                 const answer = declaredErrorAnswer(error)
-                    ?? (isDatabaseUnreachable(error) ? declaredErrorAnswer(ApiError.databaseUnavailable()) : undefined);
+                    ?? (isDatabaseUnreachable(error) ? declaredErrorAnswer(ApiError.databaseUnavailable()) : undefined)
+                    ?? declaredErrorAnswer(invalidValueRefusal(error));
                 if (answer) {
                     const line = `[WebSocket Server] Refused: ${answer.code} ${answer.message}`;
                     if (answer.expected) logger.debug(line);

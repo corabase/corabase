@@ -377,6 +377,7 @@ the id it does have.
 
 Both compile to a subquery that runs as the reader, so a related row your
 policies hide does not match a filter and does not contribute to an aggregate.
+Nor does one the target table's `beforeQuery` hides, or one in its trash.
 
 One caveat, on the **negative** direction only: "no related row matches" and "no
 related row *this reader can see* matches" are the same sentence. A target table

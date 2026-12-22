@@ -358,6 +358,9 @@ const RELATION_OPTION_KEYS: Readonly<Record<WireRelation["kind"], readonly strin
     via: ["steps", "cardinality", "access", "private"]
 };
 
+const RELATION_KINDS = Object.keys(RELATION_OPTION_KEYS);
+const isRelationKind = (kind: unknown): kind is WireRelation["kind"] => typeof kind === "string" && RELATION_KINDS.includes(kind);
+
 /** The relation options that name a SQL column or table. */
 const RELATION_IDENTIFIER_KEYS = ["localKey", "foreignKey", "sourceKey", "targetKey", "through"] as const;
 
@@ -372,24 +375,48 @@ const MIGRATION_KEYS: Readonly<Record<string, string>> = {
     database: "Moving the table to another database moves its rows, which is a migration, not an edit."
 };
 
+const isWholeNumber = (value: unknown): boolean => typeof value === "number" && Number.isInteger(value);
+
+/**
+ * Problems with a column type sent on the wire, down to an array's innermost
+ * item. Every member is checked, not only the required ones: the type is
+ * printed into the table's file, where a string standing for a number is code.
+ */
+function columnTypeProblems(type: unknown, where: string): string[] {
+    if (!isRecord(type) || typeof type.kind !== "string" || !COLUMN_KINDS.has(type.kind)) {
+        return [`${where} must be a column type, \`{ kind: "text" }\`, \`{ kind: "varchar", length: 160 }\` …`];
+    }
+    switch (type.kind) {
+        case "array":
+            return isRecord(type.of) ? columnTypeProblems(type.of, `${where}.of`) : [`${where}.of must be the type of each item.`];
+        case "varchar":
+        case "char":
+            return isWholeNumber(type.length) ? [] : [`${where}.length must be a number.`];
+        case "numeric":
+            return (["precision", "scale"] as const)
+                .filter(key => type[key] !== undefined && !isWholeNumber(type[key]))
+                .map(key => `${where}.${key} must be a number.`);
+        case "enum": {
+            const problems: string[] = [];
+            if (!Array.isArray(type.values) || type.values.length === 0 || !type.values.every(v => typeof v === "string")) {
+                problems.push(`${where}.values must be a non-empty list of strings.`);
+            }
+            if (type.name !== undefined && typeof type.name !== "string") problems.push(`${where}.name must be a string.`);
+            return problems;
+        }
+        case "vector":
+            return isWholeNumber(type.dimensions) ? [] : [`${where}.dimensions must be a number.`];
+        case "other":
+            return typeof type.sqlType === "string" ? [] : [`${where}.sqlType must be a string.`];
+        default:
+            return [];
+    }
+}
+
 /** Problems with a column definition sent on the wire. */
 function columnProblems(value: unknown, where: string): string[] {
     if (!isRecord(value)) return [`${where} must be a column definition object.`];
-    const problems: string[] = [];
-    const type = value.type;
-    if (!isRecord(type) || typeof type.kind !== "string" || !COLUMN_KINDS.has(type.kind)) {
-        problems.push(`${where}.type must be a column type, \`{ kind: "text" }\`, \`{ kind: "varchar", length: 160 }\` …`);
-    } else if (type.kind === "array") {
-        if (!isRecord(type.of)) problems.push(`${where}.type.of must be the type of each item.`);
-    } else if ((type.kind === "varchar" || type.kind === "char") && typeof type.length !== "number") {
-        problems.push(`${where}.type.length must be a number.`);
-    } else if (type.kind === "enum" && (!Array.isArray(type.values) || type.values.length === 0 || !type.values.every(v => typeof v === "string"))) {
-        problems.push(`${where}.type.values must be a non-empty list of strings.`);
-    } else if (type.kind === "vector" && typeof type.dimensions !== "number") {
-        problems.push(`${where}.type.dimensions must be a number.`);
-    } else if (type.kind === "other" && typeof type.sqlType !== "string") {
-        problems.push(`${where}.type.sqlType must be a string.`);
-    }
+    const problems: string[] = columnTypeProblems(value.type, `${where}.type`);
     for (const flag of ["notNull", "primaryKey", "unique", "readOnly", "private"]) {
         if (value[flag] !== undefined && typeof value[flag] !== "boolean") problems.push(`${where}.${flag} must be a boolean.`);
     }
@@ -425,7 +452,22 @@ function adoptedTableProblems(spec: Record<string, unknown>): { key?: string; me
     if (!Array.isArray(spec.primaryKey) || spec.primaryKey.length === 0 || !spec.primaryKey.every(key => typeof key === "string")) {
         out.push({ key: "primaryKey", message: "`primaryKey` must name the key column (or columns): a table without one cannot be declared." });
     }
-    if (!Array.isArray(spec.relations) || !spec.relations.every(isRecord)) out.push({ key: "relations", message: "`relations` must be a list of relations." });
+    if (!Array.isArray(spec.relations) || !spec.relations.every(isRecord)) {
+        out.push({ key: "relations", message: "`relations` must be a list of relations." });
+    } else {
+        for (const [index, relation] of spec.relations.entries()) {
+            const key = typeof relation.name === "string" ? relation.name : `relations[${index}]`;
+            if (!isRelationKind(relation.kind)) {
+                out.push({ key, message: `relations.${key}.kind must be one of ${RELATION_KINDS.join(", ")}.` });
+            }
+            const pivot = isRecord(relation.through) ? relation.through.pivot : undefined;
+            if (Array.isArray(pivot)) {
+                for (const [at, column] of pivot.entries()) {
+                    for (const message of columnProblems(column, `relations.${key}.through.pivot[${at}]`)) out.push({ key, message });
+                }
+            }
+        }
+    }
     const rls = spec.rls;
     if (
         !isRecord(rls)
@@ -444,9 +486,7 @@ function adoptedTableProblems(spec: Record<string, unknown>): { key?: string; me
 function relationProblems(value: unknown, where: string): string[] {
     if (!isRecord(value)) return [`${where} must be a relation object.`];
     const kind = value.kind;
-    if (kind !== "belongsTo" && kind !== "hasOne" && kind !== "hasMany" && kind !== "manyToMany" && kind !== "via") {
-        return [`${where}.kind must be one of belongsTo, hasOne, hasMany, manyToMany, via.`];
-    }
+    if (!isRelationKind(kind)) return [`${where}.kind must be one of ${RELATION_KINDS.join(", ")}.`];
     const problems: string[] = [];
     if (typeof value.target !== "string" || value.target.trim() === "") {
         problems.push(`${where}.target must be the slug of the table it points at.`);

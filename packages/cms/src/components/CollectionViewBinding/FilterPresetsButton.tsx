@@ -227,19 +227,21 @@ export function FilterPresetsButton<M extends Record<string, unknown>>({
         const currentFilters = { ...(tableController.filterValues ?? {}) } as Record<string, [string, unknown]>;
         const wasActive = isPresetActive(preset, currentFilters);
 
+        // The active presets that stay on when this one goes off. One that
+        // includes all of this preset's filters cannot.
+        const remaining = wasActive
+            ? filterPresets.filter((other, i) => i !== index
+                && isPresetActive(other as FilterPreset<string>, currentFilters)
+                && !isPresetActive(preset, other.filterValues))
+            : [];
+
         if (wasActive) {
-            // Toggle OFF: remove this preset's filter keys
+            // Toggle OFF: remove this preset's filter keys, except those a
+            // remaining preset holds too
             for (const key of Object.keys(preset.filterValues)) {
                 delete currentFilters[key];
             }
-            // Re-apply overlapping keys from other still-active presets
-            for (let i = 0; i < filterPresets.length; i++) {
-                if (i === index) continue;
-                const other = filterPresets[i] as FilterPreset<string>;
-                if (isPresetActive(other, currentFilters)) {
-                    Object.assign(currentFilters, other.filterValues);
-                }
-            }
+            for (const other of remaining) Object.assign(currentFilters, other.filterValues);
         } else {
             // Toggle ON: merge this preset's filters on top
             Object.assign(currentFilters, preset.filterValues);
@@ -254,31 +256,25 @@ export function FilterPresetsButton<M extends Record<string, unknown>>({
                     {} as FilterValues<Extract<keyof M, string> | (string & {})>
                 );
             }
-            tableController.setSortBy?.(undefined);
         } else {
             tableController.setFilterValues?.(
                 currentFilters as FilterValues<Extract<keyof M, string> | (string & {})>
             );
+        }
 
-            // Resolve sort: use the toggled preset's sort if toggling on,
-            // otherwise find sort from remaining active presets
-            if (!wasActive && preset.sort) {
-                tableController.setSortBy?.(
-                    normalizeOrderBy(preset.sort) as OrderByTuple<Extract<keyof M, string> | (string & {})>[]
-                );
-            } else if (wasActive) {
-                let remainingSort: OrderByTuple[] | undefined;
-                for (let i = 0; i < filterPresets.length; i++) {
-                    if (i === index) continue;
-                    const other = filterPresets[i] as FilterPreset<string>;
-                    if (isPresetActive(other, currentFilters) && other.sort) {
-                        remainingSort = normalizeOrderBy(other.sort);
-                    }
-                }
-                tableController.setSortBy?.(
-                    remainingSort as OrderByTuple<Extract<keyof M, string> | (string & {})>[] | undefined
-                );
-            }
+        // Sort: a preset that states one sets it, and going off takes back
+        // only the sort it set.
+        if (!preset.sort) return;
+        const presetSort = normalizeOrderBy(preset.sort);
+        if (!wasActive) {
+            tableController.setSortBy?.(
+                presetSort as OrderByTuple<Extract<keyof M, string> | (string & {})>[]
+            );
+        } else if (deepEqual(tableController.sortBy, presetSort)) {
+            const remainingSort = remaining.filter(other => other.sort).pop()?.sort;
+            tableController.setSortBy?.(
+                (remainingSort ? normalizeOrderBy(remainingSort) : undefined) as OrderByTuple<Extract<keyof M, string> | (string & {})>[] | undefined
+            );
         }
     }, [filterPresets, tableController]);
 

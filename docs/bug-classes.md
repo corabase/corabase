@@ -4445,3 +4445,50 @@ database commands, introspection, and what the schema endpoint serves.
 | The staleness check stripped `//…` from each declaration before comparing, inside string literals too: a line holding a URL compared equal whatever followed the scheme. | 38 (a correct check over a lossily transformed copy) | The strip skips strings and templates. Three cases in `generated-schema-staleness.test.ts`. |
 | `--database ""` acted on the default database: an empty key fell through `||` to the default, where an unknown key fails closed. | 10 (a flag whose empty value grants instead of skipping) | `resolveDatabaseTarget` refuses a key that was passed and is empty. `database-target.test.ts`. |
 | Doctor and the push's NOT NULL remedy told people to write `isId` and `validation: { required: true }`, options `defineTable` does not have. | 5 (remediation text nobody tested) | Rewritten to the `col.*` spelling. `remediation-names-tables-api.test.ts` fails when a message in `server-postgres` names either again. Whether messages should say `config/resources.ts` or `backend/resources.ts` is left open: both are written across the packages. |
+
+### Audit — 2026-12-22, sdk-types, cms-views and data-doors
+
+Three systems last audited on 2026-10-25. Two passes over `sdk-types` and
+`data-doors`, one over `cms-views`; every row below failed a test before its fix.
+
+| Finding | Class | Fix and guard |
+|---|---|---|
+| A schema patch could run code on the server: numeric type options and a relation's kind were printed into `backend/schema` unchecked. | 35 (a generator that writes a name instead of quoting it) | `readTablePatch` reads each type option as what it is, and the printer refuses what is not. `table_patch` and the print tests. |
+| Answers that arrive after the account changed were adopted: a sign-out ended the next account's session, a profile update, a password change or a guest's link wrote onto it, a socket frame was sent as it, saved view preferences went into its row. | 67 (state that outlives the identity it was computed for) | Each request carries the account epoch it was sent under (`reissueSession` in `auth.ts`), the socket drops its queue on sign-out, `useUiPreferences` sends pending writes as their author. `auth-identity-races.test.ts`, `websocket-sign-out.test.ts`. |
+| The offline queue dropped a write whose token was refused. The first fix looked for `TOKEN_EXPIRED`; the data routes answer `UNAUTHORIZED`, which a signed-out caller gets too. The test had invented the code. | 7 (a test and the code agreeing on a fiction) | The transport remembers whether a token was sent. The test uses the code the route sends. |
+| With `offline` on, a page the server had answered was rebuilt from the cache: rows of a table with no `id` were lost, `nextCursor` dropped, a nulls placement ignored. | 2 (one predicate, several implementations) | The server's page is returned as it came. `offline-server-page.test.ts`. |
+| Generated types disagreed with the server's access rules and foreign-key names. | 2 | Codegen reads `columnAccess` and `relationJoinColumns`. `access-and-keys-in-types.test.ts`; `sdk-equivalence` has a rule for it. |
+| A multi-select picker rewrote the field on open, without the records it could not read. | 68 (a value the store replaces whole, written as a diff), run backwards | The selection opens on the held ids; `keepHeld` keeps the held values. `selection_dialog_held_ids.test.tsx`. |
+| Saving one table's preferences deleted every entry of `ui-config.json` this version could not read. | 63's neighbour: a file rewritten from a filtered copy of itself | The document is rewritten, not the parsed view of it; an invalid entry is a 409. |
+| Filter values in the URL came back as other types (`1.10` as 1.1). | 69 (an encoder and its decoder written apart) | The decoder reads by the column's type. |
+| Linking a row with a composite key re-pointed every row that shares its first key column. | 18's neighbour: a condition that names less than the row | Every relation writer builds its condition with `rowIdentityCondition`. `composite-key-relation-writes.test.ts`. |
+| A filter, count or sort through a relation reached rows the target's `beforeQuery` or trash hides. | 42 (a second door into the same operation) | `queryContext` resolves the relations a query goes through with the function `include` uses. `relation-filter-visibility.test.ts`. |
+| In-process `findById`, `aggregate` and `listen` skipped checks or parameters `find` has. | 17 (a parameter object re-listed by hand at every hop) | `in-process-read-access.test.ts`, `in-process-listen.test.ts`. |
+| `updateWhere`, `deleteWhere` and an upsert's `where` were read-then-write on a table with hooks. | 19 (check-then-act) | Rows are locked and the filter asked again. A caller with no UPDATE policy cannot lock, so a delete restates the filter. `compare-and-set-hooks-e2e`, `delete-where-policies-e2e`. |
+| A cursor compared with the value served, not the one stored. | 38 (a correct check over a lossily transformed copy) | A rounded or rewritten value is read from the row by its key. `cursor-stored-values.test.ts`. |
+| Bulk upsert matched returned rows by the text of the key sent. | 72 (a name with two spellings) | By position, or by the canonical spelling. `bulk-upsert-key-spelling.test.ts`. |
+| A `beforeQuery` filter that compiled to nothing served the whole table. | 10 (a flag whose empty value grants) | It fails the read. `before-query-filter-forms.test.ts`. |
+| History and the realtime change image recorded the writer's masked view of a row, so a revert wrote the mask over the value and a live list missed the change. | 38 | Both take `storedRowOf`; entries stay narrowed per reader. `masked-writer-stored-row.test.ts`. |
+| `createMany` sent its COMMIT with the insert, then replayed the batch when a row was missing. | 16 (a retry that runs inside the failure) | A replayable batch never carries the COMMIT. `pipelined-transaction-e2e`, `data-plane-budget-e2e`. |
+| A socket `SAVE` with an id and no status was checked as a create and written as an update; the socket and MCP reported a wrong-typed filter value as a server fault; MCP ignored tenancy claims. | 42 | `saveStatusOf` settles the status in the driver. `socket-save-status`, `socket-invalid-value`, `mcp-invalid-value`, `mcp-caller-claims`. |
+
+The rest were single cases, each with its test: see the fixes of this date in
+the changelog.
+
+**Clean.** The schema printer's round trips; the lift of 4,000 random
+collection sets; every column kind's type against a server answer but those
+fixed; 34 filters and 6 sorts across the doors; 600 concurrent operations by 10
+users with no identity leak; rollback in `_batch`; the 6 panel translations' keys.
+
+**Open.** Sockets, MCP, `_batch` and history do not know a table's second
+database: they answer an error, or record nothing. Entries that already hold a
+mask keep it. Left for the owner, because the fix changes an answer or a
+published type: a `hasMany` or `manyToMany` write naming a row the caller cannot
+link; a filtered write over rows the caller may not write; `$ref` to a masked
+value; `?or=` sent with `?and=`; `_` and `%` in the panel's "contains"; an
+offline `signOut` in cookie mode; a rollup over a restricted column.
+
+**Not covered.** The panel in a real browser, composite keys through it, and
+most of `preview/`, `EntityCardBinding`, `BoardCardBinding`, `FavouritesView`,
+`LoginView` and `app/src/core`; two browser tabs offline; realtime across
+several instances; tenancy over a real OAuth MCP session.

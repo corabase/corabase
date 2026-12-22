@@ -1,5 +1,5 @@
 ---
-sourceHash: 6fccfece69a4e1c3
+sourceHash: 931016589147d6da
 title: API REST
 sidebar_label: API REST
 description: Endpoints de API REST autogenerados para cada tabla, con filtrado, ordenación, paginación e inclusión de relaciones.
@@ -153,13 +153,13 @@ GET /api/data/orders?orderBy=createdAt:desc&limit=100
 GET /api/data/orders?orderBy=createdAt:desc&limit=100&after=eyJrIjpbWyJjcmVhdGVkX2F0Iiw…
 ```
 
-El cursor es **opaco** (codifica las claves de ordenación *y* los valores de la última fila para ellas), por lo que se aplican tres reglas, cada una devolviendo un 400 en lugar de una página incorrecta:
+El cursor es **opaco** (codifica las claves de ordenación *y* los valores de la última fila para ellas, salvo los que haya cambiado un hook `afterRead`), por lo que se aplican tres reglas, cada una devolviendo un 400 en lugar de una página incorrecta:
 
 | Situación | Código |
 |-----------|--------|
 | `after` con `offset` o `page` | `CURSOR_WITH_OFFSET` — ambos definen dónde comienza la página |
 | `after` con un `orderBy` diferente al que se emitió | `CURSOR_ORDER_MISMATCH` |
-| Un cursor que esta API no emitió | `INVALID_CURSOR` |
+| Un cursor que esta API no emitió, o uno cuya fila ya no existe cuando hay que leer de ella un valor de ordenación | `INVALID_CURSOR` |
 
 Una solicitud que no especifica `orderBy` **adopta el del cursor**, por lo que enviar `meta.nextCursor` de vuelta sin volver a indicar la ordenación funciona correctamente.
 

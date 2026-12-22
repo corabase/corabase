@@ -1,5 +1,5 @@
 ---
-sourceHash: 12a637999f4d32d6
+sourceHash: df398fe1c5c8a9b8
 title: Hooks de table
 sidebar_label: Hooks de table
 description: "Exécutez du code côté serveur à chaque étape du cycle de vie d'une table avec les hooks : restreindre les lectures, masquer des champs, valider et compléter les écritures, réagir aux enregistrements et suppressions, et transformer des colonnes individuelles."
@@ -171,7 +171,7 @@ Les opérations qui sortent de la base de données — un e-mail, un webhook —
 
 S'exécute sur chaque ligne quittant le serveur — la réponse d'une lecture, la réponse d'une écriture, une trame temps réel, un résultat MCP — et retourne la ligne à servir. `values` représente la ligne telle qu'elle est stockée, après que le contrôle d'[accès aux champs](/docs/collections/field-access/) a supprimé ce que l'appelant n'a pas le droit de lire.
 
-Il formate ce qu'un appelant reçoit et rien d'autre : `afterSave`, les hooks de suppression et l'[historique](/docs/backend/history/) reçoivent la ligne telle qu'elle est stockée, de sorte qu'une valeur masquée ici n'est jamais ce qu'un audit enregistre ou ce qu'une restauration réécrit. L'historique *sert* également ses entrées via `afterRead`, de sorte qu'un instantané (snapshot) présente la valeur masquée de la même manière que la ligne.
+Il formate ce qu'un appelant reçoit et rien d'autre : `afterSave`, les hooks de suppression et l'[historique](/docs/backend/history/) reçoivent la ligne d'avant ce hook, de sorte qu'une valeur masquée ici n'est jamais ce qu'un audit enregistre ou ce qu'une restauration réécrit. Les hooks reçoivent eux aussi `values` restreint par l'accès aux champs de l'appelant ; l'historique enregistre ce que contient la colonne. L'historique *sert* également ses entrées via `afterRead`, de sorte qu'un instantané (snapshot) présente la valeur masquée de la même manière que la ligne.
 
 Les lignes imbriquées dans la réponse d'une autre table — un `include`, les valeurs d'une référence de relation, les lignes transportées par une trame temps réel pour une relation — sont masquées sur un niveau de profondeur avec le `afterRead` de la table **cible**. L'ordre d'exécution est global, puis table, puis colonne via `.transform({ afterRead })`. Un service temps réel sans pilote pour exécuter les hooks refusera les trames pour une table qui en possède, plutôt que de les envoyer non masquées.
 

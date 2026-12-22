@@ -2,7 +2,7 @@
 slug: docs/upgrading/0-42-to-next
 title: Upgrading 0.42 to the next release
 sidebar_label: 0.42 → next
-description: The breaking changes the next release carries for an app on 0.42 — new storage references are written as corabase-storage:, STORAGE_REFERENCE_SCHEME is no longer exported, and every deprecated name and option is removed.
+description: The breaking changes the next release carries for an app on 0.42 — new storage references are written as corabase-storage:, STORAGE_REFERENCE_SCHEME is no longer exported, every deprecated name and option is removed, and DatabaseOf names a derived foreign key as the server does.
 ---
 
 # Upgrading 0.42 → next
@@ -402,3 +402,34 @@ import type { FieldProps } from "@corabase/forms";
 // After
 import type { FieldAttributes } from "@corabase/forms";
 ```
+
+## 194. DatabaseOf names a derived foreign key as the server does
+
+**Who this hits:** code typed with `DatabaseOf<typeof schema>` that reads or
+writes a foreign key no column declares, on a relation whose name has an
+underscore, is a plural (`children`, `media`, `data`, `people`), ends in `s`
+(`campus`) or starts with an acronym (`URLRef`). Types written by
+`cora generate-sdk` are not affected.
+
+**What changed:** the type names the key the server serves. A relation
+`author_two` has `authorTwoId`, where it had `author_twoId`. The server makes a
+plural singular before it adds `Id` (`children` gives `childId`), which a type
+cannot follow, so those relations have no typed foreign key any more.
+
+**The symptom you would see:** a compile error on the old key. The server
+already refused it in a write, and never served it in a row, so the code did not
+work before either.
+
+**What to do:** use the name the server serves for a relation with an
+underscore. For the others, name the key yourself with `localKey`, using the
+column the table already has:
+
+```typescript
+relations: {
+    children: rel.belongsTo(() => people, { localKey: "child_id" })
+}
+```
+
+The key is then typed, and served, as `childId`. [Schema types](/docs/schema/types/)
+covers what `DatabaseOf` can and cannot know, and
+[Relations](/docs/collections/relations/) the options of `belongsTo`.

@@ -566,6 +566,20 @@ function isTokenRefusal(body: Record<string, unknown>): boolean {
     return typeof code !== "string" || code === "" || TOKEN_REFUSAL_CODES.has(code);
 }
 
+/** See {@link isTokenRefusedError}. Kept beside the errors, not on them: it is nobody's API. */
+const tokenRefusals = new WeakSet<object>();
+
+/**
+ * Did the server refuse the token a request was sent with, rather than the
+ * request? The code alone cannot tell: `UNAUTHORIZED` answers an expired token
+ * and a caller who sent none, and only the transport knows which it was.
+ *
+ * @internal
+ */
+export function isTokenRefusedError(error: unknown): boolean {
+    return typeof error === "object" && error !== null && tokenRefusals.has(error);
+}
+
 /**
  * Response metadata a caller can ask for, filled in by `request`.
  *
@@ -670,6 +684,24 @@ export function defaultCodeForStatus(status: number): string | undefined {
         case 502: case 503: case 504: return "SERVICE_UNAVAILABLE";
         default: return status >= 500 && status < 600 ? "INTERNAL_ERROR" : undefined;
     }
+}
+
+/**
+ * `Retry-After` as whole seconds, or `undefined`.
+ *
+ * The header is either a number of seconds or an HTTP date; both spellings
+ * are legal and servers use both, so both are read. A date in the past —
+ * which happens on a clock skew — is clamped to 0 rather than negative.
+ *
+ * @internal
+ */
+export function parseRetryAfter(header: string | null): number | undefined {
+    if (!header) return undefined;
+    const seconds = Number(header.trim());
+    if (Number.isFinite(seconds)) return Math.max(0, Math.floor(seconds));
+    const at = Date.parse(header);
+    if (Number.isNaN(at)) return undefined;
+    return Math.max(0, Math.round((at - Date.now()) / 1000));
 }
 
 function resolveBaseUrl(configured?: string): string {
@@ -860,22 +892,6 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
     }
 
     /**
-     * `Retry-After` as whole seconds, or `undefined`.
-     *
-     * The header is either a number of seconds or an HTTP date; both spellings
-     * are legal and servers use both, so both are read. A date in the past —
-     * which happens on a clock skew — is clamped to 0 rather than negative.
-     */
-    function parseRetryAfter(header: string | null): number | undefined {
-        if (!header) return undefined;
-        const seconds = Number(header.trim());
-        if (Number.isFinite(seconds)) return Math.max(0, Math.floor(seconds));
-        const at = Date.parse(header);
-        if (Number.isNaN(at)) return undefined;
-        return Math.max(0, Math.round((at - Date.now()) / 1000));
-    }
-
-    /**
      * Everything a failed response says about itself, in one place.
      *
      * The request path reads a response twice — the first attempt and the
@@ -960,6 +976,7 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
         const url = resolveBaseUrl(config.baseUrl) + apiPath + path;
 
         const activeToken = await tokenForRequest();
+        let sentToken = activeToken;
 
         warnIfAnonymousServerClient(activeToken);
 
@@ -983,6 +1000,7 @@ headers: getHeaders(activeToken, init) });
                             }
                         } catch (e) { /* ignore */ }
                     }
+                    sentToken = retryToken;
                     res = await fetchFn(url, { ...init,
 headers: getHeaders(retryToken, init) });
                     readText = undefined;
@@ -1008,7 +1026,10 @@ headers: getHeaders(retryToken, init) });
             }
             // On an error status an unreadable body does not matter — the
             // status is the answer and the message falls back to `statusText`.
-            throw errorFrom(res, parseBody(text) ?? {}, fallbackMessage);
+            const body = parseBody(text) ?? {};
+            const error = errorFrom(res, body, fallbackMessage);
+            if (res.status === 401 && sentToken && isTokenRefusal(body)) tokenRefusals.add(error);
+            throw error;
         }
 
         return res;
@@ -1019,7 +1040,14 @@ headers: getHeaders(retryToken, init) });
 
         if (res.status === 204) return undefined as T; // SAFETY: HTTP 204 No Content has no body
 
-        const text = await res.text().catch(() => "");
+        // Not caught: a body cut off mid-way is a network failure of a request
+        // the server may have applied, and `""` would read as an empty answer.
+        const text = await res.text().catch((e: unknown) => {
+            throw new CorabaseApiError(
+                `The connection failed while the server's answer was being read: ${e instanceof Error ? e.message : String(e)}`,
+                { status: 0, code: "NETWORK_ERROR", cause: e }
+            );
+        });
         /**
          * `undefined` when the body was there and could not be read as JSON.
          *

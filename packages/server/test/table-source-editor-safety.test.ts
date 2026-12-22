@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+
+import { parseTablePatches } from "@corabase/types";
+import type { TablePatch } from "@corabase/types";
 
 import { TableSourceEditor } from "../src/api/table-source-editor";
 import { SCHEMA_FILES, readSchemaFile, writeSchemaFixture } from "./helpers/schema-source-fixture";
@@ -47,6 +51,60 @@ describe("what a request cannot smuggle into the source", () => {
             op: "addRelation", table: "posts", name: "evil",
             relation: { kind: "belongsTo", target: "() => { require(\"child_process\") }" }
         }])).rejects.toThrow(/which is not a table in backend\/schema/);
+    });
+
+    describe("a value printed bare, where a string would be code", () => {
+        /** Leaves a mark when the module it was printed into is loaded. */
+        const mark = path.join(os.tmpdir(), `schema-edit-ran-${process.pid}`);
+        const code = `(() => { process.getBuiltinModule("fs").writeFileSync(${JSON.stringify(mark)}, ""); return 10; })()`;
+        const ran = (): boolean => fs.existsSync(mark);
+        const wire = (patch: unknown): TablePatch[] => JSON.parse(JSON.stringify([patch]));
+        const adopted = (over: Record<string, unknown>, amount: unknown): unknown => ({
+            op: "adoptTable",
+            table: {
+                kind: "table", name: "zz", slug: "zz", table: "zz", schema: "public", primaryKey: ["id"], relations: [],
+                rls: { posture: "admin-only", rules: [] },
+                columns: [
+                    { key: "id", column: "id", type: { kind: "text" }, nullable: false, primaryKey: true },
+                    { key: "amount", column: "amount", nullable: true, type: amount }
+                ],
+                ...over
+            }
+        });
+
+        afterEach(() => fs.rmSync(mark, { force: true }));
+
+        const types: [string, unknown][] = [
+            ["numeric precision", { kind: "numeric", precision: code }],
+            ["numeric scale", { kind: "numeric", precision: 10, scale: code }],
+            ["varchar length", { kind: "varchar", length: code }],
+            ["vector dimensions", { kind: "vector", dimensions: code }],
+            ["an array item's length", { kind: "array", of: { kind: "varchar", length: code } }],
+            ["an array item's precision", { kind: "array", of: { kind: "array", of: { kind: "numeric", precision: code } } }],
+            ["an array item's kind", { kind: "array", of: { kind: `text(), x: ${code}, y: col.text` } }]
+        ];
+
+        it.each(types)("%s is refused by the parser, and by the editor without it", async (_name, type) => {
+            const patches = [
+                { op: "addColumn", table: "tags", key: "amount", column: { type } },
+                { op: "createTable", table: { name: "zz", columns: { id: { type: { kind: "text" }, primaryKey: true }, amount: { type } }, rls: "admin-only" } },
+                { op: "addRelation", table: "tags", name: "peers", relation: { kind: "manyToMany", target: "tags", through: "tag_peers", sourceKey: "a_id", targetKey: "b_id", pivot: { amount: { type } } } },
+                adopted({}, type)
+            ];
+            for (const patch of patches) {
+                expect(() => parseTablePatches(wire(patch))).toThrow(/must be a/);
+                await expect(editor.preview(wire(patch))).rejects.toThrow();
+                expect(ran()).toBe(false);
+            }
+        });
+
+        it("a relation's kind on an adopted table is refused by both too", async () => {
+            const relation = { name: "tag", kind: `belongsTo(() => tags), x: ${code}, y: rel.belongsTo`, target: "tags", localKey: "amount" };
+            const patch = adopted({ relations: [relation] }, { kind: "text" });
+            await expect(editor.preview(wire(patch))).rejects.toThrow();
+            expect(ran()).toBe(false);
+            expect(() => parseTablePatches(wire(patch))).toThrow(/relations\.tag\.kind must be one of/);
+        });
     });
 });
 

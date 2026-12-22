@@ -1779,6 +1779,7 @@ export interface CorabaseTranslations {
     studio_tables_soft_delete_label?: string;
     studio_tables_history_label?: string;
     studio_tables_save_settings?: string;
+    studio_tables_settings_declared?: string;
     studio_tables_danger_zone?: string;
     studio_tables_drop_description?: string;
     studio_tables_drop_table?: string;

@@ -30,6 +30,7 @@
 import type { Hono } from "hono";
 import type { HonoEnv } from "../api/types.js";
 import { createMcpRoutes, type McpRoutesConfig } from "./mcp-routes.js";
+import { withCallerClaims } from "./mcp-caller-claims.js";
 import type { McpCaller } from "./mcp-tools.js";
 import { savedAppStore, SavedAppError } from "../apps/saved-apps.js";
 import { warnLegacyHeader } from "../auth/identity-headers.js";
@@ -73,7 +74,7 @@ export function createAdminAppsMcpRoutes(config: AdminAppsMcpConfig): Hono<HonoE
                 if (appId !== undefined) warnLegacyHeader(LEGACY_SAVED_APP_HEADER, SAVED_APP_HEADER);
             }
             if (appId === undefined) {
-                return { uid: user.uid, roles, scopes: ADMIN_PANEL_SCOPES, clientId: "admin-panel" };
+                return withCallerClaims({ uid: user.uid, roles, scopes: ADMIN_PANEL_SCOPES, clientId: "admin-panel" }, async () => user.claims);
             }
             // A saved app's calls: the app as this viewer may open it, and its tables alone.
             const driver = config.getDriver();
@@ -84,7 +85,10 @@ export function createAdminAppsMcpRoutes(config: AdminAppsMcpConfig): Hono<HonoE
                 throw error;
             });
             if (!app) return { refusal: `No saved app with id "${appId}" that you may open.` };
-            return { uid: user.uid, roles, scopes: savedAppScopes(app.collections), clientId: `saved-app:${app.id}` };
+            return withCallerClaims(
+                { uid: user.uid, roles, scopes: savedAppScopes(app.collections), clientId: `saved-app:${app.id}` },
+                async () => user.claims
+            );
         }
     });
 }

@@ -528,6 +528,34 @@ describe("one record's form in a page of the host app", () => {
         expect(saves[0].id).not.toBe("p1");
         expect(saves[0].values).toEqual(expect.objectContaining({ title: "Hello again" }));
     });
+
+    it("keeps what was typed when a live read of the open record fails", async () => {
+        // The error page replaced the form, and with it what had been typed.
+        jest.spyOn(console, "error").mockImplementation(() => undefined);
+        const live: { update?: (row: Row | null) => void, fail?: (error: Error) => void } = {};
+        const failing: DataDriver = {
+            ...driver,
+            listenOne: ({ onUpdate, onError }) => {
+                live.update = onUpdate;
+                live.fail = onError;
+                onUpdate({ id: "p1", title: "Hello world" });
+                return () => undefined;
+            }
+        };
+        render(<Page dataDriver={failing}><RowForm collection={posts} id={"p1"}/></Page>);
+        const title = await screen.findByDisplayValue("Hello world");
+        await act(async () => {
+            fireEvent.change(title, { target: { value: "Hello again" } });
+        });
+
+        await act(async () => live.fail?.(new Error("Permission denied")));
+        expect(await screen.findByText(/Permission denied/)).toBeTruthy();
+        expect(screen.getByDisplayValue("Hello again")).toBeTruthy();
+
+        await act(async () => live.update?.({ id: "p1", title: "Hello world" }));
+        await waitFor(() => expect(screen.queryByText(/Permission denied/)).toBeNull());
+        expect(screen.getByDisplayValue("Hello again")).toBeTruthy();
+    });
 });
 
 describe("one record's form, composed", () => {

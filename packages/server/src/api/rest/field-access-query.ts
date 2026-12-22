@@ -108,13 +108,14 @@ function logicalColumns(logical: LogicalCondition | undefined, into: string[]): 
  * column at all.
  *
  * A sort key may be a relation aggregate (`comments.count()`) or one of the
- * computed keys a search adds (`_score`, `_distance`). Neither is a property of
+ * computed keys a search adds (`_score`, `_distance`), unless the table has a
+ * column of that name. Neither is a property of
  * this collection, so neither is a field this rule has anything to say about;
  * the field it *would* have named is checked by the same walk one level down
  * when the driver resolves the relation.
  */
-function orderByColumn(field: string): string | undefined {
-    if (field.startsWith("_")) return undefined;
+function orderByColumn(field: string, table: TableDescriptor): string | undefined {
+    if ((field === "_score" || field === "_distance") && !table.columns.some(column => column.key === field)) return undefined;
     if (field.includes("(") || field.includes(".")) return undefined;
     return field;
 }
@@ -235,7 +236,7 @@ function assertRestrictedFieldsUnused(
     assertRelationPathsReadable(filtered, table, viewer, lookup);
 
     assertReadableFields(
-        (options.orderBy ?? []).map(entry => orderByColumn(entry.field)),
+        (options.orderBy ?? []).map(entry => orderByColumn(entry.field, table)),
         table, viewer, "orderBy", lookup
     );
     assertAggregateSortsReadable(options.orderBy ?? [], table, viewer, lookup);
@@ -359,7 +360,7 @@ function assertNoHiddenNames(
         ...(options.fields ?? []).map(name => ({ kind: "fields" as const, name })),
         ...options.filtered.map(name => ({ kind: "filter" as const, name })),
         ...(options.orderBy ?? []).flatMap(entry => {
-            const name = orderByColumn(entry.field);
+            const name = orderByColumn(entry.field, table);
             return name === undefined ? [] : [{ kind: "orderBy" as const, name }];
         })
     ];

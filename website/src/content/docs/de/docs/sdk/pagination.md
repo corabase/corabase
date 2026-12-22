@@ -1,5 +1,5 @@
 ---
-sourceHash: e658ebda47d3942e
+sourceHash: 9821c17375b5e1fd
 title: Paginierung
 sidebar_label: Paginierung
 description: Tabellen mit Limit/Offset, Seitennummern oder einem Keyset-Cursor paginieren – und wann welcher Ansatz an seine Grenzen stößt.
@@ -65,14 +65,15 @@ Auflistung mit `cursor-missing` abgelehnt, anstatt anzuhalten. Eine Sortierung n
 [Aggregat über eine Relation](/docs/sdk/relations/) unterstützt die Cursor-Paginierung.
 
 Der Cursor ist **opak**. Er kodiert die Sortierschlüssel *und* die entsprechenden Werte
-der letzten Zeile, sodass er nur die Auflistung fortsetzen kann, aus der er stammt: Behalten Sie `orderBy`
+der letzten Zeile, ohne die, die ein `afterRead`-Hook geändert hat (diese werden aus der Zeile gelesen), sodass er nur die Auflistung fortsetzen kann, aus der er stammt: Behalten Sie `orderBy`
 über alle Seiten hinweg identisch bei, andernfalls wird die Anfrage mit
 `CURSOR_ORDER_MISMATCH` abgelehnt, anstatt in einer Reihenfolge zu suchen, die niemand angefordert hat. Eine
 Anfrage, die überhaupt kein `orderBy` angibt, übernimmt die Sortierung des Cursors, sodass Sie ihn
 direkt zurückgeben können, ohne die Sortierung erneut angeben zu müssen.
 
 Versuchen Sie nicht, ihn zu parsen oder selbst zu erstellen: Die Kodierung kann sich jederzeit ändern,
-und alles andere führt zu `INVALID_CURSOR`.
+und alles andere führt zu `INVALID_CURSOR`. Ebenso ein Cursor, dessen Zeile gelöscht wurde,
+wenn ein Sortierwert aus ihr gelesen werden muss.
 
 Aus der Natur eines Cursors ergeben sich vier Konsequenzen:
 

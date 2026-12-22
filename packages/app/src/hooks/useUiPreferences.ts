@@ -84,6 +84,13 @@ export function useUiPreferences({ transport, getAuthToken, authKey, enabled, lo
     const [canWriteWorkspace, setCanWriteWorkspace] = useState(false);
 
     useEffect(() => {
+        // Asked again for another user or server: nothing the last answer
+        // held applies until this one's arrives.
+        setWorkspace(EMPTY);
+        setUser(EMPTY);
+        setWorkspaceTarget("none");
+        setUserOnServer(false);
+        setCanWriteWorkspace(false);
         if (!enabled) {
             setLoading(false);
             return;
@@ -97,11 +104,6 @@ export function useUiPreferences({ transport, getAuthToken, authKey, enabled, lo
                 if (!response.ok) {
                     // An older backend (404), or one that keeps no preferences:
                     // the panel runs on the code customizations and the browser.
-                    setWorkspace(EMPTY);
-                    setUser(EMPTY);
-                    setWorkspaceTarget("none");
-                    setUserOnServer(false);
-                    setCanWriteWorkspace(false);
                     return;
                 }
                 const body: unknown = await response.json();
@@ -112,7 +114,7 @@ export function useUiPreferences({ transport, getAuthToken, authKey, enabled, lo
                 setUserOnServer(body.userTarget === "database");
                 setCanWriteWorkspace(body.canWriteWorkspace === true);
             } catch {
-                if (!cancelled) setWorkspaceTarget("none");
+                // Out of reach: the same as a server that keeps none.
             } finally {
                 if (!cancelled) setLoading(false);
             }
@@ -120,10 +122,10 @@ export function useUiPreferences({ transport, getAuthToken, authKey, enabled, lo
         return () => { cancelled = true; };
     }, [base, enabled, authKey, headers]);
 
-    const put = useCallback(async (scope: "workspace" | "user", slug: string, preferences: UiTablePreferences): Promise<void> => {
+    const put = useCallback(async (scope: "workspace" | "user", slug: string, preferences: UiTablePreferences, writer = headers()): Promise<void> => {
         const response = await fetch(`${base}/${scope}/${encodeURIComponent(slug)}`, {
             method: "PUT",
-            headers: await headers(),
+            headers: await writer,
             body: JSON.stringify({ preferences })
         });
         if (response.ok) return;
@@ -141,11 +143,16 @@ export function useUiPreferences({ transport, getAuthToken, authKey, enabled, lo
     }, [put, workspaceTarget]);
 
     // A user's writes — a column being resized fires many — are gathered per
-    // table and sent once they settle; the views see them at once.
-    const pending = useRef(new Map<string, { delta: UiTablePreferences; timer: ReturnType<typeof setTimeout> }>());
-    useEffect(() => () => {
-        for (const entry of pending.current.values()) clearTimeout(entry.timer);
-    }, []);
+    // table and sent once they settle; the views see them at once. Each goes
+    // out as the user who made it, and what is still gathered when the user
+    // changes or the panel goes is sent then.
+    const pending = useRef(new Map<string, { delta: UiTablePreferences; writer: Promise<Record<string, string>>; timer: ReturnType<typeof setTimeout>; send: () => void }>());
+    useEffect(() => {
+        const queue = pending.current;
+        return () => {
+            for (const entry of [...queue.values()]) entry.send();
+        };
+    }, [base, authKey]);
 
     const saveUser = useCallback((path: string, delta: UiTablePreferences) => {
         const slug = stripCollectionPath(path);
@@ -153,12 +160,17 @@ export function useUiPreferences({ transport, getAuthToken, authKey, enabled, lo
         const queued = pending.current.get(slug);
         if (queued) clearTimeout(queued.timer);
         const gathered = queued ? mergeUiTablePreferences(queued.delta, delta) : delta;
-        const timer = setTimeout(() => {
+        const writer = queued?.writer ?? headers();
+        // Awaited when it is sent, which is where a failure is reported.
+        writer.catch(() => undefined);
+        const send = () => {
+            clearTimeout(timer);
             pending.current.delete(slug);
-            put("user", slug, gathered).catch(error => console.warn(`[corabase] Could not save your preferences for "${slug}":`, error));
-        }, debounceMs);
-        pending.current.set(slug, { delta: gathered, timer });
-    }, [put, debounceMs]);
+            put("user", slug, gathered, writer).catch(error => console.warn(`[corabase] Could not save your preferences for "${slug}":`, error));
+        };
+        const timer = setTimeout(send, debounceMs);
+        pending.current.set(slug, { delta: gathered, writer, timer, send });
+    }, [put, headers, debounceMs]);
 
     const userPersistence = useMemo<UserConfigurationPersistence | undefined>(() => {
         if (!local) return undefined;

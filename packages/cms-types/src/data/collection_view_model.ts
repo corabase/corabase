@@ -122,7 +122,7 @@ function toViewModelValues(
     };
 
     for (const [key, rawProperty] of Object.entries(properties)) {
-        const property = rawProperty as { type?: string; of?: { type?: string }; properties?: Record<string, unknown> } | undefined;
+        const property = rawProperty as ViewModelProperty | undefined;
         if (!property) continue;
 
         // A relation nobody included is still a relation: the row carries only
@@ -151,7 +151,7 @@ function toViewModelValues(
 
         // A relation, under the property key or the relation name.
         const relation = relations[key];
-        if (relation && (property.type === "relation" || property.of?.type === "relation" || property.type === "array")) {
+        if (relation && (property.type === "relation" || (!Array.isArray(property.of) && property.of?.type === "relation") || property.type === "array")) {
             const target = relation.targetSlug;
             if (!target) continue;
             const targetProperties = resolveCollection?.(target)?.properties;
@@ -183,22 +183,68 @@ function toViewModelValues(
             continue;
         }
 
-        if (property.type === "date" && !(value instanceof Date)) {
-            if (typeof value === "string" || typeof value === "number") {
-                const date = new Date(value);
-                write(key, isNaN(date.getTime()) ? null : date);
-            }
-            continue;
-        }
-
-        // A map's children are declared too, and a date two levels down is
-        // still a date.
-        if (property.type === "map" && property.properties && typeof value === "object" && !Array.isArray(value)) {
-            write(key, toViewModelValues(value as Record<string, unknown>, property.properties, undefined, resolveCollection));
-        }
+        const converted = toViewModelValue(value, property, resolveCollection);
+        if (converted !== value) write(key, converted);
     }
 
     return out ?? values;
+}
+
+/** What {@link toViewModelValue} reads of a property. */
+interface ViewModelProperty {
+    type?: string;
+    columnType?: string;
+    of?: ViewModelProperty | ViewModelProperty[];
+    properties?: Record<string, unknown>;
+    oneOf?: { properties?: Record<string, ViewModelProperty>; typeField?: string; valueField?: string };
+}
+
+/**
+ * The text a date inside a JSON document was served as. Saving the document
+ * writes all of it, and a date nobody touched goes back as it was stored —
+ * `2026-01-01`, `09:30`, microseconds — rather than as an instant.
+ */
+const servedDates = new WeakMap<Date, { text: string; time: number }>();
+
+/** A time of day, as a `time` column is served. */
+const TIME_OF_DAY = /^\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
+
+/**
+ * One value that is not a relation, as its field and preview take it: a date
+ * as a `Date` (a time of day on 1970-01-01 UTC), wherever it is declared — in
+ * a map, in a list, in a list's typed blocks. A value with nothing to convert
+ * comes back as it is.
+ */
+function toViewModelValue(value: unknown, property: ViewModelProperty, resolveCollection?: CollectionResolver): unknown {
+    if (value === null || value === undefined) return value;
+    if (property.type === "date") {
+        if (typeof value !== "string" && typeof value !== "number") return value;
+        const timeOfDay = property.columnType === "time" && typeof value === "string" && TIME_OF_DAY.test(value);
+        const date = new Date(timeOfDay ? `1970-01-01T${value}Z` : value);
+        if (isNaN(date.getTime())) return null;
+        if (typeof value === "string") servedDates.set(date, { text: value, time: date.getTime() });
+        return date;
+    }
+    if (property.type === "map" && property.properties && typeof value === "object" && !Array.isArray(value)) {
+        return toViewModelValues(value as Record<string, unknown>, property.properties, undefined, resolveCollection);
+    }
+    if (property.type === "array" && Array.isArray(value)) {
+        const { of, oneOf } = property;
+        const items = value.map((item, index) => {
+            if (oneOf?.properties) {
+                const { typeField = "type", valueField = "value" } = oneOf;
+                if (typeof item !== "object" || item === null) return item;
+                const block = item as Record<string, unknown>;
+                const child = oneOf.properties[String(block[typeField])];
+                const converted = child ? toViewModelValue(block[valueField], child, resolveCollection) : block[valueField];
+                return converted === block[valueField] ? item : { ...block, [valueField]: converted };
+            }
+            const child = Array.isArray(of) ? of[index] : of;
+            return child ? toViewModelValue(item, child, resolveCollection) : item;
+        });
+        return items.some((item, index) => item !== value[index]) ? items : value;
+    }
+    return value;
 }
 
 /**
@@ -271,7 +317,8 @@ function createWireValuesConverter(resolveCollection: CollectionResolver) {
  * - a `Vector` as its list of numbers;
  * - a `GeoPoint` as `{ latitude, longitude }`;
  * - a `Date` as its ISO 8601 instant (an invalid one as `null`, as JSON has
- *   always sent it);
+ *   always sent it), and one inside a map or a list that was not changed as
+ *   the text it was served as;
  * - a map's and a list's values walked, by their declared properties where
  *   there are some.
  *
@@ -286,10 +333,15 @@ export function viewModelToWire(
     values: Record<string, unknown>,
     properties: Record<string, unknown> | undefined
 ): Record<string, unknown> {
+    return wireValues(values, properties, false);
+}
+
+/** {@link viewModelToWire}, saying whether the values are inside one column's document. */
+function wireValues(values: Record<string, unknown>, properties: Record<string, unknown> | undefined, nested: boolean): Record<string, unknown> {
     const out: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(values)) {
         Object.defineProperty(out, key, {
-            value: wireValue(value, properties?.[key]),
+            value: wireValue(value, properties?.[key], nested),
             enumerable: true,
             writable: true,
             configurable: true
@@ -310,15 +362,19 @@ function itemPropertyOf(property: unknown): unknown {
     return property.type === "array" ? property.of : undefined;
 }
 
-function wireValue(value: unknown, property: unknown): unknown {
+function wireValue(value: unknown, property: unknown, nested: boolean): unknown {
     if (value === null || value === undefined) return value;
     if (value instanceof RowRelation || value instanceof RowReference) return value.id;
     if (value instanceof Vector) return [...value.value];
     if (value instanceof GeoPoint) return { latitude: value.latitude, longitude: value.longitude };
-    if (value instanceof Date) return isNaN(value.getTime()) ? null : value.toISOString();
+    if (value instanceof Date) {
+        if (isNaN(value.getTime())) return null;
+        const served = nested ? servedDates.get(value) : undefined;
+        return served?.time === value.getTime() ? served.text : value.toISOString();
+    }
     if (Array.isArray(value)) {
         const itemProperty = itemPropertyOf(property);
-        return value.map(item => wireValue(item, itemProperty));
+        return value.map(item => wireValue(item, itemProperty, true));
     }
     if (isPlainRecord(value)) {
         if (isLinkProperty(property) && (typeof value.id === "string" || typeof value.id === "number")) {
@@ -328,7 +384,7 @@ function wireValue(value: unknown, property: unknown): unknown {
         const children = isPlainRecord(property) && property.type === "map" && isPlainRecord(property.properties)
             ? property.properties
             : undefined;
-        return viewModelToWire(value, children);
+        return wireValues(value, children, true);
     }
     return value;
 }

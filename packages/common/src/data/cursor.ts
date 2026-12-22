@@ -44,6 +44,13 @@ export interface DecodedCursor {
     values: Record<string, unknown>;
     /** The last served row's id, which breaks ties on the last key. */
     id: unknown;
+    /**
+     * Whether every value is the one the row stores. A key with no value
+     * beside it is then one the reader takes from the row itself. Unset on a
+     * cursor from before cursors said so, whose values may be what an
+     * `afterRead` hook served in place of the stored ones.
+     */
+    stored?: boolean;
 }
 
 /** A cursor that cannot be read at all — truncated, re-encoded, or invented. */
@@ -130,6 +137,9 @@ function fromBase64Url(encoded: string): string {
  * @param orderBy the sort keys the listing ran under, in order of significance
  * @param row     the last row served, which the next page picks up after
  * @param id      that row's id — the tiebreaker every keyset comparison ends on
+ * @param unstated the sort keys whose value the cursor leaves out, for the next
+ *   read to take from the row: a value the caller was not served as stored.
+ *   The encoding hides nothing, so what is left out is what stays unread.
  * @returns the opaque cursor, or `undefined` when no cursor can describe the
  *   page. That is not a failure: a listing sorted by relevance has no stored
  *   value to compare a later page against (scores are computed per query and
@@ -139,7 +149,8 @@ function fromBase64Url(encoded: string): string {
 export function encodeCursor(
     orderBy: OrderByTuple[] | undefined,
     row: Record<string, unknown>,
-    id: unknown
+    id: unknown,
+    unstated?: ReadonlySet<string>
 ): string | undefined {
     if (id === undefined || id === null) return undefined;
     const keys = orderBy ?? [];
@@ -153,6 +164,7 @@ export function encodeCursor(
     // Refusing it withheld the cursor from every such listing.
     const values: Record<string, unknown> = {};
     for (const [field] of keys) {
+        if (unstated?.has(field)) continue;
         if (field in row) {
             values[field] = encodeValue(row[field]);
             continue;
@@ -160,7 +172,7 @@ export function encodeCursor(
         if (parseRelationAggregateSort(field)) continue;
         return undefined;
     }
-    return toBase64Url(JSON.stringify({ k: keys, v: values, i: encodeValue(id) }));
+    return toBase64Url(JSON.stringify({ k: keys, v: values, i: encodeValue(id), s: 1 }));
 }
 
 /**
@@ -178,7 +190,7 @@ export function decodeCursor(raw: string): DecodedCursor {
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
         throw new CursorError("it does not decode to a cursor");
     }
-    const body = parsed as { k?: unknown; v?: unknown; i?: unknown };
+    const body = parsed as { k?: unknown; v?: unknown; i?: unknown; s?: unknown };
     if (!Array.isArray(body.k)) throw new CursorError("it carries no sort keys");
     if (body.i === undefined) throw new CursorError("it carries no row id");
 
@@ -199,7 +211,7 @@ export function decodeCursor(raw: string): DecodedCursor {
     const values: Record<string, unknown> = {};
     for (const [field, value] of Object.entries(rawValues)) values[field] = decodeValue(value);
 
-    return { orderBy, values, id: decodeValue(body.i) };
+    return { orderBy, values, id: decodeValue(body.i), ...(body.s === 1 ? { stored: true } : {}) };
 }
 
 /**
@@ -233,10 +245,10 @@ export function reconcileCursorOrder(
 /**
  * The `startAfter` shape the driver contract takes, built from a cursor.
  *
- * The driver has always accepted `{ id, values }`; this is the one place that
+ * The driver accepts `{ id, values }`, and `stored` beside them; this is the one place that
  * shape is produced, so the REST route and the WebSocket ingress cannot drift
  * into two spellings of the same seek.
  */
 export function cursorToStartAfter(cursor: DecodedCursor): Record<string, unknown> {
-    return { id: cursor.id, values: cursor.values };
+    return { id: cursor.id, values: cursor.values, ...(cursor.stored ? { stored: true } : {}) };
 }

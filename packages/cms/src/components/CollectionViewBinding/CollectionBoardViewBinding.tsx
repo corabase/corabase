@@ -32,6 +32,7 @@ import {
     useCustomizationController,
     useData,
     useCorabaseContext,
+    useSnackbarController,
     useTranslation,
     useSlot
 } from "@corabase/app";
@@ -90,6 +91,7 @@ export function CollectionBoardViewBinding<M extends Record<string, unknown> = R
     const sidePanelController = useSidePanel();
     const analyticsController = useAnalyticsController();
     const { t } = useTranslation();
+    const snackbarController = useSnackbarController();
     const configuredPlugins = customizationController.plugins;
     const plugins = useMemo(() => configuredPlugins ?? [], [configuredPlugins]);
 
@@ -416,8 +418,14 @@ parentEntityIds,
             const entitiesToUpdate = allDocs.filter((entity: AdminRow<M>) =>
                 !isValidOrderKey(entity.values?.[orderProperty]));
 
-            // Generate string fractional keys for all entities that need them
-            const keys = generateNKeysBetween(null, null, entitiesToUpdate.length, ORDER_KEY_DIGITS);
+            // Generate string fractional keys for all entities that need them,
+            // after the ones in use: cards with no key are shown last, and two
+            // cards on one key have no place between them to drop into.
+            const highest = allDocs
+                .map((entity: AdminRow<M>): unknown => entity.values?.[orderProperty])
+                .filter(isValidOrderKey)
+                .reduce<string | null>((max, key) => max === null || key > max ? key : max, null);
+            const keys = generateNKeysBetween(highest, null, entitiesToUpdate.length, ORDER_KEY_DIGITS);
             const updates: Promise<void>[] = [];
             entitiesToUpdate.forEach((entity: AdminRow<M>, index: number) => {
                 const updatedValues = setIn({ ...entity.values }, orderProperty, keys[index]);
@@ -443,7 +451,9 @@ parentEntityIds,
                 );
             });
 
-            await Promise.all(updates);
+            // Every save settles before the board is read again, on a failure too.
+            const failed = (await Promise.allSettled(updates)).find(result => result.status === "rejected");
+            if (failed) throw failed.reason;
             setShowBackfillDialog(false);
 
             // Reset missing count to hide banner
@@ -453,10 +463,16 @@ parentEntityIds,
             boardDataController.refreshAll();
         } catch (e) {
             console.error("Backfill error:", e);
+            snackbarController.open({
+                type: "error",
+                title: t("error_saving_entity"),
+                message: e instanceof Error ? e.message : String(e)
+            });
+            boardDataController.refreshAll();
         } finally {
             setBackfillLoading(false);
         }
-    }, [orderProperty, fullPath, collection, dataClient, context, boardDataController, analyticsController]);
+    }, [orderProperty, fullPath, collection, dataClient, context, boardDataController, analyticsController, snackbarController, t]);
 
     const handleEntityClick = useCallback((entity: AdminRow<M>) => {
         onEntityClick?.(entity);

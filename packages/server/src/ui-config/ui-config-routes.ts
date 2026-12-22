@@ -35,6 +35,7 @@ import { isUiTablePreferences, mergeUiTablePreferences, readUiTablePreferences, 
 import { ApiError, errorHandler } from "../api/errors";
 import type { HonoEnv } from "../api/types";
 import { hasScope, scopeMissing } from "../auth/access";
+import { logger } from "../utils/logger";
 import type { UiPreferencesStore } from "./ui-preferences-store";
 import { readUiPreferenceLayers } from "./ui-preference-layers";
 
@@ -118,13 +119,13 @@ function requireStore(store: UiPreferencesStore | null): UiPreferencesStore {
 
 // ── The development file ────────────────────────────────────────────────────
 
-/** The file's preferences; empty when it does not exist yet. Invalid entries are reported, not served. */
-export async function readUiConfigFile(file: string): Promise<UiPreferences> {
+/** The file as it is written: an object, or `{}` when it does not exist yet. */
+async function readUiConfigDocument(file: string): Promise<Record<string, unknown>> {
     let text: string;
     try {
         text = await fs.readFile(file, "utf8");
     } catch (error) {
-        if (isRecord(error) && error.code === "ENOENT") return { tables: {} };
+        if (isRecord(error) && error.code === "ENOENT") return {};
         throw error;
     }
     let parsed: unknown;
@@ -134,23 +135,49 @@ export async function readUiConfigFile(file: string): Promise<UiPreferences> {
         throw new ApiError(500, "UI_CONFIG_FILE_INVALID",
             `${UI_CONFIG_FILE} is not valid JSON. Fix or delete it; the panel rewrites it on the next save.`);
     }
+    return isRecord(parsed) ? parsed : {};
+}
+
+/** The file's preferences; empty when it does not exist yet. An entry that is not one is logged, not served. */
+export async function readUiConfigFile(file: string): Promise<UiPreferences> {
+    const document = await readUiConfigDocument(file);
     // A Map, not assignment into `{}`: a slug of `__proto__` would set the prototype.
     const tables = new Map<string, UiTablePreferences>();
-    const listed = isRecord(parsed) && isRecord(parsed.tables) ? parsed.tables : {};
+    const listed = isRecord(document.tables) ? document.tables : {};
     for (const [slug, preferences] of Object.entries(listed)) {
         const read = readUiTablePreferences(preferences);
         if (read) tables.set(slug, read);
+        else reportInvalidEntry(slug, preferences);
     }
     return { tables: Object.fromEntries(tables) };
 }
 
-/** Write the file whole, through a temporary file, so a reader never sees half of it. */
-async function writeUiConfigFile(file: string, config: UiPreferences): Promise<void> {
-    const sorted: UiPreferences["tables"] = {};
-    for (const slug of Object.keys(config.tables).sort()) sorted[slug] = config.tables[slug];
+/** The invalid entries already logged: the panel reads the file on every load. */
+const reportedEntries = new Set<string>();
+
+function reportInvalidEntry(slug: string, preferences: unknown): void {
+    const problems = uiTablePreferencesProblems(preferences).map(p => `${p.path || "(the entry)"} ${p.message}`).join("; ");
+    const message = `[ui-config] ${UI_CONFIG_FILE}: the entry "${slug}" is not applied. ${problems}`;
+    if (reportedEntries.has(message)) return;
+    reportedEntries.add(message);
+    logger.warn(message);
+}
+
+/**
+ * Rewrite one table's entry (`undefined` removes it), whole, through a
+ * temporary file, so a reader never sees half of it. Everything else in the
+ * file is written back as it was, an entry that is not valid included: the
+ * file is the project's source.
+ */
+async function writeUiConfigEntry(file: string, slug: string, preferences: UiTablePreferences | undefined): Promise<void> {
+    const document = await readUiConfigDocument(file);
+    const tables = new Map(Object.entries(isRecord(document.tables) ? document.tables : {}));
+    if (preferences) tables.set(slug, preferences);
+    else tables.delete(slug);
+    const sorted = Object.fromEntries([...tables].sort(([a], [b]) => a < b ? -1 : 1));
     await fs.mkdir(path.dirname(file), { recursive: true });
     const temporary = `${file}.${process.pid}.tmp`;
-    await fs.writeFile(temporary, `${JSON.stringify({ tables: sorted }, null, 2)}\n`, "utf8");
+    await fs.writeFile(temporary, `${JSON.stringify({ ...document, tables: sorted }, null, 2)}\n`, "utf8");
     await fs.rename(temporary, file);
 }
 
@@ -160,9 +187,17 @@ async function writeUiConfigFile(file: string, config: UiPreferences): Promise<v
  * `PUT /workspace/:slug` does on a server that may write the project's source.
  */
 export async function saveToUiConfigFile(file: string, slug: string, preferences: UiTablePreferences, replace = false): Promise<UiTablePreferences> {
-    const current = await readUiConfigFile(file);
-    const next = replace ? preferences : mergeUiTablePreferences(current.tables[slug] ?? {}, preferences);
-    await writeUiConfigFile(file, { tables: { ...current.tables, [slug]: next } });
+    const { tables } = await readUiConfigDocument(file);
+    const entry: unknown = isRecord(tables) && Object.hasOwn(tables, slug) ? tables[slug] : {};
+    // Read, not only checked: an entry an older panel wrote comes back under the current keys.
+    const stored = readUiTablePreferences(entry);
+    if (!replace && !stored) {
+        throw new ApiError(409, "UI_CONFIG_FILE_INVALID",
+            `The entry "${slug}" of ${UI_CONFIG_FILE} is not valid, and saving would drop what it holds. Fix it in the file first:\n`
+            + uiTablePreferencesProblems(entry).map(p => `  - ${p.path || "(the entry)"} ${p.message}`).join("\n"));
+    }
+    const next = replace || !stored ? preferences : mergeUiTablePreferences(stored, preferences);
+    await writeUiConfigEntry(file, slug, next);
     return next;
 }
 
@@ -233,12 +268,7 @@ export function createUiConfigRoutes({ store, workspaceFile, shippedFile }: UiCo
         requireWorkspaceWriter(c);
         const slug = slugOf(c);
         if (workspaceFile) {
-            await oneFileWriteAtATime(async () => {
-                const current = await readUiConfigFile(workspaceFile);
-                const { [slug]: _removed, ...rest } = current.tables;
-                void _removed;
-                await writeUiConfigFile(workspaceFile, { tables: rest });
-            });
+            await oneFileWriteAtATime(() => writeUiConfigEntry(workspaceFile, slug, undefined));
             return c.json({ slug, removed: true });
         }
         await requireStore(store).remove({ scope: "workspace" }, slug);

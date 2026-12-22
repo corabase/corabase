@@ -91,8 +91,8 @@ describe("the view model of a wire row", () => {
             ...SAMPLE_WIRE,
             day: new Date("2026-03-04"),
             at: new Date("2026-08-23T23:37:57.647Z"),
-            // A time of day is not a date the panel can parse.
-            clock: null,
+            // A time of day is held on 1970-01-01 UTC.
+            clock: new Date("1970-01-01T09:30:00.000Z"),
             doc: { when: new Date("2026-01-02T03:04:05.000Z"), n: "7", label: "x", extra: true }
         });
     });

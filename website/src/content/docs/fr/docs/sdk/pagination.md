@@ -1,5 +1,5 @@
 ---
-sourceHash: e658ebda47d3942e
+sourceHash: 9821c17375b5e1fd
 title: Pagination
 sidebar_label: Pagination
 description: Paginer une table avec limit/offset, des numéros de page ou un curseur keyset — et quand chacune de ces méthodes cesse d'être correcte.
@@ -44,9 +44,9 @@ do {
 
 `nextCursor` est absent sur la dernière page, ainsi que sur une page qu'aucun curseur ne peut décrire : une recherche ordonnée par pertinence (`_score`), une recherche vectorielle, ou une projection `fields` qui omet l'un des champs de `orderBy` — le curseur est construit à partir des valeurs de tri de la dernière ligne, et cette ligne ne les contient pas. Dans ce cas, `meta.hasMore` peut valoir `true` sans aucun `nextCursor`, et la boucle ci-dessus s'arrête prématurément : ajoutez les champs de tri à `fields`, ou paginez par `offset`. L'appel à `iterate()` avec une option `cursor` refuse un tel listing avec l'erreur `cursor-missing` plutôt que de s'arrêter. Un tri par un [agrégat sur une relation](/docs/sdk/relations/) pagine bien par curseur.
 
-Le curseur est **opaque**. Il encode les clés de tri *et* les valeurs correspondantes de la dernière ligne, de sorte qu'il ne peut que poursuivre la liste d'où il provient : conservez un `orderBy` identique sur toutes les pages, faute de quoi la requête sera refusée avec `CURSOR_ORDER_MISMATCH` plutôt que de chercher dans un ordre non demandé. Une requête qui ne spécifie aucun `orderBy` adopte celui du curseur, vous pouvez donc simplement le réinjecter sans redéfinir le tri.
+Le curseur est **opaque**. Il encode les clés de tri *et* les valeurs correspondantes de la dernière ligne, sauf celles qu'un hook `afterRead` a modifiées (elles sont lues dans la ligne), de sorte qu'il ne peut que poursuivre la liste d'où il provient : conservez un `orderBy` identique sur toutes les pages, faute de quoi la requête sera refusée avec `CURSOR_ORDER_MISMATCH` plutôt que de chercher dans un ordre non demandé. Une requête qui ne spécifie aucun `orderBy` adopte celui du curseur, vous pouvez donc simplement le réinjecter sans redéfinir le tri.
 
-Ne l'analysez pas et n'en construisez pas : l'encodage est sujet à modifications, et toute autre valeur produira une erreur `INVALID_CURSOR`.
+Ne l'analysez pas et n'en construisez pas : l'encodage est sujet à modifications, et toute autre valeur produira une erreur `INVALID_CURSOR`. Il en va de même d'un curseur dont la ligne a été supprimée, lorsqu'une valeur de tri doit y être lue.
 
 Quatre conséquences découlent de la nature d'un curseur :
 

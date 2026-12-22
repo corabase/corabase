@@ -219,9 +219,34 @@ export function relationRules(): void {
     assertType<Equal<Has<Guarded["Insert"], "open">, true>>();
 }
 
+// A derived foreign key is typed under the key the server serves it as, or, where
+// its singularizing or lower-casing decides that key, not at all.
+const linked = defineTable("linked", {
+    columns: { id: col.uuid().primaryKey() },
+    relations: {
+        author_two: rel.belongsTo(() => owners),
+        boss: rel.belongsTo(() => owners),
+        series: rel.belongsTo(() => owners),
+        campus: rel.belongsTo(() => owners),
+        URLRef: rel.belongsTo(() => owners),
+        children: rel.belongsTo(() => owners),
+        socialMedia: rel.belongsTo(() => owners),
+        data: rel.belongsTo(() => owners),
+        office: rel.belongsTo(() => owners),
+        status: rel.belongsTo(() => owners, { localKey: "status_id" })
+    },
+    rls: "admin-only"
+});
+declare const linkedModule: { owners: typeof owners; linked: typeof linked };
+type LinkedKeys = Extract<keyof DatabaseOf<typeof linkedModule>["linked"]["Update"], `${string}Id`>;
+
+export function derivedForeignKeys(): void {
+    assertType<Equal<LinkedKeys, "authorTwoId" | "bossId" | "officeId" | "seriesId" | "statusId">>();
+}
+
 describe("DatabaseOf", () => {
     it("is checked by the type checker; the schema it reads builds", () => {
-        expect([owners.name, vaults.name]).toEqual(["owners", "vaults"]);
+        expect([owners.name, vaults.name, linked.name]).toEqual(["owners", "vaults", "linked"]);
         expect([authors.name, blogPosts.name, titles.name, reservedTable.name]).toEqual(["authors", "blog_posts", "post_titles", "table"]);
     });
 });

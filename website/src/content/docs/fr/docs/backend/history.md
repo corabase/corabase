@@ -1,5 +1,5 @@
 ---
-sourceHash: 239d88428649dd18
+sourceHash: 2347005ef0057d66
 title: Historique des entités
 sidebar_label: Historique des entités
 description: Suivez chaque modification apportée à vos entités avec une piste d'audit complète — qui a modifié quoi, quand, ainsi que l'entité complète avant/après.
@@ -193,6 +193,8 @@ la présentait), ou une relation stockée selon sa vue dans le panneau d'adminis
 Un rétablissement écrit les colonnes de la ligne et omet ces clés, une relation propriétaire étant réinjectée
 sous forme de sa clé étrangère, et liste les éléments omis dans `meta.dropped_fields`. Une valeur masquée par
 un ancien `afterRead` (`********`) possédant une colonne, elle est réécrite telle qu'elle avait été enregistrée.
+Il en va de même pour une entrée de la version 0.42 ou antérieure dont l'auteur reçoit une colonne masquée
+(`.access({ mask })`) : elle contient le masque. Vérifiez la valeur avant de rétablir une telle entrée.
 
 ## Configuration de la rétention
 

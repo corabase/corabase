@@ -237,9 +237,13 @@ function RecordFormInScope<M extends Record<string, unknown>>({
     // so that each one is a fresh form.
     const [asNew, setAsNew] = useState<{ values: Partial<M>, n: number, saved?: AdminRow<M> } | null>(null);
     const typedValues = useRef<Partial<M> | undefined>(undefined);
-    const deletedElsewhere = !asNew && entityId !== undefined && !dataLoading && !entity
+    const seenBefore = entityId !== undefined
         && lastSeenEntity !== undefined && String(lastSeenEntity.id) === String(entityId);
-    const shownEntity = deletedElsewhere ? lastSeenEntity : (entity ?? savedEntity);
+    // As in the CMS's own edit view, a live read that fails once the record is
+    // open leaves the form, and what was typed in it, under the error.
+    const readFailedWhileOpen = Boolean(dataLoadingError) && !dataLoading && seenBefore;
+    const deletedElsewhere = !asNew && !dataLoading && !dataLoadingError && !entity && seenBefore;
+    const shownEntity = deletedElsewhere || readFailedWhileOpen ? lastSeenEntity : (entity ?? savedEntity);
 
     const navigateBack = useCallback(() => onClose?.(), [onClose]);
     const saveAsNew = useCallback(() => {
@@ -284,7 +288,7 @@ function RecordFormInScope<M extends Record<string, unknown>>({
         );
     }
 
-    if (entityId !== undefined && dataLoadingError) {
+    if (entityId !== undefined && dataLoadingError && !readFailedWhileOpen) {
         return <CenteredView className={className}><ErrorView error={dataLoadingError}/></CenteredView>;
     }
     if (entityId !== undefined && !shownEntity && dataLoading) return <CircularProgressCenter/>;
@@ -326,6 +330,10 @@ function RecordFormInScope<M extends Record<string, unknown>>({
                 }}
                 navigateBack={navigateBack}
             >
+                {readFailedWhileOpen && dataLoadingError &&
+                    <Alert color={"warning"} size={"small"} outerClassName={"w-full mb-4"}>
+                        {t("error_loading_data_message", { message: dataLoadingError.message })}
+                    </Alert>}
                 {deletedElsewhere &&
                     <Alert color={"warning"} size={"small"} outerClassName={"w-full mb-4"}
                         action={<Button size={"small"} variant={"text"} onClick={saveAsNew}>{t("save_as_new")}</Button>}>

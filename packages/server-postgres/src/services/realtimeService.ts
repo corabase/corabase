@@ -16,6 +16,7 @@ import { buildJunctionLinkMap, type JunctionLink } from "./cdc/junction-tables";
 import { tableKeyColumns } from "./cdc/identity-columns";
 import { ApiError, logger, rawQueryLoggingEnabled, rowETag } from "@corabase/server";
 import { assertReadRequestReadable } from "./read-field-access";
+import { windowOffset } from "./read-window";
 import { sanitizeErrorForClient } from "../utils/pg-error-utils";
 import { CdcListener, type CdcChangeEvent, type CdcSource } from "./cdc/CdcListener";
 import { WalCdcListener } from "./cdc/WalCdcListener";
@@ -1732,6 +1733,8 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             // copy of some of its keys, which is how the stored `include`
             // went unchecked while every refetch applied it.
             try {
+                // `page` sits beside the offset it was resolved to; see below.
+                windowOffset({ offset: request.offset }, boundedLimit);
                 assertReadRequestReadable(
                     { ...request, filter, orderBy },
                     served,

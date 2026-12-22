@@ -1,5 +1,5 @@
 ---
-sourceHash: 12a637999f4d32d6
+sourceHash: df398fe1c5c8a9b8
 title: Hooks de tabela
 sidebar_label: Hooks de tabela
 description: "Execute código no servidor em cada etapa do ciclo de vida de uma tabela com hooks: restrinja leituras, mascare campos, valide e complete gravações, reaja a salvamentos e exclusões e transforme colunas individuais."
@@ -226,9 +226,10 @@ servida. `values` é a linha como armazenada, depois que o [acesso ao campo](/do
 tiver removido o que o chamador não pode ler.
 
 Ele molda o que o chamador recebe e nada mais: `afterSave`, os hooks de exclusão
-e o [histórico](/docs/backend/history/) recebem a linha como armazenada, portanto,
+e o [histórico](/docs/backend/history/) recebem a linha anterior a ele, portanto,
 um valor mascarado aqui nunca é o que uma auditoria registra ou o que uma reversão
-grava de volta. O histórico também *serve* suas entradas através do `afterRead`,
+grava de volta. Os hooks também recebem `values` restrito pelo acesso a campos do
+chamador; o histórico registra o que a coluna contém. O histórico também *serve* suas entradas através do `afterRead`,
 de modo que um snapshot mostra o valor mascarado assim como a linha o faz.
 
 Linhas incorporadas na resposta de outra tabela — um `include`, valores de

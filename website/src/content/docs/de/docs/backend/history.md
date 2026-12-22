@@ -1,5 +1,5 @@
 ---
-sourceHash: 239d88428649dd18
+sourceHash: 2347005ef0057d66
 title: Entity-Historie
 sidebar_label: Entity-Historie
 description: Verfolgen Sie jede Änderung an Ihren Entitäten mit einem vollständigen Audit-Trail – wer was wann geändert hat, sowie die vollständige Vorher-/Nachher-Entität.
@@ -148,7 +148,7 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 
 Schreibt die `values` des Eintrags über den normalen Speicherpfad zurück in die Zeile, sodass das Revert selbst als `update` aufgezeichnet wird. Die Antwort enthält die gespeicherte Zeile unter `data` und die ID des Eintrags unter `meta.reverted_from`. Ein Revert schreibt niemals eine Spalte, die der Aufrufer nicht lesen kann: diese behalten ihren aktuellen Wert.
 
-Einträge, die von älteren Versionen geschrieben wurden, können Schlüssel enthalten, für die die Zeile keine Spalte besitzt: ein von `afterRead` berechnetes Feld (vor Version 0.24 zeichnete ein Speichervorgang die Zeile so auf, wie `afterRead` sie anzeigte) oder eine Relation, die in der Darstellungsform des Admin-Panels gespeichert wurde. Ein Revert schreibt die Spalten der Zeile und lässt diese Schlüssel aus – wobei eine besitzende Relation als ihr Fremdschlüssel zurückgeht – und nennt die ausgelassenen Felder in `meta.dropped_fields`. Ein Wert, den ein altes `afterRead` maskiert hat (`********`), besitzt eine Spalte, sodass er so zurückgeschrieben wird, wie er aufgezeichnet wurde.
+Einträge, die von älteren Versionen geschrieben wurden, können Schlüssel enthalten, für die die Zeile keine Spalte besitzt: ein von `afterRead` berechnetes Feld (vor Version 0.24 zeichnete ein Speichervorgang die Zeile so auf, wie `afterRead` sie anzeigte) oder eine Relation, die in der Darstellungsform des Admin-Panels gespeichert wurde. Ein Revert schreibt die Spalten der Zeile und lässt diese Schlüssel aus – wobei eine besitzende Relation als ihr Fremdschlüssel zurückgeht – und nennt die ausgelassenen Felder in `meta.dropped_fields`. Ein Wert, den ein altes `afterRead` maskiert hat (`********`), besitzt eine Spalte, sodass er so zurückgeschrieben wird, wie er aufgezeichnet wurde. Dasselbe gilt für einen Eintrag aus Version 0.42 oder älter, dessen Verfasser eine Spalte maskiert erhält (`.access({ mask })`): Er enthält die Maske. Prüfen Sie den Wert, bevor Sie auf einen solchen Eintrag zurücksetzen.
 
 ## Retention-Konfiguration
 

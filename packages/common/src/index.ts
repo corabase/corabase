@@ -400,6 +400,8 @@ export {
     keyForColumn,
     maskedColumns,
     maskValue,
+    normalizeText,
+    normalizeWriteValues,
     pivotTable,
     queryableColumnKeys,
     referencesUsers,

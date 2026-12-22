@@ -1,5 +1,6 @@
 import { DataService } from "./services/dataService";
-import { filterRequired, type ConflictRule } from "./services/PersistService";
+import { rememberStoredSortValues, sortValuesOf } from "./services/FetchService";
+import { filterRequired, RowLeftFilterError, type ConflictRule, type RowFilter } from "./services/PersistService";
 import { BranchService } from "./services/BranchService";
 import { RealtimeService, type SubscriptionAuthContext } from "./services/realtimeService";
 import type { RowChangeImage } from "./services/realtime-prefilter";
@@ -62,7 +63,8 @@ import { currentWriteScope, runInWriteScope, WriteTransactionScope } from "./ser
 import { AfterCommitQueue, afterCommitTask, deferAfterCommit, hasAfterCommit, runAfterCommitTasks } from "./services/after-commit-hooks";
 import { currentWriteDepth, inWriteFrame, type WriteFrame } from "./services/write-depth";
 import { afterDelete, afterReadOnRow, afterReadOnRows, afterSave, afterSaveError, beforeDeleteVetoes, beforeSave, declaresAnyHook, hasAfterRead, hasBeforeQueryHook, hasBeforeSave, hasRowHook, requireHookTable, resolveTableHooks, type TableHookSet } from "./services/table-hooks";
-import { stripUnreadable } from "./services/row-pipeline";
+import { storedRowOf, stripUnreadable } from "./services/row-pipeline";
+import { saveStatusOf } from "./services/save-status";
 import { HistoryService } from "./history/HistoryService";
 import { ApiError, logger, resolveBatchRefs } from "@corabase/server";
 import { inCurrentSchema } from "@corabase/types";
@@ -757,7 +759,16 @@ export class PostgresBackendDriver implements DataDriver {
         return {
             fetchCollectionForRest: async (collectionPath, options, include) => {
                 const rows = await raw.fetchCollectionForRest(collectionPath, options, include);
-                return this.applyAfterReadForRest(rows, collectionPath);
+                const sortKeys = options?.orderBy;
+                if (rows.length === 0 || !sortKeys || !hasAfterRead(this.hooksAt(collectionPath))) {
+                    return this.applyAfterReadForRest(rows, collectionPath);
+                }
+                // The sort values as stored, taken before a hook can edit the
+                // rows in place: `cursorFor` tells from them which it may state.
+                const stored = rows.map(row => sortValuesOf(row, sortKeys));
+                const served = await this.applyAfterReadForRest(rows, collectionPath);
+                served.forEach((row, i) => rememberStoredSortValues(row, stored[i]));
+                return served;
             },
             fetchOneForRest: async (collectionPath, id, include, databaseId, options) => {
                 const row = await raw.fetchOneForRest(collectionPath, id, include, databaseId, options);
@@ -791,7 +802,8 @@ export class PostgresBackendDriver implements DataDriver {
             // keyset pagination could not be started by any client.
             //
             // No transaction and no afterRead: it derives a string from a row
-            // that has already been fetched and authorized.
+            // that has already been fetched and authorized. A sort value a
+            // hook replaced is left out of it — see `rememberStoredSortValues`.
             cursorFor: (collectionPath, row, orderBy) => raw.cursorFor(collectionPath, row, orderBy)
         };
     }
@@ -1295,7 +1307,10 @@ export class PostgresBackendDriver implements DataDriver {
         const targetFields = onConflict && onConflict.length > 0
             ? [...onConflict]
             : primaryKeys.map(info => info.fieldName);
-        if (targetFields.length === 0) return undefined;
+        // A filter key the table does not have is dropped rather than refused
+        // under the process-wide "warn" mode, and an unfiltered `limit: 1` is
+        // somebody else's row.
+        if (targetFields.length === 0 || targetFields.some(field => !table.columnsByKey.has(field))) return undefined;
 
         const filter: FilterValues<string> = {};
         for (const field of targetFields) {
@@ -1311,10 +1326,7 @@ export class PostgresBackendDriver implements DataDriver {
             limit: 1,
             withDeleted: softDelete ? true : undefined
         }));
-        // The row must be the one the key names. A filter key the table does
-        // not have is dropped rather than refused under the process-wide
-        // "warn" mode, and an unfiltered `limit: 1` is somebody else's row.
-        if (!row || targetFields.some(field => String(row[field]) !== String(key[field]))) return undefined;
+        if (!row) return undefined;
         if (softDelete && row[softDelete.field] !== null && row[softDelete.field] !== undefined) {
             throw rowInTrashError(path, targetFields.map(field => String(key[field])).join(", "), softDelete);
         }
@@ -1450,7 +1462,8 @@ export class PostgresBackendDriver implements DataDriver {
         // A frame per write, so a hook whose `context.data` write runs that
         // hook again is refused at a bounded depth instead of looping inside
         // the request's transaction. See `write-depth.ts`.
-        const written = { ...props, values: this.normalizeWrite(this.tableAt(props.path), props.values, props.status) };
+        const status = saveStatusOf(props);
+        const written = { ...props, status, values: this.normalizeWrite(this.tableAt(props.path), props.values, status) };
         return inWriteFrame(props.path, "save", frame => this.saveInFrame(written, frame, undefined, rule));
     }
 
@@ -1538,9 +1551,16 @@ export class PostgresBackendDriver implements DataDriver {
         // INSERT's conflict branch below is the update, in one statement.
         const readsStoredRow = this.writeReadsStoredRow(runtime, path, hooks);
         if (upserting && runtime && readsStoredRow) {
-            const stored = await this.findUpsertTarget<M>(
+            let stored = await this.findUpsertTarget<M>(
                 path, runtime, values, id, onConflict
             );
+            // The rule's `where` is a compare-and-set, and the row is written
+            // by its id below: locked, then read again, so the row the rule is
+            // asked of is the one that is written.
+            if (stored && rule?.conflictWhere) {
+                await this.dataService.getPersistService().lockRow(this.storedRowPath(path), stored.id);
+                stored = await this.findUpsertTarget<M>(path, runtime, values, id, onConflict);
+            }
             // A stored row the rule keeps: nothing to update, nothing to run.
             if (stored && rule && (rule.ignoreDuplicates || (rule.conflictWhere
                 && !await this.dataService.getPersistService().rowMatches(this.storedRowPath(path), stored.id, rule.conflictWhere)))) {
@@ -1835,8 +1855,12 @@ export class PostgresBackendDriver implements DataDriver {
                     tableName: runtime.slug,
                     id: savedId,
                     action: status === "existing" ? "update" : "create",
-                    values: savedValues as Record<string, unknown>,
-                    previousValues: previousValuesForHistory as Record<string, unknown> | undefined,
+                    // The row the table holds, not the writer's view of it: a
+                    // column they are served masked was recorded as its mask,
+                    // and a revert wrote the mask over the value. The history
+                    // routes narrow an entry for whoever reads it.
+                    values: storedRowOf(savedValues as Record<string, unknown>),
+                    previousValues: storedRowOf(previousValuesForHistory as Record<string, unknown> | undefined),
                     updatedBy: this.user?.uid
                 });
             }
@@ -1845,11 +1869,13 @@ export class PostgresBackendDriver implements DataDriver {
             // Which list subscriptions this write can reach: the stored row
             // after, and before it what the pre-write read found — nothing for
             // a create, unknown for an upsert or an update that skipped the
-            // read. Raw stored values, never `savedRow` (an `afterRead` view).
+            // read. Raw stored values, never `savedRow` (an `afterRead` view)
+            // nor the writer's masked or withheld columns: a list filtered on
+            // one was judged by its mask, and kept a row that had changed.
             const image: RowChangeImage = {
                 before: upserting ? undefined
-                    : status === "existing" ? (previousValuesForHistory as Record<string, unknown> | undefined) : null,
-                after: storedRow as Record<string, unknown>
+                    : status === "existing" ? storedRowOf(previousValuesForHistory as Record<string, unknown> | undefined) : null,
+                after: storedRowOf(storedRow as Record<string, unknown>)
             };
             const notifications: PostgresBackendDriver["_pendingNotifications"] = [{
                 path,
@@ -2049,10 +2075,8 @@ export class PostgresBackendDriver implements DataDriver {
         // the row that fails.
         if (rows.length > 1 && this.writesRowsTogether(path)) {
             try {
-                const together = await this.inBatchTransaction(txDriver => {
-                    txDriver._commitsWithLastWrite = commitsWithLastWrite;
-                    return txDriver.saveRowsTogether<M>(path, rows, upsert === true, onConflict, rule);
-                });
+                const together = await this.inBatchTransaction(txDriver =>
+                    txDriver.saveRowsTogether<M>(path, rows, upsert === true, onConflict, rule));
                 if (together) return together;
             } catch (error) {
                 logger.debug(`[saveMany] A batch write to "${path}" failed; saving its rows one by one to name the row`, {
@@ -2165,8 +2189,7 @@ export class PostgresBackendDriver implements DataDriver {
         const stored = await this.dataService.getPersistService().saveRows(path, prepared, {
             upsert,
             onConflict,
-            ...rule,
-            commitsTransaction: this.lastWriteCommits(resolved, hooks)
+            ...rule
         });
         if (!stored) return undefined;
         // The rows a conflict rule kept were not written, and are not answered.
@@ -2389,9 +2412,9 @@ export class PostgresBackendDriver implements DataDriver {
             });
             if (stored) return this.answerRowsWritten(stored, stored.map(() => stamped), resolved, path, hooks);
         }
-        const ids = await this.addressesMatching(resolved, path, filter, logical);
-        if (ids.length === 0) return [];
-        return this.updateMany<M>({ path, updates: ids.map(id => ({ id, values })) });
+        return this.onLockedMatches(resolved, path, filter, logical, async (driver, ids) => ids.length === 0
+            ? []
+            : driver.updateMany<M>({ path, updates: ids.map(id => ({ id, values })) }));
     }
 
     /**
@@ -2428,10 +2451,32 @@ export class PostgresBackendDriver implements DataDriver {
             }
             return deleted.length;
         }
-        const ids = await this.addressesMatching(resolved, path, filter, logical);
-        if (ids.length === 0) return 0;
-        await this.deleteMany<M>({ path, ids, hard });
-        return ids.length;
+        return this.onLockedMatches(resolved, path, filter, logical, async (driver, ids, locked) => {
+            const held = ids.filter(id => locked.has(id));
+            if (held.length > 0) await driver.deleteMany<M>({ path, ids: held, hard });
+            let deleted = held.length;
+            for (const id of ids) {
+                if (!locked.has(id) && await driver.deleteWhileMatching(path, id, { filter, logical }, hard)) deleted += 1;
+            }
+            return deleted;
+        });
+    }
+
+    /**
+     * Delete one row of a filtered delete that could not be locked, by a
+     * statement that restates the filter. Answers `false` for a row another
+     * write moved out of it or deleted meanwhile: its savepoint takes back
+     * what `beforeDelete` wrote for it.
+     */
+    private async deleteWhileMatching(path: string, id: string, matching: RowFilter, hard: boolean | undefined): Promise<boolean> {
+        try {
+            await this.inBatchTransaction(driver => inWriteFrame(path, "delete", frame =>
+                driver.deleteInFrame({ row: { id, path }, hard }, frame, matching)));
+            return true;
+        } catch (error) {
+            if (error instanceof RowLeftFilterError) return false;
+            throw error;
+        }
     }
 
     /**
@@ -2474,6 +2519,36 @@ export class PostgresBackendDriver implements DataDriver {
         const viewer = currentFieldViewer();
         if (viewer !== undefined) assertReadRequestReadable({ filter, logical }, { slug: table.slug }, viewer, this.registry);
         return table;
+    }
+
+    /**
+     * Run a filtered write that goes row by row over the rows its filter
+     * matches, in one transaction, with those rows locked.
+     *
+     * The rows are written by id, so the filter has to hold until they are:
+     * read, locked, and read again — a row another write moved out of the
+     * filter meanwhile is left alone, as `UPDATE … WHERE` would leave it.
+     * Only rows matching both times are written; one that came to match in
+     * between was never locked. `write` is told which rows are locked: one the
+     * caller may read but not update is not, and while its update is refused,
+     * its delete may be allowed.
+     */
+    private async onLockedMatches<T>(
+        table: RuntimeTable,
+        path: string,
+        filter: FilterValues<string> | undefined,
+        logical: LogicalCondition | undefined,
+        write: (driver: PostgresBackendDriver, ids: string[], locked: ReadonlySet<string>) => Promise<T>
+    ): Promise<T> {
+        const run = async (driver: PostgresBackendDriver): Promise<T> => {
+            const matched = await driver.addressesMatching(table, path, filter, logical);
+            if (matched.length === 0) return write(driver, [], new Set());
+            const locked = await driver.dataService.getPersistService().lockRows(path, matched);
+            const still = new Set(await driver.addressesMatching(table, path, filter, logical));
+            return write(driver, matched.filter(id => still.has(id)), locked);
+        };
+        // A caller's write is already in its transaction.
+        return "rollback" in this.db ? run(this) : this.inBatchTransaction(run);
     }
 
     /**
@@ -2626,7 +2701,7 @@ export class PostgresBackendDriver implements DataDriver {
                                                               row,
                                                               hard,
                                                               precondition
-                                                          }: DeleteProps<M>, frame: WriteFrame): Promise<void> {
+                                                          }: DeleteProps<M>, frame: WriteFrame, matching?: RowFilter): Promise<void> {
 
         const targetPath = row.path;
 
@@ -2699,6 +2774,7 @@ export class PostgresBackendDriver implements DataDriver {
         // row that is not there — or not there for this caller — would be
         // judging something it cannot see.
         if (!stored) {
+            if (matching) throw new RowLeftFilterError();
             throw ApiError.notFound(`No row "${row.id}" in "${targetPath}" to delete.`);
         }
         // The hooks' `values` is the row: its columns, nothing else. The address
@@ -2760,7 +2836,8 @@ export class PostgresBackendDriver implements DataDriver {
             await this.dataService.delete(
                 targetPath,
                 row.id,
-                undefined
+                undefined,
+                matching && { matching }
             );
         }
 
@@ -2795,7 +2872,8 @@ export class PostgresBackendDriver implements DataDriver {
                 tableName: runtime.slug,
                 id: address,
                 action: "delete",
-                values: stored,
+                // The row the table held, not the writer's view: see the save's entry.
+                values: storedRowOf(stored),
                 updatedBy: this.user?.uid
             });
         }

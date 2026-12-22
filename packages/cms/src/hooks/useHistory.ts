@@ -54,7 +54,6 @@ export function useHistory(params: {
     const [isLoading, setIsLoading] = useState(false);
     const [hasMore, setHasMore] = useState(true);
     const [error, setError] = useState<Error | undefined>();
-    const [offset, setOffset] = useState(0);
     const [refreshTrigger, setRefreshTrigger] = useState(0);
 
     // Track the current entity identity so we can detect stale responses.
@@ -64,6 +63,8 @@ export function useHistory(params: {
     // So is the simulation: another identity reads another history.
     const entityKey = `${slug}/${entityId}/${refreshToken ?? 0}/${JSON.stringify(simulated)}`;
     const currentEntityRef = useRef<string | undefined>(undefined);
+    // Cancels the request in flight, whichever page it is for.
+    const abortRef = useRef<AbortController | undefined>(undefined);
 
     const fetchEntries = useCallback(async (
         currentOffset: number,
@@ -82,7 +83,7 @@ export function useHistory(params: {
             };
             if (token) headers["Authorization"] = `Bearer ${token}`;
 
-            const url = `${apiBase}/data/${slug}/${entityId}/history?limit=${pageSize}&offset=${currentOffset}`;
+            const url = `${apiBase}/data/${slug}/${encodeURIComponent(String(entityId))}/history?limit=${pageSize}&offset=${currentOffset}`;
             const response = await fetch(url, { headers,
 signal });
 
@@ -107,14 +108,15 @@ signal });
             setHasMore(result.meta.hasMore);
         } catch (err) {
             // Don't set error state for intentional aborts
-            if (err instanceof DOMException && err.name === "AbortError") return;
+            if (signal?.aborted) return;
             setError(err instanceof Error ? err : new Error(String(err)));
         } finally {
-            setIsLoading(false);
+            // One that was cancelled leaves it to the request that replaced it.
+            if (!signal?.aborted) setIsLoading(false);
         }
     }, [apiConfig, apiBase, slug, entityId, entityKey, enabled, pageSize, simulated]);
 
-    // Single unified effect: reset state when entity changes, fetch when offset changes.
+    // Reset the list when the entity changes, and fetch its first page.
     // Uses AbortController to cancel stale requests on entity change or unmount.
     useEffect(() => {
         const isNewEntity = currentEntityRef.current !== entityKey;
@@ -125,29 +127,32 @@ signal });
             setEntries([]);
             setTotal(0);
             setHasMore(true);
-            setOffset(0);
         }
 
-        if (!enabled || !hasRowId(entityId)) return;
+        if (!enabled || !hasRowId(entityId)) {
+            setIsLoading(false);
+            return;
+        }
 
-        const abortController = new AbortController();
-        // When entity changed, always fetch from offset 0
-        const effectiveOffset = isNewEntity ? 0 : offset;
-        fetchEntries(effectiveOffset, abortController.signal);
+        abortRef.current = new AbortController();
+        fetchEntries(0, abortRef.current.signal);
 
         return () => {
-            abortController.abort();
+            abortRef.current?.abort();
         };
-    }, [fetchEntries, offset, enabled, entityId, entityKey, refreshTrigger]);
+    }, [fetchEntries, enabled, entityId, entityKey, refreshTrigger]);
 
     const loadMore = useCallback(() => {
         // `entries` already holds every page up to the current offset; adding
         // the offset to it counted those pages twice and stopped the scroll
-        // short of the oldest revisions.
-        if (!isLoading && hasMore && entries.length < total) {
-            setOffset(prev => prev + pageSize);
+        // short of the oldest revisions. A page that failed is still the next
+        // one: the list goes on from what it holds.
+        if (!isLoading && (error || (hasMore && entries.length < total))) {
+            abortRef.current?.abort();
+            abortRef.current = new AbortController();
+            fetchEntries(entries.length, abortRef.current.signal);
         }
-    }, [isLoading, hasMore, pageSize, entries.length, total]);
+    }, [isLoading, hasMore, error, entries.length, total, fetchEntries]);
 
     const revert = useCallback(async (historyId: string): Promise<Record<string, unknown>> => {
         if (!apiConfig?.apiUrl || !hasRowId(entityId)) {
@@ -161,7 +166,7 @@ signal });
         };
         if (token) headers["Authorization"] = `Bearer ${token}`;
 
-        const url = `${apiBase}/data/${slug}/${entityId}/history/${historyId}/revert`;
+        const url = `${apiBase}/data/${slug}/${encodeURIComponent(String(entityId))}/history/${historyId}/revert`;
         const response = await fetch(url, { method: "POST",
 headers });
 

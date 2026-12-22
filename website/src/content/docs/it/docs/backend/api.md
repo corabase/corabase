@@ -1,5 +1,5 @@
 ---
-sourceHash: 6fccfece69a4e1c3
+sourceHash: 931016589147d6da
 title: REST API
 sidebar_label: REST API
 description: Endpoint API REST generati automaticamente per ogni tabella, con filtri, ordinamento, paginazione e inclusione delle relazioni.
@@ -153,13 +153,13 @@ GET /api/data/orders?orderBy=createdAt:desc&limit=100
 GET /api/data/orders?orderBy=createdAt:desc&limit=100&after=eyJrIjpbWyJjcmVhdGVkX2F0Iiw…
 ```
 
-Il cursore è **opaco** — codifica le chiavi di ordinamento *e* i rispettivi valori dell'ultima riga — da cui derivano tre regole che restituiscono un errore 400 anziché una pagina errata:
+Il cursore è **opaco** — codifica le chiavi di ordinamento *e* i rispettivi valori dell'ultima riga, esclusi quelli modificati da un hook `afterRead` — da cui derivano tre regole che restituiscono un errore 400 anziché una pagina errata:
 
 | Situazione | Codice |
 |------------|--------|
 | `after` con `offset` o `page` | `CURSOR_WITH_OFFSET` — entrambi specificano da dove inizia la pagina |
 | `after` con un `orderBy` diverso da quello con cui è stato generato | `CURSOR_ORDER_MISMATCH` |
-| Un cursore non generato da questa API | `INVALID_CURSOR` |
+| Un cursore non generato da questa API, o la cui riga non esiste più quando se ne deve leggere un valore di ordinamento | `INVALID_CURSOR` |
 
 Una richiesta che non specifica alcun `orderBy` **adotta quello del cursore**, per cui reinviare `meta.nextCursor` senza dover ridefinire l'ordinamento funziona correttamente.
 

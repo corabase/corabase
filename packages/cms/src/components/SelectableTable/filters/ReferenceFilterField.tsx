@@ -1,4 +1,5 @@
 import { useEntitySelectionDialog } from "../../../hooks/useSelectionDialog";
+import { keepHeld } from "../../../util/keep_held";
 
 import React, { useId, useMemo, useState } from "react";
 import { VirtualTableWhereFilterOp } from "@corabase/ui";
@@ -138,7 +139,7 @@ export function ReferenceFilterField({
     };
 
     const onMultipleEntitiesSelected = (entities: AdminRow<Record<string, unknown>>[]) => {
-        updateFilter(operation, entities.map(e => referenceTo(e)));
+        updateFilter(operation, keepHeld(Array.isArray(internalValue) ? internalValue : [], entities, referenceTo));
     };
 
     const multiple = multipleSelectOperations.includes(operation);

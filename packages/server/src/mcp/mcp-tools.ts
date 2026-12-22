@@ -31,6 +31,7 @@ import type { AuthAdapter, CallerCredential, DataDriver, OrderBySpec, TableDescr
 import { ALL_WHERE_FILTER_OPS, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, mergeUiTablePreferences, scopeGrants, scopeGrantsAny } from "@corabase/types";
 import { type FieldViewer, OrderBySpecError, canWriteColumn, canWriteRelation, columnByKey, isSoftDeleteRestore, relationOf, serializeOrderBy } from "@corabase/common";
 import { scopeDataDriver } from "../auth/rls-scope.js";
+import { callerClaims } from "./mcp-caller-claims.js";
 import { ApiError } from "../api/errors.js";
 import { assertWriteRequestValid } from "../api/rest/write-validation.js";
 import { assertFieldOpsValid, assertNoFieldOpsOnCreate } from "../api/rest/field-ops.js";
@@ -337,10 +338,12 @@ export async function mcpCallerDriver(ctx: McpToolContext): Promise<DataDriver> 
     // always comes from a real sign-in and a consent screen — there is no
     // anonymous path to one — so a policy asking `cora.is_anonymous()` should
     // see an account.
+    const claims = await callerClaims(ctx.caller);
     return scopeDataDriver(ctx.driver, {
         uid: ctx.caller.uid,
         roles: ctx.caller.roles,
         isAnonymous: false,
+        ...(claims ? { claims } : {}),
         ...(ctx.caller.credential ? { credential: ctx.caller.credential } : {})
     });
 }

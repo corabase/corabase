@@ -1,5 +1,5 @@
 ---
-sourceHash: ad2cf175b13568e7
+sourceHash: 2e97a8cedce6374d
 title: Hooks Backend Globaux
 sidebar_label: Hooks globaux
 description: "Appliquez des hooks de cycle de vie transversaux à chaque table au niveau du serveur : exportez les hooks depuis backend/hooks.ts, selon la même structure TableHooks que celle utilisée par les hooks propres à une table."
@@ -138,7 +138,7 @@ Chaque hook reçoit un objet de propriétés unique. Champs communs :
 **Chaque hook de la liste ci-dessous est attendu (`awaited`), et ils s'exécutent tous à l'intérieur de la transaction qui porte l'écriture, à l'exception de `afterSaveError`.** Il n'existe pas de niveau « fire and forget » : la ligne et tout ce que ses hooks ont accompli sont validés ensemble ou pas du tout.
 
 - **`beforeSave`, `beforeDelete`** — si le hook lève une exception, l'opération est rejetée avec une erreur HTTP 400 contenant votre message et le code `CALLBACK_REJECTED`, et l'écriture en base de données n'a jamais lieu. Levez une `CorabaseApiError` issue de `@corabase/types` pour choisir vous-même le code d'état — voir [Hooks de table](/docs/collections/callbacks#beforesave). Un `beforeDelete` qui *retourne* `false` correspond au même refus sans message, et répond **403** avec ce même code.
-- **`afterRead`** — la ligne renvoyée (ou transformée) est ce que l'appelant reçoit, et uniquement l'appelant : lors d'une écriture, elle structure la réponse, tandis que `afterSave`, `beforeDelete`, `afterDelete` et l'historique reçoivent la ligne telle qu'elle est stockée — une valeur masquée n'est jamais enregistrée ni restaurée dans la colonne. Sa transaction est en lecture seule (`READ ONLY`) — voir [ci-dessous](#afterread-ne-peut-pas-écrire).
+- **`afterRead`** — la ligne renvoyée (ou transformée) est ce que l'appelant reçoit, et uniquement l'appelant : lors d'une écriture, elle structure la réponse, tandis que `afterSave`, `beforeDelete`, `afterDelete` et l'historique reçoivent la ligne d'avant ce hook, de sorte qu'une valeur masquée ici n'est jamais enregistrée ni restaurée dans la colonne. Les hooks voient une colonne que l'appelant ne peut pas lire comme lui (masquée ou absente) ; l'historique enregistre sa valeur stockée. Sa transaction est en lecture seule (`READ ONLY`) — voir [ci-dessous](#afterread-ne-peut-pas-écrire).
 - **`afterSave`, `afterDelete`** — s'exécutent *avant* le commit, en attente (`awaited`). Une exception levée ici annule l'enregistrement de la ligne (rollback) et renvoie le même code **400 `CALLBACK_REJECTED`**, avec `details.stage` nommant le hook. Ils maintiennent la transaction ouverte pendant leur exécution, donc une opération lente constitue un verrou maintenu.
 - **`afterSaveError`** — s'exécute lorsque la sauvegarde a échoué, sur le chemin de retour. Lors d'une requête, il s'exécute après l'annulation (rollback) de la transaction de l'écriture en échec, avec un `context` dont chaque appel représente sa propre transaction, de sorte qu'une tâche mise en file d'attente pour signaler l'échec est préservée. Une exception levée par ce hook est journalisée ; l'appelant reçoit l'erreur d'origine de la sauvegarde.
 

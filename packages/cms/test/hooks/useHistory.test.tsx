@@ -190,4 +190,23 @@ describe("useHistory — while access is simulated", () => {
 
         expect(Object.keys(headersOf(fetchMock.mock.calls[0])).filter(h => h.includes("-simulate-"))).toEqual([]);
     });
+
+    it("stays loading while the request that replaced a cancelled one is out", async () => {
+        const answers: ((response: Response) => void)[] = [];
+        fetchMock.mockImplementation((...args) => new Promise<Response>((resolve, reject) => {
+            answers.push(resolve);
+            const signal = (args[1] as RequestInit).signal;
+            signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        }));
+        const { result, rerender } = renderHook(
+            ({ entityId }: { entityId: string }) => useHistory({ slug: "products", entityId }),
+            { initialProps: { entityId: "p1" } }
+        );
+        await waitFor(() => expect(answers).toHaveLength(1));
+        rerender({ entityId: "p2" });
+        await waitFor(() => expect(answers).toHaveLength(2));
+        expect(result.current.isLoading).toBe(true);
+        await act(async () => answers[1](await respondWith([{ id: "x" }])));
+        expect(result.current.isLoading).toBe(false);
+    });
 });

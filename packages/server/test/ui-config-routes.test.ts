@@ -8,7 +8,7 @@
  * database. The SQL of the store is proven against Postgres in
  * `server-postgres/test/ui-preferences-store.test.ts`; here it is in memory.
  */
-import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Hono } from "hono";
 import fs from "node:fs";
 import os from "node:os";
@@ -18,6 +18,7 @@ import { mergeUiTablePreferences } from "@corabase/types";
 
 import type { HonoEnv } from "../src/api/types";
 import { errorHandler } from "../src/api/errors";
+import { logger } from "../src/utils/logger";
 import { createUiConfigRoutes, UI_CONFIG_FILE } from "../src/ui-config/ui-config-routes";
 import { composableLayers, readUiPreferenceLayers } from "../src/ui-config/ui-preference-layers";
 import type { UiPreferenceOwner, UiPreferencesStore } from "../src/ui-config/ui-preferences-store";
@@ -219,6 +220,43 @@ describe("the file target (development)", () => {
         await call("PUT", "/workspace/posts", { preferences: { name: "Articles" } });
         await call("DELETE", "/workspace/posts");
         expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ tables: {} });
+    });
+
+    describe("over a file holding something this version cannot read", () => {
+        const orders = { name: "Sales", colums: 1, fields: { total: { name: "Total" } } };
+        const written = () => JSON.parse(fs.readFileSync(file, "utf8"));
+        beforeEach(() => {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, JSON.stringify({ $schema: "./ui-config.schema.json", tables: { orders, posts: { name: "Posts" } } }));
+        });
+
+        it("keeps it when another table is saved or removed", async () => {
+            const { call } = harness({ user: ADMIN, workspaceFile: file });
+            expect((await call("PUT", "/workspace/posts", { preferences: { icon: "Article" } })).status).toBe(200);
+            expect(written()).toEqual({ $schema: "./ui-config.schema.json", tables: { orders, posts: { name: "Posts", icon: "Article" } } });
+            await call("DELETE", "/workspace/posts");
+            expect(written()).toEqual({ $schema: "./ui-config.schema.json", tables: { orders } });
+        });
+
+        it("refuses to save over it, naming what is wrong, unless told to replace it", async () => {
+            const { call } = harness({ user: ADMIN, workspaceFile: file });
+            const refused = await call("PUT", "/workspace/orders", { preferences: { icon: "Cart" } });
+            expect(refused.status).toBe(409);
+            expect(JSON.stringify(await refused.json())).toContain("colums");
+            expect(written().tables.orders).toEqual(orders);
+
+            expect((await call("PUT", "/workspace/orders", { preferences: { icon: "Cart" }, replace: true })).status).toBe(200);
+            expect(written().tables.orders).toEqual({ icon: "Cart" });
+        });
+
+        it("serves the rest, and says in the log what it does not serve", async () => {
+            const warn = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
+            const { call } = harness({ user: ADMIN, workspaceFile: file });
+            fs.writeFileSync(file, JSON.stringify({ tables: { invoices: { colums: 1 }, posts: { name: "Posts" } } }));
+            expect(await (await call("GET", "")).json()).toMatchObject({ workspace: { tables: { posts: { name: "Posts" } } } });
+            expect(warn).toHaveBeenCalledWith(expect.stringMatching(/"invoices".*colums/));
+            warn.mockRestore();
+        });
     });
 });
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 5b3f7fa3a37aefc9
+sourceHash: 2a72da40e97193dc
 title: Relationen abfragen
 sidebar_label: Relationen
 description: "Verknüpfte Entitäten in eine Abfrage einbeziehen und eine untergeordnete Tabelle über deren übergeordnete Tabelle mit den Relations-Accessoren des SDKs lesen."
@@ -306,7 +306,7 @@ Cursor-Paginierung funktioniert darüber. Auf der Cursor-Zeile ist kein Aggregat
 
 ### Row-level security
 
-Beide kompilieren zu einer Unterabfrage, die im Kontext des Lesenden ausgeführt wird, sodass eine verknüpfte Zeile, die durch Ihre Policies ausgeblendet wird, nicht mit einem Filter übereinstimmt und nicht zu einem Aggregat beiträgt.
+Beide kompilieren zu einer Unterabfrage, die im Kontext des Lesenden ausgeführt wird, sodass eine verknüpfte Zeile, die durch Ihre Policies ausgeblendet wird, nicht mit einem Filter übereinstimmt und nicht zu einem Aggregat beiträgt. Dasselbe gilt für eine Zeile, die das `beforeQuery` der Zieltabelle ausblendet, und für eine in deren Papierkorb.
 
 Eine Einschränkung gibt es nur bei der **negativen** Richtung: „Keine verknüpfte Zeile stimmt überein“ und „keine verknüpfte Zeile, *die dieser Leser sehen kann*, stimmt überein“ sind derselbe Satz. Eine Zieltabelle mit Row-Level Security und ohne `SELECT`-Policy für `cora_user` ist undurchsichtig, sodass jede Zeile als nicht übereinstimmend erscheint und ein `!=` / `not-in`-Filter zu viele Ergebnisse liefert. Es dringt nichts nach außen – die eigenen Policies der aufgelisteten Tabelle entscheiden weiterhin, welche Zeilen überhaupt existieren, und die positive Richtung gibt korrekterweise nichts zurück. Die Lösung ist eine `SELECT`-Policy auf dem Ziel. Corabase leitet eine für ein deklariertes Many-to-Many ab; ein manuell erstelltes Schema muss diese bereitstellen.
 

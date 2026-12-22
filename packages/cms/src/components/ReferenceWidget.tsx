@@ -9,6 +9,7 @@ import { ReferencePreview } from "../preview";
 import { Button, cls } from "@corabase/ui";
 import { useCollectionRegistryController } from "../hooks/navigation/contexts/CollectionRegistryContext";
 import { useReferencePaths } from "../hooks/useReferencePaths";
+import { keepHeld } from "../util/keep_held";
 import type { AdminCollection } from "@corabase/cms-types";
 import { rowOfAdminRow } from "@corabase/app";
 
@@ -82,13 +83,13 @@ export function ReferenceWidget<M extends Record<string, unknown>>({
         if (disabled)
             return;
         if (onMultipleReferenceSelected) {
-            const references = entities ? entities.map(e => referenceTo(e)) : null;
+            const references = entities ? keepHeld(Array.isArray(value) ? value : [], entities, referenceTo) : null;
             onMultipleReferenceSelected({
                 references,
                 rows: entities ? entities.map(e => rowOfAdminRow(e, collection)) : null
             });
         }
-    }, [disabled, onMultipleReferenceSelected, referenceTo, collection]);
+    }, [disabled, onMultipleReferenceSelected, referenceTo, collection, value]);
 
     const referenceDialogController = useEntitySelectionDialog({
         multiselect,
@@ -96,6 +97,7 @@ export function ReferenceWidget<M extends Record<string, unknown>>({
         collection,
         onSingleEntitySelected,
         onMultipleEntitiesSelected,
+        selectedEntityIds: (Array.isArray(value) ? value : value ? [value] : []).map(ref => ref.id),
         fixedFilter
     }
     );

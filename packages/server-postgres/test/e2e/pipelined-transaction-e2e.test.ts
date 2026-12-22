@@ -19,7 +19,7 @@
  * - savepoints held back until the next statement still nest: a failed
  *   nested write is undone alone;
  * - the round trips: one for a lone read, one for a lone write (its `COMMIT`
- *   rides behind its statement), one for a createMany of a thousand rows; a
+ *   rides behind its statement), two for a createMany of a thousand rows; a
  *   write that fails there rolls back whole, and one that matched nothing
  *   still says why.
  *
@@ -186,10 +186,12 @@ describe("pipelined transactions (E2E)", () => {
         expect(state).toEqual({ ro: "off", fresh: true });
     });
 
-    it("writes a thousand rows in one round trip, defaults and stamps applied, each row answered", async () => {
+    it("writes a thousand rows in two round trips, defaults and stamps applied, each row answered", async () => {
         const rows = Array.from({ length: 1000 }, (_, i) => ({ ownerId: "service", title: `bulk ${i}` }));
         const { result, trips } = await tripsOf(() => corabase.dataAsAdmin.notes.createMany(rows));
-        expect(trips).toBe(1);
+        // The INSERT, then the COMMIT: a failed batch is replayed row by row,
+        // so nothing may have committed before it is known to be whole.
+        expect(trips).toBe(2);
         expect(result).toHaveLength(1000);
         expect(result[999].title).toBe("bulk 999");
         expect(typeof result[0].createdAt).toBe("string");
@@ -200,6 +202,34 @@ describe("pipelined transactions (E2E)", () => {
         const rows = [{ ownerId: "service", title: "ok 1" }, { ownerId: "service", title: "ok 2", id: 1 }, { ownerId: "service", title: "ok 3" }];
         await expect(corabase.dataAsAdmin.notes.createMany(rows)).rejects.toThrow(/^Row 1 of 3 \(id 1\) failed/);
         expect(await corabase.sql("SELECT count(*)::int AS n FROM public.notes WHERE title LIKE 'ok %'")).toEqual([{ n: 0 }]);
+    });
+
+    it("writes none of a batch a trigger skips a row of, and says so once", async () => {
+        await observer.query(`
+            CREATE FUNCTION public.skip_marked() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN IF NEW.title = 'skip me' THEN RETURN NULL; END IF; RETURN NEW; END $$;
+            CREATE TRIGGER skip_marked BEFORE INSERT ON public.notes FOR EACH ROW EXECUTE FUNCTION public.skip_marked();
+        `);
+        try {
+            const rows = ["whole 1", "skip me", "whole 2"].map(title => ({ ownerId: "service", title }));
+            await expect(corabase.dataAsAdmin.notes.createMany(rows)).rejects.toThrow(/^Row 1 of 3/);
+            expect(await corabase.sql("SELECT count(*)::int AS n FROM public.notes WHERE title LIKE 'whole %'")).toEqual([{ n: 0 }]);
+        } finally {
+            await observer.query("DROP TRIGGER skip_marked ON public.notes; DROP FUNCTION public.skip_marked();");
+        }
+    });
+
+    it("names the deferred constraint a batch breaks at its COMMIT, and writes none of it", async () => {
+        await observer.query("DELETE FROM public.notes WHERE title LIKE 'bulk %'");
+        await observer.query("INSERT INTO public.notes (owner_id, title) VALUES ('service', 'deferred taken')");
+        await observer.query("ALTER TABLE public.notes ADD CONSTRAINT one_title UNIQUE (title) DEFERRABLE INITIALLY DEFERRED");
+        try {
+            const rows = ["deferred 1", "deferred taken"].map(title => ({ ownerId: "service", title }));
+            await expect(corabase.dataAsAdmin.notes.createMany(rows)).rejects.toMatchObject({ code: "23505", constraint: "one_title" });
+            expect(await corabase.sql("SELECT count(*)::int AS n FROM public.notes WHERE title LIKE 'deferred %'")).toEqual([{ n: 1 }]);
+        } finally {
+            await observer.query("ALTER TABLE public.notes DROP CONSTRAINT one_title; DELETE FROM public.notes WHERE title LIKE 'deferred %'");
+        }
     });
 
     it("leaves the pooled connection as it found it: no GUC, no role, no transaction", async () => {

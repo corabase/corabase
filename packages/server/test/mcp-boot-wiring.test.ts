@@ -256,6 +256,7 @@ describe("when it does mount", () => {
             driver,
             collections: [COLLECTION, users],
             authRepository: {
+                getUserById: async (uid: string) => ({ id: uid, email: "admin@example.com" }),
                 getUserRoleIds: async () => ["admin"],
                 listUsersPaginated: async () => ({ users: [], total: 1, limit: 1, offset: 0 })
             }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { col, defineTable, defineView, rel, type TableDescriptor, pgEnum, sql } from "@corabase/types";
+import { col, defineTable, defineView, policy, rel, type TableDescriptor, pgEnum, sql } from "@corabase/types";
 
 import { compileTables } from "../../src/schema/compile-tables";
 import { columnDefOfDescriptor, tableDefsFromDescriptors } from "../../src/schema/descriptor-to-def";
@@ -46,7 +46,8 @@ const posts = defineTable("blog_posts", {
     defaultPolicies: false,
     softDelete: true,
     history: true,
-    indexes: [{ columns: ["title"], reason: "by title" }]
+    indexes: [{ columns: ["title"], reason: "by title" }],
+    checks: [{ name: "titled", condition: policy.compare(policy.field("title"), "neq", policy.literal("")), message: "A post needs a title" }]
 });
 const comments = defineTable("comments", {
     columns: { id: col.integer().primaryKey().generatedByDefaultAsIdentity(), postId: col.integer() },

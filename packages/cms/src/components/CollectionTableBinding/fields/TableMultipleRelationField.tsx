@@ -1,4 +1,5 @@
 import { useEntitySelectionDialog } from "../../../hooks/useSelectionDialog";
+import { keepHeld } from "../../../util/keep_held";
 
 import React, { useCallback, useEffect } from "react";
 import { deepEqual as equal } from "fast-equals";
@@ -55,8 +56,8 @@ export const TableMultipleRelationFieldInternal = React.memo(
         const value = Array.isArray(internalValue) ? internalValue : [];
 
         const onMultipleEntitiesSelected = useCallback((entities: AdminRow<any>[]) => {
-            updateValue(entities.map(e => getRelationFrom(e)));
-        }, [updateValue]);
+            updateValue(keepHeld(value, entities, getRelationFrom));
+        }, [updateValue, internalValue]);
 
         const selectedEntityIds = value.map((ref) => ref.id);
 

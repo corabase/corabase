@@ -1,5 +1,5 @@
 ---
-sourceHash: 12a637999f4d32d6
+sourceHash: df398fe1c5c8a9b8
 title: Hook di tabella
 sidebar_label: Hook di tabella
 description: "Esegui codice lato server in ogni fase del ciclo di vita di una tabella con gli hook: restringi le letture, maschera campi, convalida e completa le scritture, reagisci a salvataggi ed eliminazioni e trasforma singole colonne."
@@ -217,8 +217,10 @@ riga così come memorizzata, dopo che il [controllo accessi ai campi](/docs/coll
 rimosso ciò che il chiamante non può leggere.
 
 Modella esclusivamente ciò che un chiamante riceve: `afterSave`, gli hook di eliminazione
-e la [cronologia](/docs/backend/history/) ottengono la riga così come memorizzata, quindi un valore
-qui mascherato non è mai ciò che un audit registra o che un ripristino riscrive. La cronologia
+e la [cronologia](/docs/backend/history/) ottengono la riga precedente a questo hook, quindi un valore
+qui mascherato non è mai ciò che un audit registra o che un ripristino riscrive. Anche gli hook
+ricevono `values` limitato dall'accesso ai campi del chiamante; la cronologia registra ciò che
+la colonna contiene. La cronologia
 *serve* le proprie voci anch'essa tramite `afterRead`, quindi uno snapshot mostra il valore
 mascherato allo stesso modo della riga.
 

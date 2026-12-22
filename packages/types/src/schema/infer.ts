@@ -70,11 +70,32 @@ type WireKey<S extends string> = S extends `${infer Head}_${infer Tail}`
     ? `${Head}${Capitalize<WireKey<Tail>>}`
     : S;
 
+/** The names `singular()` of `@corabase/utils` changes, as far as a type can say. */
+type SingularizedName =
+    | `${string}s`
+    | `${string}${"ta" | "ia" | "Ta" | "Ia"}`
+    | `${string}${"children" | "Children" | "people" | "People" | "men" | "Men"}`
+    | `${string}${"feet" | "Feet" | "teeth" | "Teeth" | "geese" | "Geese"}`
+    | `${string}${"mice" | "Mice" | "lice" | "Lice" | "octopi" | "Octopi" | "viri" | "Viri"}`
+    | "oxen";
+
+/**
+ * The key a relation's name derives: `author_two` → `authorTwoId`. The server
+ * singularizes the name first and lower-cases a leading acronym (`campus` →
+ * `campuId`, `media` → `mediumId`, `URLRef` → `urlRefId`), which a type cannot
+ * follow, so such a name has no key here rather than one the server refuses.
+ */
+type DerivedKeyOf<Name extends string> =
+    Name extends Uncapitalize<Name>
+        ? Name extends `${string}ss` | `${string}series` | "species" | `${string}news` ? `${WireKey<Name>}Id`
+            : Name extends SingularizedName ? never : `${WireKey<Name>}Id`
+        : never;
+
 /** The key a `belongsTo`'s foreign key is served under. */
 type ForeignKeyField<Name extends string, D> =
     D extends { readonly localKey: infer L }
-        ? L extends string ? (string extends L ? never : WireKey<L>) : `${Name}Id`
-        : `${Name}Id`;
+        ? L extends string ? (string extends L ? never : WireKey<L>) : DerivedKeyOf<Name>
+        : DerivedKeyOf<Name>;
 
 /**
  * The foreign keys relations derive, as optional keys.

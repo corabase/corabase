@@ -1,7 +1,8 @@
 
 import React, { MouseEventHandler, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { parseIdValues } from "@corabase/common";
 import { FilterValues } from "@corabase/types";
-import { CollectionSize, AdminCollection, AdminRow } from "@corabase/cms-types";
+import { CollectionSize, AdminCollection, AdminRow, resolvePrimaryKeys } from "@corabase/cms-types";
 
 import {
     CollectionRowActions,
@@ -76,13 +77,16 @@ export interface SelectionProps<M extends Record<string, unknown>> {
 
     /**
      * If `multiselect` is `true`: the rows selected and their ids, on every tick.
+     * A row given in `selectedIds` that is not read yet, or cannot be (deleted,
+     * or not the user's to read), stays selected and holds its key columns only.
      * @callback
      */
     onMultipleRowsSelected?(rows: Record<string, unknown>[], ids: string[]): void;
 
     /**
      * Called once, with the rows finally selected and their ids, when the
-     * user presses Done.
+     * user presses Done. A selected row that could not be read holds its key
+     * columns only, as in `onMultipleRowsSelected`.
      *
      * `onMultipleRowsSelected` reports every tick as it happens, which is
      * right when the selection *is* the value (a reference field). Use this
@@ -123,6 +127,18 @@ export interface EntitySelectionProps<M extends Record<string, unknown>> extends
     onSingleEntitySelected?(entity: AdminRow<any> | null): void;
     onMultipleEntitiesSelected?(entities: AdminRow<any>[]): void;
     onSelectionDone?(entities: AdminRow<M>[]): void;
+}
+
+/** A held row that has not been read: what its id says of it, and nothing else. */
+function unreadRow(id: string | number, path: string, collection: AdminCollection<any>): AdminRow<any> {
+    const keys = resolvePrimaryKeys(collection);
+    let values: Record<string, unknown> = {};
+    try {
+        values = keys.length === 1 ? { [keys[0].fieldName]: id } : parseIdValues(id, keys);
+    } catch {
+        // Not an id of this collection; it stays held all the same.
+    }
+    return { id, path, values };
 }
 
 function idsOf(entities: AdminRow<any>[]): string[] {
@@ -207,7 +223,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
     const [entitiesDisplayedFirst, setEntitiesDisplayedFirst] = useState<AdminRow<any>[]>([]);
 
     // Explicitly `<M>`: the hook defaults to `Record<string, unknown>`, and the
-    // controller is handed to a table typed `AdminSelectionController<M>`. `Entity<M>`
+    // controller is handed to a table typed `AdminSelectionController<M>`. `AdminRow<M>`
     // sits on both sides of that interface (`selectedEntities` out,
     // `toggleEntitySelection` in), so the default was never actually assignable
     // here — it only looked fine while the surrounding props gave TypeScript no
@@ -225,55 +241,94 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
         ? selectionController.selection.entities
         : EMPTY_ENTITIES;
 
-    // Track whether the selection has been initialized to avoid
-    // firing onMultipleEntitiesSelected during the initial mount/fetch.
-    const selectionInitializedRef = useRef(false);
+    // Whether the person has picked anything since the dialog was given its
+    // ids. What it opens with is the value already held: reporting that back
+    // would rewrite the field before anything was picked.
+    const pickedRef = useRef(false);
+    // The selections reported and not handed back as the ids yet, oldest first.
+    const reportedRef = useRef<string[]>([]);
 
     // Propagate selection changes to the parent callback.
     // This runs after the selectionController state updates, ensuring
     // we always send the correct, non-stale selection to the parent.
     useEffect(() => {
-        if (!selectionInitializedRef.current) return;
-        if (onMultipleEntitiesSelected) {
-            onMultipleEntitiesSelected(selectedEntities);
-        }
+        if (!pickedRef.current || !multiselect) return;
+        reportedRef.current.push(JSON.stringify(idsOf(selectedEntities)));
+        onMultipleEntitiesSelected?.(selectedEntities);
     }, [selectedEntities]);
 
+    // The controller the rows' checkboxes tick.
+    const toggleEntitySelection = selectionController.toggleEntitySelection;
+    const rowSelectionController = useMemo(() => ({
+        ...selectionController,
+        toggleEntitySelection: (entity: AdminRow<M>, newSelectedState?: boolean) => {
+            const selected = selectionController.isEntitySelected(entity);
+            const adds = !selected && newSelectedState !== false;
+            if (adds && maxSelection && selectedEntities.length >= maxSelection) return;
+            pickedRef.current = true;
+            toggleEntitySelection(entity, newSelectedState);
+        }
+    }), [selectionController, toggleEntitySelection, selectedEntities, maxSelection]);
+
+    // By value: most call sites hand a new array on every render.
+    const heldIds = useMemo(
+        () => (selectedEntityIdsProp ?? []).filter(id => id !== undefined && id !== null && id !== ""),
+        [JSON.stringify(selectedEntityIdsProp)]);
+
     /**
-     * Fetch initially selected ids
+     * The selection opens on the held ids themselves, before their rows are
+     * read: one that is deleted, not the caller's to read, or whose read fails
+     * stays selected until it is unticked or cleared.
+     */
+    useEffect(() => {
+        // The caller handing back what was picked here, possibly after another
+        // pick: the selection is already that, or ahead of it.
+        const reported = reportedRef.current.indexOf(JSON.stringify(heldIds.map(String)));
+        reportedRef.current = reported < 0 ? [] : reportedRef.current.slice(reported + 1);
+        pickedRef.current = false;
+        if (reported >= 0) return;
+        selectionController.setSelection(prev => {
+            const current = prev.type === "entities" ? prev.entities : [];
+            if (current.length === heldIds.length && heldIds.every((id, i) => String(id) === String(current[i].id))) return prev;
+            const byId = new Map(current.map(entity => [String(entity.id), entity]));
+            return {
+                type: "entities",
+                entities: heldIds.map((id): AdminRow<any> => byId.get(String(id)) ?? unreadRow(id, path, collection))
+            };
+        });
+    }, [path, heldIds]);
+
+    /**
+     * Read the held rows, and put each in the selection for its id
      */
     useEffect(() => {
         let unmounted = false;
-        const selectedEntityIds = selectedEntityIdsProp?.map(id => id?.toString()).filter(Boolean);
-        if (selectedEntityIds && selectedEntityIds.length > 0 && collection) {
+        if (heldIds.length > 0) {
             // One request per 1,000 ids, not one per id (see findEntitiesByIds).
-            findEntitiesByIds(dataClient.table<M>(path), collection, selectedEntityIds)
+            findEntitiesByIds(dataClient.table<M>(path), collection, heldIds)
                 .then((found) => {
-                    if (!unmounted) {
-                        // In the order given; an id with no row is dropped.
-                        const result = selectedEntityIds
-                            .map(id => found.get(id))
-                            .filter((e): e is AdminRow<any> => !!e);
-                        selectionController.setSelectedEntities(result);
-                        setEntitiesDisplayedFirst(result);
-                        // Mark initialized after the initial fetch completes
-                        selectionInitializedRef.current = true;
-                    }
+                    if (unmounted) return;
+                    selectionController.setSelection(prev => prev.type === "entities" && found.size > 0
+                        ? { ...prev, entities: prev.entities.map(entity => found.get(String(entity.id)) ?? entity) }
+                        : prev);
+                    // In the order given; an id with no row has none to show.
+                    setEntitiesDisplayedFirst(heldIds
+                        .map(id => found.get(String(id)))
+                        .filter((e): e is AdminRow<any> => !!e));
                 });
         } else {
-            selectionController.setSelectedEntities([]);
             setEntitiesDisplayedFirst([]);
-            selectionInitializedRef.current = true;
         }
         return () => {
             unmounted = true;
         };
-    }, [dataClient, path, selectedEntityIdsProp, collection, selectionController.setSelectedEntities]);
+    }, [dataClient, path, heldIds, collection, selectionController.setSelection]);
 
     const onClear = () => {
         analyticsController.onAnalyticsEvent?.("reference_selection_clear", {
             path
         });
+        pickedRef.current = true;
         selectionController.setSelectedEntities([]);
         if (!multiselect && onSingleEntitySelected) {
             onSingleEntitySelected(null);
@@ -295,6 +350,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
                 path,
                 entityId: entity.id
             });
+            pickedRef.current = true;
             if (selectedEntities.some((e) => String(e.id) === String(entity.id))) {
                 selectionController.setSelectedEntities(
                     selectedEntities.filter((item: AdminRow<any>) => String(item.id) !== String(entity.id))
@@ -354,7 +410,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
             selectionEnabled={multiselect}
             hideId={collection?.hideIdFromCollection}
             path={path}
-            selectionController={selectionController}
+            selectionController={rowSelectionController}
             openRowMode={"side_panel"}
         />;
 
@@ -410,7 +466,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
                         properties={collection.properties}
                         fixedFilter={fixedFilter}
                         inlineEditing={false}
-                        selectionController={selectionController}
+                        selectionController={rowSelectionController}
                         actions={<EntitySelectionDialogActions
                             collection={collection}
                             path={path}

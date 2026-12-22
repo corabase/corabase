@@ -1,5 +1,5 @@
 ---
-sourceHash: e658ebda47d3942e
+sourceHash: 9821c17375b5e1fd
 title: Paginación
 sidebar_label: Paginación
 description: Pagina una tabla con limit/offset, números de página o un cursor keyset, y cuándo cada uno deja de ser correcto.
@@ -67,14 +67,15 @@ rechaza dicho listado con `cursor-missing` en lugar de detenerse. Una ordenació
 [agregado sobre una relación](/docs/sdk/relations/) sí pagina mediante cursor.
 
 El cursor es **opaco**. Codifica las claves de ordenación *y* los valores de la
-última fila para ellas, por lo que solo puede continuar el listado del que proviene:
+última fila para ellas, salvo los que haya cambiado un hook `afterRead` (esos se leen de la fila), por lo que solo puede continuar el listado del que proviene:
 mantén `orderBy` idéntico entre páginas, o la petición será rechazada con
 `CURSOR_ORDER_MISMATCH` en lugar de buscar en un orden que nadie solicitó. Una
 petición que no especifique ningún `orderBy` adopta el del cursor, por lo que puedes
 reenviarlo directamente sin volver a declarar la ordenación.
 
 No intentes parsearlo ni construir uno: la codificación existe para poder cambiarse,
-y cualquier otra cosa resultará en `INVALID_CURSOR`.
+y cualquier otra cosa resultará en `INVALID_CURSOR`. También un cursor cuya fila se ha eliminado,
+cuando hay que leer de ella un valor de ordenación.
 
 Cuatro aspectos se derivan de lo que es un cursor:
 

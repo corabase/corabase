@@ -39,8 +39,10 @@ import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import { ConditionBuilderStatic } from "../interfaces";
 import { ApiError, logger } from "@corabase/server";
 import { columnAtKey, columnNamed, getColumnMeta } from "../services/collection-helpers";
+import { softDeleteCondition } from "../services/soft-delete";
 import { columnOfTable, pointsBack, type PointsBackRelation } from "../services/relation-tables";
 import type { RuntimeTable } from "../model/runtime-table";
+import { parseRelationFieldPath } from "./relation-filter-key";
 
 /**
  * What to do with a filter field that resolves to no column at all.
@@ -269,6 +271,43 @@ const patternOperand = (column: AnyPgColumn, operand: SQL | AnyPgColumn): SQL | 
     return undefined;
 };
 
+/** Whether a column holds a native Postgres array. */
+const isNativeArrayColumn = (column: AnyPgColumn): boolean => {
+    const meta = getColumnMeta(column);
+    return meta.dataType === "array" || meta.columnType === "PgArray";
+};
+
+/**
+ * Refuse an operator, or a value, the column's type has no answer for.
+ *
+ * Postgres defines `@>` and its kin on arrays and `jsonb`, and compares an
+ * array with an array. Anything else is an error of the statement, which
+ * reaches the caller as a 500 on a request that only named the wrong column.
+ */
+function assertOperandFits(column: AnyPgColumn, op: WhereFilterOp, value: unknown, field: string): void {
+    const isArray = isNativeArrayColumn(column);
+    const sqlType = typeof column?.getSQLType === "function" ? column.getSQLType().toLowerCase() : undefined;
+    // An overlap with an empty list is FALSE on any type; no operator is sent.
+    const empty = op === "array-contains-any" && Array.isArray(value) && value.length === 0;
+    if (op.startsWith("array-") && !empty && !isArray && sqlType !== undefined && sqlType !== "jsonb") {
+        throw ApiError.badRequest(
+            `Operator '${op}' cannot be applied to '${field}': it is ${sqlType}, and the array operators are only ` +
+            "defined on an array or a jsonb column.",
+            "INVALID_FILTER_OPERATOR",
+            { column: field, operator: op }
+        );
+    }
+    if (!isArray || value === null || value === undefined) return;
+    const whole = op === "==" || op === "!=" ? [value] : op === "in" || op === "not-in" ? toMembershipList(value) : [];
+    if (whole.every(Array.isArray)) return;
+    throw ApiError.badRequest(
+        `'${field}' is ${sqlType ?? "an array"}, so '${op}' compares it with ${op.endsWith("in") ? "a list of whole arrays" : "a whole array"}. ` +
+        "Use `array-contains` or `array-contains-any` to ask for an element.",
+        "INVALID_FILTER_VALUE",
+        { column: field, operator: op }
+    );
+}
+
 /**
  * Process-wide default, set once when the driver is constructed.
  *
@@ -323,6 +362,37 @@ export interface FilterCompilationOptions {
      * subquery. See {@link DrizzleConditionBuilder.buildRelationFilterCondition}.
      */
     sourceIdColumn?: AnyPgColumn;
+    /**
+     * By relation name, the condition on the target that says which of its rows
+     * an `include` of the relation serves (`RelationService.visibleTargetCondition`):
+     * a subquery through the relation reaches those and no others. It takes an
+     * asynchronous `beforeQuery` to know, so it is resolved before the compile.
+     *
+     * A relation with no entry is narrowed by the target's soft delete alone,
+     * which is what a `beforeQuery` hook's own filter gets: it is the server's
+     * rule, and running the target's hook for it would let two hooks that
+     * filter through each other's tables call each other for ever.
+     */
+    relatedRows?: ReadonlyMap<string, SQL>;
+}
+
+/** The condition on a relation's target rows — see {@link FilterCompilationOptions.relatedRows}. */
+function reachableRows(
+    relation: RelationDescriptor,
+    target: RuntimeTable | undefined,
+    targetTable: PgTable,
+    relatedRows: ReadonlyMap<string, SQL> | undefined
+): SQL | undefined {
+    return relatedRows?.get(relation.name) ?? softDeleteCondition(target, targetTable);
+}
+
+/**
+ * A relation's target as a subquery scans it: the table, or the rows of it
+ * `visible` leaves. The condition is written on the table's own columns, so it
+ * is applied inside, where they still name it.
+ */
+function scanOf(targetTable: PgTable, visible: SQL | undefined): SQL {
+    return visible ? sql`(SELECT * FROM ${targetTable} WHERE ${visible})` : sql`${targetTable}`;
 }
 
 /**
@@ -356,6 +426,7 @@ type FilterTarget =
         /** Bound here so the compile step cannot be reached without them. */
         registry: PostgresTableRegistry;
         sourceIdColumn: AnyPgColumn;
+        relatedRows?: ReadonlyMap<string, SQL>;
     }
     | {
         /**
@@ -377,6 +448,8 @@ type FilterTarget =
         targetTable: PgTable<any>;
         /** The column on {@link targetTable} the predicate compares. */
         targetColumn: AnyPgColumn;
+        /** The rows of it the subquery may reach — see {@link FilterCompilationOptions.relatedRows}. */
+        visible?: SQL;
     };
 
 /**
@@ -394,25 +467,6 @@ type FilterTarget =
  * of habit, and refusing it would be pedantry about a distinction this layer
  * erases anyway.
  */
-/**
- * Split `applications.status` into the relation and the column it addresses.
- *
- * One dot, and only the first one: a relation name cannot contain a dot, and
- * everything after it is handed to the target as a single column key. A second
- * dot would be a second hop — `talents.applications.job.title` — which is a
- * different feature (it needs a chain of subqueries, and a chain has to decide
- * what "some" means at every level), so it is refused rather than silently read
- * as a column named `job.title` that no table has.
- *
- * Returns `undefined` for a field with no dot, which leaves every existing
- * filter on exactly the path it took before.
- */
-function parseRelationFieldPath(field: string): { relationKey: string; fieldKey: string } | undefined {
-    const dot = field.indexOf(".");
-    if (dot <= 0 || dot === field.length - 1) return undefined;
-    return { relationKey: field.slice(0, dot), fieldKey: field.slice(dot + 1) };
-}
-
 /**
  * A filter value written as a plain decimal number — the shape a JSON path's
  * leaf must have to be compared numerically (the guard in
@@ -882,7 +936,7 @@ export class DrizzleConditionBuilder {
                         "that relation has nothing to correlate against."
                     );
                 }
-                return { kind: "relation", relation, registry, sourceIdColumn: correlationColumn };
+                return { kind: "relation", relation, registry, sourceIdColumn: correlationColumn, relatedRows: options.relatedRows };
             }
 
             // `applications.status` — a column of the related row rather than
@@ -891,7 +945,7 @@ export class DrizzleConditionBuilder {
             const relationField = parseRelationFieldPath(field);
             if (relationField && registry && owner && sourceIdColumn) {
                 const target = this.resolveRelationFieldTarget(
-                    table, relationField, owner, registry, sourceIdColumn, field, collectionPath
+                    table, relationField, owner, registry, sourceIdColumn, field, collectionPath, options.relatedRows
                 );
                 if (target) return target;
             }
@@ -971,7 +1025,8 @@ export class DrizzleConditionBuilder {
         registry: PostgresTableRegistry,
         sourceIdColumn: AnyPgColumn,
         field: string,
-        collectionPath: string
+        collectionPath: string,
+        relatedRows: ReadonlyMap<string, SQL> | undefined
     ): FilterTarget | undefined {
         const relation = owner.relations.get(path.relationKey);
         if (!relation) return undefined;
@@ -1034,7 +1089,8 @@ export class DrizzleConditionBuilder {
             registry,
             sourceIdColumn: correlationColumn,
             targetTable,
-            targetColumn
+            targetColumn,
+            visible: reachableRows(relation, target, targetTable, relatedRows)
         };
     }
 
@@ -1125,6 +1181,7 @@ export class DrizzleConditionBuilder {
     ): SQL | null {
         assertFilterValuePresent(op, value, field);
         if (target.kind === "column") {
+            assertOperandFits(target.column, op, value, field);
             return this.buildSingleFilterCondition(target.column, op, value);
         }
         if (target.kind === "json") {
@@ -1134,10 +1191,11 @@ export class DrizzleConditionBuilder {
             return this.buildTextCondition(target.expression, op, value, field);
         }
         if (target.kind === "relation-field") {
+            assertOperandFits(target.targetColumn, op, value, field);
             return this.buildRelationFieldCondition(target, op, value, field, collectionPath);
         }
         return this.buildRelationFilterCondition(
-            target.relation, op, value, target.sourceIdColumn, target.registry, field, collectionPath
+            target.relation, op, value, target.sourceIdColumn, target.registry, field, collectionPath, target.relatedRows
         );
     }
 
@@ -1303,21 +1361,34 @@ export class DrizzleConditionBuilder {
         sourceIdColumn: AnyPgColumn,
         registry: PostgresTableRegistry,
         field: string,
-        collectionPath: string
+        collectionPath: string,
+        relatedRows?: ReadonlyMap<string, SQL>
     ): SQL {
         const alias = "__rel_filter";
         const ref = (column: AnyPgColumn) =>
             sql`${sql.identifier(alias)}.${sql.identifier(column.name)}`;
 
-        let scanTable: PgTable<any>;
+        let scanTable: SQL;
         let correlation: SQL;
         let comparedColumn: AnyPgColumn;
 
         if (relation.kind === "manyToMany") {
             const { junctionTable, sourceCol, targetCol } = junctionColumns(relation, registry);
-            scanTable = junctionTable;
+            scanTable = sql`${junctionTable}`;
             correlation = sql`${ref(sourceCol)} = ${sourceIdColumn}`;
             comparedColumn = targetCol;
+            // The junction holds the compared id, so the target is read only
+            // when some of its rows are out of reach.
+            const target = targetOf(relation, registry);
+            const targetTable = target && registry.getPgTable(target.descriptor.table);
+            const visible = targetTable && reachableRows(relation, target, targetTable, relatedRows);
+            if (visible) {
+                const targetKey = this.primaryKeyColumn(targetTable);
+                if (!targetKey) {
+                    throw new Error(`No primary key or "id" column in the target table of relation '${relation.name}'.`);
+                }
+                correlation = sql`${correlation} AND ${ref(targetCol)} IN (SELECT ${targetKey} FROM ${targetTable} WHERE ${visible})`;
+            }
         } else {
             const target = targetOf(relation, registry);
             const targetTable = target && registry.getPgTable(target.descriptor.table);
@@ -1343,7 +1414,7 @@ export class DrizzleConditionBuilder {
                     `so a filter on it has nothing to match against.`
                 );
             }
-            scanTable = targetTable;
+            scanTable = scanOf(targetTable, reachableRows(relation, target, targetTable, relatedRows));
             correlation = sql`${ref(fkColumn)} = ${sourceIdColumn}`;
             comparedColumn = targetIdColumn;
         }
@@ -1503,6 +1574,7 @@ export class DrizzleConditionBuilder {
     ): SQL {
         const alias = "__rel_field";
         const { relation, targetTable, targetColumn } = target;
+        const scan = scanOf(targetTable, target.visible);
         const ref = sql`${sql.identifier(alias)}.${sql.identifier(targetColumn.name)}`;
 
         const { predicate, negate } = this.buildRelationColumnPredicate(
@@ -1526,7 +1598,7 @@ export class DrizzleConditionBuilder {
                 );
             }
             const junctionAlias = "__rel_field_junction";
-            from = sql`${targetTable} AS ${sql.identifier(alias)} INNER JOIN ${junctionTable} AS ${sql.identifier(junctionAlias)} ON ${sql.identifier(junctionAlias)}.${sql.identifier(targetCol.name)} = ${sql.identifier(alias)}.${sql.identifier(targetKey.name)}`;
+            from = sql`${scan} AS ${sql.identifier(alias)} INNER JOIN ${junctionTable} AS ${sql.identifier(junctionAlias)} ON ${sql.identifier(junctionAlias)}.${sql.identifier(targetCol.name)} = ${sql.identifier(alias)}.${sql.identifier(targetKey.name)}`;
             correlation = sql`${sql.identifier(junctionAlias)}.${sql.identifier(sourceCol.name)} = ${target.sourceIdColumn}`;
         } else if (relation.kind === "belongsTo") {
             const targetKey = this.primaryKeyColumn(targetTable);
@@ -1536,7 +1608,7 @@ export class DrizzleConditionBuilder {
                     `so '${field}' has nothing to correlate against.`
                 );
             }
-            from = sql`${targetTable} AS ${sql.identifier(alias)}`;
+            from = sql`${scan} AS ${sql.identifier(alias)}`;
             correlation = sql`${sql.identifier(alias)}.${sql.identifier(targetKey.name)} = ${target.sourceIdColumn}`;
         } else {
             const foreignKey = relationColumn(targetTable, targetOf(relation, target.registry), relation.foreignKey);
@@ -1546,7 +1618,7 @@ export class DrizzleConditionBuilder {
                     `relation '${relation.name}'.`
                 );
             }
-            from = sql`${targetTable} AS ${sql.identifier(alias)}`;
+            from = sql`${scan} AS ${sql.identifier(alias)}`;
             correlation = sql`${sql.identifier(alias)}.${sql.identifier(foreignKey.name)} = ${target.sourceIdColumn}`;
         }
 
@@ -1594,8 +1666,10 @@ export class DrizzleConditionBuilder {
         collectionPath: string
     ): { predicate?: SQL; negate: boolean } {
         const isNullish = value === null || value === undefined;
+        // Interpolated, an array is a list of its elements; bound, one array.
+        const bound = (v: unknown) => isNativeArrayColumn(column) ? sql.param(v, column) : v;
 
-        const equals = () => sql`${ref} = ${value}`;
+        const equals = () => sql`${ref} = ${bound(value)}`;
         const inList = (): SQL => {
             const values = toMembershipList(value);
             // An empty list matches nothing, and `NOT EXISTS (… AND FALSE)`
@@ -1603,7 +1677,7 @@ export class DrizzleConditionBuilder {
             // the condition instead would match everything.
             return values.length === 0
                 ? sql`FALSE`
-                : sql`${ref} IN (${sql.join(values.map(v => sql`${v}`), sql`, `)})`;
+                : sql`${ref} IN (${sql.join(values.map(v => sql`${bound(v)}`), sql`, `)})`;
         };
         const isNull = () => sql`${ref} IS NULL`;
         const contains = (): SQL => {
@@ -1720,7 +1794,8 @@ export class DrizzleConditionBuilder {
         registry: PostgresTableRegistry,
         sourceIdColumn: AnyPgColumn,
         collectionPath: string,
-        correlateTo?: unknown
+        correlateTo?: unknown,
+        relatedRows?: ReadonlyMap<string, SQL>
     ): SQL {
         // A relation the API does not have is not a relation there, for this
         // caller — the same answer, byte for byte, as one never declared.
@@ -1754,6 +1829,7 @@ export class DrizzleConditionBuilder {
         }
 
         const alias = "__rel_agg";
+        const scan = scanOf(targetTable, reachableRows(relation, target, targetTable, relatedRows));
         // `count` with no field counts the related rows themselves. Every other
         // function needs something to aggregate, and a key that named no column
         // never got this far — `parseRelationAggregateSort` refuses it.
@@ -1805,7 +1881,7 @@ export class DrizzleConditionBuilder {
                 );
             }
             const junctionAlias = "__rel_agg_junction";
-            from = sql`${targetTable} AS ${sql.identifier(alias)} INNER JOIN ${junctionTable} AS ${sql.identifier(junctionAlias)} ON ${sql.identifier(junctionAlias)}.${sql.identifier(targetCol.name)} = ${sql.identifier(alias)}.${sql.identifier(targetKey.name)}`;
+            from = sql`${scan} AS ${sql.identifier(alias)} INNER JOIN ${junctionTable} AS ${sql.identifier(junctionAlias)} ON ${sql.identifier(junctionAlias)}.${sql.identifier(targetCol.name)} = ${sql.identifier(alias)}.${sql.identifier(targetKey.name)}`;
             correlation = sql`${sql.identifier(junctionAlias)}.${sql.identifier(sourceCol.name)} = ${source}`;
         } else if (relation.kind === "belongsTo") {
             const targetKey = this.primaryKeyColumn(targetTable);
@@ -1816,7 +1892,7 @@ export class DrizzleConditionBuilder {
                     "so there is nothing to aggregate against."
                 );
             }
-            from = sql`${targetTable} AS ${sql.identifier(alias)}`;
+            from = sql`${scan} AS ${sql.identifier(alias)}`;
             // A to-one reaches one row, so the aggregate is that row's value.
             // Pinning by a literal cursor id means looking the key up on the
             // cursor row rather than reading it off the outer one.
@@ -1849,7 +1925,7 @@ export class DrizzleConditionBuilder {
                 : relation.sourceKey
                     ? sql`(SELECT ${sql.identifier(sourceKeyColumn.name)} FROM ${table} WHERE ${sourceIdColumn} = ${correlateTo})`
                     : sql`${correlateTo}`;
-            from = sql`${targetTable} AS ${sql.identifier(alias)}`;
+            from = sql`${scan} AS ${sql.identifier(alias)}`;
             correlation = sql`${sql.identifier(alias)}.${sql.identifier(foreignKey.name)} = ${pinned}`;
         }
 
@@ -1961,7 +2037,8 @@ export class DrizzleConditionBuilder {
                 }
                 const values = toMembershipList(value);
                 if (values.length === 0) return sql`TRUE`;
-                return sql`${column} NOT IN (${sql.join(values.map(v => sql`${v}`), sql`, `)})`;
+                const bound = (v: unknown) => isNativeArrayColumn(column) ? sql.param(v, column) : v;
+                return sql`${column} NOT IN (${sql.join(values.map(v => sql`${bound(v)}`), sql`, `)})`;
             }
             case "like":
             case "ilike":

@@ -53,7 +53,10 @@ const collection: AdminCollection = {
     properties: { id: { name: "ID",
 type: "string" },
 status: { name: "Status",
-type: "string" } }
+type: "string" },
+labels: { name: "Labels", type: "array", of: { name: "Label", type: "string" } },
+sizes: { name: "Sizes", type: "array", of: { name: "Size", type: "number" } },
+address: { name: "Address", type: "map", properties: { zip: { name: "Zip", type: "string" } } } }
 };
 
 const filtersFrom = (search: string) => {
@@ -227,5 +230,48 @@ updateUrl: true }));
 collection,
 updateUrl: true }));
         expect(reloaded.current.searchString).toBe("50% off");
+    });
+});
+
+describe("useDataTableController — a string column's filter across a reload", () => {
+
+    beforeEach(() => {
+        mockLocation.pathname = "/c/leads";
+        window.history.replaceState({}, "", "/c/leads");
+        mockFind.mockReset();
+        mockFind.mockResolvedValue({ data: [] });
+    });
+
+    const afterReload = (filter: FilterValues<string>) => {
+        mockLocation.search = "";
+        const props = { path: "leads", collection, updateUrl: true };
+        const { result, unmount } = renderHook(() => useDataTableController(props));
+        act(() => result.current.setFilterValues?.(filter));
+        unmount();
+        return filtersFrom(window.location.search);
+    };
+
+    it.each([
+        "1.10", "007", "1e3", "12345678901234567890", "true", "null", "\"quoted\"", "\"null\"", "\"open",
+        "[1]", "{}", "2026-01-01T00:00:00.000Z", "rel::a/b", "ref::a/b", "", "50% off & more"
+    ])("keeps the text %j as it was typed", (text) => {
+        expect(afterReload({ status: ["==", text] })).toEqual({ status: ["==", text] });
+    });
+
+    it("keeps a list of texts, and no value, as they were", () => {
+        expect(afterReload({ status: ["in", ["1.10", "null", "rel::a/b"]] })).toEqual({ status: ["in", ["1.10", "null", "rel::a/b"]] });
+        expect(afterReload({ status: ["==", null] })).toEqual({ status: ["==", null] });
+    });
+
+    it("keeps the text a list of strings is asked for, and one inside a map", () => {
+        expect(afterReload({ labels: ["array-contains", "1.10"] })).toEqual({ labels: ["array-contains", "1.10"] });
+        expect(afterReload({ labels: ["array-contains-any", ["1.10", "2"]] })).toEqual({ labels: ["array-contains-any", ["1.10", "2"]] });
+        expect(afterReload({ "address.zip": ["==", "007e1"] })).toEqual({ "address.zip": ["==", "007e1"] });
+        expect(afterReload({ sizes: ["array-contains", 5] })).toEqual({ sizes: ["array-contains", 5] });
+    });
+
+    it("still reads a link's `null` as no value, and types a value of any other column", () => {
+        expect(filtersFrom("?status_op=%3D%3D&status_value=null&stock_op=%3E&stock_value=5"))
+            .toEqual({ status: ["==", null], stock: [">", 5] });
     });
 });

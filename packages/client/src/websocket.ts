@@ -1019,6 +1019,10 @@ export class CorabaseWebSocketClient {
     public disconnect(permanent = false): void {
         if (permanent) this.closedByCaller = true;
         if (permanent) this.removeNetworkListeners();
+        // `onclose` clears this for a socket that closes on its own, and it is
+        // nulled below: left set, the next frame is written to a socket that is
+        // still connecting, which throws and loses the frame.
+        this.isConnected = false;
         this.isAuthenticated = false;
         this.authPromise = null;
         this.refusedSession = null;
@@ -1062,6 +1066,41 @@ export class CorabaseWebSocketClient {
             this.ws.close();
             this.ws = null;
         }
+        this.settleWrittenRequests();
+    }
+
+    /** Answer every request written to a socket that is gone: its outcome is unknown. */
+    private settleWrittenRequests(): void {
+        for (const [reqId, request] of this.pendingRequests.entries()) {
+            this.pendingRequests.delete(reqId);
+            request.reject(reqId.startsWith("auth_")
+                ? new Error("Connection closed during authentication")
+                : connectionLostError());
+        }
+    }
+
+    /**
+     * Refuse what the account that just left had asked for and no socket had
+     * sent yet. A frame says nothing about who queued it, and the next socket
+     * would send it as whoever signs in next. Subscriptions and channel
+     * memberships stay: those are this client's, and are served as whoever it
+     * is signed in as.
+     *
+     * @internal
+     */
+    public refuseQueuedRequests(): void {
+        const kept: QueuedFrame[] = [];
+        for (const message of this.messageQueue as QueuedFrame[]) {
+            if (!this.expectsResponse(message) && message.type !== "broadcast") {
+                kept.push(message);
+                continue;
+            }
+            message._queuedReject?.(new CorabaseApiError(
+                "The account this request was made as signed out before it could be sent. It was not applied.",
+                { code: "CONNECTION_LOST" }
+            ));
+        }
+        this.messageQueue = kept;
     }
 
     // Initialize WebSocket connection
@@ -1214,14 +1253,7 @@ export class CorabaseWebSocketClient {
                 // caller is told the outcome is unknown, and decides. Frames
                 // that never reached a socket are still in `messageQueue` and
                 // are not affected.
-                for (const [reqId, request] of this.pendingRequests.entries()) {
-                    this.pendingRequests.delete(reqId);
-                    if (reqId.startsWith("auth_")) {
-                        request.reject(new Error("Connection closed during authentication"));
-                    } else {
-                        request.reject(connectionLostError());
-                    }
-                }
+                this.settleWrittenRequests();
 
                 this.setState(this.outageReported ? "disconnected" : "reconnecting");
                 this.attemptReconnect();

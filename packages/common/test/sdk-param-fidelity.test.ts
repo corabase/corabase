@@ -57,6 +57,14 @@ describe("in-process SDK: every FindParams field reaches the driver", () => {
         expect(calls.fetch[0].logical).toEqual(GROUP);
     });
 
+    it("search(…, { explain }) reaches the driver, first in the chain or not", async () => {
+        const { driver, calls } = recordingDriver();
+        const posts = sdk(buildSdkData(driver), "posts");
+        await posts.search("x", { explain: true }).find();
+        await posts.limit(1).search("x", { explain: true }).find();
+        expect(calls.fetch.map(call => call.searchExplain)).toEqual([true, true]);
+    });
+
     it("find() forwards a logical group built through the fluent builder", async () => {
         const { driver, calls } = recordingDriver();
         await sdk(buildSdkData(driver), "posts").where(GROUP).find();

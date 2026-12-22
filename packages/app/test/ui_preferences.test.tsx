@@ -121,3 +121,56 @@ describe("useUiPreferences", () => {
         expect(result.current.userPersistence).toBe(local);
     });
 });
+
+describe("useUiPreferences, when the user changes or the panel goes", () => {
+    const puts = () => jest.mocked(global.fetch).mock.calls
+        .filter(([, init]) => init?.method === "PUT")
+        .map(([, init]) => ({ headers: init?.headers, body: JSON.parse(String(init?.body)) }));
+
+    it("shows the next user nothing of the last one's while theirs load, nor when that fails", async () => {
+        server(ANSWER);
+        const { result, rerender } = renderHook(
+            ({ authKey }) => useUiPreferences({ transport, enabled: true, local: localStore(), authKey }),
+            { initialProps: { authKey: "a" } });
+        await waitFor(() => expect(result.current.controller.canWriteWorkspace).toBe(true));
+
+        let fail: (error: Error) => void = () => undefined;
+        global.fetch = jest.fn(() => new Promise<Response>((_resolve, reject) => { fail = reject; }));
+        const nothingOfTheirs = () => {
+            expect(result.current.controller).toMatchObject({ workspace: { tables: {} }, workspaceTarget: "none", canWriteWorkspace: false });
+            expect(result.current.userPersistence?.getTablePreferences("posts")).toEqual({ defaultSize: "xs" });
+        };
+        rerender({ authKey: "b" });
+        nothingOfTheirs();
+        await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+        await act(async () => fail(new TypeError("Failed to fetch")));
+        expect(result.current.controller.loading).toBe(false);
+        nothingOfTheirs();
+    });
+
+    it("sends a change still being gathered as the user who made it", async () => {
+        server(ANSWER);
+        let token = "A";
+        const { result, rerender } = renderHook(
+            ({ authKey }) => useUiPreferences({ transport, enabled: true, local: localStore(), authKey, getAuthToken: async () => token, debounceMs: 60_000 }),
+            { initialProps: { authKey: "a" } });
+        await waitFor(() => expect(result.current.controller.loading).toBe(false));
+        act(() => result.current.userPersistence?.saveTablePreferences("posts", { defaultSize: "l" }));
+        token = "B";
+        rerender({ authKey: "b" });
+        await waitFor(() => expect(puts()).toHaveLength(1));
+        expect(puts()[0]).toMatchObject({ headers: { Authorization: "Bearer A" }, body: { preferences: { defaultSize: "l" } } });
+        await waitFor(() => expect(result.current.controller.loading).toBe(false));
+    });
+
+    it("sends a change still being gathered when the panel unmounts, once", async () => {
+        server(ANSWER);
+        const { result, unmount } = renderHook(() => useUiPreferences({ transport, enabled: true, local: localStore(), authKey: "a", debounceMs: 30 }));
+        await waitFor(() => expect(result.current.controller.loading).toBe(false));
+        act(() => result.current.userPersistence?.saveTablePreferences("posts", { defaultSize: "l" }));
+        unmount();
+        await waitFor(() => expect(puts()).toHaveLength(1));
+        await new Promise(resolve => setTimeout(resolve, 60));
+        expect(puts()).toHaveLength(1);
+    });
+});

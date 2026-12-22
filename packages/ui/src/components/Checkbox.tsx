@@ -89,6 +89,53 @@ export const Checkbox = React.memo(({
             : size === "smallest"
                 ? 14
                 : 24;
+
+    const mark = indeterminate
+        ? <MinusIcon size={iconSize} className={"absolute stroke-keep"}/>
+        : <CheckIcon size={iconSize} className={"absolute stroke-keep"}/>;
+    const box = (indicator: React.ReactNode) => (
+        <div className={cls(
+            padding ? paddingClasses[size] : "",
+            padding || onCheckedChange ? outerSizeClasses[size] : "",
+            "inline-flex items-center justify-center text-sm font-medium focus:outline-none transition-colors ease-in-out duration-150",
+            onCheckedChange ? "rounded-full hover:bg-surface-hover" : "",
+            onCheckedChange ? "cursor-pointer" : "cursor-default"
+        )}>
+            <div
+                className={cls(
+                    "border-2 shrink-0 relative transition-colors ease-in-out duration-150",
+                    sizeClasses[size],
+                    disabled
+                        ? "bg-surface-300 dark:bg-surface-600"
+                        : (indeterminate || isChecked ? colorClasses[color] : "bg-surface-card"),
+                    (indeterminate || isChecked) ? inkClasses[color] : "",
+                    disabled
+                        ? "border-transparent"
+                        : (indeterminate || isChecked ? "border-transparent" : "border-surface-accent-800 dark:border-surface-accent-500")
+                )}>
+                {indicator}
+            </div>
+        </div>
+    );
+
+    // A tick mark standing in for a value, not a control: a `button` here was a
+    // tab stop that did nothing, and invalid inside the button of a picker
+    // showing the record. Read aloud as before: a checkbox and its state.
+    if (!onCheckedChange) {
+        return (
+            <span
+                id={id}
+                role="checkbox"
+                aria-checked={indeterminate ? "mixed" : Boolean(isChecked)}
+                aria-readonly
+                aria-disabled={disabled || undefined}
+                aria-label={ariaLabel}
+                className="inline-block rounded-full">
+                {box(indeterminate || isChecked ? mark : null)}
+            </span>
+        );
+    }
+
     return (
         <CheckboxPrimitive.Root
             id={id}
@@ -98,37 +145,7 @@ export const Checkbox = React.memo(({
             aria-checked={indeterminate ? "mixed" : isChecked}
             className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
             onCheckedChange={disabled ? undefined : onCheckedChange}>
-
-            <div className={cls(
-                padding ? paddingClasses[size] : "",
-                padding || onCheckedChange ? outerSizeClasses[size] : "",
-                "inline-flex items-center justify-center text-sm font-medium focus:outline-none transition-colors ease-in-out duration-150",
-                onCheckedChange ? "rounded-full hover:bg-surface-hover" : "",
-                onCheckedChange ? "cursor-pointer" : "cursor-default"
-            )}>
-                <div
-                    className={cls(
-                        "border-2 shrink-0 relative transition-colors ease-in-out duration-150",
-                        sizeClasses[size],
-                        disabled
-                            ? "bg-surface-300 dark:bg-surface-600"
-                            : (indeterminate || isChecked ? colorClasses[color] : "bg-surface-card"),
-                        (indeterminate || isChecked) ? inkClasses[color] : "",
-                        disabled
-                            ? "border-transparent"
-                            : (indeterminate || isChecked ? "border-transparent" : "border-surface-accent-800 dark:border-surface-accent-500")
-                    )}>
-                    <CheckboxPrimitive.Indicator asChild>
-                        {indeterminate
-                            ? (
-                                <MinusIcon size={iconSize} className={"absolute stroke-keep"}/>
-                            )
-                            : (
-                                <CheckIcon size={iconSize} className={"absolute stroke-keep"}/>
-                            )}
-                    </CheckboxPrimitive.Indicator>
-                </div>
-            </div>
+            {box(<CheckboxPrimitive.Indicator asChild>{mark}</CheckboxPrimitive.Indicator>)}
         </CheckboxPrimitive.Root>
     );
 });

@@ -748,7 +748,12 @@ class CollectionLift {
         if (targetType === undefined) {
             this.refuse(key, `references "${property.path}", whose key is composite or an enum type: a single column cannot point at it.`);
         }
+        if (property.databaseDefault !== undefined) {
+            this.note(key, "databaseDefault", "inert", property.databaseDefault, "Not read on a reference.");
+        }
         const def = this.commonColumnFields(key, property, baseDef(targetType), primaryKey);
+        const rules = normalizeValidation(baseRules(property.validation));
+        if (Object.keys(rules).length > 0) def.validate = rules;
         this.addColumn(key, def);
         if (!target) {
             if (property.path !== undefined) {
@@ -1170,7 +1175,7 @@ class CollectionLift {
                 return node;
             }
             case "boolean":
-                return { kind: "boolean", ...extra, ...(property.defaultValue !== undefined ? { default: property.defaultValue } : {}) };
+                return { kind: "boolean", ...extra, ...validate(baseRules(property.validation)), ...(property.defaultValue !== undefined ? { default: property.defaultValue } : {}) };
             case "date": {
                 if (property.columnType !== undefined) this.note(key, "columnType", "inert", property.columnType, "Not read on a field inside a JSON document.");
                 const node: JsonShapeDef = { kind: "date", ...extra, ...validate(dateRules(property.validation)) };
@@ -1179,11 +1184,11 @@ class CollectionLift {
                 return node;
             }
             case "geopoint":
-                return { kind: "geopoint", ...extra, ...(property.defaultValue !== undefined ? { default: { latitude: property.defaultValue.latitude, longitude: property.defaultValue.longitude } } : {}) };
+                return { kind: "geopoint", ...extra, ...validate(baseRules(property.validation)), ...(property.defaultValue !== undefined ? { default: { latitude: property.defaultValue.latitude, longitude: property.defaultValue.longitude } } : {}) };
             case "map": {
                 if (property.columnType !== undefined) this.note(key, "columnType", "inert", property.columnType, "Not read on a field inside a JSON document.");
                 const node = this.objectNode(key, property, arrayItem);
-                Object.assign(node, extra);
+                Object.assign(node, extra, validate(baseRules(property.validation)));
                 if (property.defaultValue !== undefined) node.default = property.defaultValue;
                 return node;
             }

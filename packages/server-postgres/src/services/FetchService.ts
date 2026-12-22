@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, getTableColumns, gt, is, isNotNull, isNull, lt, or, sql, SQL } from "drizzle-orm";
+import { and, asc, Column, count, desc, eq, getTableColumns, gt, is, isNotNull, isNull, lt, or, sql, SQL } from "drizzle-orm";
 import { AnyPgColumn, PgTable, PgTimestamp, PgTimestampString } from "drizzle-orm/pg-core";
-import { FilterValues, INCLUDE_COUNT_KEY, isPercentileFraction, JUNCTION_PIVOT_KEY, MAX_INCLUDE_DEPTH, OrderByTuple, type RelationDescriptor, LogicalCondition, parseRelationAggregateSort } from "@corabase/types";
+import { FilterValues, INCLUDE_COUNT_KEY, isPercentileFraction, JUNCTION_PIVOT_KEY, MAX_INCLUDE_DEPTH, OrderByTuple, type RelationDescriptor, LogicalCondition, type FilterCondition, parseRelationAggregateSort } from "@corabase/types";
 import { isTimeZoneName } from "@corabase/types";
 import type { ColumnDescriptor } from "@corabase/types";
 import { isJsNumberType } from "@corabase/common";
@@ -8,6 +8,7 @@ import type { DriverAggregate, DriverAggregateGroup, IncludeSpec, NullsPlacement
 import { apiHiddenKeys, includableRelations, type RelatedTables, queryableColumnKeys, unknownAggregateField, unknownIncludeRelation, unknownOrderByField, unknownProjectionField, normalizeDriverOrderBy, normalizeInclude, encodeCursor, type IncludeNode, type NormalizedInclude } from "@corabase/common";
 import { generateForeignKeyName, toWireKey } from "@corabase/utils";
 import { DrizzleConditionBuilder, getUnknownFilterFieldsMode, listedColumnKeys, type FilterCompilationOptions } from "../utils/drizzle-conditions";
+import { relationOfFilterKey } from "../utils/relation-filter-key";
 import { currentFieldViewer, namesHiddenFromCaller } from "./field-viewer";
 import { assertReadRequestReadable } from "./read-field-access";
 import { enableIterativeScan, inTransaction, iterativeScansAvailable } from "./vector-iterative-scan";
@@ -38,6 +39,7 @@ import { relatedRowsOrder } from "./relation-tables";
 // One rule, one place. See `soft-delete.ts` for why every read has to ask.
 import { andSoftDelete, withSoftDelete, type WithDeleted } from "./soft-delete";
 import { beforeQueryCondition, beforeQueryConditions, hasBeforeQuery, type ReadCallContextProvider } from "./read-scope";
+import { hasAfterRead, resolveTableHooks } from "./table-hooks";
 import { ApiError, logger } from "@corabase/server";
 import { reachedDatabase } from "../utils/pg-error-utils";
 
@@ -47,7 +49,8 @@ import { reachedDatabase } from "../utils/pg-error-utils";
  *
  * `cursorTarget` is the same expression pinned to the cursor row instead of the
  * outer one, and is set only for a key that has no stored value to compare a
- * later page against — an aggregate over a relation. Where it is present the
+ * later page against — an aggregate over a relation, or one the cursor leaves
+ * to its row (see {@link rememberStoredSortValues}). Where it is present the
  * keyset comparison recomputes the cursor row's value in SQL rather than
  * reading it off the cursor; see {@link FetchService.buildKeysetComparison}.
  */
@@ -193,6 +196,44 @@ function assertPercentileComputable(aggregate: DriverAggregate, column: AnyPgCol
     }
 }
 
+/** The values of a listing's sort keys on `row`, the keys it does not carry left out. */
+export function sortValuesOf(row: Record<string, unknown>, orderBy: string | OrderByTuple[]): Record<string, unknown> {
+    const keys = typeof orderBy === "string" ? [orderBy] : orderBy.map(([field]) => field);
+    return Object.fromEntries(keys.filter(field => field in row).map(field => [field, row[field]]));
+}
+
+/** See {@link rememberStoredSortValues}. Keyed by the served row, and gone with it. */
+const storedSortValues = new WeakMap<object, Record<string, unknown>>();
+
+/**
+ * Note what a row stores under its listing's sort keys, for a row `afterRead`
+ * has been over. {@link FetchService.cursorFor} is handed the row as served,
+ * and a cursor is base64 its holder can read: a value the hook replaced is
+ * not put in one, and the value it put there is no place to continue from.
+ */
+export function rememberStoredSortValues(served: Record<string, unknown>, stored: Record<string, unknown>): void {
+    storedSortValues.set(served, stored);
+}
+
+/** Whether a served value is the stored one, as a cursor would write both down. */
+function statesTheSame(served: unknown, stored: unknown): boolean {
+    return Object.is(served, stored) || JSON.stringify(served) === JSON.stringify(stored);
+}
+
+/**
+ * A number column whose stored value a JS number may only approximate, so what
+ * was served can differ from what the `ORDER BY` compared. A `numeric` declared
+ * with 15 digits or fewer survives the round trip, and so does a safe integer.
+ */
+function servedApproximately(column: AnyPgColumn, value: unknown): value is number {
+    if (typeof value !== "number") return false;
+    const type = column.getSQLType();
+    if (type === "bigint" || type === "bigserial") return !Number.isSafeInteger(value);
+    if (!type.startsWith("numeric")) return false;
+    const digits = /^numeric\((\d+)/.exec(type);
+    return !digits || Number(digits[1]) > 15;
+}
+
 export class FetchService {
     private relationService: RelationService;
 
@@ -233,6 +274,54 @@ export class FetchService {
             registry: this.registry,
             sourceIdColumn: runtime ? this.resolveIdColumn(runtime, table) : undefined
         };
+    }
+
+    /**
+     * {@link filterContext} for a caller's own query, which reaches related
+     * rows only where an `include` would serve them.
+     *
+     * Each relation the query goes through is resolved once, by the function
+     * `include` narrows its loads with. A query that goes through none, or
+     * through one whose target hides nothing, costs no statement and compiles
+     * to the same SQL.
+     */
+    private async queryContext(
+        collectionPath: string,
+        table: PgTable<any>,
+        query: {
+            filters?: (FilterValues<string> | undefined)[];
+            logical?: LogicalCondition;
+            orderBy?: string | OrderByTuple[];
+        }
+    ): Promise<FilterCompilationOptions> {
+        const context = this.filterContext(collectionPath, table);
+        const owner = context.owner;
+        if (!owner) return context;
+
+        const relations = new Set<RelationDescriptor>();
+        const reach = (field: string) => {
+            const relation = relationOfFilterKey(owner, field);
+            if (relation) relations.add(relation);
+        };
+        const reachLogical = (condition: LogicalCondition | FilterCondition): void => {
+            if ("conditions" in condition) condition.conditions.forEach(reachLogical);
+            else reach(condition.column);
+        };
+        for (const filter of query.filters ?? []) Object.keys(filter ?? {}).forEach(reach);
+        if (query.logical) reachLogical(query.logical);
+        for (const [key] of normalizeDriverOrderBy(query.orderBy) ?? []) {
+            const relation = owner.relations.get(parseRelationAggregateSort(key)?.relation ?? "");
+            if (relation) relations.add(relation);
+        }
+
+        const relatedRows = new Map<string, SQL>();
+        for (const relation of relations) {
+            // Refused by name at the compile: it has no subquery to narrow.
+            if (relation.kind === "via") continue;
+            const visible = await this.relationService.visibleTargetCondition(owner, relation);
+            if (visible) relatedRows.set(relation.name, visible);
+        }
+        return { ...context, relatedRows };
     }
 
     /**
@@ -333,32 +422,33 @@ export class FetchService {
      * Build filter conditions from FilterValues
      * Delegates to DrizzleConditionBuilder.buildFilterConditions
      */
-    buildFilterConditions<M extends Record<string, unknown>>(
+    async buildFilterConditions<M extends Record<string, unknown>>(
         filter: FilterValues<Extract<keyof M, string>>,
         table: PgTable<any>,
         collectionPath: string
-    ): SQL[] {
+    ): Promise<SQL[]> {
         return DrizzleConditionBuilder.buildFilterConditions(
-            filter, table, collectionPath, this.filterContext(collectionPath, table)
+            filter, table, collectionPath, await this.queryContext(collectionPath, table, { filters: [filter] })
         );
     }
 
     /**
      * A filter and a logical group as conditions, compiled as a read compiles
      * them: for a write whose rows the filter chooses (`updateWhere`,
-     * `deleteWhere`).
+     * `deleteWhere`), and for an include's own `where`.
      */
-    buildWriteConditions(
+    async buildWriteConditions(
         filter: FilterValues<string> | undefined,
         logical: LogicalCondition | undefined,
         table: PgTable<any>,
         collectionPath: string
-    ): SQL[] {
-        const conditions = filter ? this.buildFilterConditions(filter, table, collectionPath) : [];
+    ): Promise<SQL[]> {
+        const context = await this.queryContext(collectionPath, table, { filters: [filter], logical });
+        const conditions = filter
+            ? DrizzleConditionBuilder.buildFilterConditions(filter, table, collectionPath, context)
+            : [];
         if (logical) {
-            const condition = DrizzleConditionBuilder.buildLogicalConditions(
-                logical, table, collectionPath, this.filterContext(collectionPath, table)
-            );
+            const condition = DrizzleConditionBuilder.buildLogicalConditions(logical, table, collectionPath, context);
             if (condition) conditions.push(condition);
         }
         return conditions;
@@ -429,7 +519,8 @@ export class FetchService {
         orderBy: string,
         runtime: RuntimeTable | undefined,
         collectionPath: string | undefined,
-        cursorId?: unknown
+        cursorId?: unknown,
+        relatedRows?: ReadonlyMap<string, SQL>
     ): SQL | undefined {
         const spec = parseRelationAggregateSort(orderBy);
         if (!spec) return undefined;
@@ -463,7 +554,7 @@ export class FetchService {
             );
         }
         return DrizzleConditionBuilder.buildRelationAggregateExpression(
-            spec, table, runtime, this.registry, idColumn, collectionPath, cursorId
+            spec, table, runtime, this.registry, idColumn, collectionPath, cursorId, relatedRows
         );
     }
 
@@ -482,13 +573,14 @@ export class FetchService {
         runtime?: RuntimeTable,
         searchString?: string,
         collectionPath?: string,
-        cursorId?: unknown
+        cursorId?: unknown,
+        relatedRows?: ReadonlyMap<string, SQL>
     ): ResolvedOrderKey[] {
         const resolved: ResolvedOrderKey[] = [];
         for (const [field, direction, nulls] of keys) {
             // Checked before the column path: an aggregate key is not a column
             // name and would otherwise be reported as a typo'd one.
-            const aggregate = this.resolveAggregateOrderTarget(table, field, runtime, collectionPath);
+            const aggregate = this.resolveAggregateOrderTarget(table, field, runtime, collectionPath, undefined, relatedRows);
             if (aggregate) {
                 resolved.push({
                     field,
@@ -500,7 +592,7 @@ export class FetchService {
                     // to compare against.
                     ...(cursorId !== undefined && {
                         cursorTarget: this.resolveAggregateOrderTarget(
-                            table, field, runtime, collectionPath, cursorId
+                            table, field, runtime, collectionPath, cursorId, relatedRows
                         )
                     })
                 });
@@ -759,20 +851,11 @@ target });
      * filtering afterwards reads every related row of every parent to throw
      * most of them away, and on a to-many relation that is the whole table.
      */
-    private includeNarrowing(node: IncludeNode, targetRuntime: RuntimeTable): SQL | undefined {
+    private async includeNarrowing(node: IncludeNode, targetRuntime: RuntimeTable): Promise<SQL | undefined> {
         if (!node.where && !node.logical) return undefined;
         const targetPath = targetRuntime.slug;
         const targetTable = pgTableOf(targetRuntime, this.registry);
-        const conditions: SQL[] = [];
-        if (node.where) {
-            conditions.push(...this.buildFilterConditions(node.where, targetTable, targetPath));
-        }
-        if (node.logical) {
-            const logical = DrizzleConditionBuilder.buildLogicalConditions(
-                node.logical, targetTable, targetPath, this.filterContext(targetPath, targetTable)
-            );
-            if (logical) conditions.push(logical);
-        }
+        const conditions = await this.buildWriteConditions(node.where, node.logical, targetTable, targetPath);
         return conditions.length > 0
             ? DrizzleConditionBuilder.combineConditionsWithAnd(conditions)
             : undefined;
@@ -909,7 +992,7 @@ target });
             // column the target does not have is the caller's mistake, and it
             // is already an ApiError. Anything else is not this loop's to
             // swallow either, so both travel to the caller untouched.
-            const narrow: SQL | undefined = this.includeNarrowing(node, targetRuntime);
+            const narrow: SQL | undefined = await this.includeNarrowing(node, targetRuntime);
 
             // Rows loaded at this level, to recurse into. Collected as the
             // objects actually attached to the parents, so a nested include
@@ -1107,7 +1190,17 @@ target });
             // it came; a composite key's whole address, because the keyset
             // comparison ends on every key column and the first alone ties
             // every row that shares it.
-            return encodeCursor(orderBy, row, pks.length === 1 ? row[pks[0].fieldName] : address);
+            const stored = storedSortValues.get(row);
+            const rewrites = hasAfterRead(resolveTableHooks(this.registry, collectionPath));
+            const unstated = new Set((orderBy ?? []).map(([field]) => field).filter(field => {
+                if (!(field in row)) return false;
+                // An included relation's row stands under the name its key sorts by.
+                if (runtime.relations.has(field)) return true;
+                // JSON has no spelling for these, and `null` is another place in the order.
+                if (typeof row[field] === "number" && !Number.isFinite(row[field])) return true;
+                return rewrites && !(stored && field in stored && statesTheSame(row[field], stored[field]));
+            }));
+            return encodeCursor(orderBy, row, pks.length === 1 ? row[pks[0].fieldName] : address, unstated);
         } catch {
             // A path with no registered collection — a nested or derived one.
             // No cursor is the honest answer; the listing pages by offset.
@@ -1128,7 +1221,8 @@ target });
         table: PgTable<any>,
         idInfoArray: PrimaryKeyInfo[],
         options: { orderBy?: string | OrderByTuple[]; order?: "desc" | "asc"; startAfter?: Record<string, unknown> },
-        collectionPath: string
+        collectionPath: string,
+        relatedRows?: ReadonlyMap<string, SQL>
     ): SQL[] {
         if (!options.startAfter) return [];
         const cursor = options.startAfter;
@@ -1158,22 +1252,30 @@ target });
                 // An aggregate key correlates on a single key column — a
                 // composite-key collection is refused one — so only a single
                 // key's value can pin its subquery to the cursor row.
-                cursorKey?.length === 1 ? cursorKey[0] : undefined
+                cursorKey?.length === 1 ? cursorKey[0] : undefined,
+                relatedRows
             );
 
             if (resolved.length > 0 && cursorKey) {
-                const cursorValues = cursor.values as Record<string, unknown> | undefined;
+                const cursorValues = FetchService.storedCursorValues(cursor, this.registry, collectionPath);
                 // `in`, not `??`: a cursor row whose sort value is genuinely
                 // NULL is a row this has to be able to page past, and `??`
                 // read it as "the cursor did not carry this key" and dropped
                 // the whole condition.
+                for (const key of resolved) {
+                    // Not stated by the cursor: read off its row, in SQL, as an
+                    // aggregate's is. The row is there — see `assertCursorRow`.
+                    if (!key.cursorTarget && !(key.field in cursorValues) && is(key.target, Column)) {
+                        key.cursorTarget = FetchService.onCursorRow(table, key.target, keyColumns, cursorKey);
+                    }
+                }
                 const values = resolved.map(({ field, cursorTarget }) => cursorTarget
                     // An aggregate is not stored on the row, so the cursor
                     // never carried it and never could. Its value is recomputed
                     // from the cursor id instead, in SQL, by `cursorTarget` —
                     // there is nothing for this list to supply.
                     ? null
-                    : (cursorValues && field in cursorValues) ? cursorValues[field] : cursor[field]);
+                    : cursorValues[field]);
                 // Every key needs a value from the cursor row. A missing one
                 // cannot be guessed, and a comparison built from the keys that
                 // happen to be present is not the same comparison — so this
@@ -1280,16 +1382,90 @@ target });
         cursorKey: unknown[]
     ): unknown {
         if (value === null || value === undefined) return value;
+        if (is(target, Column) && servedApproximately(target, value)) {
+            const carried = sql`CAST(${String(value)} AS numeric)`;
+            // The double nearest the largest bigint is one past it.
+            const held = target.getSQLType().startsWith("big")
+                ? sql`CAST(LEAST(${carried}, 9223372036854775807) AS bigint)`
+                : carried;
+            const exact = FetchService.onCursorRow(table, target, keyColumns, cursorKey, column =>
+                sql`CAST(${column} AS double precision) = CAST(${String(value)} AS double precision)`);
+            return sql`COALESCE(${exact}, ${held})`;
+        }
         if (!is(target, PgTimestamp) && !is(target, PgTimestampString)) return value;
         // A column that keeps no more than milliseconds is served whole.
         if (target.precision !== undefined && target.precision <= 3) return value;
 
         const stored = sql`CAST(${value instanceof Date ? value.toISOString() : String(value)} AS ${sql.raw(target.getSQLType())})`;
+        const exact = FetchService.onCursorRow(table, target, keyColumns, cursorKey, column =>
+            sql`${column} >= ${stored} AND ${column} < ${stored} + INTERVAL '1 millisecond'`);
+        return sql`COALESCE(${exact}, ${stored})`;
+    }
+
+    /** The cursor row's own value of `target`, by its key — NULL when no such row holds what `when` asks. */
+    private static onCursorRow(
+        table: PgTable<any>,
+        target: AnyPgColumn,
+        keyColumns: AnyPgColumn[],
+        cursorKey: unknown[],
+        when?: (column: SQL) => SQL
+    ): SQL {
         const alias = sql.identifier("__cursor_row");
         const column = sql`${alias}.${sql.identifier(target.name)}`;
-        const cursorRow = sql.join(keyColumns.map((key, i) =>
-            sql`${alias}.${sql.identifier(key.name)} = ${sql.param(cursorKey[i], key)}`), sql` AND `);
-        return sql`COALESCE((SELECT ${column} FROM ${table} AS ${alias} WHERE ${cursorRow} AND ${column} >= ${stored} AND ${column} < ${stored} + INTERVAL '1 millisecond' LIMIT 1), ${stored})`;
+        const cursorRow = sql.join([
+            ...keyColumns.map((key, i) => sql`${alias}.${sql.identifier(key.name)} = ${sql.param(cursorKey[i], key)}`),
+            ...(when ? [when(column)] : [])
+        ], sql` AND `);
+        return sql`(SELECT ${column} FROM ${table} AS ${alias} WHERE ${cursorRow} LIMIT 1)`;
+    }
+
+    /**
+     * The sort values a cursor states, as the row stores them.
+     *
+     * A cursor that does not say its values are the stored ones — one from
+     * before they said so, or a row a client hands back as a socket
+     * `startAfter` — may hold what `afterRead` served instead. On a table
+     * where that runs, none of them is taken.
+     */
+    private static storedCursorValues(
+        cursor: Record<string, unknown>,
+        registry: PostgresTableRegistry,
+        collectionPath: string
+    ): Record<string, unknown> {
+        if (cursor.stored !== true && hasAfterRead(resolveTableHooks(registry, collectionPath))) return {};
+        const { values } = cursor;
+        if (!values || typeof values !== "object") return cursor;
+        return cursor.stored === true ? { ...values } : { ...cursor, ...values };
+    }
+
+    /**
+     * Refuse a cursor that leaves a sort value to its row when that row is
+     * gone, or is not one this caller reads: where the listing stood is then
+     * unknown, and a guess repeats rows or skips them.
+     */
+    private async assertCursorRow(
+        table: PgTable<any>,
+        idInfoArray: PrimaryKeyInfo[],
+        options: { orderBy?: string | OrderByTuple[]; order?: "desc" | "asc"; startAfter?: Record<string, unknown> },
+        collectionPath: string,
+        scope: SQL[]
+    ): Promise<void> {
+        const cursor = options.startAfter;
+        const keys = normalizeDriverOrderBy(options.orderBy, options.order);
+        if (!cursor || !keys) return;
+        const values = FetchService.storedCursorValues(cursor, this.registry, collectionPath);
+        if (keys.every(([field]) => field in values || field === FetchService.SCORE_FIELD || parseRelationAggregateSort(field))) return;
+        const cursorKey = FetchService.cursorKey(cursor, idInfoArray, collectionPath);
+        if (!cursorKey) return;
+        const keyColumns = FetchService.keyColumns(table, idInfoArray, collectionPath);
+        const [row] = await this.db.select({ present: sql`1` }).from(table)
+            .where(and(...keyColumns.map((column, i) => eq(column, cursorKey[i])), ...scope)).limit(1);
+        if (row) return;
+        throw ApiError.badRequest(
+            `Invalid cursor: the row of '${collectionPath}' it continues after is no longer there. ` +
+            "Drop `after` to start the listing over.",
+            "INVALID_CURSOR"
+        );
     }
 
     /**
@@ -1563,14 +1739,15 @@ target });
             allConditions.push(DrizzleConditionBuilder.combineConditionsWithOr(searchConditions)!);
         }
 
+        const context = await this.queryContext(effectivePath, table, { filters: [options.filter], logical: options.logical });
         if (options.filter) {
-            const filterConditions = this.buildFilterConditions(options.filter, table, effectivePath);
+            const filterConditions = DrizzleConditionBuilder.buildFilterConditions(options.filter, table, effectivePath, context);
             if (filterConditions.length > 0) allConditions.push(...filterConditions);
         }
 
         if (options.logical) {
             const logicalCondition = DrizzleConditionBuilder.buildLogicalConditions(
-                options.logical, table, effectivePath, this.filterContext(effectivePath, table)
+                options.logical, table, effectivePath, context
             );
             if (logicalCondition) allConditions.push(logicalCondition);
         }
@@ -1647,6 +1824,7 @@ target });
     ): Promise<Record<string, unknown>[]> {
         const runtime = requireTableAt(collectionPath, this.registry);
         this.assertCallerMayRead(runtime.slug, { filter: options.filter, logical: options.logical });
+        for (const { filter } of options.aggregates) if (filter) this.assertCallerMayRead(runtime.slug, { filter });
         const table = pgTableOf(runtime, this.registry);
         const columns = getTableColumns(table);
         const hidden: ReadonlySet<string> = currentFieldViewer() === undefined
@@ -1690,7 +1868,7 @@ target });
             let expression: SQL = sql`${column}`;
             for (const key of keys.slice(0, -1)) expression = sql`${expression} -> ${literal(key)}`;
             const leaf = sql`(${expression} ->> ${literal(keys[keys.length - 1])})`;
-            return numeric ? sql`CASE WHEN ${leaf} ~ '^-?[0-9]+(\.[0-9]+)?$' THEN ${leaf}::numeric END` : leaf;
+            return numeric ? sql`CASE WHEN ${leaf} ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN ${leaf}::numeric END` : leaf;
         };
         const NUMERIC_FUNCTIONS = new Set<DriverAggregate["fn"]>(["sum", "avg", "percentile"]);
 
@@ -1698,6 +1876,10 @@ target });
         const groupKeys = new Set((options.groupBy ?? []).map(group => typeof group === "string" ? group : group.key));
         const aliases = new Set<string>();
 
+        const context = await this.queryContext(collectionPath, table, {
+            filters: [options.filter, ...options.aggregates.map(aggregate => aggregate.filter)],
+            logical: options.logical
+        });
         for (const aggregate of options.aggregates) {
             // A key named twice, or a group's, would overwrite a value in
             // the row. Derived keys only collide when `as` is left off two
@@ -1710,7 +1892,9 @@ target });
                 );
             }
             aliases.add(aggregate.alias);
-            const filtered = aggregate.filter ? this.buildFilterConditions(aggregate.filter, table, collectionPath) : [];
+            const filtered = aggregate.filter
+                ? DrizzleConditionBuilder.buildFilterConditions(aggregate.filter, table, collectionPath, context)
+                : [];
             if (aggregate.filter && aggregate.fn === "fingerprint") {
                 throw ApiError.badRequest(
                     "`fingerprint()` covers the rows the query matches; narrow it with the query's own `where`.",
@@ -1798,11 +1982,11 @@ target });
             conditions.push(DrizzleConditionBuilder.combineConditionsWithOr(searchConditions) as SQL);
         }
         if (options.filter) {
-            conditions.push(...this.buildFilterConditions(options.filter, table, collectionPath));
+            conditions.push(...DrizzleConditionBuilder.buildFilterConditions(options.filter, table, collectionPath, context));
         }
         if (options.logical) {
             const logicalCondition = DrizzleConditionBuilder.buildLogicalConditions(
-                options.logical, table, collectionPath, this.filterContext(collectionPath, table)
+                options.logical, table, collectionPath, context
             );
             if (logicalCondition) conditions.push(logicalCondition);
         }
@@ -2158,6 +2342,7 @@ target });
         if (!await this.isAddressableUnder(collectionPath, id)) return null;
 
         const runtime = requireTableAt(collectionPath, this.registry);
+        this.assertCallerMayRead(runtime.slug, { include, fields: options?.fields });
 
         // An unknown relation is a 400 before it is a 404: whether the row
         // exists must not decide whether the request was well-formed.
@@ -2195,7 +2380,7 @@ target });
 
         if (result.length === 0) return null;
 
-        const row = toRestRow(result[0] as Record<string, unknown>, runtime, this.registry);
+        const row = toRestRow(result[0] as Record<string, unknown>, runtime, this.registry, true);
 
         if (normalizedInclude) {
             await this.loadIncludes([row], runtime, collectionPath, normalizedInclude);
@@ -2249,7 +2434,7 @@ target });
         for (const [name, column] of Object.entries(tableColumns)) {
             if (!visible || name in visible) columns[name] = column;
         }
-        return { columns, render: returned => toRestRow(returned, runtime, this.registry) };
+        return { columns, render: returned => toRestRow(returned, runtime, this.registry, true) };
     }
 
     /**
@@ -2393,22 +2578,26 @@ _distance: vectorMeta.distanceSelect }).from(table).$dynamic()
             allConditions.push(DrizzleConditionBuilder.combineConditionsWithOr(searchConditions)!);
         }
 
+        const context = await this.queryContext(collectionPath, table, {
+            filters: [options.filter], logical: options.logical, orderBy: options.orderBy
+        });
         if (options.filter) {
-            const filterConditions = this.buildFilterConditions(options.filter, table, collectionPath);
+            const filterConditions = DrizzleConditionBuilder.buildFilterConditions(options.filter, table, collectionPath, context);
             if (filterConditions.length > 0) allConditions.push(...filterConditions);
         }
 
         if (options.logical) {
-            const logicalCondition = DrizzleConditionBuilder.buildLogicalConditions(options.logical, table, collectionPath, this.filterContext(collectionPath, table));
+            const logicalCondition = DrizzleConditionBuilder.buildLogicalConditions(options.logical, table, collectionPath, context);
             if (logicalCondition) allConditions.push(logicalCondition);
         }
 
         // This is the one place this pipeline builds a WHERE, so it is the one
         // place the hook has to be applied for the listing, the search, the
         // vector read, the nested-path listing and the realtime refetch.
-        allConditions.push(...await this.narrowRead(
+        const scope = await this.narrowRead(
             collectionPath, runtime, table, "list", FetchService.describeRead(options)
-        ));
+        );
+        allConditions.push(...scope);
 
         // A vector `threshold` is not a WHERE condition here. The rows come
         // back closest first whatever the plan, so the ones within it are the
@@ -2457,7 +2646,7 @@ _distance: vectorMeta.distanceSelect }).from(table).$dynamic()
                 // (`count(applications)`) resolves its subquery against it, and
                 // without it every such sort on this path — the REST list, the
                 // SDK's `find()` — was refused as a query that "carries none".
-                this.resolveOrderKeys(table, sortKeys, runtime, options.searchString, collectionPath),
+                this.resolveOrderKeys(table, sortKeys, runtime, options.searchString, collectionPath, undefined, context.relatedRows),
                 wantsDistinct ? [] : keyColumns
             );
         if (orderExpressions.length > 0) query = query.orderBy(...orderExpressions);
@@ -2468,7 +2657,8 @@ _distance: vectorMeta.distanceSelect }).from(table).$dynamic()
             // `?after=` reached the driver and paged nothing: the cursor was
             // decoded, handed over, and dropped one function short of the
             // comparison built to consume it.
-            const cursorConditions = this.buildCursorConditions(table, idInfoArray, options, collectionPath);
+            await this.assertCursorRow(table, idInfoArray, options, collectionPath, scope);
+            const cursorConditions = this.buildCursorConditions(table, idInfoArray, options, collectionPath, context.relatedRows);
             if (cursorConditions.length > 0) {
                 allConditions.push(...cursorConditions);
                 const finalCondition = DrizzleConditionBuilder.combineConditionsWithAnd(allConditions);

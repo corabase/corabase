@@ -1,5 +1,5 @@
 ---
-sourceHash: 5b3f7fa3a37aefc9
+sourceHash: 2a72da40e97193dc
 title: Consultar relaciones
 sidebar_label: Relaciones
 description: "Incluye entidades relacionadas en una consulta y lee una tabla secundaria a través de su principal con los accesores de relaciones del SDK."
@@ -377,6 +377,7 @@ del id que sí posee.
 
 Ambos se compilan en una subconsulta que se ejecuta como el lector, por lo que una fila relacionada que tus
 políticas ocultan no coincide con un filtro y no contribuye a un agregado.
+Tampoco lo hace una que oculta el `beforeQuery` de la tabla de destino, ni una que está en su papelera.
 
 Una advertencia, únicamente en la dirección **negativa**: "ninguna fila relacionada coincide" y "ninguna
 fila relacionada *que este lector pueda ver* coincide" son la misma sentencia. Una tabla de destino

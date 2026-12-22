@@ -7,7 +7,7 @@
  * a message that is safe and helpful to show to end-users.
  */
 
-import { DATABASE_UNAVAILABLE_MESSAGE, declaredErrorAnswer, isDatabaseUnreachable, logger } from "@corabase/server";
+import { ApiError, DATABASE_UNAVAILABLE_MESSAGE, declaredErrorAnswer, isDatabaseUnreachable, logger } from "@corabase/server";
 import type { TableDescriptor } from "@corabase/types";
 import { columnBySqlName, keyForColumn } from "@corabase/common";
 import { toWireKey } from "@corabase/utils";
@@ -113,6 +113,26 @@ export function extractPgError(error: unknown): PostgresError | null {
  */
 export function reachedDatabase(error: unknown): boolean {
     return extractPgError(error) !== null;
+}
+
+/**
+ * The refusal for a value the column's type cannot hold (SQLSTATE class 22),
+ * as REST gives it: `INVALID_FILTER_VALUE`. Undefined for any other failure.
+ *
+ * Postgres's own sentence is served when it only quotes the literal and names
+ * the type, in production too; anything else gets the general one.
+ */
+export function invalidValueRefusal(error: unknown): ApiError | undefined {
+    const pgError = extractPgError(error);
+    if (!pgError?.code?.startsWith("22")) return undefined;
+    const quotesTheValue = /^(invalid input (syntax|value) for |value ".*" is out of range for type |date\/time field value out of range: )/;
+    return ApiError.badRequest(
+        quotesTheValue.test(pgError.message)
+            ? `A value in this request is not valid for its column: ${pgError.message}.`
+            : "A value in this request could not be read as the type of the column it was compared against.",
+        "INVALID_FILTER_VALUE",
+        { dbCode: pgError.code }
+    );
 }
 
 // In its own module so the driver CLI can use it without loading the server

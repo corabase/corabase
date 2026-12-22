@@ -63,14 +63,15 @@ listing with `cursor-missing` rather than stopping. A sort by an
 [aggregate over a relation](/docs/sdk/relations/) does page by cursor.
 
 The cursor is **opaque**. It encodes the sort keys *and* the last row's values
-for them, so it can only continue the listing it came from: keep `orderBy`
+for them, less any an `afterRead` hook changed (those are read from the row), so it can only continue the listing it came from: keep `orderBy`
 identical across pages, or the request is refused with
 `CURSOR_ORDER_MISMATCH` rather than seeked in an order nobody asked for. A
 request that names no `orderBy` at all adopts the cursor's, so you can hand it
 straight back without restating the sort.
 
 Do not parse it, and do not build one: the encoding exists to be changed, and
-anything else is `INVALID_CURSOR`.
+anything else is `INVALID_CURSOR`. So is a cursor whose row has been deleted,
+when a sort value has to be read from it.
 
 Four things follow from what a cursor is:
 
