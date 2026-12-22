@@ -241,3 +241,36 @@ describe("UserSelector fetches its list on open", () => {
         expect(listRequests(urls)).toHaveLength(0);
     });
 });
+
+describe("UserSelector closed from its list", () => {
+
+    afterEach(() => {
+        delete (globalThis as { fetch?: unknown }).fetch;
+    });
+
+    const open = async () => {
+        mockFetch(async () => ({ users: [user("u-1", "Ada Lovelace")] }));
+        render(<><UserSelector/><input aria-label="next field"/></>);
+        const trigger = screen.getByRole("button");
+        await act(async () => { fireEvent.click(trigger); });
+        const search = screen.getByPlaceholderText("Search users...");
+        act(() => search.focus());
+        return { trigger, search };
+    };
+
+    it("gives the focus back to the field", async () => {
+        const { trigger, search } = await open();
+        fireEvent.keyDown(search, { key: "Escape" });
+        await waitFor(() => expect(document.activeElement).toBe(trigger));
+    });
+
+    it("leaves the focus where a press outside put it", async () => {
+        await open();
+        const next = document.querySelector<HTMLInputElement>("input[aria-label='next field']");
+        if (!next) throw new Error("no field after the picker");
+        fireEvent.mouseDown(next);
+        act(() => next.focus());
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+        expect(document.activeElement).toBe(next);
+    });
+});

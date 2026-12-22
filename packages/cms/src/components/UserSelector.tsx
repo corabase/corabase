@@ -511,6 +511,10 @@ export const UserSelector = React.forwardRef<
                             onOpenAutoFocus={(_e) => { /* leave default */ }}
                             onCloseAutoFocus={(e) => {
                                 e.preventDefault();
+                                // Closed from the list, the focus went with it.
+                                // Closed by a press elsewhere, it is where the
+                                // press put it.
+                                if (document.activeElement === document.body) localTriggerRef.current?.focus();
                             }}
                             style={{ width: "var(--radix-popover-trigger-width)" }}
                         >
