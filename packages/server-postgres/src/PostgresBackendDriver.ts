@@ -53,7 +53,7 @@ import {
 import { sql as drizzleSql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, DatabaseError, Pool, type PoolClient } from "pg";
-import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys } from "@corabase/common";
+import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys } from "@corabase/common";
 import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import { deriveRowAddress, getPrimaryKeys, parseIdValues, tableKeys } from "./services/collection-helpers";
 import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments } from "./services/nested-path";
@@ -1430,6 +1430,19 @@ export class PostgresBackendDriver implements DataDriver {
         return afterReadOnRow(hooks, { ...storedRow }, path, context);
     }
 
+    /**
+     * What a later operation of a batch may take from `row` with a `$ref`: all
+     * the caller was served but the columns they see masked, since storing a
+     * mask as the value (`"***42"`) corrupts the row that asked for it.
+     */
+    private referable(row: Record<string, unknown>, path: string): Record<string, unknown> {
+        const table = this.tableAt(path);
+        const masked = table ? maskedColumns(table.descriptor, currentFieldViewer()) : [];
+        if (masked.length === 0) return row;
+        const names = new Set(masked.flatMap(column => [column.key, column.column]));
+        return Object.fromEntries(Object.entries(row).filter(([name]) => !names.has(name)));
+    }
+
     /** A row's key columns alone: what a caller who may not read the row is answered. */
     private keyOfRow(row: Record<string, unknown>, table: RuntimeTable): Record<string, unknown> {
         return Object.fromEntries(getPrimaryKeys(table, this.registry).map(({ fieldName }) => [fieldName, row[fieldName]]));
@@ -2700,7 +2713,7 @@ export class PostgresBackendDriver implements DataDriver {
                             break;
                     }
 
-                    if (operation.ref && row) named.set(operation.ref, row);
+                    if (operation.ref && row) named.set(operation.ref, this.referable(row, operation.path));
                     results.push(row);
                 } catch (error) {
                     // Which operation, as the bulk methods say which row: a

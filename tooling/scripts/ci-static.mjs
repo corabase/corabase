@@ -543,9 +543,9 @@ dist cannot make it pass.`
 query grammar and error codes; headers, cookies, socket frames and database
 names; the CLI's commands, flags, JSON error codes and exit codes;
 \`corabase.json\` keys; environment variables — as committed baselines in
-\`contracts/surfaces/\`. Report mode until the 1.0 surface is decided: it
-warns when a commit changed one without banking the baseline, and fails only
-when a scanner reads nothing. Reads source (TSX_TSCONFIG_PATH maps
+\`contracts/surfaces/\`. A removal or a change fails until it is banked on
+purpose, and so does a missing baseline; an addition warns, and a release
+refuses it unbanked. Reads source (TSX_TSCONFIG_PATH maps
 @corabase/* onto src), so it runs before the build.`
     },
     {

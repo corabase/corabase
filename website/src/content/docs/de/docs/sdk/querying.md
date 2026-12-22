@@ -1,5 +1,5 @@
 ---
-sourceHash: 5d3d9fdc2d192b2f
+sourceHash: a60230da71af5511
 title: Daten abfragen
 sidebar_label: Daten abfragen
 description: CRUD-Operationen, Fluent Query Builder, Filteroperatoren, Sortierung, Spaltenauswahl und Aggregate mit dem typisierten Corabase SDK.
@@ -267,7 +267,7 @@ GET /api/data/products?or=(status.eq.active,featured.eq.true)
 GET /api/data/posts?not=(status.eq.draft,views.lt.10)
 ```
 
-Pro Anfrage greift nur einer der drei Parameter – `or` hat Vorrang vor `and`, und beide vor `not`. Verschachteln Sie Gruppen ineinander, um sie zu kombinieren.
+Jede gesendete Gruppe gilt, per AND verknüpft. Für jede andere Kombination verschachteln Sie Gruppen ineinander.
 
 Drei Kodierungen sollte man kennen, da man sie bei manuell geschriebenen Query-Strings leicht falsch macht:
 

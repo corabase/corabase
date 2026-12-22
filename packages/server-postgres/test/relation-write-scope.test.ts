@@ -189,6 +189,42 @@ describe("a hasMany membership write", () => {
         await driverOver(db).save({ path: "owners", id: 1, values: { docs: [1] }, status: "existing" });
         expect(await ownerOf()).toEqual({ "alpha": 1, "trashed-a": 1, "gamma-b": null });
     });
+
+    it("refuses a row that is not there, and leaves the links as they were", async () => {
+        const before = await ownerOf();
+        await expect(driverOver(db).save({ path: "owners", id: 1, values: { docs: [1, 99] }, status: "existing" }))
+            .rejects.toMatchObject({ statusCode: 404, message: expect.stringContaining("'99'") });
+        expect(await ownerOf()).toEqual(before);
+    });
+
+    it("refuses a row the caller's scope hides, as if it were not there", async () => {
+        const before = await ownerOf();
+        await expect(driverOver(db, TENANT_USER).save({ path: "owners", id: 1, values: { docs: [3] }, status: "existing" }))
+            .rejects.toMatchObject({ statusCode: 404 });
+        expect(await ownerOf()).toEqual(before);
+    });
+
+    it("links a row named twice once", async () => {
+        await db.exec("INSERT INTO docs (title, tenant) VALUES ('new', 'a')");
+        await driverOver(db).save({ path: "owners", id: 1, values: { docs: [1, 4, 4] }, status: "existing" });
+        expect(await ownerOf()).toMatchObject({ "alpha": 1, "new": 1 });
+    });
+
+    it("answers 403 when a policy lets the caller read the row and not write it", async () => {
+        await db.exec(`
+            INSERT INTO docs (title, tenant) VALUES ('locked', 'a');
+            CREATE ROLE limited;
+            GRANT SELECT, UPDATE ON owners, docs TO limited;
+            ALTER TABLE docs ENABLE ROW LEVEL SECURITY;
+            CREATE POLICY read_all ON docs FOR SELECT USING (true);
+            CREATE POLICY write_some ON docs FOR UPDATE USING (title <> 'locked');
+            SET ROLE limited;
+        `);
+        await expect(driverOver(db).save({ path: "owners", id: 1, values: { docs: [1, 4] }, status: "existing" }))
+            .rejects.toMatchObject({ statusCode: 403, code: "WRITE_DENIED" });
+        await db.exec("RESET ROLE");
+        expect(await ownerOf()).toMatchObject({ "alpha": 1, "gamma-b": 1, "locked": null });
+    });
 });
 
 describe("a hasOne write", () => {

@@ -39,7 +39,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { RESERVED_QUERY_KEYS } from "../../packages/common/src/data/filter-dialect";
 import * as types from "../../packages/types/src/index";
@@ -136,11 +136,18 @@ function collectWire(): Section[] {
     }
     const cookies = new Set<string>();
     const database = new Set<string>();
+    const keyPrefixes = new Set<string>();
+    const sqlFunctions = new Set<string>();
     for (const pkg of PACKAGE_DIRS) {
         for (const file of sourceFiles(path.join(ROOT, "packages", pkg, "src"))) {
             const text = stripComments(fs.readFileSync(file, "utf8"));
             for (const m of text.matchAll(/["'`](x-[a-z0-9-]*[a-z0-9])["'`]/g)) if (!FOREIGN_HEADER.test(m[1])) headers.add(m[1]);
             for (const m of text.matchAll(/["'`](__(?:rb|cora|corabase)_[a-z0-9_]+)["'`]/g)) cookies.add(m[1]);
+            // Credentials already handed out start with it, and their readers
+            // tell a key from a token by it.
+            for (const m of text.matchAll(/["'`](rk_[a-z]*_?)["'`$]/g)) keyPrefixes.add(m[1]);
+            // Functions an app's own policies and SQL call by name.
+            for (const m of text.matchAll(/CREATE OR REPLACE FUNCTION \$\{CORABASE_SCHEMA\}\.([a-z_]+)\(/g)) sqlFunctions.add(`cora.${m[1]}()`);
             // A name this framework creates in a customer's database: roles,
             // the schema, CDC triggers, publications, notify channels.
             for (const m of text.matchAll(/\bconst\s+[A-Z][A-Z0-9_]*\s*(?::\s*string\s*)?=\s*"((?:cora|rebase)(?:_[a-z0-9_]+)?)"/g)) database.add(m[1]);
@@ -165,7 +172,11 @@ lines: nonEmpty("wire", "socket frames in", [...inbound]) },
         { name: "socket frames out",
 lines: nonEmpty("wire", "socket frames out", [...outbound]) },
         { name: "database names",
-lines: nonEmpty("wire", "database names", [...database].map(legacy)) }
+lines: nonEmpty("wire", "database names", [...database].map(legacy)) },
+        { name: "SQL functions",
+lines: nonEmpty("wire", "SQL functions", [...sqlFunctions]) },
+        { name: "API key prefixes",
+lines: nonEmpty("wire", "API key prefixes", [...keyPrefixes]) }
     ];
 }
 
@@ -351,6 +362,31 @@ function collectExports(): Section[] {
     }));
 }
 
+// ── runtime exports (built) ─────────────────────────────────────────────────
+
+/** The packages the runtime image supplies to a bundle that is already built. */
+const RUNTIME_PACKAGES = ["client", "common", "server", "types", "utils"];
+
+/**
+ * What each entry point exports when it is imported, which is more than its
+ * types say: a name marked `@internal` leaves the `.d.ts` and stays here, for
+ * the bundles built against it. Removing one is a boot failure, not a type error.
+ */
+async function collectRuntimeExports(): Promise<Section[]> {
+    const sections: Section[] = [];
+    for (const name of RUNTIME_PACKAGES) {
+        const manifest = JSON.parse(read(`packages/${name}/package.json`));
+        for (const [sub, entry] of Object.entries<unknown>(manifest.exports ?? {})) {
+            const file = typeof entry === "object" && entry !== null && "import" in entry ? entry.import : undefined;
+            if (typeof file !== "string" || !file.endsWith(".js")) continue;
+            const module: Record<string, unknown> = await import(pathToFileURL(path.join(ROOT, "packages", name, file)).href);
+            const label = `@corabase/${name}${sub === "." ? "" : sub.slice(1)}`;
+            sections.push({ name: label, lines: nonEmpty("runtime-exports", label, Object.keys(module)) });
+        }
+    }
+    return sections;
+}
+
 // ── the surfaces ────────────────────────────────────────────────────────────
 
 const SURFACES: Surface[] = [
@@ -428,6 +464,17 @@ as its own \`const\` or \`type\` with the tag.`
 Rendered like contracts/server.api.txt, from each entry point's built .d.ts:
 \`kind Name { members }\`. check:api-surface guards the runtime packages; these
 are the ones it does not read.`
+    },
+    {
+        name: "runtime-exports",
+        enforced: true,
+        built: true,
+        collect: collectRuntimeExports,
+        title: "JavaScript exports of the packages the runtime image supplies.",
+        intro: `
+Every name each entry point exports when imported, the ones hidden from its
+types included. A deployed bundle imports these from the image, so a removal
+stops it from booting.`
     }
 ];
 
@@ -450,7 +497,10 @@ if (selected.length === 0) {
     process.exit(1);
 }
 if (selected.some(s => s.built)) {
-    const stale = staleTargets(exportTargets().map(target => ({ ...target, mustHaveMembers: [] })));
+    const stale = [...new Set([
+        ...staleTargets(exportTargets().map(target => ({ ...target, mustHaveMembers: [] }))),
+        ...staleTargets()
+    ])];
     if (stale.length) {
         console.error(staleDistMessage(stale));
         process.exit(1);
@@ -478,6 +528,13 @@ for (const surface of selected) {
 intro: surface.intro,
 sections });
     const baseline = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    // Compared with nothing, everything is an addition, and an addition passes:
+    // a deleted baseline would unlock the surface without a word.
+    if (baseline === null && !write) {
+        failed = true;
+        console.log(`✗ ${surface.name}: ${rel(file)} does not exist, so nothing holds this surface. Restore it, or bank a new one with \`pnpm write:surfaces\`.`);
+        continue;
+    }
     const diff = compareSurface(baseline, text);
     const verdict = decide(diff, { enforced: surface.enforced,
 ci,

@@ -96,6 +96,8 @@ export default defineConfig(() => ({
             entry: {
                 index: path.resolve(__dirname, "src/index.ts"),
                 cli: path.resolve(__dirname, "src/cli.ts"),
+                // `@corabase/server-postgres/supabase`, for `cora migrate supabase`.
+                supabase: path.resolve(__dirname, "src/supabase.ts"),
                 // The four scripts `cli.ts` spawns as child processes, by path.
                 // They are separate processes on purpose (the generators are
                 // long-running and the watch mode restarts them), so they have

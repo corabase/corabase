@@ -105,7 +105,7 @@ export async function runMigrateSupabase(options: MigrateSupabaseOptions, source
         if (error instanceof SupabaseSourceError) refuse(json, error.message, "source_unreadable", error.hint);
         throw error;
     });
-    const { mergeIndexModule, planSupabaseMigration } = await import("@corabase/server-postgres");
+    const { mergeIndexModule, planSupabaseMigration } = await import("@corabase/server-postgres/supabase");
     const served = source.exposedSchemas ?? source.catalogue.exposedSchemas ?? ["public"];
     const known = new Set(source.catalogue.schemas.map(schema => schema.schema));
     const unknown = options.exposeSchemas.filter(schema => !known.has(schema));

@@ -25,6 +25,7 @@ function tables(rollups: ColumnsShape, childColumns: ColumnsShape = {}) {
             total: col.numeric(),
             orderedAt: col.timestamp({ withTimezone: true }),
             secret: col.numeric().private(),
+            margin: col.numeric().access({ read: ["finance"] }),
             ...childColumns
         },
         relations: { customer: rel.belongsTo(() => customers) },
@@ -90,6 +91,10 @@ describe(".rollup()", () => {
         expect(problemsOf({ n: col.numeric().rollup("orders", { sum: "secret" }) })).toEqual([
             expect.stringContaining("a `.private()` column")
         ]);
+        expect(problemsOf({ n: col.numeric().rollup("orders", { sum: "margin" }) })).toEqual([
+            expect.stringContaining("which only some roles may read")
+        ]);
+        expect(problemsOf({ n: col.numeric().access({ read: ["finance"] }).rollup("orders", { sum: "margin" }) })).toEqual([]);
         expect(problemsOf({ n: col.text().rollup("orders", { count: true }) })).toEqual([
             expect.stringContaining("make the column a number")
         ]);

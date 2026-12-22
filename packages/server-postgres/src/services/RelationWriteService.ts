@@ -409,6 +409,16 @@ export class RelationWriteService {
 
         if (targetEntityIds.length > 0) {
             const named = this.rowsNamed(target, targetTable, targetEntityIds);
+            // Before anything is unlinked: a row that is not there for this
+            // caller cannot be linked, and the current links stay.
+            const present = await tx
+                .select({ linked: sql<boolean>`${fkCol} IS NOT DISTINCT FROM ${parentKeyValue}` })
+                .from(targetTable)
+                .where(and(named, visible));
+            if (present.length < new Set(targetEntityIds.map(String)).size) {
+                await this.assertEachPresent(tx, target, targetTable, targetEntityIds, visible, label);
+            }
+
             await tx
                 .update(targetTable)
                 .set({ [fkField]: null })
@@ -416,7 +426,9 @@ export class RelationWriteService {
 
             // Only the rows not already pointing here: rewriting a link that
             // is already in place is a statement and a change event for nothing.
-            await tx
+            const toLink = present.filter(row => !row.linked).length;
+            if (present.length > 0 && toLink === 0) return;
+            const linked = await tx
                 .update(targetTable)
                 .set({ [fkField]: parentKeyValue })
                 .where(and(
@@ -424,11 +436,40 @@ export class RelationWriteService {
                     sql`${fkCol} IS DISTINCT FROM ${parentKeyValue}`,
                     visible
                 ));
+            // A policy filters the rows it refuses out of an UPDATE without a
+            // word: fewer written than were there to write is a refusal.
+            if ((linked.rowCount ?? 0) < toLink) {
+                throw ApiError.forbidden(
+                    `Not allowed to link every '${target.slug}' row named as '${label}': ` +
+                    "a row-level security policy rejected the write.",
+                    "WRITE_DENIED"
+                );
+            }
         } else {
             await tx
                 .update(targetTable)
                 .set({ [fkField]: null })
                 .where(and(eq(fkCol, parentKeyValue), visible));
+        }
+    }
+
+    /** Refuse, with a 404 naming it, the first of `ids` that names no row this caller can see. */
+    private async assertEachPresent(
+        tx: DrizzleClient,
+        target: RuntimeTable,
+        targetTable: PgTable,
+        ids: (string | number)[],
+        visible: SQL | undefined,
+        label: string
+    ): Promise<void> {
+        const pks = keysOfTable(this.registry, target);
+        for (const id of ids) {
+            const [row] = await tx
+                .select({ present: sql<number>`1` })
+                .from(targetTable)
+                .where(and(rowIdentityCondition(targetTable, pks, id, target.slug), visible))
+                .limit(1);
+            if (!row) throw ApiError.notFound(`No '${target.slug}' row '${String(id)}' to link as '${label}'.`);
         }
     }
 

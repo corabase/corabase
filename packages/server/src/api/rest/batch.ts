@@ -97,7 +97,7 @@ export function resolveBatchRefs(
         }
         if (!(field in row)) {
             throw ApiError.badRequest(
-                `'${path}' references the field '${field}', which the row written by '${name}' does not have.`,
+                `'${path}' references the field '${field}', which the row written by '${name}' does not have, or does not show you whole.`,
                 "INVALID_BATCH_REF"
             );
         }

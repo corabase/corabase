@@ -300,11 +300,11 @@ export interface ColumnValidation {
     email?: boolean;
     /** A text value must be a URL. */
     url?: boolean;
-    /** Lower-case a text value typed in the admin panel. The API does not: use a `beforeSave` transform. */
+    /** Lower-case a text value before it is stored, whoever writes it: the API, the SDK or the admin panel. */
     lowercase?: boolean;
-    /** Upper-case a text value typed in the admin panel. The API does not: use a `beforeSave` transform. */
+    /** Upper-case a text value before it is stored, whoever writes it. */
     uppercase?: boolean;
-    /** Trim surrounding whitespace from a text value typed in the admin panel. The API does not: use a `beforeSave` transform. */
+    /** Trim surrounding whitespace from a text value before it is stored, whoever writes it. */
     trim?: boolean;
     /** Exclusive upper bound of a number. */
     lessThan?: number;

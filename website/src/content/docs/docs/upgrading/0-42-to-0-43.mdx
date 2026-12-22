@@ -1,14 +1,15 @@
 ---
-slug: docs/upgrading/0-42-to-next
-title: Upgrading 0.42 to the next release
-sidebar_label: 0.42 → next
-description: The breaking changes the next release carries for an app on 0.42 — new storage references are written as corabase-storage:, STORAGE_REFERENCE_SCHEME is no longer exported, every deprecated name and option is removed, and DatabaseOf names a derived foreign key as the server does.
+slug: docs/upgrading/0-42-to-0-43
+title: Upgrading 0.42 to 0.43
+sidebar_label: 0.42 → 0.43
+description: The breaking changes 0.43 carries for an app on 0.42 — every deprecated name is removed, the admin panel's Entity and Record names are Row names, component overrides are slots, the CLI prints JSON only when asked, and every filter group in a request applies.
 ---
 
-# Upgrading 0.42 → next
+# Upgrading 0.42 → 0.43
 
-Nothing here is released yet. These are the `### Breaking` entries the next
-release carries for an app on 0.42.
+0.43 settles the public API ahead of 1.0, so most of these are renames. Run
+`cora upgrade` first: it rewrites the ones that are mechanical (sections 170,
+192 and 193) and lists what it could not.
 
 ---
 
@@ -85,7 +86,7 @@ APIs that went with a replacement of a different shape:
 | `client.ws.setAuthTokenGetter()` | `client.setAuthTokenGetter()` |
 | `hooks.modifyCollectionAsync`, `lifecycle.onCollectionChange` on a plugin | `hooks.modifyCollection`; subscribe from `lifecycle.onMount` |
 | `useBuildEffectiveRoleController` | nothing: `<Corabase>` builds it; read it with `useEffectiveRoleController` |
-| `EntityFormPanel` and its `entityId`, `onSaved`'s `entity` | `RecordForm` with `id`, `onSaved`'s `row` and `id` |
+| `EntityFormPanel` and its `entityId`, `onSaved`'s `entity` | `RowForm` with `id`, `onSaved`'s `row` and `id` |
 | `<CollectionPanel path="…">`, `<CollectionPanel sort>` | `collection`, `orderBy` |
 | `entityId` on side panel props, `dynamicProps` builder props and `UploadedFileContext`; the side panel's `onUpdate` | `id`; `onSaved` |
 | `CollectionView` and its types (`@corabase/ui`), `useCollectionDataController`, `createStaticDataController`, `mapPropertyToConfig`, `mapPropertiesToConfigs` (`@corabase/cms`) | `CollectionPanel` from `@corabase/cms` |
@@ -433,3 +434,57 @@ relations: {
 The key is then typed, and served, as `childId`. [Schema types](/docs/schema/types/)
 covers what `DatabaseOf` can and cannot know, and
 [Relations](/docs/collections/relations/) the options of `belongsTo`.
+
+## 195. Every `?or=`, `?and=` and `?not=` group applies
+
+**Who this hits:** a REST caller that sends two of these parameters, or one of
+them twice, in the same request. The SDK sends one group and is not affected.
+
+**What changed:** the groups are joined with AND. Only one used to apply: `or`
+won over `and`, and both over `not`, and the rest were dropped without a word.
+
+**The symptom you would see:** fewer rows than before, because the group that
+was ignored now filters.
+
+**What to do:** nothing, if you meant every group you sent. Otherwise remove the
+one that was being ignored.
+
+## 196. trim, lowercase and uppercase apply to API writes
+
+**Who this hits:** a table with a column that declares
+`.validate({ trim: true })`, `lowercase` or `uppercase`, written through the
+API, the SDK or MCP.
+
+**What changed:** the value is normalized before it is stored, whoever writes
+it. Only the admin panel's form did it before.
+
+**The symptom you would see:** `" Ada@Example.com "` stored as
+`ada@example.com`. Rows written earlier keep what they hold, so an upsert that
+matches on such a column can miss an old row and insert a second one.
+
+**What to do:** normalize the stored rows once, for a column you look up or
+upsert by:
+
+```sql
+UPDATE customers SET email = lower(trim(email)) WHERE email <> lower(trim(email));
+```
+
+Two rows that become equal fail a unique constraint: merge them first.
+
+## 197. A rollup of a restricted column needs a read list
+
+**Who this hits:** a table with a `.rollup()` that takes the `sum`, `min` or
+`max` of a column declared with `.access({ read: [...] })`.
+
+**What changed:** the schema is refused when it compiles, unless the rollup
+column has a `read` list too. The total was served to every reader of the parent
+table, including those who may not read the values behind it.
+
+**The symptom you would see:** a schema error saying the column aggregates one
+"which only some roles may read".
+
+**What to do:** say who may read the total.
+
+```typescript no-verify
+margin: col.numeric().access({ read: ["finance"] }).rollup("orders", { sum: "margin" })
+```

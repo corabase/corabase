@@ -267,14 +267,24 @@ describe("the REST read surface", () => {
             });
         });
 
-        it("keeps `or` winning over `not`", async () => {
-            // The precedence `or`/`and` already had, with the third added at
-            // the end rather than in the middle, where it would have silently
-            // changed which of two existing parameters was honoured.
+        it("applies every group sent, joined with AND", async () => {
+            // One used to win and the rest were dropped, so a request that
+            // excluded rows with `not` was answered them.
             await get("/posts?or=" + encodeURIComponent("(status.eq.draft)")
-                + "&not=" + encodeURIComponent("(status.eq.review)"));
+                + "&not=" + encodeURIComponent("(status.eq.review)")
+                + "&and=" + encodeURIComponent("(views.gt.1)"));
 
-            expect((listOptions().logical as Record<string, unknown>).type).toBe("or");
+            expect(listOptions().logical).toMatchObject({
+                type: "and",
+                conditions: [{ type: "or" }, { type: "and" }, { type: "not" }]
+            });
+        });
+
+        it("applies a group sent twice both times", async () => {
+            await get("/posts?or=" + encodeURIComponent("(status.eq.draft)")
+                + "&or=" + encodeURIComponent("(views.gt.1)"));
+
+            expect(listOptions().logical).toMatchObject({ type: "and", conditions: [{ type: "or" }, { type: "or" }] });
         });
     });
 

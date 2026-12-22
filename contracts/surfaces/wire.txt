@@ -127,3 +127,14 @@ rebase_platform_signin (legacy)
 rebase_schema_change_ddl (legacy)
 rebase_schema_changed (legacy)
 rebase_user (legacy)
+
+## SQL functions
+cora.is_anonymous()
+cora.is_request_role()
+cora.jwt()
+cora.roles()
+cora.uid()
+
+## API key prefixes
+rk_
+rk_live_

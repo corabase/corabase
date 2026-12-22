@@ -90,6 +90,9 @@ export function workspaceSourceAliases(): { find: RegExp; replacement: string }[
             ...(name === "@corabase/common"
                 ? [{ find: /^@corabase\/common\/migrate$/, replacement: fileURLToPath(new URL("../common/src/migrate/index.ts", import.meta.url)) }]
                 : []),
+            ...(name === "@corabase/server-postgres"
+                ? [{ find: /^@corabase\/server-postgres\/supabase$/, replacement: fileURLToPath(new URL("../server-postgres/src/supabase.ts", import.meta.url)) }]
+                : []),
             { find: new RegExp(`^${name}$`), replacement: source }
         ]);
 }

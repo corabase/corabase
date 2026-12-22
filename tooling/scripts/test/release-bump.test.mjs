@@ -16,7 +16,8 @@ import assert from "node:assert/strict";
 import {
     checkReleaseBump, bumpLevel, unreleasedSection, contractConstants,
     enginesNode, mentionsEngines,
-    SURFACE, DERIVED_NAMES, MANIFEST, CHANGELOG, CLI_SURFACE, removedCliLines
+    SURFACE, DERIVED_NAMES, MANIFEST, CHANGELOG, CLI_SURFACE, removedCliLines,
+    OTHER_SURFACES
 } from "../check-release-bump.mjs";
 
 const SURFACE_BEFORE = [
@@ -51,6 +52,7 @@ function run({ version, now, before: baseline, pins = 0, manifests = () => [] })
         [SURFACE]: SURFACE_BEFORE,
         [DERIVED_NAMES]: "posts_pkey\nposts_author_id_fkey\n",
         [CLI_SURFACE]: CLI_BEFORE,
+        ...Object.fromEntries(OTHER_SURFACES.map(([file]) => [file, "## names\nkept\nold\n"])),
         [MANIFEST]: MANIFEST_TEXT,
         [CHANGELOG]: "# Changelog\n\n## [Unreleased]\n\n### Added\n\n- something\n",
         ...baseline
@@ -348,4 +350,11 @@ test("an added command or exit code is not breaking", () => {
 test("the same line under another section is a different line", () => {
     const moved = CLI_BEFORE.replace("## exit codes\n1 failure", "## exit codes\n\n## json error codes\n1 failure");
     assert.deepEqual(removedCliLines(CLI_BEFORE, moved), ["exit codes: 1 failure"]);
+});
+
+test("a name that left any other generated surface cannot ship as a patch", () => {
+    for (const [file] of OTHER_SURFACES) {
+        assert.equal(run({ version: "0.13.1", now: { [file]: "## names\nkept\n" } }), 1, file);
+        assert.equal(run({ version: "0.13.1", now: { [file]: "## names\nkept\nold\nnew\n" } }), 0, file);
+    }
 });

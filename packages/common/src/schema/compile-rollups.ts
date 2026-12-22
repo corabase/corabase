@@ -186,6 +186,8 @@ export function checkRollups(descriptors: readonly TableDescriptor[]): SchemaDef
                     refuse(`${call} aggregates "${field}", which is no column of "${child.name}". Name a column by its key.`);
                 } else if (source.private) {
                     refuse(`${call} aggregates "${field}", a \`.private()\` column of "${child.name}": a rollup is served to every reader of this table.`);
+                } else if (source.access?.read !== undefined && column.private !== true && column.access?.read === undefined) {
+                    refuse(`${call} aggregates "${field}", which only some roles may read on "${child.name}", into a column every reader of this table is served. Give this column a \`read\` list too: \`.access({ read: [...] })\`.`);
                 } else if (rollup.aggregate === "sum") {
                     if (!isNumericColumnType(source.type)) refuse(`${call} sums "${field}", which is not a number.`);
                     if (!isNumericColumnType(column.type)) refuse(`${call} stores a sum: make the column a number (\`col.numeric()\`).`);

@@ -142,7 +142,10 @@ jobs:
       # no gate can see, because the release check compares committed baselines.
       # `--strict` refuses that: bank with `pnpm write:api-surface` and commit.
       - name: Every export this canary publishes is banked
-        run: pnpm run check:api-surface --strict
+        run: |
+          pnpm run check:api-surface --strict
+          pnpm run check:surfaces --strict
+          pnpm run check:surfaces:exports --strict
 
       # ── Canary version ──────────────────────────────────────
       # Derived from the last release tag, the same source the stable job reads,
@@ -526,7 +529,9 @@ jobs:
       # the file, so every export this release ships is in the baseline at its
       # tag, where the next release's check will look for it.
       - name: Bank the API surface this release ships
-        run: pnpm run write:api-surface
+        run: |
+          pnpm run write:api-surface
+          pnpm run write:surfaces
 
       - name: Bump level matches the diff
         run: node tooling/scripts/check-release-bump.mjs "${{ steps.version.outputs.version }}" --from "v${{ steps.version.outputs.current }}"

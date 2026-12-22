@@ -9,7 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import type { SupabaseCatalogue } from "@corabase/server-postgres";
+import type { SupabaseCatalogue } from "@corabase/server-postgres/supabase";
 import { readSupabaseConfig, type SupabaseConfig } from "./config-toml";
 
 /** A source that could not be read, said in words the command prints as they are. */
@@ -81,7 +81,7 @@ async function readDatabase(connectionString: string): Promise<SupabaseSource> {
     } catch {
         throw new SupabaseSourceError("The connection string is not a valid URL.", "Percent-encode special characters in the password: @ is %40, # is %23.");
     }
-    const { readSupabaseCatalogue } = await import("@corabase/server-postgres");
+    const { readSupabaseCatalogue } = await import("@corabase/server-postgres/supabase");
     const { Client } = await import("pg");
     const client = new Client({ ...connectionFor(connectionString), connectionTimeoutMillis: CONNECT_TIMEOUT_MS, query_timeout: QUERY_TIMEOUT_MS });
     client.on("error", () => undefined);
@@ -159,7 +159,7 @@ function lineAt(sql: string, position: number): { line: number; text: string } {
 
 async function readFolder(given: string): Promise<SupabaseSource> {
     const { root, migrations } = findFolder(given);
-    const { readSupabaseCatalogue, prepareSupabaseMigration, supabaseBaseSql, SUPABASE_SESSION_SQL } = await import("@corabase/server-postgres");
+    const { readSupabaseCatalogue, prepareSupabaseMigration, supabaseBaseSql, SUPABASE_SESSION_SQL } = await import("@corabase/server-postgres/supabase");
     const configFile = path.join(root, "config.toml");
     const config: SupabaseConfig = fs.existsSync(configFile)
         ? readSupabaseConfig(fs.readFileSync(configFile, "utf8")) : { exposeNewTables: true, buckets: [] };

@@ -1280,6 +1280,7 @@ deploy_in_progress
 deploy_not_rollbackable
 device_login_unavailable
 direct_link
+directory_not_empty
 dirty_tree
 domain_is_primary
 domain_not_verified
@@ -1289,6 +1290,7 @@ error
 exists
 expired_token
 file_unreadable
+files_exist
 forbidden
 frontend_exists
 import_failed
@@ -1316,6 +1318,7 @@ mfa_failed
 mfa_required
 missing_allow
 missing_param
+missing_source
 network_error
 no_account
 no_backend_app
@@ -1370,6 +1373,7 @@ runtime_token_refused
 runtime_token_unavailable
 runtime_too_old
 runtime_unreachable
+scaffold_failed
 schema_dir_not_found
 schema_load_failed
 secret_write_only
@@ -1377,6 +1381,7 @@ server_error
 session_expired
 session_invalid
 session_required
+source_unreadable
 status_unreadable
 studio_disabled
 subdomain_taken
@@ -1390,6 +1395,7 @@ token_rejected
 unknown_app_kind
 unknown_command
 unknown_control_plane
+unknown_schema
 unreachable
 usage
 workspace_unreadable

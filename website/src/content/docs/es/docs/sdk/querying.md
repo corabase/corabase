@@ -1,5 +1,5 @@
 ---
-sourceHash: 5d3d9fdc2d192b2f
+sourceHash: a60230da71af5511
 title: Consultar datos
 sidebar_label: Consultar datos
 description: Operaciones CRUD, constructor de consultas fluido, operadores de filtrado, ordenación, selección de columnas y agregaciones con el SDK tipado de Corabase.
@@ -268,7 +268,7 @@ GET /api/data/products?or=(status.eq.active,featured.eq.true)
 GET /api/data/posts?not=(status.eq.draft,views.lt.10)
 ```
 
-Solo uno de los tres aplica por petición: `or` tiene prioridad sobre `and`, y ambos sobre `not`. Anida un grupo dentro de otro para combinarlos.
+Se aplican todos los grupos que envíes, unidos con AND. Para cualquier otra combinación, anida un grupo dentro de otro.
 
 Vale la pena conocer tres codificaciones, ya que son aquellas en las que una cadena de consulta escrita a mano suele equivocarse:
 

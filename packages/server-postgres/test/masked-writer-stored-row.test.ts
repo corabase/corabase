@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
 import { Hono } from "hono";
-import { col, defineTable, type User } from "@corabase/types";
+import { col, defineTable, type BatchWriteProps, type User } from "@corabase/types";
 import { compileSchema } from "@corabase/common";
 import { createHistoryRoutes, type HonoEnv } from "@corabase/server";
 
@@ -181,5 +181,27 @@ describe("a write by a caller who is served a column masked", () => {
         await settle();
         unsubscribe();
         expect(frames.at(-1)!.map(row => row.name)).toEqual(["ada2"]);
+    });
+});
+
+describe("a batch `$ref` to a value the caller is served masked", () => {
+    const copyIban = (ref: string): BatchWriteProps<Row> => ({
+        operations: [
+            { op: "create", path: "accounts", ref: "a", values: { name: "first", iban: "ES9977" } },
+            { op: "create", path: "accounts", values: { name: { $ref: ref } } }
+        ]
+    });
+
+    it("is refused, so the mask is never stored as the value", async () => {
+        const plain = await driver.withAuth(PLAIN);
+        await expect(plain.batchWrite!(copyIban("a.iban"))).rejects.toMatchObject({ statusCode: 400, code: "INVALID_BATCH_REF" });
+        expect((await db.query("SELECT 1 FROM accounts")).rows).toHaveLength(1);
+    });
+
+    it("still resolves for a caller who reads the value, and for the other columns", async () => {
+        await (await driver.withAuth(ADMIN)).batchWrite!(copyIban("a.iban"));
+        await (await driver.withAuth(PLAIN)).batchWrite!(copyIban("a.name"));
+        expect((await db.query<Row>("SELECT name FROM accounts ORDER BY id")).rows.map(row => row.name))
+            .toEqual(["ada", "first", "ES9977", "first", "first"]);
     });
 });

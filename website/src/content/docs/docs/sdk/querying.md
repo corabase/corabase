@@ -313,8 +313,8 @@ GET /api/data/products?or=(status.eq.active,featured.eq.true)
 GET /api/data/posts?not=(status.eq.draft,views.lt.10)
 ```
 
-Only one of the three applies per request — `or` wins over `and`, and both over
-`not`. Nest a group inside another to combine them.
+Every group you send applies, joined with AND. Nest a group inside another for
+any other combination.
 
 Three encodings are worth knowing, because they are the ones a hand-written
 query string gets wrong:

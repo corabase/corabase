@@ -54,6 +54,12 @@
       "import": "./dist/index.es.js",
       "default": "./dist/index.es.js"
     },
+    "./supabase": {
+      "types": "./dist/supabase.d.ts",
+      "development": "./dist/supabase.js",
+      "import": "./dist/supabase.js",
+      "default": "./dist/supabase.js"
+    },
     "./package.json": "./package.json"
   },
   "dependencies": {

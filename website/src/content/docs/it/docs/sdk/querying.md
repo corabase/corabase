@@ -1,5 +1,5 @@
 ---
-sourceHash: 5d3d9fdc2d192b2f
+sourceHash: a60230da71af5511
 title: Interrogazione dei dati
 sidebar_label: Interrogazione dei dati
 description: Operazioni CRUD, fluent query builder, operatori di filtro, ordinamento, selezione delle colonne e aggregazioni con l'SDK tipizzato di Corabase.
@@ -309,8 +309,8 @@ GET /api/data/products?or=(status.eq.active,featured.eq.true)
 GET /api/data/posts?not=(status.eq.draft,views.lt.10)
 ```
 
-Si applica solo uno dei tre per richiesta — `or` ha la precedenza su `and`, ed entrambi su
-`not`. Annida un gruppo dentro l'altro per combinarli.
+Ogni gruppo inviato si applica, unito con AND. Per qualsiasi altra combinazione,
+annida un gruppo dentro l'altro.
 
 Tre codifiche meritano di essere conosciute, poiché sono quelle in cui è facile sbagliare
 scrivendo a mano la query string:

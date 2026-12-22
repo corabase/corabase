@@ -645,23 +645,13 @@ export function parseQueryOptions(
     // the shared wire codec and every driver compiler — one negation, one
     // meaning. A group nests, so `?not=(or(a,b))` is the De Morgan case.
     //
-    // Three parameters and one slot, so exactly one applies. `or` wins over
-    // `and`, and both over `not` — the precedence `or`/`and` already had, with
-    // the third added at the end rather than in the middle, where it would have
-    // silently changed which of two existing parameters was honoured.
-    const orVal = getLastValue(query.or);
-    const andVal = getLastValue(query.and);
-    const notVal = getLastValue(query.not);
-    if (orVal) {
-        const logical = parseLogicalGroup("or", orVal);
-        if (logical) options.logical = logical;
-    } else if (andVal) {
-        const logical = parseLogicalGroup("and", andVal);
-        if (logical) options.logical = logical;
-    } else if (notVal) {
-        const logical = parseLogicalGroup("not", notVal);
-        if (logical) options.logical = logical;
-    }
+    // Every group sent applies: two are joined with AND, a repeated parameter
+    // counting as two, as two field filters are. One used to win and the rest
+    // were dropped, which answered more rows than the request asked for.
+    const groups = (["or", "and", "not"] as const).flatMap(type =>
+        [query[type]].flat().flatMap(raw => (raw ? parseLogicalGroup(type, raw) ?? [] : [])));
+    if (groups.length === 1) options.logical = groups[0];
+    else if (groups.length > 1) options.logical = { type: "and", conditions: groups };
 
     // ── PostgREST-style field filters: ?field=op.value ─────────────────
     // Delegate to the canonical filter dialect (the single source of truth

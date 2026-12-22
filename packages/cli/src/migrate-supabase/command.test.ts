@@ -14,7 +14,7 @@ import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
-import { supabaseBaseSql } from "@corabase/server-postgres";
+import { supabaseBaseSql } from "@corabase/server-postgres/supabase";
 import { entry } from "../cli";
 import { connectionFor } from "./source";
 

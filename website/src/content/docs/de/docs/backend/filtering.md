@@ -1,5 +1,5 @@
 ---
-sourceHash: d75d6ec231ad3911
+sourceHash: d4ab4c2c9b81e3c0
 title: REST-API-Filterung
 sidebar_label: Filterung
 description: Filtern Sie REST-Listenabfragen mit Operatoren im PostgREST-Stil, or/and-Gruppen und dem where-JSON-Dialekt, und erfahren Sie, wie die Filter kombiniert werden.
@@ -85,7 +85,7 @@ GET /api/data/products?not=(discontinued.eq.true,stock.gt.0)
 
 `not` negiert die **Konjunktion** seiner Bedingungen: `not(a)` ist `NOT a`, und `not(a,b)` ist `NOT (a AND b)`. Es wird zu einem echten SQL `NOT (...)` kompiliert anstatt zu invertierten Operatoren – SQL ist dreiwertig, daher stimmen `NOT (a AND b)` und `(NOT a) OR (NOT b)` nicht mehr überein, sobald ein NULL im Spiel ist. Eine Negation **schließt daher Zeilen ein, deren Spalte NULL ist**, was der Bedeutung von `NOT` entspricht; verknüpfen Sie es per AND mit einem `notnull`, wenn dies nicht das gewünschte Verhalten ist.
 
-**Eine Gruppe pro Anfrage: `or` hat Vorrang vor `and`, und beide vor `not`.** Es handelt sich um drei Schreibweisen desselben Slots, nicht um drei Filter. Verschachteln Sie stattdessen:
+**Jede gesendete Gruppe gilt**, per AND verknüpft: `?or=(…)&not=(…)` behält die Zeilen, die auf die erste zutreffen und auf die zweite nicht. Wird ein Parameter zweimal gesendet, zählen beide. Gruppen lassen sich auch verschachteln:
 
 ```bash
 GET /api/data/products?or=(price.lt.10,and(active.eq.true,price.gt.0))

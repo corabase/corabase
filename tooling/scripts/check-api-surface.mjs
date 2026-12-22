@@ -12,8 +12,8 @@
  * change are not equally serious:
  *
  *   * REMOVED  — a contract break. A deployed bundle importing this symbol
- *                throws at boot. Bump the runtime contract major, or put the
- *                export back.
+ *                throws at boot. Put the export back, or ship the removal in
+ *                a minor with a `### Breaking` entry.
  *   * CHANGED  — a member disappeared from a class/interface. Same failure mode
  *                one level down, and just as invisible to a build that already
  *                happened.
@@ -189,9 +189,8 @@ export function checkApiSurface({ baseline = BASELINE, targets, strict = false }
             "without anyone rebuilding. A bundle that imports one of the symbols above\n" +
             "is ALREADY BUILT — it will not fail to compile, it will fail to boot, in a\n" +
             "wave, across the fleet.\n\n" +
-            "If this is deliberate, it is a runtime contract change: bump the contract\n" +
-            "major so old bundles resolve onto the old image instead of this one, then\n" +
-            "regenerate with `pnpm write:api-surface`.\n"
+            "Put it back. If it has to go, check that no deployed bundle imports it, write\n" +
+            "a `### Breaking` entry, then regenerate with `pnpm write:api-surface`.\n"
         );
         return 1;
     }

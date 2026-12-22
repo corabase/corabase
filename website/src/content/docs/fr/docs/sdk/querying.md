@@ -1,5 +1,5 @@
 ---
-sourceHash: 5d3d9fdc2d192b2f
+sourceHash: a60230da71af5511
 title: Interroger les données
 sidebar_label: Interroger les données
 description: Opérations CRUD, query builder fluide, opérateurs de filtrage, tri, sélection de colonnes et agrégats avec le SDK typé Corabase.
@@ -267,7 +267,7 @@ GET /api/data/products?or=(status.eq.active,featured.eq.true)
 GET /api/data/posts?not=(status.eq.draft,views.lt.10)
 ```
 
-Un seul des trois s'applique par requête — `or` l'emporte sur `and`, et tous deux sur `not`. Imbriquez un groupe dans un autre pour les combiner.
+Chaque groupe envoyé s'applique, relié par AND. Pour toute autre combinaison, imbriquez un groupe dans un autre.
 
 Trois encodages méritent d'être connus, car ce sont ceux sur lesquels une chaîne de requête écrite à la main se trompe généralement :
 

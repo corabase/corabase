@@ -98,8 +98,9 @@ to inverted operators — SQL is three-valued, so `NOT (a AND b)` and
 therefore **includes rows whose column is NULL**, which is what `NOT` means; AND
 a `notnull` alongside it if that is not what you want.
 
-**One group per request: `or` wins over `and`, and both over `not`.** They are
-three spellings of the same slot, not three filters. Nest instead:
+**Every group you send applies**, joined with AND: `?or=(…)&not=(…)` keeps the rows
+that match the first and not the second. Send one parameter twice and both count.
+Groups also nest:
 
 ```bash
 GET /api/data/products?or=(price.lt.10,and(active.eq.true,price.gt.0))

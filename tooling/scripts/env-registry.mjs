@@ -295,6 +295,7 @@ export const ENV_REGISTRY = [
 export const FOREIGN_ENV_NAMES = [
     { name: "ACCESS_TOKEN", why: "Your own variables, in the docs' examples" },
     { name: "ADMIN_TOKEN", why: "Your own variables, in the docs' examples" },
+    { name: "AGENT_KEY", why: "Your own variables, in the docs' examples" },
     { name: "API_URL", why: "Your own variables, in the docs' examples" },
     { name: "FIREBASE_PROJECT_ID", why: "Your own variables, in the docs' examples" },
     { name: "GITHUB_APP_PRIVATE_KEY", why: "Your own variables, in the docs' examples" },

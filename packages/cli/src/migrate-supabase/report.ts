@@ -4,7 +4,7 @@
  */
 import chalk from "chalk";
 
-import type { MigrationItem, MigrationOutcome } from "@corabase/server-postgres";
+import type { MigrationItem, MigrationOutcome } from "@corabase/server-postgres/supabase";
 
 /** The report's file, in the project root. */
 export const REPORT_FILE = "SUPABASE-MIGRATION.md";

@@ -21,8 +21,6 @@ type TextRules = Pick<ColumnValidation, "trim" | "lowercase" | "uppercase">;
  * that order.
  *
  * @group Table
- *
- * @internal Shared by the driver, the write validation and the CMS form; not part of the public API.
  */
 export function normalizeText(value: string, rules: TextRules | undefined): string {
     if (!rules) return value;
@@ -118,8 +116,6 @@ function normalizeColumnValue(value: unknown, column: ColumnDescriptor): unknown
  * Returns `values` itself when nothing changes.
  *
  * @group Table
- *
- * @internal Shared by the driver and the write validation; not part of the public API.
  */
 export function normalizeWriteValues<V extends Record<string, unknown>>(
     table: TableDescriptor,

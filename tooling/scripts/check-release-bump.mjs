@@ -93,6 +93,15 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 export const SURFACE = "contracts/server.api.txt";
 export const DERIVED_NAMES = "contracts/derived-names.txt";
 export const CLI_SURFACE = "contracts/surfaces/cli.txt";
+/** The other generated surfaces: the file, and who holds the names in it. */
+export const OTHER_SURFACES = [
+    ["contracts/surfaces/http.txt", "Clients call these."],
+    ["contracts/surfaces/wire.txt", "Deployed clients, proxies and databases hold these."],
+    ["contracts/surfaces/env.txt", "Deployments set these."],
+    ["contracts/surfaces/config.txt", "Every project's corabase.json holds these."],
+    ["contracts/surfaces/exports.txt", "Projects import these."],
+    ["contracts/surfaces/runtime-exports.txt", "Deployed bundles import these from the runtime image."]
+];
 export const MANIFEST = "packages/types/src/types/project_manifest.ts";
 export const CHANGELOG = "CHANGELOG.md";
 
@@ -337,6 +346,16 @@ export function checkReleaseBump({
         for (const line of removedCliLines(cliBefore, readNow(CLI_SURFACE))) {
             breaks.push(`${CLI_SURFACE}: REMOVED ${line}. Scripts and CI jobs type these.`);
         }
+    }
+
+    // ── Axis 2c: every other generated surface ──────────────────
+    for (const [file, holders] of OTHER_SURFACES) {
+        const before = readAtTag(file);
+        if (before === null) {
+            unguarded.push(file);
+            continue;
+        }
+        for (const line of removedCliLines(before, readNow(file))) breaks.push(`${file}: REMOVED ${line}. ${holders}`);
     }
 
     // ── Axis 3: the two contract constants ──────────────────────

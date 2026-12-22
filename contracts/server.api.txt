@@ -209,7 +209,7 @@ interface BaasOptions { unprotectedTables }
 interface BackendConfig { connection, schema, type }
 interface BackendInstance { admin, connection, destroy, entityRepository, healthCheck, initialize, realtimeProvider, tableRegistry }
 interface BackendMountOptions { basePath }
-interface BackendServices { access, apiKeyStore, authAdapter, authLimiters, clientAddress, jwt, queues, rateLimitStore, tables, topics }
+interface BackendServices { access, apiKeyStore, authAdapter, authLimiters, clientAddress, jwt, provision, queues, rateLimitStore, tables, topics }
 interface BackupRoutesConfig { getDestination, getSchedule, scheduledElsewhere, storageFor }
 interface BootOptions { bundle, bundleDir, bundleFallbackDir, handleSignals, listen, provisionSchema, studioDir, zeroCode }
 interface BootedRuntime { app, backend, bundle, dataSources, env, port, server, shutdown }
@@ -243,7 +243,7 @@ interface DatabaseConnection { close, isConnected, type }
 interface DatabaseOptions { databaseId, engine, extensions, label, migrations, rls, transport }
 interface DdlBootstrapper { ensureObject, isReadable, step }
 interface DeclaredErrorAnswer { code, details, expected, message, status }
-interface DefineFunctionOptions { timeoutMs }
+interface DefineFunctionOptions { admitScopes, timeoutMs }
 interface DriverConnection { connectionString, db, pool, query }
 interface DriverRegistry { get, getDefault, getOrDefault, has, list, register, size }
 interface EmailConfig { appName, from, logoUrl, magicLinkUrl, resetPasswordUrl, sendEmail, smtp, templates, verifyEmailUrl }
@@ -285,7 +285,7 @@ interface McpCaller { clientId, credential, roles, scopes, uid }
 interface McpScopeVocabulary { defaultScope, supported }
 interface McpStorageAccess { authorize, authorizeData, registry }
 interface McpToolAnnotations { destructiveHint, idempotentHint, openWorldHint, readOnlyHint }
-interface McpToolContext { authAdapter, caller, compileApp, driver, storage, tables, uiPreferences }
+interface McpToolContext { authAdapter, caller, compileApp, driver, provision, storage, tables, uiPreferences }
 interface McpToolDefinition { annotations, confirm, description, inputSchema, modelResult, name, offeredWithView, outputSchema, ownText, requiredScope, run, structuredContent, title, ui, wholeScope }
 interface MfaChallengeInfo { attempts, createdAt, factorId, id, ipAddress, verifiedAt }
 interface MfaFactor { createdAt, factorType, friendlyName, id, lastUsedCounter, uid, updatedAt, verified }
@@ -769,7 +769,7 @@ interface BaseValidation { requiredMessage }
 interface BatchRef { $ref }
 interface BatchResult { data, meta }
 interface BatchWriteOperation { id, onConflict, op, path, precondition, ref, values }
-interface BatchWriteProps { operations }
+interface BatchWriteProps { operations, returning }
 interface BelongsToDef { access, brand, constraint, index, kind, localKey, notNull, onDelete, onUpdate, private, target, unique }
 interface BelongsToOptions { access, constraint, index, localKey, notNull, onDelete, onUpdate, private, unique }
 interface BigintConfig { mode }
@@ -1005,8 +1005,8 @@ interface RpcRateLimit { limit, windowMs }
 interface SDKQueryBuilderInterface { after, aggregate, count, distinct, fields, find, findAll, include, iterate, limit, listen, offset, orderBy, search, vectorSearch, where, where, where }
 interface SDKTableClient { after, aggregate, count, create, create, createMany, delete, deleteMany, deleteWhere, distinct, fields, find, findAll, findById, get, include, iterate, limit, listen, listenById, listenCount, offset, orderBy, refresh, search, trash, update, update, updateMany, updateWhere, upsert, upsert, upsert, vectorSearch, where, where, where }
 interface SQLAdmin { aroundSchemaChange, executeSql, executeSqlTransaction, fetchApplicationRoles, fetchAvailableDatabases, fetchAvailableRoles, fetchCurrentDatabase, listen, openSqlCursor, poolStats, probe, runSqlScript, sampleHealth, syncCompatibilitySchema }
-interface SaveManyProps { conflictWhere, ignoreDuplicates, onConflict, path, rows, upsert }
-interface SaveProps { id, onConflict, path, precondition, previousValues, status, upsert, values }
+interface SaveManyProps { conflictWhere, ignoreDuplicates, onConflict, path, returning, rows, upsert }
+interface SaveProps { id, onConflict, path, precondition, previousValues, returning, status, upsert, values }
 interface SchemaAPI { tables }
 interface SchemaAdmin { fetchTableMetadata, fetchUnmappedTables }
 interface SchemaChange { collection, detail, kept, kind, property, remedy, sourceOnly, verdict }
@@ -1584,6 +1584,8 @@ function normalizeDriverOrderBy
 function normalizeEmail
 function normalizeInclude
 function normalizeOrderBy
+function normalizeText
+function normalizeWriteValues
 function not { conditions, type }
 function numericKeyPart
 function or { conditions, type }
@@ -1680,13 +1682,13 @@ interface AnonymousGrantRisk { detail, explanation, pattern }
 interface ArrayOperationBounds { kind, maxItems, minItems }
 interface AuthSecretCandidate { auth, properties }
 interface BatchLoaderOptions { isUnsupported, loadMany, loadOne, maxBatch }
-interface CheckTableOperationOptions { mapRule, onUnknown }
+interface CheckTableOperationOptions { mapRule, onUnknown, row }
 interface ChosenRenamedPath { both, currentPath, found, legacyPath, path }
 interface CompileSchemaOptions { defaultRls }
 interface CompileTablesOptions { defaultRls }
 interface CompiledRulePolicy { adminRequestTarget, adminTarget, mode, name, operation, roles, using, withCheck }
 interface DataSourceResolvable { dataSource, databaseId, engine }
-interface DecodedCursor { id, orderBy, values }
+interface DecodedCursor { id, orderBy, stored, values }
 interface DownloadUrlCache { claim, clear, delete, get, owner, peek, set, size }
 interface DownloadUrlCacheOptions { maxEntries, now }
 interface DriverRowPage { data, meta }
@@ -1883,7 +1885,7 @@ function runtimeKey
 function waitUntil
 interface CheckRateLimitOptions { key, limit, name, windowMs }
 interface CorabaseFunctionContext { corabase }
-interface DefineFunctionOptions { timeoutMs }
+interface DefineFunctionOptions { admitScopes, timeoutMs }
 interface FunctionRateLimit { limit, name, windowMs }
 interface FunctionUser { email, roles, uid }
 interface Logger { child, debug, error, info, warn }

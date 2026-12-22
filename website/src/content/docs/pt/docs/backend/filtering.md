@@ -1,5 +1,5 @@
 ---
-sourceHash: d75d6ec231ad3911
+sourceHash: d4ab4c2c9b81e3c0
 title: Filtragem da API REST
 sidebar_label: Filtragem
 description: Filtre requisições de listagem REST com operadores no estilo PostgREST, grupos or/and e o dialeto JSON where, e veja como os filtros se combinam.
@@ -99,8 +99,9 @@ de operadores invertidos — o SQL possui lógica de três valores, portanto `NO
 portanto, **inclui linhas cuja coluna é NULL**, que é o significado de `NOT`; adicione
 um `notnull` com AND ao lado se não for isso que você deseja.
 
-**Um grupo por requisição: `or` tem precedência sobre `and`, e ambos sobre `not`.** Eles são
-três grafias para o mesmo espaço, não três filtros. Em vez disso, faça o aninhamento:
+**Todos os grupos enviados se aplicam**, unidos com AND: `?or=(…)&not=(…)` mantém as linhas
+que atendem ao primeiro e não ao segundo. Se um parâmetro for enviado duas vezes, ambos contam.
+Os grupos também podem ser aninhados:
 
 ```bash
 GET /api/data/products?or=(price.lt.10,and(active.eq.true,price.gt.0))

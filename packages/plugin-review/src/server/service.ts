@@ -28,7 +28,6 @@ import {
     assertFieldOpsValid,
     assertNoFieldOpsOnCreate,
     assertRelationWriteScopes,
-    tablesReachedByWrite,
     assertWriteRequestValid,
     resolveBatchRefs
 } from "@corabase/server";
@@ -46,6 +45,14 @@ import {
     type StagedTableReview
 } from "../config/types";
 import type { StagedChangeStore, StoredChange } from "./store";
+
+/** The `data:write` scope a relation check says is missing, or `undefined` for any other error. */
+function scopeLacked(error: unknown): string | undefined {
+    if (!(error instanceof ApiError) || error.code !== "SCOPE_MISSING") return undefined;
+    const details: unknown = error.details;
+    if (typeof details !== "object" || details === null || !("requiredScope" in details)) return undefined;
+    return typeof details.requiredScope === "string" && details.requiredScope.startsWith("data:write") ? details.requiredScope : undefined;
+}
 
 /** The longest `reason` or `note` kept. */
 const MAX_TEXT_LENGTH = 2000;
@@ -286,12 +293,17 @@ export function createReviewService(config: ReviewConfig, store: StagedChangeSto
         if (!data || caller.scopes === undefined) return;
         // Whoever may stage a table's changes may stage them through a
         // relation, so `data:stage` counts as the write it stands in for.
-        const reached = tablesReachedByWrite(data, table, related(caller))
-            .find(reach => !grants(caller, STAGE_SCOPE, reach.table) && !grants(caller, "data:write", reach.table));
-        if (!reached) return;
-        const wanted = `${STAGE_SCOPE}:${reached.table}`;
-        throw new ApiError(403, "SCOPE_MISSING", `Proposing a change to "${reached.via}" needs "${wanted}", which this credential does not hold.`,
-            { requiredScope: wanted });
+        const asWrites = caller.scopes.flatMap(scope =>
+            scope === STAGE_SCOPE || scope.startsWith(`${STAGE_SCOPE}:`) ? [scope, `data:write${scope.slice(STAGE_SCOPE.length)}`] : [scope]);
+        try {
+            assertRelationWriteScopes(asWrites, data, table, related(caller));
+        } catch (error) {
+            const lacked = scopeLacked(error);
+            if (!lacked) throw error;
+            const wanted = `${STAGE_SCOPE}${lacked.slice("data:write".length)}`;
+            throw new ApiError(403, "SCOPE_MISSING", `Proposing this change to "${table.slug}" needs "${wanted}", which this credential does not hold.`,
+                { requiredScope: wanted });
+        }
     };
 
     /**
