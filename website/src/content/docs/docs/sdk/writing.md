@@ -226,6 +226,10 @@ so you cannot accidentally use a row the server never sent. Worth it on imports
 and fire-and-forget writes — the default is the row because it carries what the
 *server* decided.
 
+It is also how to add a row the caller may not read, such as a contact form
+message: with the row asked for, that `create()` is refused with `WRITE_DENIED`.
+See [Tables a caller may add to and not read](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read).
+
 ## Batch Writes
 
 Three operations write many rows in a **single request and a single

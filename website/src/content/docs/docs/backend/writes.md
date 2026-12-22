@@ -265,6 +265,34 @@ the caller cannot compute, so discarding it would mean re-reading the table by
 some natural key to learn what had just been written. A single-column key comes
 back as the scalar; a composite key as an object of its columns.
 
+#### Tables a caller may add to and not read
+
+A contact form or a feedback box lets people add rows and not read them:
+
+```typescript
+rls: [{ operation: "insert", ownerField: "userId" }]
+```
+
+Answering with a new row means reading it, and Postgres refuses that to a caller
+whose rules hide it. So the default form of the insert is a `403`
+(`WRITE_DENIED`) that adds nothing. Send `Prefer: return=minimal`
+(`returning: false` in the SDK) and the row is added. It works for a single
+create, `/bulk` and the creates of a `/_batch`. The insert rule still applies: a
+row in somebody else's name is refused in either form.
+
+The caller never gets such a row. A single create answers `204`, a bulk one the
+new keys, and reading the table stays empty. On the server:
+
+- **Hooks and history get the row as it was inserted**: the values sent, with
+  the defaults and the key filled in. A generated column is missing from it, and
+  a change made by a database trigger does not show, because nothing reads the
+  stored row back. `afterRead` does not run.
+- **Realtime subscribers are told as usual.** Each one re-reads the table under
+  its own rules, so an administrator's open list shows the new row.
+
+An upsert (`?on_conflict=`, `upsert: true`) has to read the row it may replace,
+so it stays refused in both forms.
+
 ## Cross-table batches
 
 Each operation names its table as `table` (it was `collection`).

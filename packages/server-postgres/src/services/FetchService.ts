@@ -166,6 +166,12 @@ export function rowVersionsFingerprint(xmin: SQL): SQL {
  */
 const PERCENTILE_TYPES = /^(smallint|integer|int[248]?|bigint|smallserial|serial[248]?|bigserial|real|float[48]?|double precision|numeric|decimal|interval)\b/i;
 
+/** What stands in for reading a written row back: its columns, and the read's rendering of them. */
+export interface WrittenRowShape {
+    columns: Record<string, AnyPgColumn>;
+    render: (returned: Record<string, unknown>) => Record<string, unknown>;
+}
+
 /**
  * Refuse a `percentile` the statement could not compute, as the 400 the REST
  * parser answers: a `p` that is not a fraction of at most three decimals (the
@@ -2230,12 +2236,14 @@ target });
      * (42501) — which the INSERT's `RETURNING <key>` already did, so returning
      * more columns changes nothing about who may write or read what.
      */
-    insertReturning(collectionPath: string): {
-        columns: Record<string, AnyPgColumn>;
-        render: (returned: Record<string, unknown>) => Record<string, unknown>;
-    } | undefined {
+    insertReturning(collectionPath: string): WrittenRowShape | undefined {
+        if (hasBeforeQuery(this.registry, requireTableAt(collectionPath, this.registry))) return undefined;
+        return this.writtenRowShape(collectionPath);
+    }
+
+    /** The columns a read of one row selects, and how it renders them. See {@link insertReturning}. */
+    writtenRowShape(collectionPath: string): WrittenRowShape | undefined {
         const runtime = requireTableAt(collectionPath, this.registry);
-        if (hasBeforeQuery(this.registry, runtime)) return undefined;
         const table = pgTableOf(runtime, this.registry);
         // Not a real drizzle table (a stub in a test): nothing to return, so
         // the read stays.

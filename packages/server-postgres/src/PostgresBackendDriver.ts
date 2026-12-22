@@ -66,7 +66,7 @@ import { stripUnreadable } from "./services/row-pipeline";
 import { HistoryService } from "./history/HistoryService";
 import { ApiError, logger, resolveBatchRefs } from "@corabase/server";
 import { inCurrentSchema } from "@corabase/types";
-import { extractPgError, isRoleSwitchingPermissionError, reachedDatabase } from "./utils/pg-error-utils";
+import { extractPgError, isRoleSwitchingPermissionError, isRowLevelSecurityDenial, reachedDatabase } from "./utils/pg-error-utils";
 import { rowsOfResult, withInstantsAsRfc3339 } from "./utils/result-rows";
 import { applyAuthContext, authContextStatement } from "./security/rls-enforcement";
 import type { RequestIdentity } from "./security/rls-settings";
@@ -1403,6 +1403,11 @@ export class PostgresBackendDriver implements DataDriver {
         return afterReadOnRow(hooks, { ...storedRow }, path, context);
     }
 
+    /** A row's key columns alone: what a caller who may not read the row is answered. */
+    private keyOfRow(row: Record<string, unknown>, table: RuntimeTable): Record<string, unknown> {
+        return Object.fromEntries(getPrimaryKeys(table, this.registry).map(({ fieldName }) => [fieldName, row[fieldName]]));
+    }
+
     /**
      * Whether a write to `table` has to read the stored row before it
      * writes: for the hooks and history that are handed it, the tenancy and
@@ -1475,7 +1480,8 @@ export class PostgresBackendDriver implements DataDriver {
                                                             status,
                                                             upsert,
                                                             onConflict,
-                                                            precondition
+                                                            precondition,
+                                                            returning
                                                         }: SaveProps<M>, frame: WriteFrame,
                                                         /**
                                                          * The stored row, when this write already read it in
@@ -1725,8 +1731,13 @@ export class PostgresBackendDriver implements DataDriver {
             insertOnlyKeys.push(softDeleteField);
         }
 
+        // Set when the caller may add this row and not read it: what was stored
+        // is then the server's alone, and the caller is answered its key.
+        let unreadable = false;
         try {
             const persistOptions = {
+                returning,
+                onUnreadable: () => { unreadable = true; },
                 upsert: upserting,
                 onConflict,
                 insertOnlyKeys,
@@ -1748,7 +1759,9 @@ export class PostgresBackendDriver implements DataDriver {
             // what a revert then wrote into the column, and a computed field it
             // added made every version un-revertable. A copy goes in, so an
             // `afterRead` that edits its argument in place edits only the view.
-            const savedRow = await this.viewOfSavedRow(storedRow, path, hooks, contextForCallback);
+            const savedRow = unreadable && runtime
+                ? this.keyOfRow(storedRow, runtime)
+                : await this.viewOfSavedRow(storedRow, path, hooks, contextForCallback);
 
             // The row is exactly its columns, so its address is derived, not read
             // off it: `storedRow.id` is undefined for every table whose key is not
@@ -1832,7 +1845,9 @@ export class PostgresBackendDriver implements DataDriver {
             const image: RowChangeImage = {
                 before: upserting ? undefined
                     : status === "existing" ? (previousValuesForHistory as Record<string, unknown> | undefined) : null,
-                after: storedRow as Record<string, unknown>
+                // Unknown where the row could not be read: a trigger may have
+                // changed the columns a list filters on.
+                after: unreadable ? undefined : storedRow as Record<string, unknown>
             };
             const notifications: PostgresBackendDriver["_pendingNotifications"] = [{
                 path,
@@ -2007,7 +2022,8 @@ export class PostgresBackendDriver implements DataDriver {
                                                           upsert,
                                                           onConflict,
                                                           conflictWhere,
-                                                          ignoreDuplicates
+                                                          ignoreDuplicates,
+                                                          returning
                                                       }: SaveManyProps<M>): Promise<Record<string, unknown>[]> {
         this.assertWritable(path);
         // A conflict rule shapes what an upsert does to a stored row; on an
@@ -2030,11 +2046,17 @@ export class PostgresBackendDriver implements DataDriver {
         // Together first, in a transaction of its own; a batch the database
         // refuses is undone whole and replayed row by row below, which names
         // the row that fails.
+        const writeTogether = (unreadable: boolean) => this.inBatchTransaction(txDriver => {
+            txDriver._commitsWithLastWrite = commitsWithLastWrite;
+            return txDriver.saveRowsTogether<M>(path, rows, upsert === true, onConflict, rule, unreadable);
+        });
         if (rows.length > 1 && this.writesRowsTogether(path)) {
             try {
-                const together = await this.inBatchTransaction(txDriver => {
-                    txDriver._commitsWithLastWrite = commitsWithLastWrite;
-                    return txDriver.saveRowsTogether<M>(path, rows, upsert === true, onConflict, rule);
+                const together = await writeTogether(false).catch((error: unknown) => {
+                    // Refused by a policy, and the rows are not wanted back:
+                    // the caller may be one who may add them and not read them.
+                    if (returning !== false || upsert === true || !isRowLevelSecurityDenial(error)) throw error;
+                    return writeTogether(true);
                 });
                 if (together) return together;
             } catch (error) {
@@ -2068,7 +2090,8 @@ export class PostgresBackendDriver implements DataDriver {
                         // Callers who want existing rows overwritten pass `upsert`.
                         status: "new",
                         upsert,
-                        onConflict
+                        onConflict,
+                        returning
                     }, rule);
                     if (row) saved.push(row);
                 } catch (error) {
@@ -2121,7 +2144,9 @@ export class PostgresBackendDriver implements DataDriver {
         rows: readonly Partial<M>[],
         upsert: boolean,
         onConflict: readonly string[] | undefined,
-        rule?: ConflictRule
+        rule?: ConflictRule,
+        /** Written without being read back, and answered with their keys. */
+        unreadable = false
     ): Promise<Record<string, unknown>[] | undefined> {
         const resolved = this.tableAt(path);
         if (!resolved) return undefined;
@@ -2148,12 +2173,13 @@ export class PostgresBackendDriver implements DataDriver {
             upsert,
             onConflict,
             ...rule,
+            unreadable,
             commitsTransaction: this.lastWriteCommits(resolved, hooks)
         });
         if (!stored) return undefined;
         // The rows a conflict rule kept were not written, and are not answered.
         const written = stored.flatMap((row, i) => row ? [{ row, values: prepared[i].values }] : []);
-        return this.answerRowsWritten(written.map(entry => entry.row), written.map(entry => entry.values), resolved, path, hooks);
+        return this.answerRowsWritten(written.map(entry => entry.row), written.map(entry => entry.values), resolved, path, hooks, unreadable);
     }
 
     /**
@@ -2189,7 +2215,8 @@ export class PostgresBackendDriver implements DataDriver {
         written: Record<string, unknown>[],
         table: RuntimeTable,
         path: string,
-        hooks: TableHookSet
+        hooks: TableHookSet,
+        unreadable = false
     ): Promise<Record<string, unknown>[]> {
         const context = this.buildCallContext();
         const primaryKeys = getPrimaryKeys(table, this.registry);
@@ -2197,7 +2224,9 @@ export class PostgresBackendDriver implements DataDriver {
         const notifications: PostgresBackendDriver["_pendingNotifications"] = [];
         for (let i = 0; i < stored.length; i++) {
             const storedRow = stored[i];
-            const savedRow = await this.viewOfSavedRow(storedRow, path, hooks, context);
+            const savedRow = unreadable
+                ? this.keyOfRow(storedRow, table)
+                : await this.viewOfSavedRow(storedRow, path, hooks, context);
             const savedId = deriveRowAddress(storedRow, table, this.registry, primaryKeys);
             notifications.push(
                 { path, id: savedId, row: savedRow, databaseId: undefined },
@@ -2493,7 +2522,8 @@ export class PostgresBackendDriver implements DataDriver {
      * body that cannot work never costs a rollback.
      */
     async batchWrite<M extends Record<string, unknown>>({
-        operations
+        operations,
+        returning
     }: BatchWriteProps<M>): Promise<(Record<string, unknown> | null)[]> {
         return this.inBatchTransaction(async (txDriver) => {
 
@@ -2528,7 +2558,8 @@ export class PostgresBackendDriver implements DataDriver {
                             row = await txDriver.save<M>({
                                 path: operation.path,
                                 values: values ?? ({} as Partial<M>),
-                                status: "new"
+                                status: "new",
+                                returning
                             });
                             break;
                         case "upsert":

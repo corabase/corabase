@@ -1,5 +1,5 @@
 ---
-sourceHash: e35e6e614f4d81cc
+sourceHash: 970c5c9857a08e93
 title: Sécurité au niveau des lignes
 sidebar_label: Sécurité au niveau des lignes
 description: "Chaque table déclare sa posture rls — admin-only, inherit ou une liste de règles — et Corabase la compile en politiques de sécurité au niveau des lignes Postgres. Formes de règles, conditions raccourcies, defaultRls et verrouillage par défaut."
@@ -462,6 +462,11 @@ export const contactMessages = defineTable("contact_messages", {
     ],
 });
 ```
+
+L'expéditeur ne peut pas relire le message : le formulaire doit donc demander
+qu'aucune ligne ne soit renvoyée, avec `create(message, undefined, { returning: false })`,
+ou `Prefer: return=minimal` en HTTP. Sans cela, l'insertion est refusée. Voir
+[Tables auxquelles un appelant peut ajouter sans pouvoir lire](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read).
 
 ## Les lignes d'un côté, les colonnes de l'autre
 

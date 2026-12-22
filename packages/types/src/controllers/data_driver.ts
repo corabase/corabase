@@ -305,6 +305,15 @@ export interface SaveProps<M extends Record<string, unknown> = Record<string, un
      * declares {@link DataDriver.checksRowPreconditions}; ignored on a create.
      */
     precondition?: RowPrecondition;
+
+    /**
+     * `false` when the caller does not want the written row back
+     * (`Prefer: return=minimal`, the SDK's `returning: false`). An insert the
+     * caller's row-level security allows is then made even when it hides the new
+     * row from them, and is answered with the row's key columns alone. Ignored
+     * on an update and an upsert, which address a row the caller can read.
+     */
+    returning?: boolean;
 }
 
 /**
@@ -361,6 +370,8 @@ export interface SaveManyProps<M extends Record<string, unknown> = Record<string
      * insert-or-skip an idempotent claim needs.
      */
     ignoreDuplicates?: boolean;
+    /** `false` when the caller does not want the rows back. See {@link SaveProps.returning}. */
+    returning?: boolean;
 }
 
 /**
@@ -506,6 +517,8 @@ export interface BatchWriteOperation<M extends Record<string, unknown> = Record<
  */
 export interface BatchWriteProps<M extends Record<string, unknown> = Record<string, unknown>> {
     operations: BatchWriteOperation<M>[];
+    /** `false` when the caller does not want the rows back. See {@link SaveProps.returning}. */
+    returning?: boolean;
 }
 
 export type FilterCombinationValidProps = {

@@ -779,6 +779,11 @@ export const auditLogs = defineTable("audit_logs", {
 });
 ```
 
+A caller who may insert here and is no auditor cannot read the new row back, so
+their insert must not ask for it: `create(data, undefined, { returning: false })`,
+or `Prefer: return=minimal`. Otherwise it is a 403 `WRITE_DENIED`. The same goes
+for a contact form.
+
 ---
 
 ## Security Checklist

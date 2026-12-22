@@ -290,7 +290,7 @@ the ID you got. Read the response header.
 | `VALIDATION_INVALID_VALUE` | 400 | A value does not fit its column type. | See the message; it names the column. |
 | `VALIDATION_UNKNOWN_FIELDS` | 400 | The body names a field the table does not have — including an `id` argument on a table keyed on something else. | Check the spelling; the message ("Table 'x' has no column 'f'. Known columns: …") lists the columns. |
 | `VECTOR_CURSOR_UNSUPPORTED` | 400 | A cursor (`after` / `startAfter`) was combined with a vector search. Rows are ordered by a distance computed per query, which cannot key a cursor, so a vector listing carries no `nextCursor`. | Page nearest rows with `limit`/`offset`. |
-| `WRITE_DENIED` | 403 | A security rule or row-level-security policy refused the write. | Check the table's `rls`. |
+| `WRITE_DENIED` | 403 | A security rule or row-level-security policy refused the write, or an insert would have to return a row the caller may not read. | Check the table's `rls`. Where callers may add rows and not read them, send [`Prefer: return=minimal`](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read). |
 
 ## `PG_<SQLSTATE>` — a constraint the database refused
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: dc4781dc27ec58cd
+sourceHash: 80ebea924c1b60a3
 title: Códigos de erro
 sidebar_label: Códigos de erro
 description: Todos os códigos de erro que um backend Corabase pode retornar, com seu status HTTP, o que significa e o que fazer a respeito — além do envelope de resposta, X-Request-ID e as regras de details.
@@ -291,7 +291,7 @@ o ID recebido. Leia o cabeçalho da resposta.
 | `VALIDATION_INVALID_VALUE` | 400 | O valor não corresponde ao tipo da coluna. | Veja a mensagem; ela indica a coluna. |
 | `VALIDATION_UNKNOWN_FIELDS` | 400 | O corpo referencia um campo inexistente na tabela — incluindo argumento `id` em tabela cuja chave primária é outro campo. | Verifique a grafia; a mensagem ("Table 'x' has no column 'f'. Known columns: …") lista as colunas válidas. |
 | `VECTOR_CURSOR_UNSUPPORTED` | 400 | Um cursor (`after` / `startAfter`) foi associado a uma busca vetorial. Os registros são ordenados por distância calculada dinamicamente a cada consulta, o que inviabiliza seu uso como chave de cursor; listagens vetoriais não retornam `nextCursor`. | Pagine os resultados mais próximos utilizando `limit`/`offset`. |
-| `WRITE_DENIED` | 403 | Uma regra de segurança ou política de Row-Level Security recusou a gravação. | Verifique as configurações de `rls` da tabela. |
+| `WRITE_DENIED` | 403 | Uma regra de segurança ou política de Row-Level Security recusou a gravação, ou uma inserção teria de devolver uma linha que o chamador não pode ler. | Verifique as configurações de `rls` da tabela. Onde os chamadores podem adicionar linhas, mas não lê-las, envie [`Prefer: return=minimal`](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read). |
 
 ## `PG_<SQLSTATE>` — uma constraint recusada pelo banco de dados
 

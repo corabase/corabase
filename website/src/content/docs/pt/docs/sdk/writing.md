@@ -1,5 +1,5 @@
 ---
-sourceHash: 018a1eda6e24111d
+sourceHash: a6a3d8b5507c7a9d
 title: Gravação de dados
 sidebar_label: Gravação de dados
 description: create, upsert, update e delete com o SDK — operações de campo, gravações condicionais, chaves de idempotência, gravações em lote e gravação entre tabelas em uma única transação.
@@ -226,6 +226,10 @@ e apenas os ids para um lote. O método então resolve para `undefined` (ou `[]`
 evitando que você use acidentalmente uma linha que o servidor nunca enviou. Vale a pena em importações
 e gravações do tipo dispara-e-esquece — o padrão é retornar a linha porque ela traz o que o
 *servidor* definiu.
+
+Também é a forma de adicionar uma linha que o chamador não pode ler, como uma mensagem de
+formulário de contato: se a linha for solicitada, esse `create()` é recusado com `WRITE_DENIED`.
+Veja [Tabelas às quais um chamador pode adicionar, mas não ler](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read).
 
 ## Gravações em lote
 

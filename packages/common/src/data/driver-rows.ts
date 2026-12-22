@@ -44,11 +44,11 @@ export interface DriverTableRows<M extends Record<string, unknown> = Record<stri
     /** One row by its address; `include` reaches a driver with a REST read only. */
     findById(id: string | number, options?: ByIdReadOptions): Promise<M | undefined>;
     /** Insert a row (`save` with status `new`). */
-    create(data: Partial<M>, id?: string | number): Promise<M>;
+    create(data: Partial<M>, id?: string | number, options?: { returning?: boolean }): Promise<M>;
     /** Insert many rows, or upsert them (`saveMany`). */
     createMany?(
         data: Partial<M>[],
-        options?: { upsert?: boolean; onConflict?: readonly string[]; where?: WhereFor<M>; ignoreDuplicates?: boolean }
+        options?: { upsert?: boolean; onConflict?: readonly string[]; where?: WhereFor<M>; ignoreDuplicates?: boolean; returning?: boolean }
     ): Promise<M[]>;
     /** Update a row by its address (`save` with status `existing`). */
     update(id: string | number, data: Partial<M>): Promise<M>;
@@ -337,8 +337,11 @@ export function createDriverTableRows<M extends Record<string, unknown> = Record
             ? (refreshOptions?: RefreshOptions) => driver.refreshView!(storedPath(), refreshOptions)
             : undefined,
 
-        async create(data: Partial<M>, id?: string | number): Promise<M> {
-            return asRow<M>(await driver.save<M>({ path: storedPath(), values: data, id, status: "new" }));
+        async create(data: Partial<M>, id?: string | number, createOptions?: { returning?: boolean }): Promise<M> {
+            return asRow<M>(await driver.save<M>({
+                path: storedPath(), values: data, id, status: "new",
+                ...(createOptions?.returning === false ? { returning: false } : {})
+            }));
         },
 
         createMany: driver.saveMany
@@ -353,7 +356,8 @@ export function createDriverTableRows<M extends Record<string, unknown> = Record
                     // option exists for duplicated every row instead.
                     onConflict: createOptions?.onConflict,
                     ...(createOptions?.where ? { conflictWhere: deserializeFilter(createOptions.where as Record<string, unknown>) } : {}),
-                    ...(createOptions?.ignoreDuplicates ? { ignoreDuplicates: true } : {})
+                    ...(createOptions?.ignoreDuplicates ? { ignoreDuplicates: true } : {}),
+                    ...(createOptions?.returning === false ? { returning: false } : {})
                 });
                 return rows.map(row => asRow<M>(row));
             }

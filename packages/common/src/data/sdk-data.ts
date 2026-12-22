@@ -317,7 +317,10 @@ function toSdkTableClient<M extends Record<string, unknown>>(
         },
         async create(data: Partial<M>, id?: string | number, options?: WriteOptions): Promise<M> {
             refuseUnhonouredWriteOptions("create", slug, options);
-            return sdkRow(await snap.create(data as Partial<M>, id));
+            const minimal = options?.returning === false;
+            const row = await snap.create(data as Partial<M>, id, minimal ? { returning: false } : undefined);
+            // `undefined` is what the overload types for `returning: false`.
+            return (minimal ? undefined : sdkRow(row)) as M;
         },
         async createMany(
             data: Partial<M>[],
@@ -338,9 +341,10 @@ function toSdkTableClient<M extends Record<string, unknown>>(
                 upsert: options?.upsert,
                 onConflict: options?.onConflict,
                 where: options?.where,
-                ignoreDuplicates: options?.ignoreDuplicates
+                ignoreDuplicates: options?.ignoreDuplicates,
+                ...(options?.returning === false ? { returning: false } : {})
             });
-            return rows.map(sdkRow);
+            return options?.returning === false ? [] : rows.map(sdkRow);
         },
         /**
          * One row through the bulk path, because the bulk path is where the

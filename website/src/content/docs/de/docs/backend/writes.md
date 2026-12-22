@@ -1,5 +1,5 @@
 ---
-sourceHash: 52af98d5a42b080c
+sourceHash: ba29914e397d234e
 title: Schreiben über REST
 sidebar_label: Schreiben über REST
 description: Idempotenz-Schlüssel, bedingte Schreibvorgänge mit ETag und If-Match, Feldoperationen, Upserts auf einem natürlichen Schlüssel, return=minimal und tabellenübergreifende Batches.
@@ -263,6 +263,34 @@ und liefert die **IDs** statt der vollständigen Zeilen zurück – bei einer Er
 was der Aufrufer nicht selbst berechnen kann, sodass ihr Verwerfen bedeuten würde, die Tabelle anhand
 eines natürlichen Schlüssels erneut zu lesen, um zu erfahren, was gerade geschrieben wurde. Ein einspaltiger Schlüssel
 wird als Skalar zurückgegeben; ein zusammengesetzter Schlüssel als Objekt seiner Spalten.
+
+#### Tabellen, zu denen ein Aufrufer hinzufügen, die er aber nicht lesen darf
+
+Über ein Kontaktformular oder ein Feedback-Feld können Personen Zeilen hinzufügen, sie aber nicht lesen:
+
+```typescript
+rls: [{ operation: "insert", ownerField: "userId" }]
+```
+
+Mit einer neuen Zeile zu antworten bedeutet, sie zu lesen, und Postgres verweigert das einem Aufrufer,
+dessen Regeln sie verbergen. Die Standardform des Inserts ergibt daher einen `403`
+(`WRITE_DENIED`), der nichts hinzufügt. Senden Sie `Prefer: return=minimal`
+(`returning: false` im SDK), und die Zeile wird hinzugefügt. Das funktioniert für eine einzelne
+Erstellung, für `/bulk` und für die Erstellungen eines `/_batch`. Die Insert-Regel gilt weiterhin: Eine
+Zeile im Namen einer anderen Person wird in beiden Formen abgelehnt.
+
+Der Aufrufer erhält eine solche Zeile nie. Eine einzelne Erstellung antwortet mit `204`, eine Bulk-Erstellung mit den
+neuen Schlüsseln, und das Lesen der Tabelle liefert weiterhin nichts. Auf dem Server gilt:
+
+- **Hooks und Historie erhalten die Zeile so, wie sie eingefügt wurde**: die gesendeten Werte, ergänzt um
+  die Standardwerte und den Schlüssel. Eine generierte Spalte fehlt darin, und
+  eine Änderung durch einen Datenbank-Trigger ist nicht sichtbar, da nichts die
+  gespeicherte Zeile zurückliest. `afterRead` wird nicht ausgeführt.
+- **Realtime-Abonnenten werden wie gewohnt benachrichtigt.** Jeder liest die Tabelle unter
+  seinen eigenen Regeln neu, sodass die geöffnete Liste eines Administrators die neue Zeile zeigt.
+
+Ein Upsert (`?on_conflict=`, `upsert: true`) muss die Zeile lesen, die er möglicherweise ersetzt,
+und bleibt daher in beiden Formen verweigert.
 
 ## Tabellenübergreifende Batches
 

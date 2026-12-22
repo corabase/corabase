@@ -1,5 +1,5 @@
 ---
-sourceHash: dc4781dc27ec58cd
+sourceHash: 80ebea924c1b60a3
 title: Codici di errore
 sidebar_label: Codici di errore
 description: Tutti i codici di errore che un backend Corabase può restituire, con il rispettivo stato HTTP, il loro significato e cosa fare al riguardo — oltre all'envelope di risposta, X-Request-ID e le regole per details.
@@ -291,7 +291,7 @@ l'ID ricevuto. Leggi l'header di risposta.
 | `VALIDATION_INVALID_VALUE` | 400 | Un valore non è compatibile con il tipo della sua colonna. | Consulta il messaggio; indica la colonna interessata. |
 | `VALIDATION_UNKNOWN_FIELDS` | 400 | Il body contiene un campo che la tabella non possiede — incluso un argomento `id` su una tabella con una chiave primaria differente. | Controlla il nome; il messaggio ("Table 'x' has no column 'f'. Known columns: …") elenca le colonne valide. |
 | `VECTOR_CURSOR_UNSUPPORTED` | 400 | Un cursore (`after` / `startAfter`) è stato combinato con una ricerca vettoriale. Le righe sono ordinate in base a una distanza calcolata per ogni query, che non può fungere da cursore; un elenco vettoriale non restituisce pertanto un `nextCursor`. | Pagina le righe più vicine usando `limit`/`offset`. |
-| `WRITE_DENIED` | 403 | Una regola di sicurezza o una policy di row-level security ha rifiutato la scrittura. | Controlla le configurazioni `rls` della tabella. |
+| `WRITE_DENIED` | 403 | Una regola di sicurezza o una policy di row-level security ha rifiutato la scrittura, oppure un inserimento dovrebbe restituire una riga che il chiamante non può leggere. | Controlla le configurazioni `rls` della tabella. Dove i chiamanti possono aggiungere righe ma non leggerle, invia [`Prefer: return=minimal`](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read). |
 
 ## `PG_<SQLSTATE>` — un vincolo rifiutato dal database
 

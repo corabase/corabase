@@ -1,5 +1,5 @@
 ---
-sourceHash: dc4781dc27ec58cd
+sourceHash: 80ebea924c1b60a3
 title: Fehlercodes
 sidebar_label: Fehlercodes
 description: Jeder Fehlercode, den ein Corabase-Backend zurückgeben kann, samt HTTP-Status, Bedeutung und Maßnahme – plus Response-Envelope, X-Request-ID und Details-Regeln.
@@ -267,7 +267,7 @@ Das Senden einer eigenen ID sorgt dafür, dass ein Trace über Netzwerkgrenzen h
 | `VALIDATION_INVALID_VALUE` | 400 | Ein Wert passt nicht zu seinem Spaltentyp. | Siehe Meldung; sie benennt die Spalte. |
 | `VALIDATION_UNKNOWN_FIELDS` | 400 | Der Body benennt ein Feld, das die Tabelle nicht besitzt – einschließlich eines `id`-Arguments bei einer Tabelle, deren Primärschlüssel anders definiert ist. | Überprüfen Sie die Schreibweise; die Meldung ("Table 'x' has no column 'f'. Known columns: …") listet die Spalten auf. |
 | `VECTOR_CURSOR_UNSUPPORTED` | 400 | Ein Cursor (`after` / `startAfter`) wurde mit einer Vektorsuche kombiniert. Zeilen werden nach einer pro Abfrage berechneten Distanz sortiert, die nicht als Cursor-Schlüssel dienen kann; daher enthält ein Vektor-Ergebnis kein `nextCursor`. | Paginieren Sie die ähnlichsten Zeilen mit `limit`/`offset`. |
-| `WRITE_DENIED` | 403 | Eine Sicherheitsregel oder Row-Level-Security-Policy hat den Schreibvorgang verweigert. | Überprüfen Sie die `rls`-Regeln der Tabelle. |
+| `WRITE_DENIED` | 403 | Eine Sicherheitsregel oder Row-Level-Security-Policy hat den Schreibvorgang verweigert, oder ein Insert müsste eine Zeile zurückgeben, die der Aufrufer nicht lesen darf. | Überprüfen Sie die `rls`-Regeln der Tabelle. Wo Aufrufer Zeilen hinzufügen, aber nicht lesen dürfen, senden Sie [`Prefer: return=minimal`](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read). |
 
 ## `PG_<SQLSTATE>` — ein von der Datenbank abgelehnter Constraint
 

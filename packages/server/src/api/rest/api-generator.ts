@@ -480,7 +480,8 @@ export class RestApiGenerator {
                             values: operation.values,
                             onConflict: operation.onConflict,
                             ref: operation.ref
-                        }))
+                        })),
+                        ...(prefersMinimal(c) && userCreations.length === 0 ? { returning: false } : {})
                     });
                 });
                 // After the commit, so a batch that rolled back invites nobody.
@@ -1261,7 +1262,8 @@ export class RestApiGenerator {
                 // An upsert only when a target was named. Left off, this is
                 // the plain insert it has always been, and a duplicate key
                 // still raises — which is the answer a create should give.
-                ...(onConflict ? { upsert: true, onConflict } : {})
+                ...(onConflict ? { upsert: true, onConflict } : {}),
+                ...(prefersMinimal(c) ? { returning: false } : {})
             });
             return this.formatResponse(entity);
         }, (result) => prefersMinimal(c)
@@ -1786,7 +1788,8 @@ export class RestApiGenerator {
                     upsert: body.upsert === true,
                     onConflict,
                     ...(conflictWhere ? { conflictWhere } : {}),
-                    ...(body.ignoreDuplicates === true ? { ignoreDuplicates: true } : {})
+                    ...(body.ignoreDuplicates === true ? { ignoreDuplicates: true } : {}),
+                    ...(prefersMinimal(c) ? { returning: false } : {})
                 });
                 return {
                     data: written.map((row) => this.formatResponse(row)),
