@@ -176,6 +176,22 @@ describe("a queued write the server fails over", () => {
         }
     );
 
+    it.each(["CSRF_REFUSED", "SIMULATION_READ_ONLY"])("keeps what is refused with %s, which is about where it was sent from", async (code) => {
+        const { world, told, offline, failFor } = await queued(async (table) => {
+            await table("posts").create({ title: "boom" });
+            await table("notes").create({ text: "fine" });
+        });
+        failFor((request) => request.includes("boom"), () => new CorabaseApiError("Not from here", { status: 403, code }));
+        for (let i = 0; i < 12; i++) await offline.sync();
+        expect(told).toEqual([]);
+        expect(world.rows("notes").size).toBe(1);
+        expect(await offline.api.pending()).toEqual([expect.objectContaining({ lastError: "Not from here" })]);
+
+        world.state.fault = undefined;
+        expect(await offline.sync()).toEqual({ flushed: 1, remaining: 0 });
+        offline.dispose();
+    });
+
     it("counts it when another queued write goes through, without a read to find out", async () => {
         const { world, told, offline, failFor } = await queued(async (table) => {
             await table("posts").create({ title: "boom" });

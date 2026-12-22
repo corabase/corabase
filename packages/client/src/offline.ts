@@ -423,7 +423,7 @@ const isOutcomeUnknown = (error: unknown): boolean => {
  *   busy to, and would have answered any other write the same.
  * - `"stopped"`: nothing, but others may fare better: something between here
  *   and the API objected to it (a company's filter, say), or the server is not
- *   set up for its table.
+ *   set up for its table, or takes no write from here.
  * - `"unserved"`: nothing, but its table is not there. It may be back.
  * - `"signIn"`: that it takes somebody signed in.
  * - `"failing"`: the server failed over it. Maybe this once.
@@ -440,6 +440,9 @@ const TOO_LARGE = new Set([413, 414, 431]);
  * the write is then as good as any. A policy's refusal is a 403, not one of these.
  */
 const SERVER_NOT_SET_UP = new Set(["DATABASE_SCHEMA_STALE", "SCHEMA_DRIFT", "DB_PERMISSION_DENIED", "RELATION_MISCONFIGURED"]);
+
+/** A 403 over the page a write was sent from, or the mode the app is in: not over the write. */
+const NOT_FROM_HERE = new Set(["CSRF_REFUSED", "SIMULATION_READ_ONLY"]);
 
 /**
  * How long a write waits for a table the server does not serve. A rolling
@@ -465,6 +468,7 @@ function verdictOn(error: unknown, signedOut: boolean): Verdict {
     if (error.code === "READ_ONLY_TRANSACTION") return "unavailable";
     if (isRetryableError(error)) return "unavailable";
     if (isTableNotServed(error)) return "unserved";
+    if (error.status === 403 && error.code !== undefined && NOT_FROM_HERE.has(error.code)) return "stopped";
     if (error.status < 500) return "refused";
     return error.code !== undefined && SERVER_NOT_SET_UP.has(error.code) ? "stopped" : "failing";
 }
