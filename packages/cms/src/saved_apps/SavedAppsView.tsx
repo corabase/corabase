@@ -22,7 +22,7 @@ interface AppSummary {
     title: string;
     visibility: "personal" | "roles" | "team";
     roles: string[];
-    collections: string[];
+    tables: string[];
     updatedAt: string;
 }
 
@@ -42,7 +42,7 @@ function summariesOf(result: unknown): AppSummary[] {
             title: app.title,
             visibility: app.visibility === "team" || app.visibility === "roles" ? app.visibility : "personal",
             roles: Array.isArray(app.roles) ? app.roles.filter((role): role is string => typeof role === "string") : [],
-            collections: Array.isArray(app.collections) ? app.collections.filter((name): name is string => typeof name === "string") : [],
+            tables: Array.isArray(app.tables) ? app.tables.filter((name): name is string => typeof name === "string") : [],
             updatedAt: typeof app.updatedAt === "string" ? app.updatedAt : ""
         }]
         : []);
@@ -107,7 +107,7 @@ export function SavedAppsView() {
                             {apps.map(app => (
                                 <Card key={app.id} onClick={() => setOpen(app)} className={cls("flex flex-col gap-2 p-4 cursor-pointer hover:bg-surface-card-hover")}>
                                     <Typography variant="subtitle2" className="truncate">{app.title}</Typography>
-                                    <Typography variant="caption" color="secondary" className="truncate">{app.collections.join(", ")}</Typography>
+                                    <Typography variant="caption" color="secondary" className="truncate">{app.tables.join(", ")}</Typography>
                                     <div className="flex items-center justify-between gap-2">
                                         <Chip size="small">{audience(app)}</Chip>
                                         {app.updatedAt && (
