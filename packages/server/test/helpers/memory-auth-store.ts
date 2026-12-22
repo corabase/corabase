@@ -198,7 +198,10 @@ export class MemoryAuthStore {
                     this.pendingEmailChanges.set(uid, { ...pending, sentAt: new Date() });
                     const user = this.users.get(uid);
                     if (user && passwordHash !== undefined) user.passwordHash = passwordHash;
-                } else this.pendingEmailChanges.delete(uid);
+                } else if (this.pendingEmailChanges.delete(uid)) {
+                    const user = this.users.get(uid);
+                    if (user?.isAnonymous) user.passwordHash = null;
+                }
             },
             getPendingEmailChange: async (uid) => {
                 const change = this.pendingEmailChanges.get(uid);

@@ -107,6 +107,25 @@ describe("a guest whose upgrade to an account waits on its link", () => {
         expect(await repo.deleteGuest(guest)).toBe(true);
     });
 
+    it("is a guest without a password again when the upgrade is dropped", async () => {
+        const guest = await insertUser("guest@anonymous.local", 40, { anonymous: true });
+        await repo.setPendingEmailChange(guest, upgrade);
+        await repo.setPendingEmailChange(guest, null);
+        expect((await repo.getUserById(guest))?.passwordHash).toBeNull();
+        expect((await repo.listGuests()).guests.map(g => g.id)).toEqual([guest]);
+        expect(await repo.deleteGuest(guest)).toBe(true);
+    });
+
+    it("leaves a password that came with no upgrade", async () => {
+        const account = await insertUser("account@example.test", 1, { password: "hash" });
+        await repo.setPendingEmailChange(account, { email: "moved@example.test", tokenHash: "move-token" });
+        await repo.setPendingEmailChange(account, null);
+        // Flagged a guest by an older release, and signing in all the same.
+        const flagged = await insertUser("flagged@example.test", 1, { anonymous: true, password: "hash" });
+        await repo.setPendingEmailChange(flagged, null);
+        for (const id of [account, flagged]) expect(await repo.getUserById(id)).toMatchObject({ passwordHash: "hash" });
+    });
+
     it("becomes the account in the write that spends the token, once", async () => {
         const guest = await insertUser("guest@anonymous.local", 40, { anonymous: true });
         await repo.setPendingEmailChange(guest, upgrade);

@@ -532,7 +532,8 @@ export interface UserRepository {
      * `passwordHash` comes with a guest's upgrade to an account: the password
      * it will sign in with, stored in the same write, so that of two upgrades
      * at once the last has both its address and its password. The guest keeps
-     * its synthetic address meanwhile, which signs in nowhere.
+     * its synthetic address meanwhile, which signs in nowhere. Dropping the
+     * change drops that password too: a guest has none.
      */
     setPendingEmailChange?(uid: string, change: { email: string; tokenHash: string; passwordHash?: string } | null): Promise<void>;
 

@@ -890,16 +890,20 @@ export class UserService implements UserRepository {
         await this.requireEmailChangeColumns();
         const usersTableName = this.getQualifiedUsersTableName();
         const now = new Date().toISOString();
+        const passwordHash = this.physicalColumn("passwordHash", "password_hash");
         await this.withServerContext(async (db) => db.execute(change
             ? sql`
                 UPDATE ${sql.raw(usersTableName)}
                 SET pending_email = ${normalizeEmail(change.email)}, email_change_token = ${change.tokenHash},
-                    ${change.passwordHash === undefined ? sql`` : sql`${this.physicalColumn("passwordHash", "password_hash")} = ${change.passwordHash},`}
+                    ${change.passwordHash === undefined ? sql`` : sql`${passwordHash} = ${change.passwordHash},`}
                     email_change_sent_at = ${now}, updated_at = ${now}
                 WHERE id = ${uid}`
             : sql`
                 UPDATE ${sql.raw(usersTableName)}
-                SET pending_email = NULL, email_change_token = NULL, email_change_sent_at = NULL, updated_at = ${now}
+                SET ${passwordHash} = CASE
+                        WHEN pending_email IS NOT NULL AND ${this.physicalColumn("isAnonymous", "is_anonymous")} = TRUE THEN NULL
+                        ELSE ${passwordHash} END,
+                    pending_email = NULL, email_change_token = NULL, email_change_sent_at = NULL, updated_at = ${now}
                 WHERE id = ${uid}`));
     }
 
