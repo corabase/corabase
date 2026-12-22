@@ -998,7 +998,10 @@ description: "Whether more records exist beyond this page" },
                     "Each entry names its row and the fields to change. `{ id, data }` rather than " +
                     "flat rows carrying their own key, because on a table keyed on something other " +
                     "than `id` a flat row cannot say whether a column is the address or a value to " +
-                    "write. An id matching no row fails the batch.",
+                    "write. An id matching no row fails the batch.\n\nOr send a filter (`where`, " +
+                    "`logical`, or both) with one `data`, written to every row it matches; a filter " +
+                    "with no condition is refused. The table whose rows are the users takes " +
+                    "`updates` only.",
                 operationId: `updateMany${schemaName}`,
                 parameters: [idempotencyHeader, preferHeader],
                 requestBody: {
@@ -1007,7 +1010,11 @@ description: "Whether more records exist beyond this page" },
                         "application/json": {
                             schema: {
                                 type: "object",
-                                required: ["updates"],
+                                anyOf: [
+                                    { required: ["updates"] },
+                                    { required: ["where", "data"] },
+                                    { required: ["logical", "data"] }
+                                ],
                                 properties: {
                                     updates: {
                                         type: "array",
@@ -1019,7 +1026,9 @@ description: "Whether more records exist beyond this page" },
                                                 data: { $ref: `#/components/schemas/${schemaName}Update` }
                                             }
                                         }
-                                    }
+                                    },
+                                    ...FILTERED_WRITE_PROPERTIES,
+                                    data: { $ref: `#/components/schemas/${schemaName}Update` }
                                 }
                             }
                         }
@@ -1057,9 +1066,10 @@ description: "Whether more records exist beyond this page" },
                     "A POST, not `DELETE /bulk` with a body. Bodies on DELETE are permitted but " +
                     "widely dropped by proxies and CDNs, and several generators ignore " +
                     "`requestBody` on a DELETE operation — a generated client would send the " +
-                    "request with no ids at all. Takes ids rather than a filter: a mistyped " +
-                    "condition that empties a table cannot be reviewed at the call site the way " +
-                    "an explicit list can. `beforeDelete`/`afterDelete` fire per row." +
+                    "request with no ids at all. Takes `ids`, or a filter (`where`, `logical`, or " +
+                    "both) that deletes every row it matches; a filter with no condition is " +
+                    "refused. The table whose rows are the users takes `ids` only. " +
+                    "`beforeDelete`/`afterDelete` fire per row." +
                     (softDeleteNote ? `\n\n${softDeleteNote}` : ""),
                 operationId: `deleteMany${schemaName}`,
                 parameters: [idempotencyHeader, ...hardDeleteParameters(collection)],
@@ -1069,13 +1079,14 @@ description: "Whether more records exist beyond this page" },
                         "application/json": {
                             schema: {
                                 type: "object",
-                                required: ["ids"],
                                 properties: {
                                     ids: {
                                         type: "array",
                                         items: { oneOf: [{ type: "string" }, { type: "integer" }] }
-                                    }
-                                }
+                                    },
+                                    ...FILTERED_WRITE_PROPERTIES
+                                },
+                                anyOf: [{ required: ["ids"] }, { required: ["where"] }, { required: ["logical"] }]
                             }
                         }
                     }
@@ -1674,7 +1685,7 @@ function updateOperation(
                         description:
                             "The version this write produced — the tag a `GET` of the row now answers. Send " +
                             "it as `If-Match` on the next write to chain conditional edits without reading " +
-                            "the row back. Absent on an answer replayed from an `Idempotency-Key`."
+                            "the row back."
                     }
                 },
                 content: {
@@ -1924,6 +1935,19 @@ function geopointSchema(base: Record<string, unknown>): Record<string, unknown> 
     base.required = ["latitude", "longitude"];
     return base;
 }
+
+/** The filter a bulk update or delete takes in place of a list of rows. */
+const FILTERED_WRITE_PROPERTIES = {
+    where: {
+        type: "object",
+        additionalProperties: true,
+        description: "Fields mapped to conditions, as the `where` query parameter spells them: `{\"status\":[\"==\",\"draft\"]}`."
+    },
+    logical: {
+        type: "string",
+        description: "An `or(...)`, `and(...)` or `not(...)` group: `or(status.eq.draft,views.lt.10)`."
+    }
+};
 
 /** A time the server stamps: read-only, and said so. */
 function stampedSchema(base: Record<string, unknown>, on: "create" | "update"): Record<string, unknown> {
