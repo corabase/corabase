@@ -528,6 +528,29 @@ export type FilterCombinationValidProps = {
     sortBy?: [string, "asc" | "desc"];
 };
 
+/** What {@link DataDriver.scanOtherTables} reads, and hands its rows to. */
+export interface OtherTablesScan {
+    /** The slugs of the tables the caller reads itself, left out here. */
+    except: readonly string[];
+    /** Leave row history out too: the caller reads it itself. */
+    exceptHistory?: boolean;
+    /** Rows per page. */
+    pageSize?: number;
+    /**
+     * Called with each page: a row is the list of its values, those of types
+     * that hold no text (numbers, dates, bytes) left out. What it throws ends
+     * the scan and is thrown on.
+     */
+    visit: (table: string, rows: readonly unknown[][]) => Promise<void>;
+}
+
+/** What {@link DataDriver.scanOtherTables} read, as `schema.table`. */
+export interface OtherTablesScanned {
+    scanned: string[];
+    /** The tables it could not read, or not all of. */
+    unscanned: { table: string; reason: string }[];
+}
+
 /** Options of {@link DataDriver.sql}. */
 export interface CallerSqlOptions {
     /** The statement's values, referenced as `$1`, `$2`, … in the query text. */
@@ -855,6 +878,17 @@ export interface DataDriver {
         /** Rows per page. */
         pageSize?: number;
     }): AsyncIterable<Record<string, unknown>[]>;
+
+    /**
+     * Every row of every other table in this driver's database, as stored: a
+     * many-to-many's junction, a table no `defineTable` declares, and the
+     * tables Corabase keeps for itself.
+     *
+     * The other half of `scanStoredRows`, for the same whole-store sweeps: a
+     * file named only in a junction's pivot column is in use. A driver without
+     * it has tables a sweep cannot read, and the sweep then keeps every file.
+     */
+    scanOtherTables?(props: OtherTablesScan): Promise<OtherTablesScanned>;
 
     /**
      * Rows of a table this caller did not read through the driver, served as a

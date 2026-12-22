@@ -640,6 +640,8 @@ export type {
     LogicalCondition,
     LogicalConditionFor,
     NumericKeyOf,
+    OtherTablesScan,
+    OtherTablesScanned,
     PageWalkOptions,
     PaginationMeta,
     PickedUser,

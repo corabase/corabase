@@ -2961,6 +2961,13 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
             // and read hooks alike: a row a policy or a `beforeQuery` hides
             // from the admin still names its files.
             driverFor: unscopedDriverServing,
+            databases: (): [string, DataDriver][] => [
+                [DEFAULT_DRIVER_ID, defaultDriver],
+                ...driverRegistry.list().flatMap((key): [string, DataDriver][] => {
+                    const driver = driverRegistry.get(key);
+                    return driver ? [[key, driver]] : [];
+                })
+            ],
             globalHooks: () => config.hooks,
             // A revert restores what an entry holds: its files are in use.
             history: historyConfigResult?.historyService,

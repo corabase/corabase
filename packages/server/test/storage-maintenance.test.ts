@@ -29,6 +29,8 @@ const HOUR = 3_600_000;
 /** A driver over fixed rows, paged by `startAfter` as the Postgres driver pages. */
 function driverOver(rows: Record<string, unknown>[], fail?: string): DataDriver {
     return fakeDataDriver({
+        // A database of these tables and no other.
+        async scanOtherTables() { return { scanned: [], unscanned: [] }; },
         async fetchCollection(props: FetchCollectionProps) {
             if (fail) throw new Error(fail);
             const visible = props.withDeleted ? rows : rows.filter(row => !row.deleted_at);

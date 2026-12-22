@@ -35,6 +35,7 @@ import { toRestRow, canReadRelation } from "./row-pipeline";
 import { visibleColumnProjection } from "./hidden-columns";
 import type { RuntimeTable } from "../model/runtime-table";
 import { isNestedPath, resolveNestedPath, type NestedPathHop } from "./nested-path";
+import { assertEveryRowVisible, keyTexts } from "./other-tables-scan";
 import { relatedRowsOrder } from "./relation-tables";
 // One rule, one place. See `soft-delete.ts` for why every read has to ask.
 import { andSoftDelete, withSoftDelete, type WithDeleted } from "./soft-delete";
@@ -1668,20 +1669,19 @@ target });
      * the rows owned by nobody), no soft-delete filter, no `afterRead`, no
      * field stripping. The columns come back under their table names; a sweep
      * reads values, not keys. Paged by the key rather than an offset, so a row
-     * deleted during the scan never shifts another past the next page.
+     * deleted during the scan never shifts another past the next page, and by
+     * the key as Postgres writes it: a bigint past 2^53 or a timestamp's
+     * microseconds, read into JavaScript, is another key, and the rows between
+     * the two would be skipped.
      */
     async *scanStoredRows(collectionPath: string, pageSize = 500): AsyncGenerator<Record<string, unknown>[]> {
         const runtime = requireTableAt(collectionPath, this.registry);
         const table = pgTableOf(runtime, this.registry);
         const keys = primaryKeyColumns(table, requirePrimaryKeys(runtime, this.registry), collectionPath);
-        const keyNames = keys.map(column => {
-            const entry = Object.entries(getTableColumns(table)).find(([, candidate]) => candidate === column);
-            if (!entry) throw new Error(`Key column '${column.name}' not found in table '${collectionPath}'`);
-            return entry[0];
-        });
         const limit = Math.max(1, pageSize);
+        await assertEveryRowVisible(this.db, table);
 
-        let after: unknown[] | undefined;
+        let after: string[] | undefined;
         for (;;) {
             // (k1 > v1) OR (k1 = v1 AND k2 > v2) OR … — the row after `after`.
             // A const, so the narrowing below holds inside the callbacks; `after`
@@ -1689,18 +1689,17 @@ target });
             const cursor = after;
             const past = cursor
                 ? or(...keys.map((column, i) => and(
-                    ...keys.slice(0, i).map((earlier, j) => eq(earlier, cursor[j])),
-                    gt(column, cursor[i])
+                    ...keys.slice(0, i).map((earlier, j) => sql`${earlier} = ${cursor[j]}`),
+                    sql`${column} > ${cursor[i]}`
                 )))
                 : undefined;
-            const query = this.db.select().from(table);
-            const rows: Record<string, unknown>[] = await (past ? query.where(past) : query)
+            const query = this.db.select({ row: getTableColumns(table), key: keyTexts(keys) }).from(table);
+            const page: { row: Record<string, unknown>; key: string[] }[] = await (past ? query.where(past) : query)
                 .orderBy(...keys.map(column => asc(column)))
                 .limit(limit);
-            if (rows.length > 0) yield rows;
-            if (rows.length < limit) return;
-            const last = rows[rows.length - 1];
-            after = keyNames.map(name => last[name]);
+            if (page.length > 0) yield page.map(({ row }) => row);
+            if (page.length < limit) return;
+            after = page[page.length - 1].key;
         }
     }
 

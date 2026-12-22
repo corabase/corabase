@@ -14,6 +14,7 @@
 import type { DataDriver, TableDescriptor, TableHooks, TransformNode } from "@corabase/types";
 import type { RegisteredTable } from "../schema/table-registry";
 import type { StorageController } from "./types";
+import { DEFAULT_DRIVER_ID } from "../services/driver-registry";
 import { isRenditionKey } from "./rendition-cache";
 import { namedKeyRemover } from "./named-keys";
 import { randomUUID } from "crypto";
@@ -105,17 +106,21 @@ export async function walkObjects(
  * Calls `visit` with every string anywhere in a row's value, the property names
  * of its JSON included: a map of captions by file names its files there.
  */
-function forEachString(value: unknown, visit: (text: string) => void, depth = 0): void {
-    if (depth > 32 || value === null || value === undefined) return;
-    if (typeof value === "string") {
-        visit(value);
-    } else if (Array.isArray(value)) {
-        for (const element of value) forEachString(element, visit, depth + 1);
-    } else if (typeof value === "object" && !(value instanceof Date)) {
-        for (const [name, element] of Object.entries(value)) {
-            // At the top they are the row's column names.
-            if (depth > 0) visit(name);
-            forEachString(element, visit, depth + 1);
+function forEachString(row: unknown, visit: (text: string) => void): void {
+    // A stack and no depth limit: a name too deep to be read would be a file
+    // called unused. `named` is off for the row itself, whose names are columns.
+    const stack: { value: unknown; named: boolean }[] = [{ value: row, named: false }];
+    for (let next = stack.pop(); next; next = stack.pop()) {
+        const { value, named } = next;
+        if (typeof value === "string") {
+            visit(value);
+        } else if (Array.isArray(value)) {
+            for (const element of value) stack.push({ value: element, named: true });
+        } else if (value !== null && typeof value === "object" && !(value instanceof Date) && !ArrayBuffer.isView(value)) {
+            for (const [name, element] of Object.entries(value)) {
+                if (named) visit(name);
+                stack.push({ value: element, named: true });
+            }
         }
     }
 }
@@ -277,6 +282,75 @@ export async function removeReferencedKeys(
 /** How row history is named among the scanned and unscanned collections. */
 export const HISTORY_SCAN_NAME = "(row history)";
 
+/** How the tables that are no collection are named: junctions, undeclared tables, Corabase's own. */
+export const OTHER_TABLES_SCAN_NAME = "(other tables)";
+
+/**
+ * Remove from `keys` every key named in a table that is no collection: a
+ * many-to-many's pivot column, a table nothing declares, a change waiting for
+ * review. Resolves to the tables that could not be read — a driver that cannot
+ * say what else its database holds counts as one.
+ */
+async function removeKeysInOtherTables(
+    keys: Set<string>,
+    options: ReferenceSources & { progress?: ScanProgress; onProgress?: () => void; signal?: AbortSignal }
+): Promise<UnscannedCollection[]> {
+    const visit = namedKeyRemover(keys);
+    const unscanned: UnscannedCollection[] = [];
+    const notRead = (database: string, table: string, reason: string) => {
+        // Two databases may each have a table of one name.
+        const entry = { collection: database === DEFAULT_DRIVER_ID ? table : `${database}: ${table}`, reason };
+        unscanned.push(entry);
+        options.progress?.unscanned.push(entry);
+    };
+    if (options.progress) options.progress.currentCollection = OTHER_TABLES_SCAN_NAME;
+    for (const [driver, { database, collections }] of databasesOf(options)) {
+        options.signal?.throwIfAborted();
+        if (!driver.scanOtherTables) {
+            notRead(database, OTHER_TABLES_SCAN_NAME, "its data driver cannot read the tables that are no collection, such as a many-to-many's");
+            continue;
+        }
+        try {
+            const result = await driver.scanOtherTables({
+                except: collections,
+                exceptHistory: options.history?.scanStoredValues !== undefined && database === DEFAULT_DRIVER_ID,
+                visit: async (_table, rows) => {
+                    await visitRows(rows, visit);
+                    if (options.progress) options.progress.rowsScanned += rows.length;
+                    options.onProgress?.();
+                    options.signal?.throwIfAborted();
+                }
+            });
+            for (const { table, reason } of result.unscanned) notRead(database, table, reason);
+        } catch (error: unknown) {
+            if (options.signal?.aborted) throw error;
+            notRead(database, OTHER_TABLES_SCAN_NAME, error instanceof Error ? error.message : String(error));
+        }
+    }
+    if (options.progress) options.progress.currentCollection = undefined;
+    return unscanned;
+}
+
+/**
+ * Every database a reference may be in, by its driver: its key, and the
+ * collections it serves. Those the server has a driver for, and the
+ * collections' own.
+ */
+function databasesOf(sources: ReferenceSources): Map<DataDriver, { database: string; collections: string[] }> {
+    const databases = new Map<DataDriver, { database: string; collections: string[] }>();
+    for (const [database, driver] of sources.databases?.() ?? []) {
+        if (!databases.has(driver)) databases.set(driver, { database, collections: [] });
+    }
+    for (const { descriptor } of sources.tables) {
+        const driver = sources.driverFor(descriptor);
+        if (!driver) continue;
+        const known = databases.get(driver);
+        if (known) known.collections.push(descriptor.slug);
+        else databases.set(driver, { database: descriptor.database ?? DEFAULT_DRIVER_ID, collections: [descriptor.slug] });
+    }
+    return databases;
+}
+
 /**
  * Remove from `keys` every key a history entry names, in its values or its
  * previous values. Resolves to why history could not be read, if it could not.
@@ -307,8 +381,9 @@ async function removeKeysInHistory(
 
 /**
  * Remove from `keys` every key a row or a history entry names: the rows of
- * every collection, then history when the backend keeps it. What is left is
- * named by nothing — unless `unscanned` is not empty.
+ * every collection, then those of every other table, then history when the
+ * backend keeps it. What is left is named by nothing — unless `unscanned` is
+ * not empty.
  */
 async function removeKeysNamedAnywhere(
     keys: Set<string>,
@@ -320,6 +395,9 @@ async function removeKeysNamedAnywhere(
         onProgress: options.onProgress,
         signal: options.signal
     });
+    const others = await removeKeysInOtherTables(keys, options);
+    unscanned.push(...others);
+    if (others.length === 0) scanned.push(OTHER_TABLES_SCAN_NAME);
     if (options.history) {
         if (options.progress) options.progress.phase = "history";
         options.onProgress?.();
@@ -354,12 +432,17 @@ export interface StoredHistory {
     scanStoredValues?(pageSize?: number): AsyncIterable<unknown[]>;
 }
 
-/** Where references to stored files are read from: every row, and history. */
+/** Where references to stored files are read from: every row of every table, and history. */
 export interface ReferenceSources {
     /** The tables whose rows are read, with the hooks that may scope or rewrite their reads. */
     tables: readonly RegisteredTable[];
     /** The unscoped driver serving a table here, or `undefined` when none does. */
     driverFor: (table: TableDescriptor) => DataDriver | undefined;
+    /**
+     * The unscoped driver of every database of the server, by its key: one no
+     * table is declared in may name a file too.
+     */
+    databases?: () => Iterable<[string, DataDriver]>;
     /** The hooks every table runs (`backend/hooks.ts`), which may scope or rewrite its reads. */
     globalHooks?: TableHooks;
     /**

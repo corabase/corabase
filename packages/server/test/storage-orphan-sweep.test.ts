@@ -31,6 +31,8 @@ const HOUR = 3_600_000;
 
 function driverOver(rows: Record<string, unknown>[], fail?: string): DataDriver {
     return fakeDataDriver({
+        // A database of these tables and no other.
+        async scanOtherTables() { return { scanned: [], unscanned: [] }; },
         async fetchCollection(props: FetchCollectionProps) {
             if (fail) throw new Error(fail);
             const start = props.startAfter ? rows.findIndex(row => row === props.startAfter) + 1 : 0;

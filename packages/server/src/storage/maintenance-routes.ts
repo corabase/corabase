@@ -40,6 +40,8 @@ export interface StorageMaintenanceRoutesConfig {
      * every read hook.
      */
     driverFor: (table: TableDescriptor) => DataDriver | undefined;
+    /** The unscoped driver of every database of the server, by its key. See `ReferenceSources.databases`. */
+    databases?: () => Iterable<[string, DataDriver]>;
     /** The global table hooks, read per request: a global read hook makes every table hooked. */
     globalHooks?: () => TableHooks | undefined;
     /** Row history, when kept: a file only an entry names is restored by a revert. */
@@ -81,6 +83,7 @@ export function createStorageMaintenanceRoutes(config: StorageMaintenanceRoutesC
             controller,
             tables: config.tables(),
             driverFor: config.driverFor,
+            databases: config.databases,
             globalHooks: config.globalHooks?.(),
             history: config.history,
             olderThanMs: parseOlderThanHours(olderThan) * 3_600_000

@@ -42,6 +42,8 @@ const HOUR = 3_600_000;
 /** A driver over rows that can change between calls, paged by `startAfter`. */
 function driverOver(rows: () => Record<string, unknown>[], fail?: () => string | undefined): DataDriver {
     return fakeDataDriver({
+        // A database of these tables and no other.
+        async scanOtherTables() { return { scanned: [], unscanned: [] }; },
         async fetchCollection(props: FetchCollectionProps) {
             const failure = fail?.();
             if (failure) throw new Error(failure);

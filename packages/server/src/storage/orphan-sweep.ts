@@ -132,6 +132,7 @@ export async function runOrphanSweep(
     const sources: ReferenceSources = {
         tables: deps.tables(),
         driverFor: deps.driverFor,
+        databases: deps.databases,
         globalHooks: deps.globalHooks?.(),
         history: deps.history
     };
