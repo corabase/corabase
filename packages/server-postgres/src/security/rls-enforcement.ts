@@ -706,6 +706,10 @@ export interface EnsureAppRoleOptions {
     declaredTablesUnknown?: boolean;
     /** Roles granted to the request role `WITH INHERIT TRUE` (PostgreSQL 16+). */
     inheritRoles?: readonly string[];
+}
+
+/** {@link EnsureAppRoleOptions}, with what only a boot knows. Not exported by the package. */
+export interface BootAppRoleOptions extends EnsureAppRoleOptions {
     /** See {@link AppRoleGrantOptions.unprotectedTables}. */
     unprotectedTables?: readonly UnprotectedTable[];
 }
@@ -744,7 +748,7 @@ export interface UnprotectedTable extends ManagedTable {
  * Boot fails then, rather than serving an API whose every signed-in request is
  * refused — or, worse, allowed.
  */
-export async function ensureAppRole(run: RawSqlRunner, schemas: string[], options: EnsureAppRoleOptions = {}): Promise<void> {
+export async function ensureAppRole(run: RawSqlRunner, schemas: string[], options: BootAppRoleOptions = {}): Promise<void> {
     const uniqueSchemas = Array.from(new Set(schemas.filter(Boolean)));
     const role = options.role ?? CORABASE_USER_ROLE;
     const provision = options.provisionRole !== "never";
