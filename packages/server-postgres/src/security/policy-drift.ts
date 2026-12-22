@@ -596,6 +596,16 @@ export function isDerivedJunctionPolicyName(name: string, table: string): boolea
 const DERIVED_JUNCTION_SUFFIXES = ["read", "write", "select", "insert", "update", "delete"]
     .flatMap(suffix => suffix === "read" || suffix === "write" ? [suffix] : [`read_${suffix}`, `write_${suffix}`]);
 
+/**
+ * The policies dropped in one string, which Postgres runs as one transaction: a
+ * superseded restrictive policy narrows the superseded grants beside it, and
+ * gone a moment before them it left them to answer alone.
+ */
+function dropPoliciesSql(policies: readonly PolicyRef[]): string {
+    const ident = (name: string): string => `"${name.replace(/"/g, "\"\"")}"`;
+    return policies.map(p => `DROP POLICY IF EXISTS ${ident(p.name)} ON ${ident(p.schema)}.${ident(p.table)}`).join(";\n");
+}
+
 export interface OrphanCleanup {
     /** Policies Corabase wrote for a rule since edited or removed. */
     dropped: PolicyRef[];
@@ -616,11 +626,7 @@ export async function dropOrphanedPolicies(
     compiledTables: readonly CompiledTable[]
 ): Promise<OrphanCleanup> {
     const { dropped, kept } = partitionOrphans(drift, compiledTables);
-    for (const p of dropped) {
-        // Identifiers are quoted, and the name came from pg_policies rather than
-        // from user input, so it is already a valid identifier.
-        await client.query(`DROP POLICY IF EXISTS "${p.name}" ON "${p.schema}"."${p.table}"`);
-    }
+    if (dropped.length > 0) await client.query(dropPoliciesSql(dropped));
     return { dropped, kept };
 }
 
@@ -661,9 +667,7 @@ export async function dropStaleAdminRequestCompanions(
 ): Promise<PolicyRef[]> {
     const drift = await checkPolicyDrift(client, compiledTables, options);
     const stale = partitionOrphans({ ...drift, orphaned: drift.orphaned.filter(p => ADMIN_REQUEST_POLICY_SUFFIX.test(p.name)) }, compiledTables).dropped;
-    for (const p of stale) {
-        await client.query(`DROP POLICY IF EXISTS "${p.name.replace(/"/g, '""')}" ON "${p.schema.replace(/"/g, '""')}"."${p.table.replace(/"/g, '""')}"`);
-    }
+    if (stale.length > 0) await client.query(dropPoliciesSql(stale));
     return stale;
 }
 
