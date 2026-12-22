@@ -19,7 +19,7 @@ import { UnknownStorageSourceError, type StorageRegistry } from "./storage-regis
 import { logger } from "../utils/logger.js";
 import { ApiError } from "../api/errors";
 import { triggerUser } from "./triggers";
-import { LocalStorageController, refuseLocalReservedKey } from "./LocalStorageController";
+import { diskFullOr, LocalStorageController, refuseLocalReservedKey } from "./LocalStorageController";
 import { canonicalStorageId } from "./keys";
 import { storeUnavailableOr, withStoreSignal } from "./store-calls";
 import {
@@ -295,7 +295,7 @@ export class TusHandler {
     /** Ensure the temp directory exists. */
     private async ensureDir(): Promise<void> {
         if (!existsSync(this.tusDir)) {
-            await mkdir(this.tusDir, { recursive: true });
+            await mkdir(this.tusDir, { recursive: true }).catch((error: unknown) => { throw diskFullOr(error); });
         }
     }
 
@@ -567,9 +567,6 @@ export class TusHandler {
             user: triggerUser(c.get("user"))
         };
 
-        // The bytes file first, empty, then the record: a record always has
-        // its bytes beside it, so whoever reads one can resume from it.
-        await writeFile(filePath, Buffer.alloc(0));
         const record: StoredTusUpload = {
             id,
             size: upload.size,
@@ -581,7 +578,15 @@ export class TusHandler {
             ...(contentType !== undefined ? { contentType } : {}),
             user: upload.user
         };
-        await writeFile(join(this.tusDir, `${id}.json`), JSON.stringify(record), { flag: "wx" });
+        try {
+            // The bytes file first, empty, then the record: a record always has
+            // its bytes beside it, so whoever reads one can resume from it.
+            await writeFile(filePath, Buffer.alloc(0));
+            await writeFile(join(this.tusDir, `${id}.json`), JSON.stringify(record), { flag: "wx" });
+        } catch (error: unknown) {
+            await this.forget(id);
+            throw diskFullOr(error);
+        }
         this.uploads.set(id, upload);
 
         // A path, not an absolute URL. The origin this process would put in
@@ -794,8 +799,16 @@ export class TusHandler {
                 throw ApiError.notFound("Upload not found");
             }
             try {
-                await fh.write(chunk, 0, chunk.length, offset);
+                // A full disk takes part of a write and says how much; the
+                // rest was once left to `truncate`, which filled it with
+                // zeros. What fitted is good bytes, so the client resumes there.
+                let written = 0;
+                while (written < chunk.length) {
+                    written += (await fh.write(chunk, written, chunk.length - written, offset + written)).bytesWritten;
+                }
                 await fh.truncate(offset + chunk.length);
+            } catch (error: unknown) {
+                throw diskFullOr(error);
             } finally {
                 await fh.close();
             }
@@ -947,7 +960,7 @@ export class TusHandler {
             // retry can re-run this. Answering 204 here told the client its
             // file was safe when the store had refused it — a full bucket,
             // expired credentials and a deleted bucket all looked like success.
-            const answer = storeUnavailableOr(err, "The storage source");
+            const answer = storeUnavailableOr(diskFullOr(err), "The storage source");
             if (answer instanceof ApiError) throw answer;
             throw new ApiError(
                 502,

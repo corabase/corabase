@@ -162,7 +162,8 @@ export function isAbsent(error: unknown): boolean {
 
 /**
  * A failed write as what to tell the caller: a 400 when the key is one a file
- * system cannot hold beside what is stored, else the error as it is.
+ * system cannot hold beside what is stored, a 507 when the disk is full, else
+ * the error as it is.
  */
 export function unstorableKeyOr(error: unknown, key: string): unknown {
     const code = errorCode(error);
@@ -172,6 +173,14 @@ export function unstorableKeyOr(error: unknown, key: string): unknown {
                 : undefined;
     return reason
         ? new ApiError(400, "INVALID_STORAGE_KEY", `Local storage cannot store "${key}": ${reason}. Choose another name.`)
+        : diskFullOr(error);
+}
+
+/** A write the disk had no room for, as `507 STORAGE_FULL`; any other error as it is. */
+export function diskFullOr(error: unknown): unknown {
+    const code = errorCode(error);
+    return code === "ENOSPC" || code === "EDQUOT"
+        ? new ApiError(507, "STORAGE_FULL", "The server's storage has no room left, so the file was not stored.")
         : error;
 }
 
@@ -434,7 +443,7 @@ export class LocalStorageController implements StorageController {
 
         // The bucket's own folder first: failing to make that one is about the
         // storage root, not the key.
-        await this.ensureDir(this.getFullPath("", usedBucket));
+        await this.ensureDir(this.getFullPath("", usedBucket)).catch((error: unknown) => { throw diskFullOr(error); });
         try {
             await this.ensureDir(path.dirname(fullPath));
             // Whether the metadata's name, the longer of the two, fits — asked
@@ -445,23 +454,26 @@ export class LocalStorageController implements StorageController {
         }
 
         // Streamed to disk a chunk at a time — read whole, the file was held
-        // twice in memory (the read, then a copy). Written beside the target
-        // and renamed over it, so a write that fails part-way leaves the old
-        // object (or none), never a truncated one.
-        const partial = path.join(path.dirname(fullPath), `.upload.${randomUUID()}${PARTIAL_SUFFIX}`);
+        // twice in memory (the read, then a copy). The object and its metadata
+        // are each written beside their target and only then renamed over it,
+        // so a write that fails part-way — a full disk — leaves the old object
+        // (or none): never a truncated one, nor one without its metadata.
+        const pending = path.join(path.dirname(fullPath), `.upload.${randomUUID()}${PARTIAL_SUFFIX}`);
+        const pendingMetadata = path.join(path.dirname(fullPath), `.upload.${randomUUID()}${PARTIAL_SUFFIX}`);
         try {
-            await pipeline(Readable.from(chunks), fs.createWriteStream(partial));
-            await fs.promises.rename(partial, fullPath);
+            await pipeline(Readable.from(chunks), fs.createWriteStream(pending));
+            // Always saved, with at least contentType (required for preview)
+            await writeFile(pendingMetadata, JSON.stringify({
+                ...(typeof metadata === "function" ? metadata() : metadata),
+                uploadedAt: new Date().toISOString()
+            }, null, 2));
+            await fs.promises.rename(pending, fullPath);
+            await fs.promises.rename(pendingMetadata, metadataPath);
         } catch (error: unknown) {
-            await fs.promises.rm(partial, { force: true });
+            await fs.promises.rm(pending, { force: true });
+            await fs.promises.rm(pendingMetadata, { force: true });
             throw unstorableKeyOr(error, key);
         }
-
-        // Always save metadata file with at least contentType (required for preview)
-        await writeFile(metadataPath, JSON.stringify({
-            ...(typeof metadata === "function" ? metadata() : metadata),
-            uploadedAt: new Date().toISOString()
-        }, null, 2));
 
         return {
             key: fullStoragePath,
