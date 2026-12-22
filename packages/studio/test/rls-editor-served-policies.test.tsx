@@ -140,6 +140,24 @@ describe("the policies the server serves", () => {
         expect(screen.getByText(label("studio_rls_reapplied_on_start").replace("{{table}}", "posts_tags"))).toBeTruthy();
     });
 
+    it("lists nothing to apply for a junction between tables whose policies are someone else's", async () => {
+        const labels = defineTable("labels", { columns: { id: col.serial().primaryKey() }, rls: "unmanaged" });
+        const notes = defineTable("notes", {
+            columns: { id: col.serial().primaryKey() },
+            relations: { labels: rel.manyToMany(() => labels, { through: "posts_tags" }) },
+            rls: "external"
+        });
+        tables = readyTables(servedTables([notes, labels]));
+        livePolicies = [live("posts_tags", "made_by_a_dba")];
+        render(<RLSEditor/>);
+        await screen.findAllByText("posts_tags");
+        selectTable("posts_tags");
+
+        await rowOf("made_by_a_dba");
+        expect(screen.queryByText(label("studio_rls_unapplied"))).toBeNull();
+        expect(screen.queryByText(label("studio_rls_reapplied_on_start").replace("{{table}}", "posts_tags"))).toBeNull();
+    });
+
     it("refuses to edit a junction's derived policy: no declared rule holds it", async () => {
         livePolicies = [live("posts_tags", "posts_tags_default_admin_read", { roles: "{cora_admin}" })];
         render(<RLSEditor/>);

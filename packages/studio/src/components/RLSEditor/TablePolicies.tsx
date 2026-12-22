@@ -286,13 +286,19 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
         return servedJunctions.get(`${schemaName}.${tableName}`) ?? null;
     }, [activeDescriptor, servedJunctions, schemaName, tableName]);
 
+    /** A junction between tables whose policies are someone else's gets none from Corabase either. */
+    const activeJunctionManaged = useMemo(() => activeJunction !== null
+        && servedJunctionsOf(declaredTables.filter(({ rls }) => rls.posture !== "external" && rls.posture !== "unmanaged"))
+            .has(`${schemaName}.${tableName}`),
+    [activeJunction, declaredTables, schemaName, tableName]);
+
     const activeTableCategory = classifyTableClient(tableName, schemaName, Boolean(activeJunction) || isJunction, Boolean(activeDescriptor));
 
     const activeRlsPosture = activeDescriptor?.rls.posture;
     const activeTableNonManaged = activeRlsPosture === "external" || activeRlsPosture === "unmanaged";
 
     /** Whether the server re-asserts this table's RLS on every start. */
-    const activeTableManaged = Boolean((activeDescriptor && !activeTableNonManaged) || activeJunction);
+    const activeTableManaged = Boolean((activeDescriptor && !activeTableNonManaged) || activeJunctionManaged);
 
     /**
      * What the server says the table's policies are — `undefined` when it
