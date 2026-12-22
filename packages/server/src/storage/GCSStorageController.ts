@@ -20,7 +20,7 @@ import {
     type PutObjectStreamResult,
     type StoredObjectStream
 } from "./types";
-import { folderKey, listingPrefix } from "./keys";
+import { folderKey, listingPrefix, unknownPageToken } from "./keys";
 import { bufferWebStream, bytesView, meteredChunks, ObjectTooLargeError, webStreamFrom } from "./streams";
 import { ApiError } from "../api/errors";
 import { validateUploadedFile } from "./upload-validation";
@@ -408,7 +408,10 @@ export class GCSStorageController implements StorageController {
             maxResults: options?.maxResults ?? 1000,
             pageToken: options?.pageToken,
             autoPaginate: false
-        }).catch((error: unknown) => { throw misconfiguredOr(error, resolvedBucket); });
+        }).catch((error: unknown) => {
+            if (options?.pageToken && isInvalidRequestError(error)) throw unknownPageToken(options.pageToken);
+            throw misconfiguredOr(error, resolvedBucket);
+        });
 
         // The folder's own marker object is not something in the folder —
         // see `S3StorageController.listObjects`.
@@ -548,6 +551,11 @@ function isNotFoundError(error: unknown): boolean {
     if (err["code"] === 404) return true;
     if (typeof err["message"] === "string" && /not found/i.test(err["message"])) return true;
     return false;
+}
+
+/** A 400: something in the request is not what GCS takes. */
+function isInvalidRequestError(error: unknown): boolean {
+    return typeof error === "object" && error !== null && "code" in error && error.code === 400;
 }
 
 /** GCS's answer for a bucket that does not exist: a 404 whose message says so. */

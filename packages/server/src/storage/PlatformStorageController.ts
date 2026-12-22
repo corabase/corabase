@@ -43,7 +43,7 @@ import {
     type StoredObjectRange,
     type StoredObjectStream
 } from "./types";
-import { folderKey, listingPrefix } from "./keys";
+import { folderKey, listingPrefix, unknownPageToken } from "./keys";
 import { fromHeaderValue, toHeaderValue } from "./header-metadata";
 import { meteredChunks } from "./streams";
 import { ApiError } from "../api/errors";
@@ -537,7 +537,10 @@ key }));
             ...(options?.pageToken ? { continuationToken: options.pageToken } : {})
         });
         const response = await this.send(signed);
-        if (!response.ok) throw await this.storeFailure(response, `listing ${prefix || "/"}`);
+        if (!response.ok) {
+            const failure = await this.storeFailure(response, `listing ${prefix || "/"}`);
+            throw options?.pageToken && response.status === 400 ? unknownPageToken(options.pageToken) : failure;
+        }
         const xml = await response.text();
         const strip = signed.prefix ?? "";
         const relative = (absolute: string): string | undefined => (absolute.startsWith(strip) ? absolute.slice(strip.length) : undefined);

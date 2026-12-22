@@ -14,7 +14,7 @@ import {
     type PutObjectStreamResult,
     type StoredObjectStream
 } from "./types";
-import { folderKey, listingPrefix } from "./keys";
+import { folderKey, listingPrefix, unknownPageToken } from "./keys";
 import { fromHeaderName, fromHeaderValue, toHeaderName, toHeaderValue } from "./header-metadata";
 import { meteredChunks, ObjectTooLargeError, webStreamFrom } from "./streams";
 import { ApiError } from "../api/errors";
@@ -534,8 +534,10 @@ export class S3StorageController implements StorageController {
             Delimiter: "/" // This gives us folder-like behavior
         });
 
-        const response = await client.send(command)
-            .catch((error: unknown) => { throw misconfiguredOr(error, resolvedBucket); });
+        const response = await client.send(command).catch((error: unknown) => {
+            if (options?.pageToken && s3ErrorFacts(error).name === "InvalidArgument") throw unknownPageToken(options.pageToken);
+            throw misconfiguredOr(error, resolvedBucket);
+        });
 
         // The folder's own marker — the zero-byte `folder/` object that
         // `POST /folder` writes — is in `Contents` when the listed prefix is

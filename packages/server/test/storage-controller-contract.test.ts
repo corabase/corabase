@@ -363,6 +363,15 @@ describe.each<Kind>(["local", "s3", "gcs", "platform"])("storage controller cont
         expect(prefixes).toEqual(["pages/sub"]);
     });
 
+    it("answers 400 for a page cursor the source never issued", async () => {
+        await h.controller.putObject({ file: textFile("a.txt", "x"), key: "pages/a.txt" });
+        for (const query of ["after=bogus", "pageToken=bogus", "prefix=pages&after=bogus&limit=1"]) {
+            const res = await request(`/api/storage/list?${query}`);
+            expect(res.status).toBe(400);
+            expect(await res.json()).toMatchObject({ error: { code: "INVALID_LIST_OPTIONS" } });
+        }
+    });
+
     // ── The SDK door ───────────────────────────────────────────────────
 
     /** The client SDK, talking to this router in-process. */

@@ -28,7 +28,7 @@ import {
     StorageListResult,
     StorageReference
 } from "@corabase/types";
-import { InvalidListOptionsError } from "./keys";
+import { InvalidListOptionsError, unknownPageToken } from "./keys";
 import { ApiError } from "../api/errors";
 import { validateUploadedFile } from "./upload-validation";
 
@@ -679,7 +679,7 @@ export class LocalStorageController implements StorageController {
         const pageToken = options?.pageToken;
         const after = pageToken ? decodeListingToken(pageToken) : undefined;
         if (pageToken && after === undefined) {
-            throw new InvalidListOptionsError(`"${pageToken}" is not a page token this listing issued.`);
+            throw unknownPageToken(pageToken);
         }
 
         // Normalize path to handle leading/trailing slashes

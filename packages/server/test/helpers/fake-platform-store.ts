@@ -16,6 +16,9 @@ export const PLATFORM_PROJECT = "11111111-2222-4333-8444-555555555555";
 export const PLATFORM_KEY = "rsk_test_service_key";
 const STORE = "https://store.test";
 
+/** Opaque, and refused when it is not one of these, as the store's own is. */
+const continuationToken = (lastKey: string): string => Buffer.from(`token:${lastKey}`).toString("base64");
+
 interface StoredObject { body: Buffer; type: string; meta: Record<string, string>; modified: number }
 interface Upload { key: string; type: string; meta: Record<string, string>; parts: Map<number, Buffer> }
 
@@ -263,7 +266,11 @@ modified: Math.floor(current() / 1000) * 1000 });
                 const prefix = q.get("prefix") ?? "";
                 const delimiter = q.get("delimiter");
                 const max = Number(q.get("max-keys") ?? 1000);
-                const after = q.get("continuation-token") ?? "";
+                const token = q.get("continuation-token");
+                const after = token ? Buffer.from(token, "base64").toString("utf-8").replace(/^token:/, "") : "";
+                if (token && continuationToken(after) !== token) {
+                    return new Response("<Error><Code>InvalidArgument</Code><Message>The continuation token provided is incorrect</Message></Error>", { status: 400 });
+                }
                 const keys = [...world.objects.keys()].filter((k) => k.startsWith(prefix)).sort();
                 const entries: { key: string; folder: boolean }[] = [];
                 const seenFolders = new Set<string>();
@@ -286,7 +293,7 @@ folder: false });
                         ? `<CommonPrefixes><Prefix>${xml(e.key)}</Prefix></CommonPrefixes>`
                         : `<Contents><Key>${xml(e.key)}</Key><Size>${world.objects.get(e.key)!.body.byteLength}</Size><LastModified>${new Date(world.objects.get(e.key)!.modified).toISOString()}</LastModified></Contents>`).join("") +
                     `<IsTruncated>${truncated}</IsTruncated>` +
-                    (truncated ? `<NextContinuationToken>${xml(page[page.length - 1].key)}</NextContinuationToken>` : "") +
+                    (truncated ? `<NextContinuationToken>${continuationToken(page[page.length - 1].key)}</NextContinuationToken>` : "") +
                     "</ListBucketResult>";
                 return new Response(body, { status: 200 });
             }
