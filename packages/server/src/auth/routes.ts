@@ -837,7 +837,7 @@ refreshToken };
             user = await authRepo.createUser(createData);
         } catch (error) {
             // The same address, registered between the lookup and here. It has
-            // an account now, and is answered as any that has one.
+            // an account now, and is answered like every address that has one.
             if (config.requireEmailVerification && await authRepo.getUserByEmail(normalizeEmail(createData.email))) {
                 return answerConfirmFirst(c, judgedAt);
             }

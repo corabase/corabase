@@ -437,7 +437,7 @@ const TOO_LARGE = new Set([413, 414, 431]);
 /**
  * A 500 over how the server is deployed: a database behind its code, a missing
  * grant, a relation that does not resolve. Whoever runs it puts that right, and
- * the write is then as good as any. A policy's refusal is a 403, not one of these.
+ * the write is then as good as the others. A policy's refusal is a 403, not one of these.
  */
 const SERVER_NOT_SET_UP = new Set(["DATABASE_SCHEMA_STALE", "SCHEMA_DRIFT", "DB_PERMISSION_DENIED", "RELATION_MISCONFIGURED"]);
 
