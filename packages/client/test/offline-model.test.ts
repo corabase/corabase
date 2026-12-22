@@ -1,5 +1,5 @@
 /**
- * Two tabs, one server and whatever goes wrong between them, at random.
+ * Two tabs or three, one server and whatever goes wrong between them, at random.
  *
  * What has to hold: every write the app made is applied by the server exactly
  * once, in an order that never puts an older value over a newer one, or is
@@ -26,7 +26,8 @@ const NAMED: [seed: number, what: string][] = [
     [56, "good edits discarded with a refused one, and a batch's references left behind"],
     [32, "an upsert by a natural key whose answer was lost"],
     [147, "writes left from an earlier visit, on a page that only reads"],
-    [698, "a row edited under its new id with edits queued under the old one"]
+    [698, "a row edited under its new id with edits queued under the old one"],
+    [2216, "a refusal nobody was told of, because the tab closed first"]
 ];
 const STEPS = 30;
 const START = 1_800_000_000_000;
@@ -120,7 +121,7 @@ class TabLocks {
 const marksIn = (value: unknown): number[] =>
     [...JSON.stringify(value ?? null).matchAll(/"w(\d+)"/g)].map((match) => Number(match[1]));
 
-async function play(seed: number, opened: OfflineManager[]): Promise<void> {
+async function play(seed: number, opened: OfflineManager[], { tabCount = 2, proxies = false } = {}): Promise<void> {
     const random = generator(seed);
     const below = (n: number) => Math.floor(random() * n);
     const pick = <T>(from: readonly T[]): T => from[below(from.length)];
@@ -145,10 +146,26 @@ async function play(seed: number, opened: OfflineManager[]): Promise<void> {
     world.state.fault = (request) => {
         if (JSON.stringify(request.data ?? null).includes("\"bad\"")) return refused();
         if (!chance(trouble)) return undefined;
-        return pick([busy(429), busy(503), networkError(), "lost" as const]);
+        // Applied, with an answer that does not say so. Only for what is sent
+        // from the queue: of a write made online the app is told, and decides.
+        const given = proxies && request.key !== undefined && queued.has(request.key)
+            ? [{ applied: busy(502) }, { applied: busy(504) }]
+            : [];
+        return pick([busy(429), busy(503), networkError(), "lost" as const, ...given]);
     };
 
-    const disk = new MemoryOfflineStore();
+    /** The keys of every write that was ever in the queue. */
+    const queued = new Set<string>();
+    class Disk extends MemoryOfflineStore {
+        override async changeQueue<T>(...step: Parameters<typeof MemoryOfflineStore.prototype.changeQueue<T>>): Promise<T> {
+            const result = await super.changeQueue<T>(...step);
+            for (const { mutationId, sent } of await this.listQueue("")) {
+                for (const key of [mutationId, sent?.idempotencyKey, sent?.run]) if (key) queued.add(key);
+            }
+            return result;
+        }
+    }
+    const disk = new Disk();
     const locks = new TabLocks();
     Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
     const writes: Write[] = [];
@@ -208,7 +225,7 @@ async function play(seed: number, opened: OfflineManager[]): Promise<void> {
         });
         return { offline, posts, life };
     };
-    const tabs = [openTab(0), openTab(1)];
+    const tabs = Array.from({ length: tabCount }, (_, index) => openTab(index));
 
     // ── Making a write ──
     /** Which row an id is or was: a serial row goes by two. */
@@ -289,7 +306,7 @@ async function play(seed: number, opened: OfflineManager[]): Promise<void> {
 
     // ── The run ──
     for (let step = 0; step < STEPS; step++) {
-        const index = below(2);
+        const index = below(tabCount);
         const tab = tabs[index];
         const roll = random();
         if (roll < 0.62) {
@@ -399,10 +416,10 @@ describe("two tabs writing through a bad connection", () => {
         jest.useRealTimers();
     });
 
-    const run = async (seed: number) => {
+    const run = async (seed: number, options?: Parameters<typeof play>[2]) => {
         const opened: OfflineManager[] = [];
         try {
-            await play(seed, opened);
+            await play(seed, opened, options);
         } catch (error) {
             throw new Error(`seed ${seed}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
         } finally {
@@ -413,6 +430,10 @@ describe("two tabs writing through a bad connection", () => {
 
     it(`lose no write, repeat none and reorder none (${SEEDS} runs)`, async () => {
         for (let seed = 1; seed <= SEEDS; seed++) await run(seed);
+    }, 60_000);
+
+    it("nor do three, behind a proxy that gives up on writes the server applied (40 runs)", async () => {
+        for (let seed = 1; seed <= 40; seed++) await run(seed, { tabCount: 3, proxies: true });
     }, 60_000);
 
     // Each failed on the engine as it was before the fix it is named for. A
