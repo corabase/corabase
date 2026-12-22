@@ -186,6 +186,98 @@ export function createMutationId(now: number = Date.now()): string {
     return `${time}-${counter}-${random}`;
 }
 
+/** The last value of a mutation id's counter. */
+const LAST_COUNT = "zzzz";
+
+/**
+ * An id for a write made after the one `last` names: {@link createMutationId}'s
+ * when that already sorts after it.
+ *
+ * The clock alone does not say so. It steps back when the device corrects it,
+ * and each tab counts on its own, so of two writes in one millisecond the later
+ * one can draw the smaller number. Either way the newer write replayed first
+ * and the older one then overwrote it.
+ */
+export function createMutationIdAfter(last: string | undefined, now?: number): string {
+    const id = createMutationId(now);
+    if (last === undefined || compareMutationIds(id, last) > 0) return id;
+    const [merged] = last.split(":");
+    const parts = /^([0-9a-z]{10})-([0-9a-z]{4})-/.exec(merged);
+    // Not an id of this module's making, so nothing to count on from: sorted
+    // after it, and after the pieces it may have been split into.
+    if (!parts) return `${merged}~${id}`;
+    const [, time, count] = parts;
+    const random = id.slice(-8);
+    return count === LAST_COUNT
+        ? `${(parseInt(time, 36) + 1).toString(36).padStart(10, "0")}-0000-${random}`
+        : `${time}-${(parseInt(count, 36) + 1).toString(36).padStart(4, "0")}-${random}`;
+}
+
+/**
+ * The id of the `index`th edit a merged write is split back into — see
+ * `splitCoalesced`. After the merged write's own, before the next write's.
+ */
+export function pieceMutationId(merged: string, index: number): string {
+    return `${merged}:${String(index).padStart(6, "0")}`;
+}
+
+/** Whether this write is one edit of a merged write that was split. */
+export function isPieceMutationId(mutationId: string): boolean {
+    return mutationId.includes(":");
+}
+
+/**
+ * The order writes were made in, by their ids.
+ *
+ * The string order, but for the pieces of a split write: up to 0.43 their
+ * index was not padded, so in the store's order the eleventh edit
+ * (`…:10`) comes before the third (`…:2`). They are put in order by number.
+ */
+export function compareMutationIds(a: string, b: string): number {
+    const left = a.split(":");
+    const right = b.split(":");
+    for (let i = 0; i < Math.max(left.length, right.length); i++) {
+        if (left[i] === undefined) return -1;
+        if (right[i] === undefined) return 1;
+        const order = i === 0 ? 0 : Number(left[i]) - Number(right[i]);
+        if (order) return order;
+        if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;
+    }
+    return 0;
+}
+
+// ─── Changing a shared queue ─────────────────────────────────────────────────
+
+/** What one step does to the queue — see {@link SharedQueue.changeQueue}. */
+export interface QueueChange<T> {
+    put?: { key: string; mutation: PendingMutation }[];
+    /** Keys, not mutation ids. */
+    remove?: string[];
+    result: T;
+}
+
+/**
+ * A queue several tabs write to.
+ *
+ * Whether an edit may join the write queued before it, or a delete cancel one
+ * out, depends on whether that write has been sent, and the tab sending it is
+ * often another. Read, decided and written as separate steps, the answer was
+ * out of date by the time it was acted on, and the edit joined a request that
+ * had already left.
+ */
+export interface SharedQueue {
+    /**
+     * Read the entries under `prefix`, in key order (or only those under
+     * `keys`, leaving out what is not there), and write what `decide` makes of
+     * them, as one step that no other tab's can come between.
+     */
+    changeQueue<T>(
+        prefix: string,
+        keys: readonly string[] | undefined,
+        decide: (entries: PendingMutation[]) => QueueChange<T>
+    ): Promise<T>;
+}
+
 // ─── Memory ──────────────────────────────────────────────────────────────────
 
 /**
@@ -195,7 +287,7 @@ export function createMutationId(now: number = Date.now()): string {
  * IndexedDB implementation gets the same guarantee for free from structured
  * cloning, and the two must not differ in aliasing behaviour.
  */
-export class MemoryOfflineStore implements OfflineStore {
+export class MemoryOfflineStore implements OfflineStore, SharedQueue {
     private cache = new Map<string, OfflineCacheEntry>();
     private queue = new Map<string, PendingMutation>();
 
@@ -246,6 +338,20 @@ export class MemoryOfflineStore implements OfflineStore {
             .filter(([key]) => key.startsWith(prefix))
             .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
             .map(([, mutation]) => structuredClone(mutation));
+    }
+
+    /** @internal */
+    async changeQueue<T>(
+        prefix: string,
+        keys: readonly string[] | undefined,
+        decide: (entries: PendingMutation[]) => QueueChange<T>
+    ): Promise<T> {
+        const read = keys ?? [...this.queue.keys()].filter((key) => key.startsWith(prefix)).sort();
+        const entries = read.map((key) => this.queue.get(key)).filter((entry) => entry !== undefined);
+        const { put = [], remove = [], result } = decide(entries.map((entry) => structuredClone(entry)));
+        for (const { key, mutation } of put) this.queue.set(key, structuredClone(mutation));
+        for (const key of remove) this.queue.delete(key);
+        return result;
     }
 
     async clear(prefix: string): Promise<void> {
@@ -320,7 +426,7 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
  * strings, so multiple users (scopes) share the database without ever
  * sharing entries.
  */
-export class IndexedDBOfflineStore implements OfflineStore {
+export class IndexedDBOfflineStore implements OfflineStore, SharedQueue {
     private dbPromise?: Promise<IDBDatabase>;
     /** The connection {@link dbPromise} opened, once it has. */
     private connection?: IDBDatabase;
@@ -513,6 +619,39 @@ export class IndexedDBOfflineStore implements OfflineStore {
         // FIFO guarantee this interface promises.
         const entries = await requestToPromise(store.getAll(prefixRange(prefix)));
         return entries as PendingMutation[];
+    }
+
+    /** One readwrite transaction, which IndexedDB runs apart from every other tab's. */
+    async changeQueue<T>(
+        prefix: string,
+        keys: readonly string[] | undefined,
+        decide: (entries: PendingMutation[]) => QueueChange<T>
+    ): Promise<T> {
+        const db = await this.backend();
+        if (db instanceof MemoryOfflineStore) return db.changeQueue(prefix, keys, decide);
+        const store = await this.store(db, QUEUE_STORE, "readwrite");
+        const done = transactionDone(store.transaction);
+        const reads: IDBRequest<unknown[]>[] = keys
+            ? keys.map((key) => store.getAll(key))
+            : [store.getAll(prefixRange(prefix))];
+        let outcome: { result: T } | undefined;
+        let failure: unknown;
+        // In the last read's own callback: requests answer in the order they
+        // were made, and the transaction ends once a callback asks nothing.
+        reads[reads.length - 1].onsuccess = () => {
+            try {
+                const change = decide(reads.flatMap((read) => read.result as PendingMutation[]));
+                for (const { key, mutation } of change.put ?? []) store.put(mutation, key);
+                for (const key of change.remove ?? []) store.delete(key);
+                outcome = { result: change.result };
+            } catch (error) {
+                failure = error;
+                store.transaction.abort();
+            }
+        };
+        await done.catch((error: unknown) => { throw failure ?? error; });
+        if (!outcome) throw new Error("The offline queue was not read");
+        return outcome.result;
     }
 
     async clear(prefix: string): Promise<void> {

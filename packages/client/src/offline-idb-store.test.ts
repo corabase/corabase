@@ -84,6 +84,30 @@ describe("IndexedDBOfflineStore", () => {
         expect((await store.listQueue("t6|")).map((m) => m.id)).toEqual(["id-2"]);
     });
 
+    it("changes the queue in one step that another tab's cannot come between", async () => {
+        const [one, two] = [new IndexedDBOfflineStore(), new IndexedDBOfflineStore()];
+        await store.enqueue(queueKey("t6b", 1), mutation(1, { attempts: 0 }));
+        await store.enqueue(queueKey("t6b", 2), mutation(2));
+
+        await Promise.all(Array.from({ length: 20 }, (_, i) => (i % 2 ? one : two).changeQueue("t6b|", undefined, ([first]) => ({
+            put: [{ key: queueKey("t6b", 1), mutation: { ...first, attempts: (first.attempts ?? 0) + 1 } }],
+            result: undefined
+        }))));
+
+        const only = await one.changeQueue("t6b|", [queueKey("t6b", 1), queueKey("t6b", 9)], (entries) => ({
+            remove: [queueKey("t6b", 2)],
+            result: entries.map((m) => m.attempts)
+        }));
+        expect(only).toEqual([20]);
+        expect((await store.listQueue("t6b|")).map((m) => m.id)).toEqual(["id-1"]);
+    });
+
+    it("leaves the queue as it was when a change to it fails", async () => {
+        await store.enqueue(queueKey("t6c", 1), mutation(1));
+        await expect(store.changeQueue("t6c|", undefined, () => { throw new Error("no"); })).rejects.toThrow("no");
+        expect(await store.listQueue("t6c|")).toHaveLength(1);
+    });
+
     it("clear() removes one prefix's cache and queue and nothing else", async () => {
         await store.setCache("t7a|find|posts|", { value: 1, cachedAt: 1 });
         await store.enqueue(queueKey("t7a", 1), mutation(1));
