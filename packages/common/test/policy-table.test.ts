@@ -71,12 +71,24 @@ describe("policyTableFromDescriptor", () => {
     });
 
     it("casts a claim by the column's type", () => {
-        expect(claimCastOf({ kind: "uuid" })).toBe("uuid");
-        expect(claimCastOf({ kind: "numeric", precision: 10 })).toBe("numeric");
-        expect(claimCastOf({ kind: "serial" })).toBe("bigint");
-        expect(claimCastOf({ kind: "real" })).toBe("bigint");
-        expect(claimCastOf({ kind: "enum", values: ["a"] })).toBe("text");
-        expect(claimCastOf({ kind: "timestamptz" })).toBe("text");
+        const site = { schema: "content", table: "posts", column: "status" };
+        expect(claimCastOf({ kind: "uuid" }, site)).toBe("uuid");
+        expect(claimCastOf({ kind: "numeric", precision: 10 }, site)).toBe("numeric");
+        expect(claimCastOf({ kind: "serial" }, site)).toBe("bigint");
+        expect(claimCastOf({ kind: "real" }, site)).toBe("real");
+        expect(claimCastOf({ kind: "doublePrecision" }, site)).toBe("double precision");
+        expect(claimCastOf({ kind: "boolean" }, site)).toBe("boolean");
+        expect(claimCastOf({ kind: "timestamptz" }, site)).toBe("timestamptz");
+        expect(claimCastOf({ kind: "enum", values: ["a"] }, site)).toEqual({ enum: { schema: "content", name: "posts_status" } });
+        expect(claimCastOf({ kind: "enum", values: ["a"], name: "status" }, site)).toEqual({ enum: { schema: "content", name: "status" } });
+        expect(claimCastOf({ kind: "other", sqlType: "timestamp(3) without time zone" }, site)).toBe("timestamp");
+    });
+
+    it("leaves a claim uncast against a type no text can be checked to be a value of", () => {
+        const site = { schema: "public", table: "t", column: "c" };
+        expect(claimCastOf({ kind: "jsonb" }, site)).toBe("text");
+        expect(claimCastOf({ kind: "array", of: { kind: "integer" } }, site)).toBe("text");
+        expect(claimCastOf({ kind: "other", sqlType: "inet" }, site)).toBe("text");
     });
 });
 

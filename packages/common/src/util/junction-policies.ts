@@ -417,7 +417,8 @@ export function junctionPolicyTable(junction: TableJunction): PolicyTable {
     // replace it.
     for (const column of junction.pivot) {
         if (column.key === JUNCTION_PIVOT_KEY || column.key in columns) continue;
-        columns[column.key] = { column: column.column, claimCast: claimCastOf(column.type) };
+        const site = { schema: junction.schema, table: junction.table, column: column.column };
+        columns[column.key] = { column: column.column, claimCast: claimCastOf(column.type, site) };
     }
     return {
         slug: junction.table,

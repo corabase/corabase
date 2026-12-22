@@ -1,20 +1,25 @@
 import {
-    isNumericColumnType,
     type ColumnType,
     type RlsDescriptor,
     type SecurityRule,
     type TableDescriptor,
     type TenantDescriptor
 } from "@corabase/types";
+import { deriveEnumTypeName } from "../../schema/derive-names";
+import { isIntegerFamilyType } from "../../table/column-types";
 
 /**
  * The Postgres type a text claim is cast to before it is compared with a
  * column. `"text"` is the no-cast case: a claim already is text, and a text
- * column compares with it directly and keeps using its index.
+ * column compares with it directly and keeps using its index. An enum names
+ * its type, which is one per column.
  *
  * @group Policies
  */
-export type ClaimCastType = "text" | "uuid" | "bigint" | "numeric";
+export type ClaimCastType =
+    | "text" | "uuid" | "bigint" | "numeric" | "real" | "double precision" | "boolean"
+    | "timestamptz" | "timestamp" | "date" | "time"
+    | { enum: { schema: string; name: string } };
 
 /**
  * A column a rule can name: its SQL name, and the cast a claim compared with
@@ -88,22 +93,44 @@ export interface PolicyTable {
  */
 export type ResolvePolicyTable = (slug: string) => PolicyTable | undefined;
 
+/** `timestamp` without a time zone, as `format_type` or a person spells it: served, not created, so an `other` type. */
+const PLAIN_TIMESTAMP = /^timestamp\s*(\(\s*\d\s*\))?(\s+without\s+time\s+zone)?$/i;
+
 /**
- * What a claim compared with a column of `type` is cast to.
+ * What a claim compared with a column of `type` is cast to: the column's own
+ * type, integers of every width as `bigint` (the guard caps the digits at 18).
  *
- * `numeric` stays `numeric`; every other number type compares as `bigint`
- * (the guard caps the digits at 18). A uuid as `uuid`; everything else —
- * text, an enum, a date — as text, which is the safe direction: a redundant
- * text comparison costs nothing, while a missing cast is a `CREATE POLICY`
- * that fails and leaves the table with RLS on and no policy.
+ * `"text"`, no cast, for the text types — and for the kinds no text can be
+ * checked to be a value of before the cast (a document, a vector, an array, a
+ * type Corabase does not create), which would raise on every read instead of
+ * denying. A claim has no comparison with most of those, so `CREATE POLICY`
+ * refuses the rule and the boot names it.
+ *
+ * @param site where the column lands: an enum type the column does not name is
+ *   `<table>_<column>`.
  *
  * @group Policies
  */
-export function claimCastOf(type: ColumnType): ClaimCastType {
-    if (type.kind === "uuid") return "uuid";
-    if (type.kind === "numeric") return "numeric";
-    if (isNumericColumnType(type)) return "bigint";
-    return "text";
+export function claimCastOf(type: ColumnType, site: { schema: string; table: string; column: string }): ClaimCastType {
+    if (isIntegerFamilyType(type)) return "bigint";
+    switch (type.kind) {
+        case "uuid":
+        case "numeric":
+        case "real":
+        case "boolean":
+        case "timestamptz":
+        case "date":
+        case "time":
+            return type.kind;
+        case "doublePrecision":
+            return "double precision";
+        case "enum":
+            return { enum: { schema: site.schema, name: deriveEnumTypeName(type, site.table, site.column) } };
+        case "other":
+            return PLAIN_TIMESTAMP.test(type.sqlType.trim()) ? "timestamp" : "text";
+        default:
+            return "text";
+    }
 }
 
 /**
@@ -119,8 +146,9 @@ export function claimCastOf(type: ColumnType): ClaimCastType {
  */
 export function policyTableFromDescriptor(descriptor: TableDescriptor): PolicyTable {
     const columns: Record<string, PolicyColumn> = {};
+    const site = { schema: descriptor.schema, table: descriptor.table };
     for (const column of descriptor.columns) {
-        columns[column.key] = { column: column.column, claimCast: claimCastOf(column.type) };
+        columns[column.key] = { column: column.column, claimCast: claimCastOf(column.type, { ...site, column: column.column }) };
     }
     const links: Record<string, PolicyColumn> = {};
     for (const relation of descriptor.relations) {

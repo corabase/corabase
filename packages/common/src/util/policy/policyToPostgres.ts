@@ -441,10 +441,8 @@ function operandToSql(operand: PolicyOperand, scope: CompileScope): string {
         case "authRoles":
             return helperSql(`string_to_array(${RLS_ROLES_SQL}, ',')`, scope);
         case "authClaim":
-            // Uncast — the shape a claim has when nothing says what it is being
-            // compared against (a claim on both sides, or against a literal).
-            // The `compare` arm replaces this whenever the other operand names
-            // a typed column.
+            // Uncast — the claim's own text, which is what a null test asks
+            // about. The `compare` arm casts it to the other operand's type.
             return helperSql(authClaimSql(operand.name, "text"), scope);
     }
 }
@@ -457,12 +455,13 @@ function operandToSql(operand: PolicyOperand, scope: CompileScope): string {
  *
  * Read from the column the operand names — a `belongsTo` link's foreign key
  * column has the target's key type, which is the ordinary shape of a tenant
- * field. Unknown resolves to `"text"`, which is the safe direction: a
- * redundant `text` comparison costs nothing, while a missing `uuid` cast is a
- * `CREATE POLICY` that fails and leaves a table with RLS enabled and no
- * policy — which denies every row.
+ * field — or from the literal's own type: `text >= integer` is no operator
+ * either. Unknown resolves to `"text"`.
  */
 function claimCastType(operand: PolicyOperand, scope: CompileScope): ClaimCastType {
+    if (operand.kind === "literal") {
+        return typeof operand.value === "number" ? "numeric" : typeof operand.value === "boolean" ? "boolean" : "text";
+    }
     if (operand.kind !== "field" && operand.kind !== "outerField") return "text";
     const table = operand.kind === "field" ? scope.fieldTable : scope.outerTable;
     return columnOf(operand.name, table)?.claimCast ?? "text";
@@ -491,20 +490,48 @@ function claimCastType(operand: PolicyOperand, scope: CompileScope): ClaimCastTy
 function authClaimSql(name: string, cast: ClaimCastType): string {
     const claim = `NULLIF(${RLS_JWT_SQL} ->> ${quoteLiteral(name)}, '')`;
     if (cast === "text") return claim;
+    if (typeof cast === "object") {
+        // The labels are the database's, not a list written here: a label the
+        // type does not have is no row, and a label added to it is found
+        // without the policy changing.
+        const type = `${quoteIdentifier(cast.enum.schema)}.${quoteIdentifier(cast.enum.name)}`;
+        return `(SELECT e.label FROM unnest(enum_range(NULL::${type})) AS e(label) WHERE e.label::text = ${claim})`;
+    }
     return `CASE WHEN ${claim} ~ '${CLAIM_CAST_GUARDS[cast]}' THEN (${claim})::${cast} END`;
 }
 
 /**
+ * A day of the proleptic calendar as ISO 8601 writes it, years 0001 to 9999:
+ * `2023-02-29` matches the shape of a date and raises on the cast, so the
+ * lengths of the months and the leap years are part of the guard.
+ */
+const ISO_DAY = "(?!0000)([0-9]{4}-(0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])"
+    + "|[0-9]{4}-(0[469]|11)-(0[1-9]|[12][0-9]|30)"
+    + "|[0-9]{4}-02-(0[1-9]|1[0-9]|2[0-8])"
+    + "|([0-9]{2}(0[48]|[2468][048]|[13579][26])|([02468][048]|[13579][26])00)-02-29)";
+const ISO_TIME = "([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9]([.][0-9]{1,9})?)?";
+const ISO_ZONE = "(Z|[+-](0[0-9]|1[0-4])(:?[0-5][0-9])?)";
+
+/**
  * The text a claim must match before it is cast, per target type.
  *
- * The `bigint` guard caps the digit run at 18 rather than matching any run of
- * digits: `'99999999999999999999'::bigint` is a range error, which fails the
- * statement exactly as the syntax error would have.
+ * Every text a guard admits must cast: one that raises fails the statement
+ * for the caller holding it, instead of denying. So the `bigint` guard caps
+ * the digit run at 18 rather than matching any run of digits
+ * (`'99999999999999999999'::bigint` is a range error), and the floating-point
+ * ones keep inside the type's range at both ends.
  */
-const CLAIM_CAST_GUARDS: Record<Exclude<ClaimCastType, "text">, string> = {
+const CLAIM_CAST_GUARDS: Record<Exclude<ClaimCastType, "text" | object>, string> = {
     uuid: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
     bigint: "^-?[0-9]{1,18}$",
-    numeric: "^-?[0-9]+(\\.[0-9]+)?$"
+    numeric: "^-?[0-9]+(\\.[0-9]+)?$",
+    real: "^-?[0-9]{1,37}([.][0-9]{1,37})?$",
+    "double precision": "^-?[0-9]{1,200}([.][0-9]{1,200})?$",
+    boolean: "^(true|false)$",
+    date: `^${ISO_DAY}$`,
+    time: `^${ISO_TIME}$`,
+    timestamp: `^${ISO_DAY}([T ]${ISO_TIME})?$`,
+    timestamptz: `^${ISO_DAY}([T ]${ISO_TIME}${ISO_ZONE}?)?$`
 };
 
 /**
@@ -585,8 +612,10 @@ const BARE_IDENTIFIER = /^[a-z_][a-z0-9_$]*$/;
  */
 function quoteColumnIdentifier(name: string): string {
     if (BARE_IDENTIFIER.test(name) && !RESERVED_SQL_WORDS.has(name)) return name;
-    return `"${name.replace(/"/g, "\"\"")}"`;
+    return quoteIdentifier(name);
 }
+
+const quoteIdentifier = (name: string): string => `"${name.replace(/"/g, "\"\"")}"`;
 
 function quoteLiteral(value: string | number | boolean | null): string {
     if (value === null) return "NULL";
