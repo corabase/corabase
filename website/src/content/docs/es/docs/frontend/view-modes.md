@@ -1,5 +1,5 @@
 ---
-sourceHash: 52407f0e8683b639
+sourceHash: 101720369a2eb9eb
 title: Modos de visualización
 sidebar_label: Modos de visualización
 description: "Muestra las filas de una tabla como una lista, una hoja de cálculo, tarjetas o un tablero kanban; elige qué rellena el título, la imagen, el estado y la fecha de cada registro; y define la ordenación predeterminada, los filtros y los ajustes preestablecidos de filtro con un solo clic."
@@ -8,9 +8,9 @@ description: "Muestra las filas de una tabla como una lista, una hoja de cálcul
 Cada colección se puede mostrar de cuatro formas, desde el selector en su barra de herramientas:
 
 - **Table**: una hoja de cálculo virtualizada con edición en línea, ordenación, filtrado
-  y selección múltiple. Donde se abre una colección a menos que se indique lo contrario.
+  y selección múltiple.
 - **List**: una línea por registro, con su imagen, título, subtítulo, estado y
-  fecha.
+  fecha. Donde se abre una colección a menos que se indique lo contrario.
 - **Cards**: una cuadrícula de tarjetas, para contenido con muchas imágenes.
 - **Kanban**: un tablero agrupado por una columna con un conjunto cerrado de valores.
 
@@ -80,8 +80,8 @@ export const tasksCms = customizeTable<typeof tasks>("tasks", {
 ## Kanban
 
 `kanban.columnField` indica la columna por la que se agrupa el tablero. Debe contener
-un conjunto cerrado de cadenas de texto, un `col.enum([...])` o una columna de texto con
-`.oneOf([...])`; cualquier otra cosa es un error de tipo. Las columnas se representan en el
+un conjunto cerrado de cadenas de texto, un `col.enum([...])` o un
+`col.text({ enum: [...] })`; cualquier otra cosa es un error de tipo. Las columnas se representan en el
 propio orden de la columna, o en `enumOrder`, con las etiquetas y colores de
 `enumLabels`. Arrastrar una tarjeta a otra columna escribe en `columnField`.
 

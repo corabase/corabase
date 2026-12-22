@@ -1,5 +1,5 @@
 ---
-sourceHash: 491b6a122ffb58a4
+sourceHash: 160856df2bca465a
 title: Abonnements en temps réel
 sidebar_label: Temps réel
 description: Abonnez-vous aux modifications de données en direct avec le SDK typé Corabase grâce aux écouteurs temps réel basés sur WebSocket.
@@ -264,6 +264,8 @@ await channel.join();                             // socket opens here
 ```
 
 Cela est particulièrement important pour les applications recevant un trafic déconnecté significatif — pages marketing, vues publiques en lecture seule, outils orientés anonymat d'abord — qui payaient auparavant le coût d'une connexion à chaque chargement de page simplement pour rendre le temps réel disponible.
+
+Un abonnement à une table nécessite un utilisateur connecté (une connexion anonyme suffit). Un visiteur sans session est refusé avec `Authentication required`, même sur une table dont `find()` lui renvoie les lignes. Les canaux n'en nécessitent pas.
 
 Deux comportements associés :
 

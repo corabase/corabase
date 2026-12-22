@@ -1,5 +1,5 @@
 ---
-sourceHash: 1fd7fbb2296977a6
+sourceHash: 184c25664831207d
 title: Códigos de erro
 sidebar_label: Códigos de erro
 description: Todos os códigos de erro que um backend Corabase pode retornar, com seu status HTTP, o que significa e o que fazer a respeito — além do envelope de resposta, X-Request-ID e as regras de details.
@@ -321,7 +321,7 @@ o ID recebido. Leia o cabeçalho da resposta.
 | `VIEW_NOT_READABLE` | 403 | Um chamador sem nenhuma das roles definidas em `view.roles` tentou ler ou atualizar uma view materializada. Views materializadas não contam com Row-Level Security, sendo servidas integralmente e apenas para essas roles autorizadas. | Consulte utilizando uma das roles permitidas ou adicione a role do chamador a `view.roles`. |
 | `TENANT_IMMUTABLE` | 400 | Uma operação moveria uma linha de um tenant para outro. Uma linha não pode mudar de tenant. `details.violations` indica o campo. Uma trigger aplica a mesma regra no banco de dados, logo SQLs executados com a identidade do chamador falham com erro Postgres `42501` e mensagem iniciando com `TENANT_IMMUTABLE`. | Crie a linha no outro tenant e exclua a atual, ou grave utilizando uma role presente em `tenant.bypassRoles`. |
 | `TENANT_MISMATCH` | 400 | A gravação especifica um tenant ao qual este chamador não pertence; o banco de dados também a rejeitaria. | Grave em um tenant pertencente ao chamador ou autentique-se com credenciais vinculadas a ele. |
-| `TENANT_REQUIRED` | 400 | A tabela possui escopo de tenant e o tenant não pôde ser inferido: a requisição não informa nenhum ou o chamador pertence a múltiplos tenants. | Envie o campo de tenant explicitamente ou autentique-se como chamador associado a exatamente um tenant. |
+| `TENANT_REQUIRED` | 400 | A tabela possui escopo de tenant e o tenant não pôde ser inferido: a requisição não informa nenhum, ou o chamador pertence a múltiplos tenants ou possui uma role de bypass. | Envie o campo de tenant explicitamente ou autentique-se como chamador associado a exatamente um tenant. |
 | `TRANSACTION_ABORTED` | 500 | Uma instrução na transação de escrita falhou e um hook capturou o erro. Como o Postgres já havia abortado a transação, a gravação sofreu rollback e nada foi persistido. Apenas criações, atualizações ou exclusões via `context.data` rejeitadas pelo banco são desfeitas individualmente e podem ser capturadas com segurança. | Permita que a falha lance o erro ou valide os dados antes de rodar a instrução. Veja [Transaction Semantics](/docs/collections/context-data-api/#transaction-semantics). |
 | `UNKNOWN_FIELD` | 400 | `?fields=` referencia um campo que a tabela não possui. | Verifique a grafia; a mensagem lista os campos aceitos. |
 | `UNKNOWN_AGGREGATE_FIELD` | 400 | Uma agregação ou `groupBy` referencia um campo inexistente na tabela. | Verifique a grafia; a mensagem lista os campos aceitos. |
@@ -341,7 +341,7 @@ o ID recebido. Leia o cabeçalho da resposta.
 | `VALIDATION_INVALID_VALUE` | 400 | O valor não corresponde ao tipo da coluna. | Veja a mensagem; ela indica a coluna. |
 | `VALIDATION_UNKNOWN_FIELDS` | 400 | O corpo referencia um campo inexistente na tabela — incluindo argumento `id` em tabela cuja chave primária é outro campo. | Verifique a grafia; a mensagem ("Table 'x' has no column 'f'. Known columns: …") lista as colunas válidas. |
 | `VECTOR_CURSOR_UNSUPPORTED` | 400 | Um cursor (`after` / `startAfter`) foi associado a uma busca vetorial. Os registros são ordenados por distância calculada dinamicamente a cada consulta, o que inviabiliza seu uso como chave de cursor; listagens vetoriais não retornam `nextCursor`. | Pagine os resultados mais próximos utilizando `limit`/`offset`. |
-| `WRITE_DENIED` | 403 | Uma regra de segurança ou política de Row-Level Security recusou a gravação. | Verifique as configurações de `rls` da tabela. |
+| `WRITE_DENIED` | 403 | Uma regra de segurança ou política de Row-Level Security recusou a gravação. | Verifique as configurações de `rls` da tabela. Em uma criação, uma regra `select` também precisa admitir a nova linha: o servidor a lê de volta ao inseri-la. |
 
 ## `PG_<SQLSTATE>` — uma constraint recusada pelo banco de dados
 
@@ -366,6 +366,7 @@ a mensagem identifica a constraint violada.
 | `PG_23502` | 400 | Uma coluna `NOT NULL` foi deixada em branco. | Envie o campo ou configure um valor padrão na coluna. |
 | `PG_23503` | 400 / 409 | Ao salvar, uma chave estrangeira aponta para registro inexistente (400). Ao excluir, outras linhas continuam referenciando esta (409; chave com `RESTRICT` emite `PG_23001`, também 409). | Crie a linha de destino primeiro ou corrija o ID; para exclusão, remova ou altere o vínculo das linhas que a referenciam. |
 | `PG_23505` | 409 | Violação de constraint de unicidade (unique constraint). A mensagem identifica a constraint. | Use um valor diferente ou atualize o registro existente. |
+| `PG_23P01` | 409 | Uma constraint de exclusão (exclusion constraint) detectou conflito entre a linha e outra já existente: duas reservas da mesma sala que se sobrepõem. Um trigger que lança esse código responde com sua própria mensagem. | Envie um valor que não gere conflito ou altere a linha existente. |
 
 ## Armazenamento (Storage)
 

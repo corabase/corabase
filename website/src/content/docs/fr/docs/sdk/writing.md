@@ -1,5 +1,5 @@
 ---
-sourceHash: 018a1eda6e24111d
+sourceHash: 65959180f8c61f18
 title: Écriture de données
 sidebar_label: Écriture de données
 description: create, upsert, update et delete avec le SDK — opérations sur les champs, écritures conditionnelles, clés d'idempotence, écritures par lot et écriture sur plusieurs tables en une seule transaction.
@@ -58,8 +58,8 @@ hors du périmètre `beforeQuery` de l'appelant renvoie une 404.
 écritures pour lesquelles on utilise un upsert : indexé sur un identifiant séquentiel, cela devient une simple
 insertion car l'appelant ne connaît pas l'id — un import réexécutable
 dupliquerait donc chaque ligne lors de la seconde exécution. Spécifiez plutôt la clé naturelle. Elle doit
-comporter une garantie d'unicité sur laquelle la base de données peut faire correspondre les enregistrements — `validation: { unique:
-true }` sur la propriété, ou les colonnes d'un [index](/docs/backend/indexes/) avec `unique: true`
+comporter une garantie d'unicité sur laquelle la base de données peut faire correspondre les enregistrements — `.unique()`
+sur la colonne, ou les colonnes d'un [index](/docs/backend/indexes/) avec `unique: true`
 — toute autre valeur renvoyant une 400 listant les cibles existantes,
 plutôt qu'une erreur déclenchée depuis l'intérieur d'une transaction.
 

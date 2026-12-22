@@ -1,5 +1,5 @@
 ---
-sourceHash: df398fe1c5c8a9b8
+sourceHash: 17072ccc3889ed35
 title: Hooks de tabla
 sidebar_label: Hooks de tabla
 description: "Ejecute código del lado del servidor en cada paso del ciclo de vida de una tabla con hooks: restrinja lecturas, enmascare campos, valide y complete escrituras, reaccione a guardados y eliminaciones, y transforme columnas individuales."
@@ -44,7 +44,7 @@ Las props están tipadas a partir de las columnas de la tabla: `values.title` ar
 Los hooks de tabla son los `callbacks` del servidor de una colección, con el mismo ciclo de vida. Cada hook recibe el descriptor de la tabla como `table`, y `afterRead` y los hooks de eliminación reciben la fila como `values`. La guía de actualización para esta versión detalla los cambios de nombre.
 :::
 
-## Los siete hooks
+## Los hooks
 
 | Hook | Se ejecuta | Retorna |
 |---|---|---|
@@ -52,9 +52,12 @@ Los hooks de tabla son los `callbacks` del servidor de una colección, con el mi
 | `afterRead` | en cada fila que sale del servidor | la fila a servir |
 | `beforeSave` | antes de una creación o actualización, dentro de su transacción | los valores a escribir; lance una excepción para rechazar |
 | `afterSave` | después de la escritura, antes del commit | nada; lance una excepción para revertir la escritura |
+| `afterCommit` | después de que la transacción de la escritura se haya confirmado (commit) | nada; una excepción se registra en el log y la escritura se mantiene |
 | `afterSaveError` | después de que una escritura falló y se revirtió | nada |
 | `beforeDelete` | antes de una eliminación, dentro de su transacción | `false` o lance una excepción para rechazar |
 | `afterDelete` | después de la eliminación, antes del commit | nada; lance una excepción para revertir la eliminación |
+
+`afterCommit` es el lugar para una notificación: nunca se ejecuta para una escritura que se revirtió. No ofrece garantías (best effort), por lo que el trabajo que deba realizarse sí o sí corresponde a un [trabajo](/docs/backend/jobs/) encolado desde `afterSave`, que se confirma junto con la escritura.
 
 Cada hook puede ser `async`. Cada hook recibe:
 
@@ -104,6 +107,8 @@ La seguridad a nivel de fila (Row-level security) es el modelo de autorización;
 ## `beforeSave`
 
 Se ejecuta antes de que se escriba una fila y devuelve los valores que se van a escribir. `values` contiene cada valor en una creación y los modificados en una actualización; `previousValues` es la fila tal como estaba, en una actualización; `status` es `"new"`, `"existing"` o `"copy"`; `id` está ausente en una creación cuya clave genera la base de datos.
+
+`values` tiene las claves que envió el emisor de la llamada. Una clave foránea se puede escribir con el nombre de su columna (`authorId`) o de su relación (`author`), y el hook ve la que se haya usado, por lo que un hook que lea o establezca un vínculo debe comprobar ambas.
 
 Se ejecuta dentro de la transacción de escritura, por lo que retiene una conexión del pool durante todo el tiempo que se ejecuta. Consulte [Un hook retiene una conexión](/docs/collections/context-data-api/#a-hook-holds-a-connection).
 

@@ -107,6 +107,38 @@ applies inside it. Boot refuses a config where it does not, and the error names
 the rule to add. Boot also refuses a membership table that does not exist, lacks either named
 column, or is not stored in the same Postgres database.
 
+## Signing up a new tenant
+
+A user who creates a site is not a member of it yet, and a create has to pass
+two rules: the `insert` rule, and a `select` rule that admits the new row,
+because the server reads the row back as it inserts it. A `select` rule that
+asks for a membership refuses it with `403 WRITE_DENIED`. Create the site and its
+first membership in one [batch](/docs/sdk/writing/#writing-across-tables), which
+writes both or neither, from a [custom function](/docs/backend/custom-functions/)
+that runs as the server for the user who called:
+
+```ts
+// backend/functions/sites.ts
+import { defineFunction, getUser, requireAuth } from "@corabase/server/functions";
+
+export default defineFunction((app, { corabase }) => {
+    // POST /api/functions/sites { "name": "…" }
+    app.post("/", requireAuth, async (c) => {
+        const user = getUser(c);
+        const { name } = await c.req.json();
+        if (!user || typeof name !== "string" || !name.trim()) return c.json({ error: "A name is required" }, 400);
+
+        const { data: [site] } = await corabase.dataAsAdmin.batch([
+            { op: "create", table: "sites", values: { name }, ref: "site" },
+            { op: "create", table: "siteMembers", values: { userId: user.uid, siteId: { $ref: "site.id" } } },
+        ]);
+        return c.json(site, 201);
+    });
+});
+```
+
+The `sites` table then needs no `insert` rule for users.
+
 ## Who it does not apply to
 
 `bypassRoles` lists the roles that read and write across every tenant. It
@@ -124,7 +156,7 @@ Every refusal is a `400` that names the field, before the database is asked:
 
 | Code | When |
 |---|---|
-| `TENANT_REQUIRED` | A create left the field empty and the caller has no tenant, or belongs to several. Send the tenant on the write |
+| `TENANT_REQUIRED` | A create left the field out and the caller has no tenant, belongs to several, or holds a bypass role. Send the tenant on the write |
 | `TENANT_MISMATCH` | The write names a tenant the caller does not belong to |
 | `TENANT_IMMUTABLE` | An update would move the row to another tenant. Create it in the other tenant and delete this one, or do it as a `bypassRoles` role |
 
@@ -145,6 +177,45 @@ move (`42501`). A caller in a bypass role is exempt from all three.
 
 ## What it does not cover
 
+- **References between tenants.** Postgres checks a foreign key without looking at
+  row-level security, so a post of site A can be saved with the `categoryId` of a
+  category of site B. The category's row stays unreadable, but the link is stored,
+  and the refusal of an id that does not exist tells the caller which ids do.
+  Require the same tenant with a restrictive rule for each such key:
+
+  ```ts
+  import { defineTable, col } from "@corabase/server/schema";
+  import { policy } from "@corabase/types";
+
+  export const posts = defineTable("posts", {
+      columns: {
+          id:         col.uuid().primaryKey().defaultRandom(),
+          siteId:     col.uuid().notNull(),
+          categoryId: col.uuid().notNull(),
+      },
+      tenant: { field: "siteId", from: { claim: "site_id" } },
+      rls: [
+          { operation: "all", access: "authenticated" },
+          {
+              operations: ["insert", "update"],
+              mode: "restrictive",
+              condition: policy.true(),
+              check: policy.existsIn({
+                  table: "categories",
+                  where: policy.and(
+                      policy.compare(policy.field("id"), "eq", policy.outerField("categoryId")),
+                      policy.compare(policy.field("siteId"), "eq", policy.outerField("siteId"))
+                  ),
+              }),
+          },
+      ],
+  });
+  ```
+
+  For a key that may be empty, wrap the check in `policy.or(…)` with
+  `policy.compare(policy.field("categoryId"), "eq", policy.literal(null))`. A
+  many-to-many link is covered by declaring its junction as a table with the same
+  rules.
 - **Files.** Uploads are not rows. Scope them by path with
   [storage authorization](/docs/backend/storage-authorization/), for example a
   folder per site.

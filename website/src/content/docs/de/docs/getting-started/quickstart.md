@@ -1,5 +1,5 @@
 ---
-sourceHash: 798e5e5e76b1d092
+sourceHash: 63af3b3a779e8364
 title: Schnellstart
 sidebar_label: Schnellstart
 description: Erstelle ein neues Corabase-Projekt und führe es lokal in unter 2 Minuten aus.
@@ -164,15 +164,14 @@ export { products } from "./products";
 Speichere die Datei. Das ist bereits der gesamte Schritt: `cora dev` generiert
 `backend/src/schema.generated.ts` und die SDK-Typen in `generated/sdk/` aus deinen
 Tabellen neu, startet das Backend neu und beim Booten werden die neue Tabelle sowie ihre Row-Level-Security-Richtlinien
-erstellt – und **Products** erscheint in der Navigation des Admin-Panels,
+erstellt. Lade das Admin-Panel neu, und **Products** steht in seiner Navigation,
 zusammen mit einer Liste, einem Formular und Filtern, die aus den Spalten abgeleitet wurden.
 
 Dasselbe gilt für eine Spalte, die du einer bestehenden Tabelle hinzufügst: speichern, und die
 Spalte ist da.
 
 Um das Erscheinungsbild der Tabelle im Panel anzupassen – ein mehrzeiliger Editor für
-`description`, ein Icon, eine Gruppe –, füge eine Datei zu `frontend/src/cms/` hinzu und übergebe sie
-an `<CorabaseCMS tableCustomizations>` in `App.tsx`:
+`description`, ein Icon, eine Gruppe –, füge eine Datei zu `frontend/src/cms/` hinzu:
 
 ```tsx title="frontend/src/cms/products.tsx"
 import { customizeTable } from "@corabase/cms";
@@ -184,6 +183,17 @@ export const productsCms = customizeTable<typeof products>("products", {
         description: { multiline: true },
     },
 });
+```
+
+Nimm sie dann in die Liste auf, die `<CorabaseCMS>` in `frontend/src/App.tsx` bereits hat:
+
+```tsx title="frontend/src/App.tsx"
+import { productsCms } from "./cms/products";
+
+<CorabaseCMS
+    tableCustomizations={[postsCms, authorsCms, tagsCms, usersCms, productsCms]}
+    uiConfig={uiConfig}
+/>
 ```
 
 Siehe [Anpassen einer Tabelle](/docs/frontend/customize-table/).

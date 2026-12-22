@@ -39,6 +39,36 @@ const STORAGE_FILE_ROUTE = "/storage/file/";
  */
 const resizeSupport = new Map<string, boolean | Promise<boolean>>();
 
+const TYPE_BY_EXTENSION: Record<string, string> = {
+    jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", avif: "image/avif",
+    gif: "image/gif", svg: "image/svg+xml", bmp: "image/bmp", ico: "image/x-icon",
+    mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", m4v: "video/mp4", ogv: "video/ogg",
+    mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4", flac: "audio/flac",
+    pdf: "application/pdf", zip: "application/zip", json: "application/json", xml: "application/xml",
+    doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    txt: "text/plain", csv: "text/csv", md: "text/markdown", html: "text/html"
+};
+
+/**
+ * The content type of a stored file: what the source says, else what the file
+ * name's extension says. A `public/` key resolves to its permanent URL with no
+ * metadata request, so the name is all there is to go by.
+ */
+export function storedContentType(config: DownloadConfig): string | undefined {
+    if (config.metadata) return config.metadata.contentType;
+    return config.url ? contentTypeOfUrl(config.url) : undefined;
+}
+
+/** The media type a URL's file extension names, or undefined. */
+export function contentTypeOfUrl(url: string): string | undefined {
+    const extension = /\.([a-z0-9]+)$/i.exec(url.split(/[?#]/, 1)[0])?.[1].toLowerCase();
+    return extension !== undefined && Object.prototype.hasOwnProperty.call(TYPE_BY_EXTENSION, extension)
+        ? TYPE_BY_EXTENSION[extension]
+        : undefined;
+}
+
 /** The same rule as the server's `isTransformableImage`. */
 function transformableImage(contentType: string | undefined): boolean {
     return !!contentType
@@ -84,7 +114,7 @@ export async function storageRenditionUrl(
     fill?: boolean
 ): Promise<string | undefined> {
     const url = config.url;
-    if (!url || !transformableImage(config.metadata?.contentType)) return undefined;
+    if (!url || !transformableImage(storedContentType(config))) return undefined;
     const server = storageServer(url);
     if (server === undefined) return undefined;
 
@@ -110,7 +140,7 @@ export function knownStorageRenditionUrl(
     fill?: boolean
 ): string | undefined | null {
     const url = config.url;
-    if (!url || !transformableImage(config.metadata?.contentType)) return undefined;
+    if (!url || !transformableImage(storedContentType(config))) return undefined;
     const server = storageServer(url);
     if (server === undefined) return undefined;
     const known = resizeSupport.get(server);

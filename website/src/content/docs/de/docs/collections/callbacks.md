@@ -1,5 +1,5 @@
 ---
-sourceHash: df398fe1c5c8a9b8
+sourceHash: 17072ccc3889ed35
 title: Tabellen-Hooks
 sidebar_label: Tabellen-Hooks
 description: "Führen Sie mit Hooks serverseitigen Code bei jedem Schritt des Lebenszyklus einer Tabelle aus: Lesevorgänge einschränken, Felder maskieren, Schreibvorgänge validieren und vervollständigen, auf Speicher- und Löschvorgänge reagieren und einzelne Spalten transformieren."
@@ -44,7 +44,7 @@ Die Props sind anhand der Tabellenspalten typisiert: `values.title` oben ist ein
 Tabellen-Hooks sind die Server-`callbacks` einer Collection mit demselben Lebenszyklus. Jeder Hook erhält den Deskriptor der Tabelle als `table`, und `afterRead` sowie die Lösch-Hooks erhalten die Zeile als `values`. Der Upgrade-Leitfaden für dieses Release listet die Umbenennungen auf.
 :::
 
-## Die sieben Hooks
+## Die Hooks
 
 | Hook | Wird ausgeführt | Gibt zurück |
 |---|---|---|
@@ -52,9 +52,12 @@ Tabellen-Hooks sind die Server-`callbacks` einer Collection mit demselben Lebens
 | `afterRead` | für jede Zeile, die den Server verlässt | die auszuliefernde Zeile |
 | `beforeSave` | vor einem Erstellen oder Aktualisieren, innerhalb der jeweiligen Transaktion | die zu schreibenden Werte; Werfen einer Exception zum Ablehnen |
 | `afterSave` | nach dem Schreibvorgang, vor dem Commit | nichts; Werfen einer Exception zum Zurückrollen des Schreibvorgangs |
+| `afterCommit` | nachdem die Transaktion des Schreibvorgangs committet wurde | nichts; eine geworfene Exception wird protokolliert und der Schreibvorgang bleibt bestehen |
 | `afterSaveError` | nachdem ein Schreibvorgang fehlgeschlagen ist und zurückgerollt wurde | nichts |
 | `beforeDelete` | vor einem Löschvorgang, innerhalb dessen Transaktion | `false` oder Werfen einer Exception zum Ablehnen |
 | `afterDelete` | nach dem Löschvorgang, vor dem Commit | nichts; Werfen einer Exception zum Zurückrollen des Löschvorgangs |
+
+`afterCommit` ist der richtige Ort für eine Benachrichtigung: Er wird nie für einen Schreibvorgang ausgeführt, der zurückgerollt wurde. Die Ausführung erfolgt nach dem Best-Effort-Prinzip; Arbeit, die unbedingt erledigt werden muss, gehört daher in einen [Job](/docs/backend/jobs/), der aus `afterSave` eingereiht und zusammen mit dem Schreibvorgang committet wird.
 
 Jeder Hook kann `async` sein. Jeder Hook empfängt:
 
@@ -104,6 +107,8 @@ Row-Level Security ist das Autorisierungsmodell; `beforeQuery` ist Anwendungslog
 ## `beforeSave`
 
 Wird ausgeführt, bevor eine Zeile geschrieben wird, und gibt die zu schreibenden Werte zurück. `values` enthält bei einer Erstellung jeden Wert und bei einer Aktualisierung die geänderten Werte; `previousValues` ist bei einer Aktualisierung die Zeile im vorherigen Zustand; `status` ist `"new"`, `"existing"` oder `"copy"`; `id` fehlt bei einer Erstellung, deren Schlüssel von der Datenbank generiert wird.
+
+`values` enthält die Schlüssel, die der Aufrufer gesendet hat. Ein Fremdschlüssel kann unter seiner Spalte (`authorId`) oder seiner Relation (`author`) geschrieben werden, und der Hook sieht die jeweils verwendete Variante. Ein Hook, der eine Verknüpfung liest oder setzt, muss daher beide berücksichtigen.
 
 Er wird innerhalb der Transaktion des Schreibvorgangs ausgeführt und belegt daher eine Verbindung aus dem Pool, solange er läuft. Siehe [Ein Hook belegt eine Verbindung](/docs/collections/context-data-api/#a-hook-holds-a-connection).
 

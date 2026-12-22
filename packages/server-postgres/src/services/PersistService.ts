@@ -1446,13 +1446,14 @@ export class PersistService {
             // *privilege* problem — is ours, and stays a 500.
             //
             // Within class 23, a conflict with rows already there is a 409
-            // rather than a 400: a duplicate key, and a row other rows still
-            // reference. A delete refused by a foreign key is the second
+            // rather than a 400: a duplicate key, a row an exclusion
+            // constraint finds overlapping another (23P01), and a row other rows
+            // still reference. A delete refused by a foreign key is the second
             // whichever way the key is declared — `RESTRICT` raises 23001,
             // `NO ACTION` raises 23503 — while a *save* raising 23503 named a
             // target that does not exist, which is the caller's data.
             if (/^2[23]/.test(code)) {
-                const conflict = code === "23505" || code === "23001"
+                const conflict = code === "23505" || code === "23001" || code === "23P01"
                     || (code === "23503" && operation === "delete");
                 return conflict
                     ? ApiError.conflict(message, `PG_${code}`, details)

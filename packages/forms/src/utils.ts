@@ -47,6 +47,29 @@ export function getIn(
     return current === undefined ? def : current;
 }
 
+/**
+ * `errors` without the one at `path`, nor any inside the value at `path` or on
+ * a value `path` is inside of. A container left with no error goes too, so a
+ * form with nothing wrong has no keys. The same object when there was none.
+ */
+export function clearErrorsAt(errors: Record<string, string>, path: string): Record<string, string> {
+    const remaining = withoutErrorAt(errors, toPath(path));
+    return (remaining ?? {}) as Record<string, string>;
+}
+
+function withoutErrorAt(node: unknown, path: string[]): unknown {
+    // The path ends here, or an error on a whole value covers the rest of it.
+    if (path.length === 0 || !isObject(node)) return undefined;
+    const [key, ...rest] = path;
+    if (!Object.prototype.hasOwnProperty.call(node, key)) return node;
+    const child = withoutErrorAt(node[key], rest);
+    if (child === node[key]) return node;
+    const copy = clone(node) as Record<string, unknown>;
+    if (child === undefined) delete copy[key];
+    else copy[key] = child;
+    return Object.values(copy).some((value) => value !== undefined) ? copy : undefined;
+}
+
 export function setIn(obj: unknown, path: string, value: unknown): unknown {
     // Refused rather than sanitised: there is no legitimate reading of a form
     // field whose path names the prototype chain, and silently rewriting the

@@ -1,5 +1,5 @@
 ---
-sourceHash: df398fe1c5c8a9b8
+sourceHash: 17072ccc3889ed35
 title: Hooks de table
 sidebar_label: Hooks de table
 description: "Exécutez du code côté serveur à chaque étape du cycle de vie d'une table avec les hooks : restreindre les lectures, masquer des champs, valider et compléter les écritures, réagir aux enregistrements et suppressions, et transformer des colonnes individuelles."
@@ -44,7 +44,7 @@ Les props sont typées d'après les colonnes de la table : `values.title` ci-des
 Les hooks de table sont les `callbacks` serveur d'une collection, avec le même cycle de vie. Chaque hook reçoit le descripteur de la table sous le nom `table`, et `afterRead` ainsi que les hooks de suppression reçoivent la ligne sous le nom `values`. Le guide de mise à niveau pour cette version répertorie les renommages.
 :::
 
-## Les sept hooks
+## Les hooks
 
 | Hook | S'exécute | Retourne |
 |---|---|---|
@@ -52,9 +52,12 @@ Les hooks de table sont les `callbacks` serveur d'une collection, avec le même 
 | `afterRead` | sur chaque ligne quittant le serveur | la ligne à renvoyer |
 | `beforeSave` | avant une création ou une mise à jour, au sein de sa transaction | les valeurs à écrire ; lever une exception pour refuser |
 | `afterSave` | après l'écriture, avant le commit | rien ; lever une exception pour annuler l'écriture (rollback) |
+| `afterCommit` | après le commit de la transaction de l'écriture | rien ; une exception levée est journalisée et l'écriture est conservée |
 | `afterSaveError` | après l'échec et le rollback d'une écriture | rien |
 | `beforeDelete` | avant une suppression, au sein de sa transaction | `false` ou lever une exception pour refuser |
 | `afterDelete` | après la suppression, avant le commit | rien ; lever une exception pour annuler la suppression (rollback) |
+
+`afterCommit` est l'endroit approprié pour une notification : il ne s'exécute jamais pour une écriture annulée (rollback). Son exécution n'est pas garantie (best effort) ; un travail qui doit impérativement avoir lieu relève donc d'un [job](/docs/backend/jobs/) mis en file d'attente depuis `afterSave`, qui est validé (commit) avec l'écriture.
 
 Chaque hook peut être `async`. Chaque hook reçoit :
 
@@ -104,6 +107,8 @@ La sécurité au niveau des lignes (Row-level security ou RLS) est le modèle d'
 ## `beforeSave`
 
 S'exécute avant l'écriture d'une ligne et retourne les valeurs à écrire. `values` contient toutes les valeurs lors d'une création et les valeurs modifiées lors d'une mise à jour ; `previousValues` représente la ligne telle qu'elle était lors d'une mise à jour ; `status` vaut `"new"`, `"existing"` ou `"copy"` ; `id` est absent lors d'une création dont la clé est générée par la base de données.
+
+`values` contient les clés envoyées par l'appelant. Une clé étrangère peut être écrite sous le nom de sa colonne (`authorId`) ou de sa relation (`author`), et le hook voit celui qui a été utilisé ; un hook qui lit ou définit un lien doit donc examiner les deux.
 
 Il s'exécute au sein de la transaction d'écriture et conserve donc une connexion du pool aussi longtemps qu'il s'exécute. Voir [Un hook conserve une connexion](/docs/collections/context-data-api/#a-hook-holds-a-connection).
 

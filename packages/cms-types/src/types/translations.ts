@@ -89,6 +89,7 @@ export interface CorabaseTranslations {
     no_items: string;
     no_entries_found: string;
     all_entries_loaded: string;
+    all_entries_loaded_one?: string;
     /** A list or card view that could not load: "Error loading data: {{message}}". */
     error_loading_data_message?: string;
     /** The search bar's clear button. */

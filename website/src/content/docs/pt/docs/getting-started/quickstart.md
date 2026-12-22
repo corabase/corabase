@@ -1,5 +1,5 @@
 ---
-sourceHash: 798e5e5e76b1d092
+sourceHash: 63af3b3a779e8364
 title: Início rápido
 sidebar_label: Início rápido
 description: Crie um novo projeto Corabase e execute-o localmente em menos de 2 minutos.
@@ -164,15 +164,14 @@ export { products } from "./products";
 Salve o arquivo. Essa é toda a etapa: o `cora dev` regenera
 `backend/src/schema.generated.ts` e os tipos do SDK em `generated/sdk/` a partir das suas
 tabelas, reinicia o backend, e a inicialização cria a nova tabela e suas políticas de
-row-level security — e **Products** aparece na navegação do painel de administração,
+row-level security. Recarregue o painel de administração e **Products** estará na navegação,
 com uma lista, um formulário e filtros derivados das colunas.
 
 O mesmo se aplica a uma coluna adicionada a uma tabela que você já possui: salve, e a
 coluna estará lá.
 
 Para alterar a aparência da tabela no painel — um editor multilinha para
-`description`, um ícone, um grupo — adicione um arquivo em `frontend/src/cms/` e passe-o
-para `<CorabaseCMS tableCustomizations>` em `App.tsx`:
+`description`, um ícone, um grupo — adicione um arquivo em `frontend/src/cms/`:
 
 ```tsx title="frontend/src/cms/products.tsx"
 import { customizeTable } from "@corabase/cms";
@@ -184,6 +183,17 @@ export const productsCms = customizeTable<typeof products>("products", {
         description: { multiline: true },
     },
 });
+```
+
+Depois, adicione-o à lista que `<CorabaseCMS>` já tem em `frontend/src/App.tsx`:
+
+```tsx title="frontend/src/App.tsx"
+import { productsCms } from "./cms/products";
+
+<CorabaseCMS
+    tableCustomizations={[postsCms, authorsCms, tagsCms, usersCms, productsCms]}
+    uiConfig={uiConfig}
+/>
 ```
 
 Consulte [Personalizando uma tabela](/docs/frontend/customize-table/).

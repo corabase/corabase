@@ -42,7 +42,8 @@ import {
     accountAccessAction,
     AccountAccessDialog,
     resetMfaAction,
-    ResetMfaActionDialog
+    ResetMfaActionDialog,
+    resetPasswordAction
 } from "../../src/components/common/default_entity_actions";
 import { fakeAuthController, fakeCorabaseContext, fakeUser } from "../helpers/fakes";
 import { fakeFetch, jsonResponse } from "../helpers/http";
@@ -58,6 +59,16 @@ describe("who is offered the user admin actions", () => {
         expect(enabled(["users:read", "users:write"])).toBe(true);
         expect(enabled(["users:read"])).toBe(false);
         expect(enabled(undefined)).toBe(false);
+    });
+
+    test("the password reset needs users:write; a controller that reports no scopes leaves it to the server", () => {
+        const enabled = (held: string[] | undefined) => resetPasswordAction.isEnabled!({ ...target, context: contextFor(held), view: "collection" });
+        expect(enabled(["users:write"])).toBe(true);
+        expect(enabled(["users:read"])).toBe(false);
+        expect(enabled(undefined)).toBe(false);
+
+        const context = fakeCorabaseContext({ authController: fakeAuthController({ user: fakeUser("admin-1") }) });
+        expect(resetPasswordAction.isEnabled!({ ...target, context, view: "collection" })).toBe(true);
     });
 
     test("the account switch needs users:write, and is not offered on the caller's own account", () => {

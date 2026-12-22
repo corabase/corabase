@@ -6,7 +6,7 @@ import {
     type ManagedTable,
     type RawSqlRunner
 } from "./rls-enforcement";
-import { CORABASE_ADMIN_ROLE } from "@corabase/types";
+import { CORABASE_ADMIN_REQUEST_ROLE, CORABASE_ADMIN_ROLE } from "@corabase/types";
 import type { RlsSettings } from "./rls-settings";
 
 /**
@@ -202,11 +202,14 @@ export async function preflightDatabase(
         });
     }
 
+    // The admin roles are Corabase's own: their policies are for requests that
+    // run as an admin. Inheriting one would give every caller those rows.
+    const adminRoles = [CORABASE_ADMIN_ROLE, CORABASE_ADMIN_REQUEST_ROLE, ...settings.adminRoles.values()];
     const unreachable = await run(`
         SELECT p.schemaname || '.' || p.tablename AS name, p.policyname AS policy, r.role AS role
         FROM pg_policies p CROSS JOIN LATERAL unnest(p.roles::text[]) AS r(role)
         WHERE (p.schemaname, p.tablename::text) IN ${managedPairs(options.managedTables)}
-          AND r.role <> 'public' AND r.role <> '${CORABASE_ADMIN_ROLE}' AND r.role <> ALL(${textArray(settings.roles)})
+          AND r.role <> 'public' AND r.role <> ALL(${textArray(adminRoles)}) AND r.role <> ALL(${textArray(settings.roles)})
           AND NOT EXISTS (SELECT 1 FROM unnest(${textArray(settings.roles)}) AS q(name)
                           WHERE COALESCE(pg_has_role(to_regrole(q.name), to_regrole(r.role), 'USAGE'), false))
         ORDER BY 1, 2

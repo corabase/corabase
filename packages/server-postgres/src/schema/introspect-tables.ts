@@ -392,7 +392,7 @@ export function describeTables(metadata: SchemaMetadata, options: DescribeTables
                 kind: "check",
                 name: check.constraint_name,
                 table: check.table_name,
-                why: "a CHECK is not part of a table definition: the API validates the bounds it could read, and the database stops enforcing it",
+                why: "a CHECK is not part of a table definition: this database keeps enforcing it, one created from these files will not, and the API validates the bounds it could read",
                 sql: `ALTER TABLE ${quoteIdent(schema)}.${quoteIdent(check.table_name)} ADD CONSTRAINT ${quoteIdent(check.constraint_name)} ${check.definition};`
             });
         }

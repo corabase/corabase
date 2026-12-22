@@ -65,6 +65,7 @@ describe("DeleteEntityDialog, in German", () => {
         expect(await screen.findByText("3 Products löschen?")).toBeTruthy();
         expect(screen.getByText("Dies kann nicht rückgängig gemacht werden. Jede Zeile wird einzeln gelöscht, das kann eine Weile dauern.")).toBeTruthy();
         expect(screen.queryByText("Delete 3 Products?")).toBeNull();
+        expect(screen.getByRole("button", { name: "Löschen" })).toBeTruthy();
     });
 
     it("asks to remove one record from this one in German", async () => {
@@ -72,6 +73,7 @@ describe("DeleteEntityDialog, in German", () => {
 
         expect(await screen.findByText("Dieses Products aus diesem Datensatz entfernen?")).toBeTruthy();
         expect(screen.getByText("Es bleibt in Products und steht anderen Datensätzen weiterhin zur Verfügung.")).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Entfernen" })).toBeTruthy();
     });
 });
 

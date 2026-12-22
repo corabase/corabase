@@ -1,5 +1,5 @@
 ---
-sourceHash: e128fd1f081baa92
+sourceHash: 0f46bc05e32841d1
 title: Storage-Autorisierung
 sidebar_label: Storage-Autorisierung
 description: Entscheiden Sie mit storagePolicies und dem storageAuthorize-Hook, wer jedes Storage-Objekt lesen, schreiben, löschen oder auflisten darf und welche Storage-Scopes ein API-Schlüssel benötigt.
@@ -40,7 +40,7 @@ Policies erfüllen die Boot-Schutzprüfung für die Produktion bereits für sich
 
 ### Als Daten: `STORAGE_POLICIES`
 
-Die verwaltete Runtime kann kein Prädikat aus Ihrem Code lesen, und ein Projekt auf dem Standard-Backend von Corabase Cloud verfügt über keinen Code, der gelesen werden könnte. Daher können dieselben Regeln als JSON in der Umgebungsvariablen `STORAGE_POLICIES` hinterlegt werden, wobei die beiden Prädikate, die nahezu jede App benötigt, über Namen statt Code definiert werden:
+Die verwaltete Runtime liest `storagePolicies` nicht aus Ihrem Code (aus `backend/storage.ts` führt sie `storageAuthorize` aus, siehe unten), und ein Projekt auf dem Standard-Backend von Corabase Cloud verfügt über keinen Code, der gelesen werden könnte. Daher können dieselben Regeln als JSON in der Umgebungsvariablen `STORAGE_POLICIES` hinterlegt werden, wobei die beiden Prädikate, die nahezu jede App benötigt, über Namen statt Code definiert werden:
 
 ```bash
 STORAGE_POLICIES='[

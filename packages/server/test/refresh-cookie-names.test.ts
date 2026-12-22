@@ -63,4 +63,18 @@ describe("the refresh cookie's two names", () => {
         expect(await read("__rb_refresh=old-token", { cookieName: "app_session" })).toBeUndefined();
         expect(await read("__corabase_refresh=new-token", { cookieName: "app_session" })).toBeUndefined();
     });
+
+    it("reads what it writes under `cora dev`, and not another project's session", async () => {
+        const before = process.env.CORABASE_DEV_PROJECT_ROOT;
+        process.env.CORABASE_DEV_PROJECT_ROOT = "/projects/one";
+        try {
+            const cookie = (await written({})).split(";")[0];
+            expect(cookie).toMatch(/^__rb_refresh_[0-9a-f]{8}=token-value$/);
+            expect(await read(cookie, {})).toBe("token-value");
+            expect(await read("__rb_refresh=old-token; __corabase_refresh=new-token", {})).toBeUndefined();
+        } finally {
+            if (before === undefined) delete process.env.CORABASE_DEV_PROJECT_ROOT;
+            else process.env.CORABASE_DEV_PROJECT_ROOT = before;
+        }
+    });
 });

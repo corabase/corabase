@@ -1,5 +1,5 @@
 ---
-sourceHash: c12eece4f159c48d
+sourceHash: 49ceaa202fa0b7a3
 title: Autenticación
 sidebar_label: Autenticación
 description: Configura autenticación JWT, proveedores OAuth, correo SMTP, protección contra bots y la tabla de usuarios en el backend de Corabase.
@@ -121,7 +121,7 @@ La cookie lleva el atributo `Secure` a menos que lo desactives, y nada en la sol
 
 | Clave | Por defecto | |
 |-----|---------|--|
-| `cookieName` | `__rb_refresh` | |
+| `cookieName` | `__rb_refresh` | `cora dev` añade un hash de la ruta del proyecto, para que los proyectos en `localhost` tengan sesiones separadas |
 | `domain` | dominio actual | |
 | `path` | `/` | |
 | `sameSite` | `Lax` | `None` es únicamente para un frontend genuinamente cross-site |

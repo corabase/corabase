@@ -114,6 +114,9 @@ const leafExpression: fc.Arbitrary<PolicyExpression> = fc.oneof(
     fc.constant(policy.authenticated()),
     fc.constant(policy.serverContext()),
     fc.tuple(policyOperand, compareOperator, policyOperand)
+        // Refused by the compiler: the caller's id and roles are never null.
+        .filter(([l, op, r]) => !((op === "eq" || op === "neq")
+            && [[l, r], [r, l]].some(([a, b]) => a.kind === "literal" && a.value === null && (b.kind === "authUid" || b.kind === "authRoles"))))
         .map(([l, op, r]) => policy.compare(l, op, r)),
     fc.array(roleName, { minLength: 1, maxLength: 3 }).map(roles => policy.rolesOverlap(roles)),
     fc.array(roleName, { minLength: 1, maxLength: 3 }).map(roles => policy.rolesContain(roles)),

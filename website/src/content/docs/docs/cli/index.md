@@ -155,7 +155,7 @@ for a production server. `cora start --bundle ./dist-bundle` runs a bundle elsew
 `cora start` starts no database, and the scaffold's `.env` has no
 `DATABASE_URL`, so a local run on the database `cora dev` uses is
 `DATABASE_URL="$(cora db url)" cora start`.
-Without one, it prints that line before booting.
+Without one, it prints that line before booting. With `NODE_ENV=production` on your own machine, also set `ALLOW_LOCALHOST_IN_PRODUCTION=true`, `FRONTEND_URL` and, to keep files on disk, `FORCE_LOCAL_STORAGE=true`.
 
 ### `cora apps list`
 

@@ -68,6 +68,7 @@ export const es: CorabaseTranslations = {
     no_items: "Sin elementos",
     no_entries_found: "No se encontraron entradas",
     all_entries_loaded: "Todas las {{count}} entradas cargadas",
+    all_entries_loaded_one: "{{count}} entrada cargada",
     error_loading_data_message: "Error al cargar los datos: {{message}}",
     clear_search: "Borrar búsqueda",
     open_time_picker: "Abrir selector de hora",
@@ -318,7 +319,7 @@ export const es: CorabaseTranslations = {
     group_name_exists_error: "Este nombre de grupo ya existe.",
 
     // ─── Search ───────────────────────────────────────────────────
-    search_collections: "Buscar colecciones",
+    search_collections: "Buscar tablas",
 
     // ─── Home page with no tables of its own ─────────────────────
     home_no_tables_title: "Todavía no hay tablas",

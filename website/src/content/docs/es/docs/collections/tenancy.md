@@ -1,5 +1,5 @@
 ---
-sourceHash: e39c733be20a146f
+sourceHash: fb22e75ec66bbb93
 title: Tenancy
 sidebar_label: Tenancy
 description: Delimita cada fila de una tabla a un sitio, organización o espacio de trabajo con una sola declaración de tenant, aplicada mediante la seguridad a nivel de fila de Postgres.
@@ -81,6 +81,32 @@ La política es un `EXISTS` correlacionado sobre `site_members`: "¿es quien rea
 
 La tabla de membresías debe permitir que quienes realizan llamadas lean sus propias filas, ya que la política se evalúa como el usuario que realiza la consulta y el RLS propio de la tabla de membresías se aplica en su interior. El inicio (Boot) rechazará cualquier configuración en la que esto no suceda, y el error indicará la regla que debe agregarse. Boot también rechazará una tabla de membresías que no exista, que carezca de alguna de las columnas indicadas o que no esté almacenada en la misma base de datos de Postgres.
 
+## Dar de alta un nuevo tenant
+
+Un usuario que crea un sitio aún no es miembro de él, y una creación debe pasar dos reglas: la regla `insert` y una regla `select` que admita la fila nueva, porque el servidor vuelve a leer la fila al insertarla. Una regla `select` que exija una membresía la rechaza con `403 WRITE_DENIED`. Cree el sitio y su primera membresía en un solo [lote](/docs/sdk/writing/#writing-across-tables), que escribe ambos o ninguno, desde una [función personalizada](/docs/backend/custom-functions/) que se ejecute como el servidor en nombre del usuario que la llamó:
+
+```ts
+// backend/functions/sites.ts
+import { defineFunction, getUser, requireAuth } from "@corabase/server/functions";
+
+export default defineFunction((app, { corabase }) => {
+    // POST /api/functions/sites { "name": "…" }
+    app.post("/", requireAuth, async (c) => {
+        const user = getUser(c);
+        const { name } = await c.req.json();
+        if (!user || typeof name !== "string" || !name.trim()) return c.json({ error: "A name is required" }, 400);
+
+        const { data: [site] } = await corabase.dataAsAdmin.batch([
+            { op: "create", table: "sites", values: { name }, ref: "site" },
+            { op: "create", table: "siteMembers", values: { userId: user.uid, siteId: { $ref: "site.id" } } },
+        ]);
+        return c.json(site, 201);
+    });
+});
+```
+
+Con esto, la tabla `sites` no necesita ninguna regla `insert` para los usuarios.
+
 ## A quién no se aplica
 
 `bypassRoles` enumera los roles que leen y escriben a través de todos los tenants. Su valor predeterminado es `["admin"]`, para que el panel de administración no le muestre una tabla vacía a un administrador. Un arreglo vacío significa que ningún rol lo omite; el contexto confiable del propio servidor (migraciones, flujos de autenticación) aún lo hace.
@@ -95,7 +121,7 @@ Cada rechazo es un error `400` que nombra el campo, antes de consultar a la base
 
 | Código | Cuándo |
 |---|---|
-| `TENANT_REQUIRED` | Una operación de creación dejó el campo vacío y quien realiza la llamada no tiene ningún tenant o pertenece a varios. Envíe el tenant en la escritura |
+| `TENANT_REQUIRED` | Una operación de creación omitió el campo y quien realiza la llamada no tiene ningún tenant, pertenece a varios o tiene un rol de omisión (bypass role). Envíe el tenant en la escritura |
 | `TENANT_MISMATCH` | La escritura especifica un tenant al que quien realiza la llamada no pertenece |
 | `TENANT_IMMUTABLE` | Una actualización movería la fila a otro tenant. Créela en el otro tenant y elimine esta, o hágalo con un rol de `bypassRoles` |
 
@@ -110,6 +136,38 @@ El SQL ejecutado como quien realiza la llamada obtiene las mismas respuestas de 
 
 ## Qué no cubre
 
+- **Referencias entre tenants.** Postgres comprueba una clave foránea sin tener en cuenta la seguridad a nivel de fila, por lo que un post del sitio A se puede guardar con el `categoryId` de una categoría del sitio B. La fila de la categoría sigue sin poder leerse, pero el vínculo queda almacenado, y el rechazo de un id que no existe le revela a quien realiza la llamada qué ids sí existen. Exija el mismo tenant con una regla restrictiva para cada clave de este tipo:
+
+  ```ts
+  import { defineTable, col } from "@corabase/server/schema";
+  import { policy } from "@corabase/types";
+
+  export const posts = defineTable("posts", {
+      columns: {
+          id:         col.uuid().primaryKey().defaultRandom(),
+          siteId:     col.uuid().notNull(),
+          categoryId: col.uuid().notNull(),
+      },
+      tenant: { field: "siteId", from: { claim: "site_id" } },
+      rls: [
+          { operation: "all", access: "authenticated" },
+          {
+              operations: ["insert", "update"],
+              mode: "restrictive",
+              condition: policy.true(),
+              check: policy.existsIn({
+                  table: "categories",
+                  where: policy.and(
+                      policy.compare(policy.field("id"), "eq", policy.outerField("categoryId")),
+                      policy.compare(policy.field("siteId"), "eq", policy.outerField("siteId"))
+                  ),
+              }),
+          },
+      ],
+  });
+  ```
+
+  Para una clave que pueda estar vacía, envuelva la comprobación en `policy.or(…)` con `policy.compare(policy.field("categoryId"), "eq", policy.literal(null))`. Un vínculo de muchos a muchos se cubre declarando su tabla de unión como una tabla con las mismas reglas.
 - **Archivos.** Las subidas no son filas. Delimítelas por ruta con la [autorización de almacenamiento](/docs/backend/storage-authorization/), por ejemplo, una carpeta por sitio.
 - **Navegación.** Las tablas se muestran u ocultan en el CMS por rol, no por tenant. Un miembro de un sitio ve las mismas tablas que todos los demás, conteniendo únicamente las filas de su sitio.
 - **Infraestructura separada.** Todos los tenants comparten una única base de datos y un único servidor. Cuando los tenants no deban compartir infraestructura en absoluto, proporcione a cada uno su propio despliegue.

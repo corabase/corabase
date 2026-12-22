@@ -136,6 +136,36 @@ describe("applyCreateDefaults", () => {
         });
     });
 
+    it("fills the defaults of the objects inside a sent array, and only the declared ones", () => {
+        const [recipes] = compileTables([defineTable("recipes", {
+            columns: {
+                id: col.uuid().primaryKey().defaultRandom(),
+                ingredients: col.jsonb(json.array(json.object({
+                    name: json.string().required(),
+                    note: json.string(),
+                    optional: json.boolean().default(false),
+                    swaps: json.array(json.object({ name: json.string(), rank: json.number().default(1) }))
+                }))),
+                method: col.jsonb(json.object({ steps: json.array(json.object({ minutes: json.number().default(5) })) }))
+            },
+            rls: "admin-only"
+        })]);
+        const sent = {
+            ingredients: [{ name: "salt", swaps: [{ name: "soy" }] }, { name: "oil", optional: null }, null],
+            method: { steps: [{}, { minutes: 9 }] }
+        };
+        expect(applyCreateDefaults(recipes, sent)).toEqual({
+            ingredients: [
+                { name: "salt", optional: false, swaps: [{ name: "soy", rank: 1 }] },
+                { name: "oil", optional: null },
+                null
+            ],
+            method: { steps: [{ minutes: 5 }, { minutes: 9 }] }
+        });
+        // The caller's own document is not written into.
+        expect(sent.method.steps[0]).toEqual({});
+    });
+
     it("leaves a document whose fields declare no default alone", () => {
         expect("plain" in applyCreateDefaults(table, {})).toBe(false);
         expect(applyCreateDefaults(table, { plain: { a: "x" } }).plain).toEqual({ a: "x" });

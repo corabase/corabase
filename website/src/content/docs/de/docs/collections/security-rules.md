@@ -1,5 +1,5 @@
 ---
-sourceHash: e35e6e614f4d81cc
+sourceHash: f375f9814bc2c40a
 title: Row-Level-Security
 sidebar_label: Row-Level-Security
 description: "Jede Tabelle deklariert ihre RLS-Grundhaltung – admin-only, inherit oder eine Liste von Regeln – und Corabase kompiliert sie zu Postgres-Row-Level-Security-Policies. Regelformen, Kurzschreibweisen für Bedingungen, defaultRls und was fail-closed ist."
@@ -221,7 +221,7 @@ Innerhalb von `existsIn` benennt `policy.field()` eine Spalte der anderen Tabell
 |---|---|
 | `policy.field(name)` | eine Spalte der geprüften Zeile oder innerhalb von `existsIn` der anderen Tabelle |
 | `policy.outerField(name)` | innerhalb von `existsIn`, eine Spalte der geprüften Zeile |
-| `policy.literal(value)` | ein String, eine Zahl, ein Boolean oder `null` |
+| `policy.literal(value)` | ein String, eine Zahl, ein Boolean oder `null`; `"eq"` und `"neq"` mit `null` werden zu `IS NULL` und `IS NOT NULL` kompiliert |
 | `policy.authUid()` | `cora.uid()` |
 | `policy.authRoles()` | die Rollen des Aufrufers als Array |
 | `policy.authClaim(name)` | ein benutzerdefinierter Claim auf dem Session-Token, gecastet auf den Typ der verglichenen Spalte |
@@ -269,7 +269,7 @@ Weil die Policies jeder Tabelle jetzt eine Unterabfrage enthalten, darf eine Reg
 
 ## `authenticated()` und `registered()`
 
-Einem Request ganz ohne Sitzung wird eine Sentinel-ID zugewiesen, sodass `cora.uid()` bei einem Request niemals `NULL` ist und `policy.authenticated()` (wie `access: "authenticated"`) diesen ausschließt.
+Einem Request ganz ohne Sitzung wird eine Sentinel-ID zugewiesen, sodass `cora.uid()` bei einem Request niemals `NULL` ist und `policy.authenticated()` (wie `access: "authenticated"`) diesen ausschließt. Ein Vergleich von `policy.authUid()` oder `policy.authRoles()` mit `null` würde daher entweder jeden oder keinen einzigen Client zulassen und wird abgelehnt.
 
 Ein **Gast** verhält sich anders: `POST /auth/anonymous` erstellt eine echte Benutzerzeile mit einer echten Sitzung, sodass ein Gast jede Prüfung besteht, die auf die ID schaut. `policy.registered()` (und `access: "registered"`) entspricht `authenticated()` plus „kein Gast“. Verwenden Sie dies überall dort, wo eine Regel eine Person betrifft, die zur Verantwortung gezogen werden könnte – das Verfassen einer Bewertung, der Beitritt zu einer Organisation, das Ausgeben von Geld –, und `authenticated()`, wo Gäste willkommen sind: ein Warenkorb vor dem Checkout, ein Entwurf vor der Registrierung.
 

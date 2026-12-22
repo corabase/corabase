@@ -61,7 +61,7 @@ export function CollectionViewActions<M extends Record<string, unknown>>({
 }: CollectionViewActionsProps<M>) {
     const context = useAdminContext();
 
-    const { canDelete } = usePermissions();
+    const { canCreate, canDelete } = usePermissions();
 
     const toolbarLabels = useToolbarLabels();
     // Labelled controls where the toolbar has room for them — a wide view
@@ -191,11 +191,13 @@ export function CollectionViewActions<M extends Record<string, unknown>>({
                 {actions}
                 {pluginActions}
             </ErrorBoundary>
-            <ErrorBoundary>
-                <Suspense fallback={null}>
-                    <ImportCollectionAction {...(actionProps as CollectionActionsProps)}/>
-                </Suspense>
-            </ErrorBoundary>
+            {canCreate(collection, path) && (
+                <ErrorBoundary>
+                    <Suspense fallback={null}>
+                        <ImportCollectionAction {...(actionProps as CollectionActionsProps)}/>
+                    </Suspense>
+                </ErrorBoundary>
+            )}
             {collection.exportable !== false && (
                 <ErrorBoundary>
                     <Suspense fallback={null}>

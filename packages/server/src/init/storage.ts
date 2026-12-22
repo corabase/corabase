@@ -83,7 +83,8 @@ export async function initializeStorage(
                 logger.info(
                     `File storage is off: storage source "${label}" has no backend configured, so ` +
                     "uploads answer 501 STORAGE_NOT_CONFIGURED. To turn it on, set S3-compatible " +
-                    "storage (STORAGE_TYPE=s3) or GCS (STORAGE_TYPE=gcs)."
+                    "storage (STORAGE_TYPE=s3) or GCS (STORAGE_TYPE=gcs), or, where the disk outlives the " +
+                    "server, FORCE_LOCAL_STORAGE=true."
                 );
                 return undefined;
             }

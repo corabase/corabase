@@ -12,7 +12,7 @@ import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { stoppedManagedDatabaseLines } from "./daemon";
+import { resetManagedDatabaseLines, stoppedManagedDatabaseLines } from "./daemon";
 
 let root: string;
 
@@ -52,5 +52,19 @@ describe("stoppedManagedDatabaseLines", () => {
     it("ignores a backend that is no longer running", () => {
         backendState(2 ** 30);
         expect(stoppedManagedDatabaseLines(root).join("\n")).not.toContain("http://localhost:3755");
+    });
+});
+
+describe("resetManagedDatabaseLines", () => {
+    it("with no backend running, says the next `cora dev` creates a fresh one", () => {
+        expect(resetManagedDatabaseLines(root)).toEqual(["✓ Development database deleted. `cora dev` will create a fresh one."]);
+    });
+
+    it("with this project's backend running, says to run `cora dev` again", () => {
+        backendState(process.pid);
+        const [headline, ...rest] = resetManagedDatabaseLines(root);
+        expect(headline).toBe("✓ Development database deleted.");
+        expect(rest.join("\n")).toContain("http://localhost:3755");
+        expect(rest.join("\n")).toContain("stop `cora dev` and run it again");
     });
 });

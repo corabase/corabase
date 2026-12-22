@@ -1,5 +1,5 @@
 ---
-sourceHash: e35e6e614f4d81cc
+sourceHash: f375f9814bc2c40a
 title: Seguridad a nivel de fila
 sidebar_label: Seguridad a nivel de fila
 description: "Cada tabla declara su postura de rls — admin-only, inherit o una lista de reglas — y Corabase la compila en políticas de seguridad a nivel de fila de Postgres. Formas de reglas, condiciones abreviadas, defaultRls y qué falla de forma cerrada."
@@ -288,7 +288,7 @@ subconsulta `EXISTS` correlacionada.
 |---|---|
 | `policy.field(name)` | una columna de la fila que se está comprobando, o dentro de `existsIn` de la otra tabla |
 | `policy.outerField(name)` | dentro de `existsIn`, una columna de la fila que se está comprobando |
-| `policy.literal(value)` | una cadena, número, booleano o `null` |
+| `policy.literal(value)` | una cadena, número, booleano o `null`; `"eq"` y `"neq"` con `null` se compilan a `IS NULL` e `IS NOT NULL` |
 | `policy.authUid()` | `cora.uid()` |
 | `policy.authRoles()` | los roles del llamador como un array |
 | `policy.authClaim(name)` | un claim personalizado en el token de sesión, convertido al tipo de la columna con la que se compara |
@@ -349,7 +349,8 @@ Como las políticas de cada tabla contienen ahora una subconsulta, una regla no 
 
 A una solicitud sin ninguna sesión se le asigna un id centinela, por lo que `cora.uid()`
 nunca es `NULL` en una solicitud, y `policy.authenticated()` (al igual que
-`access: "authenticated"`) la excluye.
+`access: "authenticated"`) la excluye. Por eso, comparar `policy.authUid()` o
+`policy.authRoles()` con `null` admitiría a todos o a ningún cliente, y se rechaza.
 
 Un **invitado** es diferente: `POST /auth/anonymous` crea una fila de usuario real con
 una sesión real, por lo que un invitado pasa cada prueba que verifique el id.

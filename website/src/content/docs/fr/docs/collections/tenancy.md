@@ -1,5 +1,5 @@
 ---
-sourceHash: e39c733be20a146f
+sourceHash: fb22e75ec66bbb93
 title: Tenancy
 sidebar_label: Tenancy
 description: Isolez chaque ligne d'une table à un site, une organisation ou un espace de travail avec une seule déclaration de tenant, appliquée par la sécurité au niveau des lignes (RLS) de Postgres.
@@ -111,6 +111,39 @@ refuse toute configuration où ce n'est pas le cas, et l'erreur indique la règl
 Le démarrage refuse également une table d'appartenance qui n'existe pas, à laquelle il
 manque l'une des colonnes indiquées, ou qui n'est pas stockée dans la même base de données Postgres.
 
+## Inscrire un nouveau tenant
+
+Un utilisateur qui crée un site n'en est pas encore membre, et une création doit
+satisfaire deux règles : la règle `insert`, et une règle `select` qui autorise la
+nouvelle ligne, car le serveur relit la ligne au moment où il l'insère. Une règle
+`select` qui exige une appartenance la refuse avec `403 WRITE_DENIED`. Créez le site et
+sa première appartenance dans un même [lot](/docs/sdk/writing/#writing-across-tables),
+qui écrit les deux ou aucun, depuis une
+[fonction personnalisée](/docs/backend/custom-functions/) qui s'exécute en tant que
+serveur pour l'utilisateur à l'origine de l'appel :
+
+```ts
+// backend/functions/sites.ts
+import { defineFunction, getUser, requireAuth } from "@corabase/server/functions";
+
+export default defineFunction((app, { corabase }) => {
+    // POST /api/functions/sites { "name": "…" }
+    app.post("/", requireAuth, async (c) => {
+        const user = getUser(c);
+        const { name } = await c.req.json();
+        if (!user || typeof name !== "string" || !name.trim()) return c.json({ error: "A name is required" }, 400);
+
+        const { data: [site] } = await corabase.dataAsAdmin.batch([
+            { op: "create", table: "sites", values: { name }, ref: "site" },
+            { op: "create", table: "siteMembers", values: { userId: user.uid, siteId: { $ref: "site.id" } } },
+        ]);
+        return c.json(site, 201);
+    });
+});
+```
+
+La table `sites` n'a alors besoin d'aucune règle `insert` pour les utilisateurs.
+
 ## À qui cela ne s'applique pas
 
 `bypassRoles` liste les rôles qui peuvent lire et écrire sur l'ensemble des tenants. Sa
@@ -128,7 +161,7 @@ Chaque refus renvoie une erreur `400` qui précise le champ, avant même d'inter
 
 | Code | Condition |
 |---|---|
-| `TENANT_REQUIRED` | Une création a laissé le champ vide et l'appelant n'a aucun tenant, ou appartient à plusieurs. Envoyez le tenant lors de l'écriture |
+| `TENANT_REQUIRED` | Une création a omis le champ et l'appelant n'a aucun tenant, appartient à plusieurs, ou possède un rôle de contournement. Envoyez le tenant lors de l'écriture |
 | `TENANT_MISMATCH` | L'écriture spécifie un tenant auquel l'appelant n'appartient pas |
 | `TENANT_IMMUTABLE` | Une mise à jour déplacerait la ligne vers un autre tenant. Créez-la dans l'autre tenant et supprimez celle-ci, ou effectuez l'opération avec un rôle défini dans `bypassRoles` |
 
@@ -151,6 +184,46 @@ contournement est exempté de ces trois vérifications.
 
 ## Ce que cela ne couvre pas
 
+- **Références entre tenants.** Postgres vérifie une clé étrangère sans tenir compte
+  de la sécurité au niveau des lignes : un article du site A peut donc être enregistré
+  avec le `categoryId` d'une catégorie du site B. La ligne de la catégorie reste
+  illisible, mais le lien est stocké, et le refus d'un id qui n'existe pas révèle à
+  l'appelant lesquels existent. Exigez le même tenant à l'aide d'une règle restrictive
+  pour chacune de ces clés :
+
+  ```ts
+  import { defineTable, col } from "@corabase/server/schema";
+  import { policy } from "@corabase/types";
+
+  export const posts = defineTable("posts", {
+      columns: {
+          id:         col.uuid().primaryKey().defaultRandom(),
+          siteId:     col.uuid().notNull(),
+          categoryId: col.uuid().notNull(),
+      },
+      tenant: { field: "siteId", from: { claim: "site_id" } },
+      rls: [
+          { operation: "all", access: "authenticated" },
+          {
+              operations: ["insert", "update"],
+              mode: "restrictive",
+              condition: policy.true(),
+              check: policy.existsIn({
+                  table: "categories",
+                  where: policy.and(
+                      policy.compare(policy.field("id"), "eq", policy.outerField("categoryId")),
+                      policy.compare(policy.field("siteId"), "eq", policy.outerField("siteId"))
+                  ),
+              }),
+          },
+      ],
+  });
+  ```
+
+  Pour une clé qui peut être vide, combinez la vérification dans un `policy.or(…)` avec
+  `policy.compare(policy.field("categoryId"), "eq", policy.literal(null))`. Un lien
+  plusieurs-à-plusieurs est couvert en déclarant sa table de jonction comme une table
+  dotée des mêmes règles.
 - **Fichiers.** Les téléversements ne sont pas des lignes. Délimitez-les par
   chemin grâce à l'[autorisation de stockage](/docs/backend/storage-authorization/),
   par exemple un dossier par site.

@@ -60,6 +60,7 @@ export const hi: CorabaseTranslations = {
     no_items: "कोई आइटम नहीं",
     no_entries_found: "कोई प्रविष्टि नहीं मिली",
     all_entries_loaded: "सभी {{count}} प्रविष्टियाँ लोड हो गईं",
+    all_entries_loaded_one: "{{count}} प्रविष्टि लोड हो गई",
     error_loading_data_message: "डेटा लोड करने में त्रुटि: {{message}}",
     clear_search: "खोज साफ़ करें",
     open_time_picker: "समय चयनकर्ता खोलें",
@@ -310,7 +311,7 @@ export const hi: CorabaseTranslations = {
     group_name_exists_error: "यह समूह नाम पहले से मौजूद है।",
 
     // ─── Search ───────────────────────────────────────────────────
-    search_collections: "संग्रह खोजें",
+    search_collections: "टेबल खोजें",
 
     // ─── Home page with no tables of its own ─────────────────────
     home_no_tables_title: "अभी कोई टेबल नहीं",

@@ -1,6 +1,6 @@
 import type { ColumnDescriptor, ColumnType, JsonShape, RelationDescriptor, TableDescriptor } from "@corabase/types";
 import { isNumericColumnType, isTemporalColumnType } from "@corabase/types";
-import { columnAccess, relationJoinColumns, sortCollectionsBySlug } from "@corabase/common";
+import { columnAccess, relationJoinColumns, sortCollectionsBySlug, tenantOf } from "@corabase/common";
 import { toTableAccessor, toSafeIdentifier } from "./utils";
 
 /**
@@ -186,10 +186,11 @@ function writableType(column: ColumnDescriptor, tsType: string): string {
 /**
  * Whether a create may leave the column out: it may be null, or the database
  * or the server fills it — a default of any kind (a literal, SQL, a random
- * uuid, an identity, one the database owns), a serial, a stamp.
+ * uuid, an identity, one the database owns), a serial, a stamp, or the table's
+ * tenant, filled from the caller's own.
  */
-function insertOptional(column: ColumnDescriptor): boolean {
-    if (column.nullable) return true;
+function insertOptional(column: ColumnDescriptor, table: TableDescriptor): boolean {
+    if (column.nullable || tenantOf(table)?.field === column.key) return true;
     if (column.default !== undefined || column.stamp !== undefined) return true;
     const kind = column.type.kind;
     return kind === "smallserial" || kind === "serial" || kind === "bigserial";
@@ -585,7 +586,7 @@ function emitInsert(lines: string[], plan: TablePlan, run: Run): void {
         if (emitted.has(column.key)) continue;
         // A foreign key that can also be written under its relation's name is
         // required under either: see `emitWritableRelations`.
-        const optional = insertOptional(column) || relationNamesOf(column, plan).length > 0;
+        const optional = insertOptional(column, plan.table) || relationNamesOf(column, plan).length > 0;
         lines.push(line(column.key, writableType(column, columnType(column)), optional));
         emitted.add(column.key);
     }
@@ -763,7 +764,7 @@ function emitWritableRelations(
         const type = column?.nullable === false ? target : `${target} | null`;
         // The relation's name is always one of two spellings; the key's is
         // only when the name can be written too.
-        const optional = allOptional || column === undefined || insertOptional(column)
+        const optional = allOptional || column === undefined || insertOptional(column, plan.table)
             || key === relation.name && !plan.unwritable.has(relation.localField)
             || relationNamesOf(column, plan).length > 0;
         lines.push(line(key, type, optional));
@@ -798,7 +799,7 @@ function emitWritableRelations(
     const seen = new Set<string>();
     for (const { relation, column: listed } of plan.links) {
         const column = plan.byKey.get(relation.localField);
-        if (column === undefined || seen.has(column.key) || insertOptional(column) || plan.unwritable.has(column.key)) continue;
+        if (column === undefined || seen.has(column.key) || insertOptional(column, plan.table) || plan.unwritable.has(column.key)) continue;
         seen.add(column.key);
         const names = relationNamesOf(column, plan);
         if (names.length === 0) continue;

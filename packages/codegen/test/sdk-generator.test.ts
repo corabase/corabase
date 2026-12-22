@@ -676,6 +676,23 @@ describe("views and tenants", () => {
             rls: "admin-only"
         }));
         expect(block(ts, "Row", "projects")).toContain("orgId: string;");
+        // The server fills it from the caller's own tenant.
+        expect(block(ts, "Insert", "projects")).toContain("orgId?: string;");
+    });
+
+    it("lets a create leave out a required link the server fills", () => {
+        const uuidAuthors = defineTable("authors", { columns: { id: col.uuid().primaryKey().defaultRandom() }, rls: "admin-only" });
+        const ts = generate(defineTable("posts", {
+            columns: {
+                id: col.uuid().primaryKey().defaultRandom(),
+                authorId: col.uuid("author_id").notNull().serverDefault()
+            },
+            relations: { author: rel.belongsTo(() => uuidAuthors, { localKey: "author_id" }) },
+            rls: "admin-only"
+        }), uuidAuthors);
+        expect(block(ts, "Insert", "posts")).toContain("authorId?: string;");
+        expect(block(ts, "Insert", "posts")).toContain("author?: string;");
+        expect(ts).not.toContain("} & (");
     });
 });
 

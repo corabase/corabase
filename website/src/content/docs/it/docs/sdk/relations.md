@@ -1,5 +1,5 @@
 ---
-sourceHash: 2a72da40e97193dc
+sourceHash: 739bb51523cd7e60
 title: Interrogare le relazioni
 sidebar_label: Relazioni
 description: "Includi entità correlate in una query e leggi una tabella figlia tramite il genitore con gli accessor di relazione dell'SDK."
@@ -231,7 +231,13 @@ e in `.include(...)`, così che `posts.include("authr")` sia un errore di compil
 un 400 `UNKNOWN_RELATION`. Le righe restituite da una lettura continuano a tipizzare ogni relazione
 come facoltativa; `RowWith<A, I>` è quella riga con ogni relazione inclusa resa
 **obbligatoria**, utile per annotare ciò che leggi — in questo modo, dopo aver richiesto l'autore,
-un `RowWith<"posts", ["author"]>` non necessita di `?.` su `row.author.name`.
+un `RowWith<"posts", ["author"]>` non necessita di `?.` su `row.author.name`. La lettura
+in sé non restituisce quel tipo, quindi indicalo dove usi le righe:
+
+```typescript no-verify
+const { data } = await client.data.posts.find({ include: ["author"] });
+const posts = data as RowWith<"posts", ["author"]>[];
+```
 
 Senza un `Database` generato, `include` rimane un semplice `string[]` o albero: un
 tipo riga scritto a mano non contiene relazioni su cui eseguire controlli, e l'errore 400 del server

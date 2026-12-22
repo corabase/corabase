@@ -1,5 +1,5 @@
 ---
-sourceHash: 491b6a122ffb58a4
+sourceHash: 160856df2bca465a
 title: Sottoscrizioni Realtime
 sidebar_label: Realtime
 description: Sottoscrivi le modifiche ai dati in tempo reale con l'SDK tipizzato di Corabase utilizzando listener realtime basati su WebSocket.
@@ -316,6 +316,8 @@ await channel.join();                             // socket opens here
 ```
 
 Questo è importante per le app con un traffico significativo di utenti non autenticati — pagine di marketing, viste pubbliche di sola lettura, tool anonimi — che in precedenza pagavano il costo di una connessione a ogni caricamento di pagina semplicemente per avere il realtime a disposizione.
+
+Una sottoscrizione a una tabella richiede un utente autenticato (basta un accesso anonimo). Un visitatore senza sessione viene rifiutato con `Authentication required`, anche su una tabella le cui righe `find()` restituisce pure a lui. I canali non lo richiedono.
 
 Due comportamenti correlati:
 

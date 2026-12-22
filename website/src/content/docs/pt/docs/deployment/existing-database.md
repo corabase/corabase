@@ -1,5 +1,5 @@
 ---
-sourceHash: 3697d76d35519365
+sourceHash: 2346803487d40c4a
 title: Executando em um banco de dados existente ou compartilhado
 sidebar_label: Banco de dados existente ou compartilhado
 description: Execute o Corabase em um banco de dados PostgreSQL que ele não possui — um cluster compartilhado com outros aplicativos, um segundo projeto Corabase, Supabase ou um banco de dados bloqueado por um DBA — com as configurações de rls, cora doctor --database e cora db request-role migrate.
@@ -70,6 +70,17 @@ ambos. Ele sai com código 1 quando um apontamento for uma falha, para que possa
 bloquear uma implantação (deployment). Ele verifica o banco de dados em relação
 às configurações visíveis: as variáveis `CORABASE_RLS_*` e, em seguida, as roles de
 requisição registradas no banco de dados na inicialização do servidor.
+
+Os triggers que o banco de dados já possui são executados como a role que fez a
+gravação, da forma como o Postgres os executa. Em uma requisição à API, essa é a
+role de requisição, portanto um trigger que atualiza outra tabela fica sujeito às
+políticas dessa tabela: quando nenhuma admite o chamador, ele não altera nenhuma
+linha e não lança nenhum erro. Um trigger que mantém um total, um contador ou uma
+tabela de auditoria precisa ser executado como seu proprietário:
+
+```sql
+ALTER FUNCTION bump_total() SECURITY DEFINER SET search_path = public;
+```
 
 O `npx @corabase/rls-check` audita as próprias políticas, em qualquer Postgres.
 Em um banco de dados Corabase, ele lê a role de requisição da mesma forma;

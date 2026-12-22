@@ -432,6 +432,17 @@ export function pgErrorToFriendlyMessage(
                 code,
                 violations
             };
+        case "23P01": // exclusion_violation
+            // The database's own refusal names its constraint, in whatever
+            // language it speaks; a trigger that raises this code names none and
+            // wrote its sentence for the caller, which is kept.
+            return {
+                message: !constraint && pgError.message
+                    ? `${rawMessage}${suffix}`
+                    : `Cannot complete operation: the row conflicts with an existing one in "${context}"${constraint ? ` (${constraint})` : ""}.${suffix}`,
+                code,
+                violations
+            };
         case "23502": {
             // not_null_violation. The message names the *field* when the
             // collection is known, because that is the key the caller sent and

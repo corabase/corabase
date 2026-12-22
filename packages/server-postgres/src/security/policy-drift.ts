@@ -505,9 +505,35 @@ export async function checkPolicyDrift(
  * custom name is indistinguishable from one someone wrote in SQL on purpose.
  */
 export function isGeneratedPolicyName(name: string, table: string): boolean {
-    return new RegExp(`^${table.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}_(select|insert|update|delete|all)_[0-9a-f]{7}(_\\d+)?$`)
-        .test(name);
+    if (!name.startsWith(`${table}_`)) return false;
+    const tail = name.slice(table.length + 1);
+    if (/^(select|insert|update|delete|all)_[0-9a-f]{7}(_\d+)?$/.test(tail)) return true;
+    // Postgres keeps 63 bytes, so on a long table name the stored name ends
+    // inside the hash, or before it. Only a name of that length was cut.
+    return Buffer.byteLength(name) === 63 && tail !== "" && ["select", "insert", "update", "delete", "all"].some(operation =>
+        `${operation}_`.startsWith(tail)
+        || (tail.startsWith(`${operation}_`) && /^[0-9a-f]{0,7}_?$/.test(tail.slice(operation.length + 1))));
 }
+
+/**
+ * Is this the name of a rule derived for a many-to-many junction nobody
+ * declared (`getJunctionSecurityRules`): `<table>_default_edge_read`, or
+ * `<table>_default_edge_write_<op>`?
+ *
+ * Declaring the junction as a table of its own replaces the derived rules with
+ * the table's `rls`. The derived grants stay in the database under these names
+ * and, permissive as they are, keep admitting what the declared rules refuse —
+ * so one no plan produces is dropped like a superseded generated policy.
+ */
+export function isDerivedJunctionPolicyName(name: string, table: string): boolean {
+    // Compared as Postgres stores them: a long table name leaves room for only
+    // part of the suffix. A name cut down to the table's own says nothing.
+    return name.length > table.length + 1
+        && DERIVED_JUNCTION_SUFFIXES.some(suffix => toPostgresIdentifier(`${table}_default_edge_${suffix}`) === name);
+}
+
+const DERIVED_JUNCTION_SUFFIXES = ["read", "write", "select", "insert", "update", "delete"]
+    .flatMap(suffix => suffix === "read" || suffix === "write" ? [suffix] : [`read_${suffix}`, `write_${suffix}`]);
 
 export interface OrphanCleanup {
     /** Superseded generated policies that were dropped. */
@@ -551,7 +577,7 @@ export function partitionOrphans(drift: PolicyDrift, compiledTables: readonly Co
         // rule earns (`checkPolicyDrift` leaves out the ones that do): its rule
         // was removed, renamed or narrowed, and it would go on admitting every
         // admin to every row. Dropped like a superseded generated policy.
-        const droppable = isGeneratedPolicyName(p.name, p.table) || ADMIN_REQUEST_POLICY_SUFFIX.test(p.name);
+        const droppable = isGeneratedPolicyName(p.name, p.table) || isDerivedJunctionPolicyName(p.name, p.table) || ADMIN_REQUEST_POLICY_SUFFIX.test(p.name);
         if (managed.has(`${p.schema}.${p.table}`) && droppable) cleanup.dropped.push(p);
         else cleanup.kept.push(p);
     }
@@ -612,8 +638,9 @@ export function formatPolicyDrift(drift: PolicyDrift): string {
         // hand or by another tool, and may be the table's whole access model —
         // "left behind by an earlier push" was false of it, and telling its
         // author to drop it would take that access away.
-        const superseded = drift.orphaned.filter((p) => isGeneratedPolicyName(p.name, p.table));
-        const unowned = drift.orphaned.filter((p) => !isGeneratedPolicyName(p.name, p.table));
+        const isOurs = (p: PolicyRef): boolean => isGeneratedPolicyName(p.name, p.table) || isDerivedJunctionPolicyName(p.name, p.table);
+        const superseded = drift.orphaned.filter(isOurs);
+        const unowned = drift.orphaned.filter((p) => !isOurs(p));
         lines.push("  Orphaned — in the database, described by no table:");
         for (const p of drift.orphaned) lines.push(`    • ${p.schema}.${p.table} → "${p.name}" (${p.command} TO ${p.roles.join(", ")})`);
         if (superseded.length > 0) {

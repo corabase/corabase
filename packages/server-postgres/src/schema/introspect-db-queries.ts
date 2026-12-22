@@ -352,11 +352,6 @@ export const INDEX_DEFINITIONS_QUERY = `
 `;
 
 /**
- * The functions and triggers of the schema, and the extensions of the
- * database: objects a table definition does not carry, read only so the run
- * can say they were left behind. Functions an extension owns are left out.
- */
-/**
  * The comment of every `.rollup()` function in `cora` whose parent table is in
  * schema `$1`. The functions all live in `cora`, so the schema is read off the
  * comment's `table` (`schema.table`); a comment that is not one of ours is
@@ -374,6 +369,11 @@ export const ROLLUP_COMMENTS_QUERY = `
     ORDER BY f.proname
 `;
 
+/**
+ * The functions, triggers and views of the schema, and the extensions of the
+ * database: objects a table definition does not carry, read only so the run
+ * can say they were left behind. What an extension owns is left out.
+ */
 export const DATABASE_OBJECTS_QUERY = `
     SELECT 'function' AS kind,
            p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS name,
@@ -397,6 +397,12 @@ export const DATABASE_OBJECTS_QUERY = `
           SELECT 1 FROM pg_proc f JOIN pg_namespace fn ON fn.oid = f.pronamespace
           WHERE f.oid = tg.tgfoid AND fn.nspname = '${CORABASE_SCHEMA}' AND starts_with(f.proname, 'rollup_')
       )
+    UNION ALL
+    SELECT 'view', c.relname, NULL, NULL
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $1 AND c.relkind IN ('v', 'm')
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')
     UNION ALL
     SELECT 'extension', e.extname, NULL, NULL
     FROM pg_extension e

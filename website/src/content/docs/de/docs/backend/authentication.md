@@ -1,5 +1,5 @@
 ---
-sourceHash: c12eece4f159c48d
+sourceHash: 49ceaa202fa0b7a3
 title: Authentifizierung
 sidebar_label: Authentifizierung
 description: Konfigurieren Sie JWT-Authentifizierung, OAuth-Provider, SMTP-E-Mail, Bot-Schutz und die Users-Tabelle im Corabase-Backend.
@@ -123,7 +123,7 @@ Das Cookie trägt das Flag `Secure`, sofern Sie es nicht deaktivieren, und keine
 
 | Key | Standard | |
 |-----|---------|--|
-| `cookieName` | `__rb_refresh` | |
+| `cookieName` | `__rb_refresh` | `cora dev` hängt einen Hash des Projektpfads an, damit Projekte auf `localhost` getrennte Sitzungen behalten |
 | `domain` | aktuelle Domain | |
 | `path` | `/` | |
 | `sameSite` | `Lax` | `None` ist nur für ein echtes Cross-Site-Frontend gedacht |

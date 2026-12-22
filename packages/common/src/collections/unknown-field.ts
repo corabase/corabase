@@ -25,7 +25,8 @@ const validList = (validFields: string[]): string =>
 /** A filter key that resolves to nothing on `collectionPath`. */
 export function unknownFilterField(field: string, collectionPath: string, validFields: string[]): UnknownFieldAnswer {
     return {
-        message: `Unknown filter field '${field}' on table '${collectionPath}'${validList(validFields)}`,
+        message: `Unknown filter field '${field}' on table '${collectionPath}'${validList(validFields)}` +
+            (field === "search" || field === "q" ? ". To search the table's text, use `searchString`" : ""),
         code: "UNKNOWN_FILTER_FIELD",
         details: { field, collection: collectionPath, ...(validFields.length > 0 && { validFields }) }
     };

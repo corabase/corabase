@@ -2,7 +2,7 @@ import React, { useEffect } from "react";
 
 import { renderSkeletonImageThumbnail } from "../property_previews/SkeletonPropertyComponent";
 import { UrlComponentPreview } from "./UrlComponentPreview";
-import { knownStorageRenditionUrl, storageRenditionUrl } from "./storageRenditions";
+import { knownStorageRenditionUrl, storageRenditionUrl, storedContentType } from "./storageRenditions";
 import { AuthControllerContext, useStorageSource, useStorageSources, useTranslation } from "@corabase/app";
 import { createDownloadUrlCache } from "@corabase/common";
 import { resolveStorageSource, FileType } from "@corabase/cms-types";
@@ -153,7 +153,8 @@ export function StorageThumbnailInternal({
 
     if (!storagePathOrDownloadUrl) return null;
 
-    const filetype = downloadConfig?.metadata ? getFiletype(downloadConfig?.metadata.contentType) : undefined;
+    const contentType = downloadConfig ? storedContentType(downloadConfig) : undefined;
+    const filetype = contentType ? getFiletype(contentType) : undefined;
     const previewType = filetype?.startsWith("image")
         ? "image"
         : (filetype?.startsWith("video")

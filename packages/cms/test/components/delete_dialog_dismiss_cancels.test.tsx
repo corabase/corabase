@@ -73,7 +73,7 @@ describe("DeleteEntityDialog — dismissing a bulk delete", () => {
         const onClose = jest.fn();
         renderDialog(onClose);
 
-        fireEvent.click(screen.getByRole("button", { name: /ok/i }));
+        fireEvent.click(screen.getByRole("button", { name: /delete/i }));
         await flush();
         // The first wave is in flight (eight at a time).
         expect(pending).toHaveLength(8);

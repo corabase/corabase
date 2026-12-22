@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getIn, setIn } from "./utils";
+import { clearErrorsAt, getIn, setIn } from "./utils";
 import { deepEqual as equal } from "fast-equals";
 
 import { FormexController, FormexResetProps } from "./types";
@@ -239,6 +239,9 @@ export function useCreateFormex<T = any>({
                 // runs only here, not on every keystroke.
                 setDirty(!equal(initialValuesRef.current, newValues));
             }
+            // An error judges the value that was there. It goes with it, and
+            // the next validation judges the new one.
+            setErrors((prev: Record<string, string>) => clearErrorsAt(prev, key));
             if (shouldValidate) {
                 validate();
             }

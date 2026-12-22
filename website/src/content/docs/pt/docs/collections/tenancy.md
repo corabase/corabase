@@ -1,5 +1,5 @@
 ---
-sourceHash: e39c733be20a146f
+sourceHash: fb22e75ec66bbb93
 title: Tenancy
 sidebar_label: Tenancy
 description: Defina o escopo de cada linha de uma tabela para um site, organização ou workspace com uma única declaração de tenant, aplicada pelo row-level security do Postgres.
@@ -108,6 +108,38 @@ política é avaliada como o usuário que faz a consulta e o próprio RLS da tab
 a regra a ser adicionada. A inicialização também recusa uma tabela de membros que não existe, não possui qualquer uma
 das colunas especificadas ou não está armazenada no mesmo banco de dados Postgres.
 
+## Cadastrando um novo tenant
+
+Um usuário que cria um site ainda não é membro dele, e uma criação precisa passar por
+duas regras: a regra `insert` e uma regra `select` que admita a nova linha, porque o
+servidor lê a linha de volta ao inseri-la. Uma regra `select` que exige uma associação a
+recusa com `403 WRITE_DENIED`. Crie o site e sua primeira associação em um único
+[lote](/docs/sdk/writing/#writing-across-tables), que grava ambos ou nenhum, a partir de uma
+[função personalizada](/docs/backend/custom-functions/) executada como o servidor em nome do
+usuário que a chamou:
+
+```ts
+// backend/functions/sites.ts
+import { defineFunction, getUser, requireAuth } from "@corabase/server/functions";
+
+export default defineFunction((app, { corabase }) => {
+    // POST /api/functions/sites { "name": "…" }
+    app.post("/", requireAuth, async (c) => {
+        const user = getUser(c);
+        const { name } = await c.req.json();
+        if (!user || typeof name !== "string" || !name.trim()) return c.json({ error: "A name is required" }, 400);
+
+        const { data: [site] } = await corabase.dataAsAdmin.batch([
+            { op: "create", table: "sites", values: { name }, ref: "site" },
+            { op: "create", table: "siteMembers", values: { userId: user.uid, siteId: { $ref: "site.id" } } },
+        ]);
+        return c.json(site, 201);
+    });
+});
+```
+
+Assim, a tabela `sites` não precisa de nenhuma regra `insert` para usuários.
+
 ## A quem ele não se aplica
 
 `bypassRoles` lista as roles que leem e escrevem em todos os tenants. O
@@ -125,7 +157,7 @@ Toda recusa é um erro `400` que indica o campo, antes que o banco de dados seja
 
 | Código | Quando |
 |---|---|
-| `TENANT_REQUIRED` | Uma criação deixou o campo vazio e o chamador não possui nenhum tenant, ou pertence a vários. Envie o tenant na escrita |
+| `TENANT_REQUIRED` | Uma criação omitiu o campo e o chamador não possui nenhum tenant, pertence a vários ou possui uma role de bypass. Envie o tenant na escrita |
 | `TENANT_MISMATCH` | A escrita especifica um tenant ao qual o chamador não pertence |
 | `TENANT_IMMUTABLE` | Uma atualização moveria a linha para outro tenant. Crie-a no outro tenant e delete esta, ou faça isso usando uma role listada em `bypassRoles` |
 
@@ -146,6 +178,45 @@ transferência (`42501`). Um chamador em uma role de bypass fica isento de todos
 
 ## O que ele não cobre
 
+- **Referências entre tenants.** O Postgres verifica uma chave estrangeira sem considerar o
+  row-level security, portanto um post do site A pode ser salvo com o `categoryId` de uma
+  categoria do site B. A linha da categoria continua ilegível, mas o vínculo é armazenado,
+  e a recusa de um id que não existe revela ao chamador quais ids existem.
+  Exija o mesmo tenant com uma regra restritiva para cada chave desse tipo:
+
+  ```ts
+  import { defineTable, col } from "@corabase/server/schema";
+  import { policy } from "@corabase/types";
+
+  export const posts = defineTable("posts", {
+      columns: {
+          id:         col.uuid().primaryKey().defaultRandom(),
+          siteId:     col.uuid().notNull(),
+          categoryId: col.uuid().notNull(),
+      },
+      tenant: { field: "siteId", from: { claim: "site_id" } },
+      rls: [
+          { operation: "all", access: "authenticated" },
+          {
+              operations: ["insert", "update"],
+              mode: "restrictive",
+              condition: policy.true(),
+              check: policy.existsIn({
+                  table: "categories",
+                  where: policy.and(
+                      policy.compare(policy.field("id"), "eq", policy.outerField("categoryId")),
+                      policy.compare(policy.field("siteId"), "eq", policy.outerField("siteId"))
+                  ),
+              }),
+          },
+      ],
+  });
+  ```
+
+  Para uma chave que pode ficar vazia, envolva a verificação em `policy.or(…)` com
+  `policy.compare(policy.field("categoryId"), "eq", policy.literal(null))`. Um vínculo
+  muitos-para-muitos é coberto declarando sua tabela de junção como uma tabela com as
+  mesmas regras.
 - **Arquivos.** Uploads não são linhas. Defina o escopo deles por caminho usando a
   [autorização de armazenamento](/docs/backend/storage-authorization/), por exemplo, uma
   pasta por site.

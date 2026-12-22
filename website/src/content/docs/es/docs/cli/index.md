@@ -1,5 +1,5 @@
 ---
-sourceHash: 23d7253c7591cbd5
+sourceHash: 4f1210314d9d75c7
 title: Referencia de la CLI de Corabase
 sidebar_label: CLI
 description: cora, la CLI de Corabase — comandos para la inicialización de proyectos, generación de esquemas, migraciones de bases de datos y generación del SDK.
@@ -156,7 +156,7 @@ para un servidor de producción. `cora start --bundle ./dist-bundle` ejecuta un 
 `cora start` no inicia ninguna base de datos, y el `.env` del andamiaje no tiene
 `DATABASE_URL`, por lo que una ejecución local sobre la base de datos que usa `cora dev` es
 `DATABASE_URL="$(cora db url)" cora start`.
-Sin una URL, imprime esa línea antes de arrancar.
+Sin una URL, imprime esa línea antes de arrancar. Con `NODE_ENV=production` en tu propia máquina, define también `ALLOW_LOCALHOST_IN_PRODUCTION=true`, `FRONTEND_URL` y, para guardar los archivos en disco, `FORCE_LOCAL_STORAGE=true`.
 
 ### `cora apps list`
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 3697d76d35519365
+sourceHash: 2346803487d40c4a
 title: Esecuzione su un database esistente o condiviso
 sidebar_label: Database esistente o condiviso
 description: Esegui Corabase su un database PostgreSQL di cui non è proprietario — un cluster condiviso con altre app, un secondo progetto Corabase, Supabase o un database bloccato da un DBA — con le impostazioni RLS, cora doctor --database e cora db request-role migrate.
@@ -70,6 +70,17 @@ l'impostazione con cui adattare Corabase al database, oppure entrambi. Restituis
 di uscita 1 quando un controllo fallisce, potendo così bloccare un deployment. Verifica il
 database a fronte delle impostazioni rilevabili: le variabili `CORABASE_RLS_*`, quindi i
 ruoli di richiesta registrati nel database all'avvio del server.
+
+I trigger già presenti nel database vengono eseguiti come il ruolo che ha effettuato la
+scrittura, così come li esegue Postgres. Per una richiesta API si tratta del ruolo di
+richiesta, quindi un trigger che aggiorna un'altra tabella è soggetto alle policy di quella
+tabella: se nessuna ammette il chiamante, non modifica alcuna riga e non solleva alcun
+errore. Un trigger che mantiene un totale, un contatore o una tabella di audit deve essere
+eseguito come il suo proprietario:
+
+```sql
+ALTER FUNCTION bump_total() SECURITY DEFINER SET search_path = public;
+```
 
 `npx @corabase/rls-check` esamina le policy stesse, su qualsiasi istanza Postgres. Su un
 database Corabase legge il ruolo di richiesta allo stesso modo; specificalo con

@@ -1,6 +1,7 @@
 import { CorabaseApiError, Transport, defaultCodeForStatus, parseRetryAfter } from "./transport";
 import { AUTH_FLOW_HEADER, CorabaseClientError, JSON_AUTH_FLOW_HEADERS } from "@corabase/types";
 import { requestAppleAuthorization } from "./apple-sign-in";
+import { unref } from "@corabase/utils";
 import type { AuthConfigDocument, AuthChangeEvent, CorabaseSession, AuthTokens, DeviceSession, User } from "@corabase/types";
 
 // Re-export canonical types so `import { CorabaseSession } from "@corabase/client"` keeps working
@@ -666,6 +667,7 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
     function scheduleRetry(attempt: number) {
         const backoff = Math.min(REFRESH_RETRY_BASE_MS * 2 ** attempt, REFRESH_RETRY_MAX_MS);
         refreshTimeout = setTimeout(() => { void attemptScheduledRefresh(attempt + 1); }, backoff);
+        unref(refreshTimeout);
     }
 
     function scheduleRefresh(expiresAt: number) {
@@ -697,22 +699,21 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
         // sleep the maximum, then work out again how long is left.
         if (delay > MAX_TIMER_DELAY_MS) {
             refreshTimeout = setTimeout(() => scheduleRefresh(expiresAt), MAX_TIMER_DELAY_MS);
+            unref(refreshTimeout);
             return;
         }
 
         refreshTimeout = setTimeout(() => { void attemptScheduledRefresh(0); }, delay);
+        // A token refresh is no reason for a Node script that is done to stay up.
+        unref(refreshTimeout);
     }
 
     /**
      * Stop the scheduled token refresh, leaving the session itself alone.
      *
-     * This is teardown, not sign-out. `scheduleRefresh` arms an ordinary
-     * `setTimeout` up to a token lifetime away, and it is not `unref`'d — so on
-     * Node it holds the event loop open by itself. `client.close()` promised
-     * that "a script that does not call this will not exit on its own", which
-     * was true, while the converse it plainly implies was not: a signed-in
-     * client that closed its socket still hung, because this timer outlived it.
-     * Any script, cron handler or job that signs in hit that.
+     * This is teardown, not sign-out: a closed client asks the server for no
+     * further tokens. The timer is `unref`'d, so on Node it does not by itself
+     * keep a script that has finished from exiting.
      *
      * Deliberately does NOT clear the session, touch storage, or emit
      * SIGNED_OUT. Closing a client is not the user signing out — `signOut()`

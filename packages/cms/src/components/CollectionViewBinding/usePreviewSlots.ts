@@ -170,7 +170,7 @@ export function resolveCollectionSlotKeys(
     // anything, and stop overruling the ones that do.
     let statusKey: string | undefined = getDisplayPropertyKey(collection, "status");
 
-    // 1. Explicitly defined in previewProperties
+    // 1. Explicitly defined in previewProperties, which shows a field the views hide
     if (!statusKey && collection.previewProperties) {
         for (const key of collection.previewProperties) {
             const p = collection.properties[key] as Property | undefined;
@@ -186,7 +186,7 @@ export function resolveCollectionSlotKeys(
         for (const key of collection.propertiesOrder) {
             if (typeof key === "string" && !key.startsWith("subcollection:")) {
                 const p = collection.properties[key] as Property | undefined;
-                if (p?.type === "string" && "enum" in p && p.enum && key !== titleKey) {
+                if (p?.type === "string" && "enum" in p && p.enum && key !== titleKey && !p.admin?.hideFromCollection) {
                     statusKey = key;
                     break;
                 }
@@ -198,6 +198,7 @@ export function resolveCollectionSlotKeys(
     if (!statusKey) {
         for (const [key, prop] of Object.entries(collection.properties)) {
             const p = prop as Property;
+            if (p.admin?.hideFromCollection) continue;
             if (p.type === "string" && "enum" in p && p.enum && key !== titleKey) {
                 statusKey = key;
                 break;
@@ -210,7 +211,8 @@ export function resolveCollectionSlotKeys(
     const dateCandidates = ["updated_at", "updatedAt", "modified_at", "modifiedAt", "created_at", "createdAt"];
     if (!dateKey) {
         for (const candidate of dateCandidates) {
-            if (collection.properties[candidate]) {
+            const p = collection.properties[candidate] as Property | undefined;
+            if (p && !p.admin?.hideFromCollection) {
                 dateKey = candidate;
                 break;
             }
@@ -219,7 +221,7 @@ export function resolveCollectionSlotKeys(
     if (!dateKey) {
         for (const [key, prop] of Object.entries(collection.properties)) {
             const p = prop as Property;
-            if (p.type === "date") {
+            if (p.type === "date" && !p.admin?.hideFromCollection) {
                 dateKey = key;
                 break;
             }
@@ -234,6 +236,7 @@ export function resolveCollectionSlotKeys(
     if (!hasExplicitOrder) {
         for (const [key, prop] of Object.entries(collection.properties)) {
             const p = prop as Property;
+            if (p.admin?.hideFromCollection) continue;
             // The relation filling the title slot is already the row's headline;
             // repeating it as a chip below says the same thing twice.
             if (p.type === "relation" && key !== titleKey) {

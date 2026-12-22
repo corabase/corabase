@@ -1,5 +1,5 @@
 ---
-sourceHash: 5556970f4f0ba4cb
+sourceHash: 4174685dd01974fa
 title: "Recette : Tableau de bord personnalisé"
 sidebar_label: Tableau de bord personnalisé
 description: "Créez une page de tableau de bord avec des tuiles KPI et des graphiques — chiffres calculés en SQL, affichés avec les blocs de @corabase/ui."
@@ -13,19 +13,18 @@ Effectuez les calculs sur le serveur. Récupérer les lignes dans le navigateur 
 
 ## Calculer les chiffres sur le serveur
 
-Une route par élément affiché par la page, exécutée en tant qu'utilisateur connecté, afin que les permissions et la sécurité au niveau des lignes s'appliquent également aux chiffres :
+Une route par élément affiché par la page. [`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller) exécute la requête en tant qu'utilisateur connecté, de sorte que la sécurité au niveau des lignes s'applique également aux chiffres. `corabase.sql()` ne conviendrait pas : il s'exécute en tant que propriétaire de la base de données et compte toutes les lignes, quel que soit le demandeur.
 
 ```ts
 // functions/dashboard.ts
-import { defineFunction, requireAuth } from "@corabase/server/functions";
+import { defineFunction, getSql, requireAuth } from "@corabase/server/functions";
 
-export default defineFunction((app, { corabase }) => {
+export default defineFunction((app) => {
     app.use("/*", requireAuth);
 
     // GET /api/functions/dashboard/summary
     app.get("/summary", async (c) => {
-        if (!corabase.sql) return c.json({ error: "SQL not available" }, 501);
-        const [row] = await corabase.sql(`
+        const [row] = await getSql(c)(`
             SELECT
                 COUNT(*) FILTER (WHERE order_date >= now() - interval '30 days')                       AS orders,
                 COUNT(*) FILTER (WHERE order_date >= now() - interval '60 days'
@@ -42,8 +41,7 @@ export default defineFunction((app, { corabase }) => {
 
     // GET /api/functions/dashboard/daily — every day present, an empty one is zero
     app.get("/daily", async (c) => {
-        if (!corabase.sql) return c.json({ error: "SQL not available" }, 501);
-        const rows = await corabase.sql(`
+        const rows = await getSql(c)(`
             SELECT to_char(days.day, 'YYYY-MM-DD') AS day, COALESCE(SUM(o.total), 0) AS revenue
             FROM generate_series(current_date - 29, current_date, interval '1 day') AS days(day)
             LEFT JOIN orders o ON o.order_date >= days.day AND o.order_date < days.day + interval '1 day'
@@ -57,7 +55,7 @@ export default defineFunction((app, { corabase }) => {
 
 ## Les afficher
 
-`useInsightData(key, load)` effectue le chargement une seule fois par clé et par utilisateur connecté, et chaque composant lisant la même clé partage le résultat. Les blocs gèrent d'eux-mêmes leurs états de chargement, d'erreur et de données vides :
+`useInsightData(key, load)` effectue le chargement une seule fois par clé et par utilisateur connecté, et chaque composant lisant la même clé partage le résultat. Les blocs gèrent d'eux-mêmes leurs états de chargement, d'erreur et de données vides. Le hook se trouve dans un paquet que l'échafaudage n'installe pas : ajoutez `@corabase/plugin-insights` au frontend.
 
 ```tsx
 import { useCorabaseClient } from "@corabase/app";
@@ -128,18 +126,10 @@ const views: AppView[] = [
 
 ```
 
-Transmettez-le au contrôleur de navigation :
+Transmettez-le à `<CorabaseCMS>`, à côté de vos personnalisations :
 
-```typescript
-const navigationStateController = useBuildNavigationStateController({
-    views,
-    collections: () => collections,
-    // These four are required — the controller resolves navigation against them.
-    authController,
-    data,
-    collectionRegistryController,
-    urlController
-});
+```tsx
+<CorabaseCMS tableCustomizations={tableCustomizations} views={views}/>
 ```
 
 Le tableau de bord apparaît désormais dans la barre latérale sous « Analytics » et est accessible à l'adresse `/dashboard`.

@@ -132,6 +132,10 @@ yet, and must not write it:
   waits for the write's lock while the write waits for the hook. Postgres
   cannot see that as a deadlock, so the request hangs until `statement_timeout`
   (30 seconds by default) and then fails.
+- On the managed development database, which has a single connection, there is no
+  second one to take: the call waits 10 seconds and the write is refused with
+  `timeout exceeded when trying to connect`. To run such a hook in development,
+  start `cora dev --docker` or set a `DATABASE_URL`.
 
 For a record that has to reference the row, write it with `context.data`, which
 rides the write's transaction, or enqueue a [job](/docs/backend/jobs): a job

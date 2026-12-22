@@ -1,5 +1,5 @@
 ---
-sourceHash: 38ea048faba67af4
+sourceHash: 01f61888e06fe309
 title: La API context.data
 sidebar_label: API context.data
 description: Lee y escribe en otras tablas desde dentro de un hook de tabla con context.data — sus métodos, los privilegios con los que se ejecuta, la semántica de transacciones y la conexión que mantiene un hook.
@@ -133,6 +133,10 @@ se ha confirmado, y no debe escribir en ella:
   espera el bloqueo de la escritura mientras la escritura espera al hook. Postgres
   no puede identificar esto como un interbloqueo, por lo que la petición se congela hasta que se alcanza el `statement_timeout`
   (30 segundos por defecto) y luego falla.
+- En la base de datos de desarrollo administrada, que tiene una sola conexión, no hay
+  una segunda que tomar: la llamada espera 10 segundos y la escritura se rechaza con
+  `timeout exceeded when trying to connect`. Para ejecutar un hook así en desarrollo,
+  inicia `cora dev --docker` o define un `DATABASE_URL`.
 
 Para un registro que deba hacer referencia a la fila, escríbelo con `context.data`, el cual
 aprovecha la transacción de la escritura, o encola un [trabajo](/docs/backend/jobs): un trabajo

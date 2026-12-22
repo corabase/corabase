@@ -384,6 +384,21 @@ describe("isGeneratedPolicyName", () => {
         expect(isGeneratedPolicyName("documents_update_a1b2c3d_1", "documents")).toBe(true);
     });
 
+    it("recognises a name Postgres cut to 63 bytes, inside the hash or before it", () => {
+        for (let length = 40; length <= 61; length++) {
+            const table = "t".repeat(length);
+            for (const tail of ["insert_a1b2c3d", "update_a1b2c3d_1", "all_a1b2c3d"]) {
+                expect(isGeneratedPolicyName(`${table}_${tail}`.slice(0, 63), table)).toBe(true);
+            }
+        }
+        const table = "t".repeat(50);
+        // 63 bytes, and not the start of any generated name.
+        expect(isGeneratedPolicyName(`${table}_select_zzzzz`, table)).toBe(false);
+        // Shorter than 63 bytes, so nothing cut it: the hash was never there.
+        expect(isGeneratedPolicyName(`${table}_select_a1b`, table)).toBe(false);
+        expect(isGeneratedPolicyName("documents_select", "documents")).toBe(false);
+    });
+
     it("does not claim names a human could have written", () => {
         expect(isGeneratedPolicyName("owner_access", "documents")).toBe(false);
         expect(isGeneratedPolicyName("documents_default_admin_read", "documents")).toBe(false);

@@ -15,7 +15,7 @@ export default defineConfig({
     // The public path this app is served under, from its `path` in corabase.json.
     // `cora build` sets CORABASE_APP_BASE; without this line an app declared at
     // "/admin" would emit assets rooted at "/" and render a blank page. The
-    // build refuses to ship that — see docs/apps-and-runtimes.md §4.2.
+    // build refuses to ship that.
     base: process.env.CORABASE_APP_BASE ?? "/",
     // Force a single copy of React and React Router across the app and all
     // @corabase/* packages. Without this, a locally `link:`ed Corabase checkout

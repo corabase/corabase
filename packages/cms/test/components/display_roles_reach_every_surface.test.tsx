@@ -1,7 +1,8 @@
 import React from "react";
 import { render } from "@testing-library/react";
 
-import { SlotValue, isFetchableImageUrl } from "../../src/components/CollectionViewBinding/SlotValue";
+import { SlotValue } from "../../src/components/CollectionViewBinding/SlotValue";
+import { isFetchableImageUrl } from "../../src/preview/util";
 import {
     resolveCollectionSlotKeys,
     resolveEntitySlots,

@@ -163,15 +163,14 @@ export { products } from "./products";
 Save the file. That is the whole step: `cora dev` regenerates
 `backend/src/schema.generated.ts` and the SDK types in `generated/sdk/` from your
 tables, restarts the backend, and boot creates the new table and its row-level
-security policies — and **Products** appears in the admin panel's navigation,
+security policies. Reload the admin panel and **Products** is in its navigation,
 with a list, a form and filters derived from the columns.
 
 The same is true of a column added to a table you already have: save, and the
 column is there.
 
 To change how the table looks in the panel — a multi-line editor for
-`description`, an icon, a group — add a file to `frontend/src/cms/` and pass it
-to `<CorabaseCMS tableCustomizations>` in `App.tsx`:
+`description`, an icon, a group — add a file to `frontend/src/cms/`:
 
 ```tsx title="frontend/src/cms/products.tsx"
 import { customizeTable } from "@corabase/cms";
@@ -183,6 +182,17 @@ export const productsCms = customizeTable<typeof products>("products", {
         description: { multiline: true },
     },
 });
+```
+
+Then add it to the list `<CorabaseCMS>` already has in `frontend/src/App.tsx`:
+
+```tsx title="frontend/src/App.tsx"
+import { productsCms } from "./cms/products";
+
+<CorabaseCMS
+    tableCustomizations={[postsCms, authorsCms, tagsCms, usersCms, productsCms]}
+    uiConfig={uiConfig}
+/>
 ```
 
 See [Customizing a table](/docs/frontend/customize-table/).

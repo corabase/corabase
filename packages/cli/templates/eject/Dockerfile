@@ -1,12 +1,12 @@
 # ─── Your image ───────────────────────────────────────────────────────
 #
-# `corabase eject` wrote this file, and it is yours now — nothing regenerates or
+# `cora eject` wrote this file, and it is yours now — nothing regenerates or
 # updates it. The platform runtime is no longer involved: this image compiles
 # and runs backend/src/index.ts, so CORS, auth wiring, storage and shutdown are
 # configured there rather than by the runtime, and Corabase runtime upgrades do
 # not reach this project.
 #
-# Assumes pnpm, which is what `corabase init` scaffolds a workspace for. On npm,
+# Assumes pnpm, which is what `cora init` scaffolds a workspace for. On npm,
 # every line below that mentions pnpm has to change — the `pnpm install` and
 # `pnpm --filter … run build` lines become `npm ci` and
 # `npm run build --workspace <package>`, `CMD ["pnpm", "start"]` becomes

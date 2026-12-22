@@ -1,5 +1,5 @@
 ---
-sourceHash: 2a72da40e97193dc
+sourceHash: 739bb51523cd7e60
 title: Relationen abfragen
 sidebar_label: Relationen
 description: "Verknüpfte Entitäten in eine Abfrage einbeziehen und eine untergeordnete Tabelle über deren übergeordnete Tabelle mit den Relations-Accessoren des SDKs lesen."
@@ -192,7 +192,12 @@ const ok: IncludeFor<"posts"> = { comments: { limit: 5, include: { author: true 
 const typo: IncludeFor<"posts"> = { comments: { include: { authr: true } } };
 ```
 
-`IncludeFor<A>` beschränkt die Schlüssel eines Includes auf tatsächlich existierende Relationen, und zwar auf jeder Ebene – und ein typisierter Client prüft `include` auf dieselbe Weise, sowohl in `find({ include })` als auch in `.include(...)`, sodass `posts.include("authr")` ein Compile-Fehler statt eines 400 `UNKNOWN_RELATION` ist. Die Zeilen, die ein Lesevorgang zurückgibt, typisieren jede Relation weiterhin als optional; `RowWith<A, I>` ist diese Zeile, bei der jede eingebundene Relation als **erforderlich** markiert ist, um das Gelesene zu typisieren – nach dem Anfordern des Autors benötigt ein `RowWith<"posts", ["author"]>` also kein `?.` bei `row.author.name`.
+`IncludeFor<A>` beschränkt die Schlüssel eines Includes auf tatsächlich existierende Relationen, und zwar auf jeder Ebene – und ein typisierter Client prüft `include` auf dieselbe Weise, sowohl in `find({ include })` als auch in `.include(...)`, sodass `posts.include("authr")` ein Compile-Fehler statt eines 400 `UNKNOWN_RELATION` ist. Die Zeilen, die ein Lesevorgang zurückgibt, typisieren jede Relation weiterhin als optional; `RowWith<A, I>` ist diese Zeile, bei der jede eingebundene Relation als **erforderlich** markiert ist, um das Gelesene zu typisieren – nach dem Anfordern des Autors benötigt ein `RowWith<"posts", ["author"]>` also kein `?.` bei `row.author.name`. Der Lesevorgang selbst gibt diesen Typ nicht zurück; geben Sie ihn daher dort an, wo Sie die Zeilen verwenden:
+
+```typescript no-verify
+const { data } = await client.data.posts.find({ include: ["author"] });
+const posts = data as RowWith<"posts", ["author"]>[];
+```
 
 Ohne ein generiertes `Database` bleibt `include` ein einfaches `string[]` oder ein Baum: Ein manuell geschriebener Zeilentyp enthält keine Relationen, gegen die geprüft werden könnte, und der 400er-Fehler des Servers dient als Auffangnetz.
 

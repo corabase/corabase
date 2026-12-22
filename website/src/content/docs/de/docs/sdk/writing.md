@@ -1,5 +1,5 @@
 ---
-sourceHash: 018a1eda6e24111d
+sourceHash: 65959180f8c61f18
 title: Daten schreiben
 sidebar_label: Daten schreiben
 description: create, upsert, update und delete mit dem SDK — Feldoperationen, bedingte Schreibvorgänge, Idempotenzschlüssel, Batch-Schreibvorgänge und tabellenübergreifendes Schreiben in einer einzigen Transaktion.
@@ -58,8 +58,8 @@ außerhalb des `beforeQuery`-Scopes des Aufrufers benennt, führt zu einem 404.
 Schreibvorgänge, für die ein Upsert verwendet wird, das falsche Ziel ist: Bei einem fortlaufenden ID-Schlüssel (Serial ID) ist dies
 ein einfacher Insert, da der Aufrufer die ID nicht kennt — ein wiederholbarer Import
 dupliziert somit beim zweiten Durchlauf jede Zeile. Geben Sie stattdessen den natürlichen Schlüssel an. Er
-muss eine Eindeutigkeitsgarantie besitzen, die die Datenbank abgleichen kann — `validation: { unique:
-true }` auf der Eigenschaft oder die Spalten eines `unique: true`-
+muss eine Eindeutigkeitsgarantie besitzen, die die Datenbank abgleichen kann — `.unique()`
+auf der Spalte oder die Spalten eines `unique: true`-
 [Index](/docs/backend/indexes/) — andernfalls wird ein 400-Fehler ausgegeben, der die tatsächlich existierenden
 Ziele auflistet, anstatt eines Fehlers, der innerhalb einer Transaktion ausgelöst wird.
 

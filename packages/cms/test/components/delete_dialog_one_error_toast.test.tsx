@@ -58,7 +58,7 @@ describe("DeleteEntityDialog — a bulk delete with failures", () => {
             </CorabaseI18nProvider>
         );
         await act(async () => {
-            fireEvent.click(screen.getByRole("button", { name: /ok/i }));
+            fireEvent.click(screen.getByRole("button", { name: /delete/i }));
             await new Promise(resolve => setTimeout(resolve, 20));
         });
 

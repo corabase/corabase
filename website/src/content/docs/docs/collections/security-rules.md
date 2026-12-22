@@ -287,7 +287,7 @@ correlated `EXISTS` subquery.
 |---|---|
 | `policy.field(name)` | a column of the row being checked, or inside `existsIn` of the other table |
 | `policy.outerField(name)` | inside `existsIn`, a column of the row being checked |
-| `policy.literal(value)` | a string, number, boolean or `null` |
+| `policy.literal(value)` | a string, number, boolean or `null`; `"eq"` and `"neq"` with `null` compile to `IS NULL` and `IS NOT NULL` |
 | `policy.authUid()` | `cora.uid()` |
 | `policy.authRoles()` | the caller's roles as an array |
 | `policy.authClaim(name)` | a custom claim on the session token, cast to the type of the column it is compared with |
@@ -356,7 +356,9 @@ expand, create it with your own SQL, and call it from the rule:
 
 A request with no session at all is given a sentinel id, so `cora.uid()` is
 never `NULL` on a request, and `policy.authenticated()` (like
-`access: "authenticated"`) excludes it.
+`access: "authenticated"`) excludes it. Comparing `policy.authUid()` or
+`policy.authRoles()` with `null` would therefore admit everyone or no client, and
+is refused.
 
 A **guest** is different: `POST /auth/anonymous` creates a real user row with a
 real session, so a guest passes every test that looks at the id.

@@ -116,6 +116,7 @@ describe("runningDevOnDatabase", () => {
         expect(note).toContain("`cora dev` is running on this database at http://localhost:3082");
         expect(note).toContain("applies new tables and columns as you save");
         expect(note).toContain("not listed here");
+        expect(note).toContain("restart `cora dev`");
     });
 
     it("says nothing about a `cora dev` on another database, or one that has stopped", () => {

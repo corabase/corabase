@@ -29,7 +29,11 @@ const translation = {
     i18n: { language: "en" }
 };
 
+// `undefined`: the caller's scopes are not known, or not reported.
+const mockAuth: { heldScopes?: string[] } = {};
+
 jest.mock("@corabase/app", () => ({
+    useAuthController: () => mockAuth,
     useTranslation: () => translation,
     useNavigationGroupLabel: () => (group: string) => group,
     useCorabaseRegistryDispatch: () => dispatch,
@@ -59,6 +63,7 @@ describe("<CorabaseStudio devViews>", () => {
 
     beforeEach(() => {
         registered.length = 0;
+        mockAuth.heldScopes = undefined;
     });
 
     test("a caller's view is registered beside the built-in tools", () => {
@@ -94,5 +99,47 @@ describe("<CorabaseStudio devViews>", () => {
 
         expect(registered.length).toBeGreaterThan(after);
         expect((latest().devViews ?? []).map(v => v.name)).toContain("Job queues");
+    });
+});
+
+describe("the tools offered to a caller", () => {
+
+    beforeEach(() => {
+        registered.length = 0;
+        mockAuth.heldScopes = undefined;
+    });
+
+    const offered = () => (latest().devViews ?? []).filter(v => !v.hideFromNavigation).map(v => v.slug);
+    const all = () => (latest().devViews ?? []).map(v => v.slug);
+
+    test("leave out what the server refuses, and keep its route", () => {
+        mockAuth.heldScopes = ["data:read", "data:write", "storage:read"];
+        render(<CorabaseStudio/>);
+
+        expect(offered()).toEqual(["js", "storage", "api"]);
+        expect(all()).toEqual(expect.arrayContaining(["tables", "sql", "rls", "logs", "api-keys"]));
+    });
+
+    test("are the ones a narrower role holds the scope of", () => {
+        mockAuth.heldScopes = ["data:read", "logs:read", "cron:read"];
+        render(<CorabaseStudio tools={["sql", "js", "cron", "logs"]}/>);
+
+        expect(offered()).toEqual(["js", "cron", "logs"]);
+    });
+
+    test("are all of them until the scopes are known", () => {
+        const { rerender } = render(<CorabaseStudio tools={["sql", "js"]}/>);
+        expect(offered()).toEqual(["sql", "js"]);
+
+        mockAuth.heldScopes = ["data:read"];
+        rerender(<CorabaseStudio tools={["sql", "js"]}/>);
+        expect(offered()).toEqual(["js"]);
+    });
+
+    test("a caller's own view is never judged", () => {
+        mockAuth.heldScopes = [];
+        render(<CorabaseStudio tools={["sql"]} devViews={[queues]}/>);
+
+        expect(offered()).toEqual(["queues"]);
     });
 });

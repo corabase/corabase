@@ -1131,6 +1131,20 @@ export class PostgresBackendDriver implements DataDriver {
             typeof r === "string" ? r : String((r as { id?: unknown })?.id ?? r));
         const bypass = !this.user || callerRoles.some(r => bypassRoles.includes(r));
 
+        // A caller of every tenant has no one tenant to fill in. The server's own
+        // identity is left to the database, as every in-process write is.
+        const named = (values as Record<string, unknown>)[tenant.field];
+        if (bypass && this.user && this.user.uid !== "service" && status !== "existing"
+            && (named === undefined || named === null)
+            && table?.descriptor.columns.find(c => c.key === tenant.field)?.default === undefined) {
+            const message = `'${tenant.field}' names the tenant a '${table?.slug ?? path}' row belongs to. This caller reaches ` +
+                "every tenant, so it cannot be inferred: send it on the write.";
+            throw ApiError.badRequest(message, "TENANT_REQUIRED", {
+                collection: path,
+                violations: [{ field: tenant.field, code: "TENANT_REQUIRED", message }]
+            });
+        }
+
         const { tenants, complete }: { tenants: unknown[]; complete: boolean } = bypass
             ? { tenants: [], complete: true }
             : await this.resolveCallerTenants(tenant);

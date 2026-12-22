@@ -67,6 +67,16 @@ finding is a failure, so it can gate a deployment. It checks the database
 against the settings it can see: the `CORABASE_RLS_*` variables, then the request
 roles a server boot recorded in the database.
 
+Triggers the database already has run as the role that made the write, as
+Postgres runs them. For an API request that is the request role, so a trigger that
+updates another table is under that table's policies: where none admits the caller,
+it changes no rows and raises nothing. A trigger that keeps a total, a counter or an
+audit table has to run as its owner:
+
+```sql
+ALTER FUNCTION bump_total() SECURITY DEFINER SET search_path = public;
+```
+
 `npx @corabase/rls-check` audits the policies themselves, on any Postgres. On
 a Corabase database it reads the request role the same way; name it with
 `--request-role` when it is not recorded yet.

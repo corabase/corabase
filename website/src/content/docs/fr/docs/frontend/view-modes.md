@@ -1,5 +1,5 @@
 ---
-sourceHash: 52407f0e8683b639
+sourceHash: 101720369a2eb9eb
 title: Modes d'affichage
 sidebar_label: Modes d'affichage
 description: "Affichez les lignes d'une table sous forme de liste, de feuille de calcul, de cartes ou de tableau kanban ; choisissez ce qui remplit le titre, l'image, le statut et la date de chaque enregistrement ; et définissez le tri par défaut, les filtres et les préréglages de filtres en un clic."
@@ -8,9 +8,9 @@ description: "Affichez les lignes d'une table sous forme de liste, de feuille de
 Chaque collection peut être affichée de quatre manières, depuis le sélecteur dans sa barre d'outils :
 
 - **Table** : une feuille de calcul virtualisée avec édition en ligne, tri, filtrage
-  et sélection multiple. C'est le mode d'ouverture par défaut d'une collection, sauf indication contraire.
+  et sélection multiple.
 - **List** : une ligne par enregistrement, avec son image, son titre, son sous-titre, son statut et
-  sa date.
+  sa date. C'est le mode d'ouverture par défaut d'une collection, sauf indication contraire.
 - **Cards** : une grille de cartes, pour les contenus riches en images.
 - **Kanban** : un tableau regroupé par une colonne ayant un ensemble fermé de valeurs.
 
@@ -80,8 +80,8 @@ export const tasksCms = customizeTable<typeof tasks>("tasks", {
 ## Kanban
 
 `kanban.columnField` nomme la colonne utilisée pour regrouper le tableau. Elle doit contenir un
-ensemble fermé de chaînes, un `col.enum([...])` ou une colonne texte avec
-`.oneOf([...])` ; tout autre élément génère une erreur de type. Les colonnes sont affichées dans
+ensemble fermé de chaînes, un `col.enum([...])` ou un
+`col.text({ enum: [...] })` ; tout autre élément génère une erreur de type. Les colonnes sont affichées dans
 l'ordre propre de la colonne, ou selon `enumOrder`, avec les libellés et les couleurs de
 `enumLabels`. Glisser une carte vers une autre colonne écrit dans `columnField`.
 

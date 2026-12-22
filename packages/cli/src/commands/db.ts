@@ -995,7 +995,7 @@ async function manageLocalDatabase(
     projectRoot: string,
     rawArgs: readonly string[]
 ): Promise<void> {
-    const { resetManagedDatabase, stopManagedDatabase, stoppedManagedDatabaseLines, findRunningDaemon } = await import("../dev-db/daemon");
+    const { resetManagedDatabase, stopManagedDatabase, stoppedManagedDatabaseLines, resetManagedDatabaseLines, findRunningDaemon } = await import("../dev-db/daemon");
     const { dataDir } = await import("../dev-db/state");
 
     // What "nothing here" means, in the words of the project it is said to.
@@ -1072,7 +1072,9 @@ async function manageLocalDatabase(
     }
 
     await resetManagedDatabase(projectRoot);
-    console.log(chalk.green("✓ Development database deleted. `cora dev` will create a fresh one."));
+    const [headline, ...detail] = resetManagedDatabaseLines(projectRoot);
+    console.log(chalk.green(headline));
+    for (const line of detail) console.log(chalk.yellow(line));
 }
 
 /**

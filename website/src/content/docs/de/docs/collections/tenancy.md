@@ -1,5 +1,5 @@
 ---
-sourceHash: e39c733be20a146f
+sourceHash: fb22e75ec66bbb93
 title: Mandantenfähigkeit
 sidebar_label: Mandantenfähigkeit
 description: Beschränken Sie jede Zeile einer Tabelle mit einer einzigen Tenant-Deklaration auf eine Site, Organisation oder einen Workspace, durchgesetzt durch Postgres-Row-Level-Security.
@@ -108,6 +108,39 @@ darin greift. Boot weist eine Konfiguration zurück, bei der dies nicht der Fall
 die hinzuzufügende Regel. Boot weist auch eine Membership-Tabelle zurück, die nicht existiert, der eine der genannten
 Spalten fehlt oder die nicht in derselben Postgres-Datenbank gespeichert ist.
 
+## Einen neuen Mandanten registrieren
+
+Ein Benutzer, der eine Site erstellt, ist noch kein Mitglied davon, und eine Erstellung muss
+zwei Regeln erfüllen: die `insert`-Regel und eine `select`-Regel, die die neue Zeile zulässt,
+da der Server die Zeile beim Einfügen zurückliest. Eine `select`-Regel, die eine
+Mitgliedschaft verlangt, lehnt sie mit `403 WRITE_DENIED` ab. Erstellen Sie die Site und ihre
+erste Mitgliedschaft in einem einzigen [Batch](/docs/sdk/writing/#writing-across-tables), der
+entweder beide oder keine von beiden schreibt, und zwar aus einer
+[Custom Function](/docs/backend/custom-functions/), die für den aufrufenden Benutzer
+als Server ausgeführt wird:
+
+```ts
+// backend/functions/sites.ts
+import { defineFunction, getUser, requireAuth } from "@corabase/server/functions";
+
+export default defineFunction((app, { corabase }) => {
+    // POST /api/functions/sites { "name": "…" }
+    app.post("/", requireAuth, async (c) => {
+        const user = getUser(c);
+        const { name } = await c.req.json();
+        if (!user || typeof name !== "string" || !name.trim()) return c.json({ error: "A name is required" }, 400);
+
+        const { data: [site] } = await corabase.dataAsAdmin.batch([
+            { op: "create", table: "sites", values: { name }, ref: "site" },
+            { op: "create", table: "siteMembers", values: { userId: user.uid, siteId: { $ref: "site.id" } } },
+        ]);
+        return c.json(site, 201);
+    });
+});
+```
+
+Die Tabelle `sites` benötigt dann keine `insert`-Regel für Benutzer.
+
 ## Für wen dies nicht gilt
 
 `bypassRoles` listet die Rollen auf, die über alle Mandanten hinweg lesen und schreiben dürfen. Der
@@ -125,7 +158,7 @@ Jede Ablehnung ist ein `400`-Fehler, der das Feld benennt, noch bevor die Datenb
 
 | Code | Wann |
 |---|---|
-| `TENANT_REQUIRED` | Bei einer Erstellung wurde das Feld leer gelassen und der Aufrufer hat keinen Mandanten oder gehört mehreren an. Übergeben Sie den Mandanten beim Schreibvorgang |
+| `TENANT_REQUIRED` | Bei einer Erstellung wurde das Feld weggelassen und der Aufrufer hat keinen Mandanten, gehört mehreren an oder besitzt eine Bypass-Rolle. Übergeben Sie den Mandanten beim Schreibvorgang |
 | `TENANT_MISMATCH` | Der Schreibvorgang benennt einen Mandanten, zu dem der Aufrufer nicht gehört |
 | `TENANT_IMMUTABLE` | Eine Aktualisierung würde die Zeile zu einem anderen Mandanten verschieben. Erstellen Sie sie im anderen Mandanten und löschen Sie diese, oder führen Sie den Vorgang mit einer Rolle aus `bypassRoles` durch |
 
@@ -146,6 +179,46 @@ Verschiebung zurück (`42501`). Ein Aufrufer in einer Bypass-Rolle ist von allen
 
 ## Was nicht abgedeckt ist
 
+- **Referenzen zwischen Mandanten.** Postgres prüft einen Fremdschlüssel, ohne die
+  Row-Level-Security zu beachten. Ein Beitrag von Site A kann daher mit der `categoryId` einer
+  Kategorie von Site B gespeichert werden. Die Zeile der Kategorie bleibt unlesbar, aber die
+  Verknüpfung wird gespeichert, und die Ablehnung einer nicht existierenden ID verrät dem Aufrufer,
+  welche IDs existieren. Verlangen Sie für jeden solchen Schlüssel mit einer restriktiven Regel
+  denselben Mandanten:
+
+  ```ts
+  import { defineTable, col } from "@corabase/server/schema";
+  import { policy } from "@corabase/types";
+
+  export const posts = defineTable("posts", {
+      columns: {
+          id:         col.uuid().primaryKey().defaultRandom(),
+          siteId:     col.uuid().notNull(),
+          categoryId: col.uuid().notNull(),
+      },
+      tenant: { field: "siteId", from: { claim: "site_id" } },
+      rls: [
+          { operation: "all", access: "authenticated" },
+          {
+              operations: ["insert", "update"],
+              mode: "restrictive",
+              condition: policy.true(),
+              check: policy.existsIn({
+                  table: "categories",
+                  where: policy.and(
+                      policy.compare(policy.field("id"), "eq", policy.outerField("categoryId")),
+                      policy.compare(policy.field("siteId"), "eq", policy.outerField("siteId"))
+                  ),
+              }),
+          },
+      ],
+  });
+  ```
+
+  Bei einem Schlüssel, der leer sein darf, fassen Sie die Prüfung in `policy.or(…)` mit
+  `policy.compare(policy.field("categoryId"), "eq", policy.literal(null))` zusammen. Eine
+  Many-to-many-Verknüpfung wird abgedeckt, indem Sie ihre Junction als Tabelle mit
+  denselben Regeln deklarieren.
 - **Dateien.** Uploads sind keine Zeilen. Schränken Sie deren Gültigkeitsbereich nach Pfad mit
   [Storage-Autorisierung](/docs/backend/storage-authorization/) ein, beispielsweise ein
   Ordner pro Site.

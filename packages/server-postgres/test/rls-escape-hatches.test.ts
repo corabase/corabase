@@ -815,4 +815,30 @@ describe("cora doctor --database", () => {
             await pg.close();
         }
     });
+
+    // Inheriting an admin role would give every caller what its policies admit.
+    it("never proposes inheriting Corabase's own admin roles", async () => {
+        const pg = await appDatabase();
+        try {
+            await ensureAppRole(run(pg), ["public"]);
+            await pg.exec(`
+                RESET ROLE;
+                DO $$ BEGIN CREATE ROLE cora_admin_request NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+                CREATE ROLE reporting NOLOGIN;
+                CREATE POLICY admins ON public.posts TO cora_admin_request USING (true);
+                SET ROLE app;
+            `);
+            const check = async () => (await preflightDatabase(run(pg), resolveRlsSettings(undefined), {
+                schemas: ["public"], managedTables: [{ schema: "public", table: "posts" }]
+            })).find((f) => f.check === "Policies that never apply to requests");
+            expect(await check()).toBeUndefined();
+
+            await pg.exec("RESET ROLE; CREATE POLICY reports ON public.posts TO reporting USING (true); SET ROLE app;");
+            const finding = await check();
+            expect(finding?.detail).toContain("reporting");
+            expect(finding?.detail).not.toContain("cora_admin_request");
+        } finally {
+            await pg.close();
+        }
+    });
 });

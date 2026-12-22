@@ -1,5 +1,5 @@
 ---
-sourceHash: 23d7253c7591cbd5
+sourceHash: 4f1210314d9d75c7
 title: Corabase-CLI-Referenz
 sidebar_label: CLI
 description: cora, die Corabase-CLI – Befehle für Projektinitialisierung, Schemagenerierung, Datenbankmigrationen und SDK-Generierung.
@@ -106,7 +106,7 @@ cora start
 
 Liest `PORT` und den Rest von `.env`, anders als `cora dev`, in dem dort festgelegten `NODE_ENV`. Ein generiertes `.env` steht auf `development`, daher wird der erste registrierte Account weiterhin zum Admin, worauf `cora start` ganz oben hinweist; setzen Sie für einen Produktionsserver `NODE_ENV=production`. `cora start --bundle ./dist-bundle` führt ein Bundle an einem anderen Ort aus.
 
-`cora start` startet keine Datenbank, und das `.env` des Scaffolds enthält kein `DATABASE_URL`. Eine lokale Ausführung mit der Datenbank, die `cora dev` nutzt, lautet daher: `DATABASE_URL="$(cora db url)" cora start`. Ohne Angabe wird diese Zeile vor dem Booten ausgegeben.
+`cora start` startet keine Datenbank, und das `.env` des Scaffolds enthält kein `DATABASE_URL`. Eine lokale Ausführung mit der Datenbank, die `cora dev` nutzt, lautet daher: `DATABASE_URL="$(cora db url)" cora start`. Ohne Angabe wird diese Zeile vor dem Booten ausgegeben. Mit `NODE_ENV=production` auf Ihrem eigenen Rechner setzen Sie außerdem `ALLOW_LOCALHOST_IN_PRODUCTION=true`, `FRONTEND_URL` und, um Dateien auf der Festplatte zu speichern, `FORCE_LOCAL_STORAGE=true`.
 
 ### `cora apps list`
 

@@ -446,29 +446,30 @@ parentEntityIds,
                         data: dataClient,
                         context,
                         afterSave: () => {},
-                        afterSaveError: (e) => console.error("Backfill save failed:", e)
+                        // Rethrown by the save, and counted below.
+                        afterSaveError: () => {}
                     }).then(() => {})
                 );
             });
 
             // Every save settles before the board is read again, on a failure too.
-            const failed = (await Promise.allSettled(updates)).find(result => result.status === "rejected");
-            if (failed) throw failed.reason;
+            const failed = (await Promise.allSettled(updates))
+                .filter((result): result is PromiseRejectedResult => result.status === "rejected");
             setShowBackfillDialog(false);
 
-            // Reset missing count to hide banner
-            setMissingOrderCount(0);
+            // What is still without a key; none hides the banner.
+            setMissingOrderCount(failed.length);
 
             // Refresh the board data
             boardDataController.refreshAll();
+            if (failed.length > 0) throw failed[0].reason;
         } catch (e) {
             console.error("Backfill error:", e);
             snackbarController.open({
                 type: "error",
                 title: t("error_saving_entity"),
-                message: e instanceof Error ? e.message : String(e)
+                message: e instanceof Error && e.message ? e.message : t("error_saving_data")
             });
-            boardDataController.refreshAll();
         } finally {
             setBackfillLoading(false);
         }

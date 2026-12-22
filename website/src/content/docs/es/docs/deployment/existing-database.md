@@ -1,5 +1,5 @@
 ---
-sourceHash: 3697d76d35519365
+sourceHash: 2346803487d40c4a
 title: Ejecución en una base de datos existente o compartida
 sidebar_label: Base de datos existente o compartida
 description: Ejecuta Corabase en una base de datos PostgreSQL que no le pertenece — un clúster compartido con otras aplicaciones, un segundo proyecto de Corabase, Supabase o una base de datos restringida por un DBA — con la configuración de rls, cora doctor --database y cora db request-role migrate.
@@ -72,6 +72,17 @@ Finaliza con código de salida 1 cuando un hallazgo es un fallo, por lo que pued
 condicionar un despliegue. Comprueba la base de datos comparándola con las
 configuraciones visibles: las variables `CORABASE_RLS_*` y, a continuación, los
 roles de solicitud que un inicio del servidor registró en la base de datos.
+
+Los triggers que la base de datos ya tiene se ejecutan como el rol que hizo la
+escritura, tal como los ejecuta Postgres. En una solicitud a la API, ese es el rol de
+solicitud, por lo que un trigger que actualiza otra tabla queda sujeto a las
+políticas de esa tabla: si ninguna admite a quien realiza la llamada, no cambia
+ninguna fila y no lanza ningún error. Un trigger que mantiene un total, un contador
+o una tabla de auditoría debe ejecutarse como su propietario:
+
+```sql
+ALTER FUNCTION bump_total() SECURITY DEFINER SET search_path = public;
+```
 
 `npx @corabase/rls-check` audita las políticas en sí, en cualquier Postgres. En
 una base de datos de Corabase, lee el rol de solicitud de la misma manera;

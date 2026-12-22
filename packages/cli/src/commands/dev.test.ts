@@ -21,7 +21,7 @@ import path from "path";
 import { execa } from "execa";
 
 import { getProjectPort } from "../utils/dev-server";
-import { appBannerLines, backendWatchCommand, DEV_FLAGS, DEV_PORT_FILENAME, databaseBannerValue, devCommand, devRestartTrigger, devServedSiteUrl, devStaticShape, devWatchArgs, devWatchIncludes, envFileHiddenFromTsx, needsStaleSchemaPreflight, pathWithinApp, pinnedPortRefusal, readEnvValue, devSwitchesMcpOn, mcpMountedUrl, mcpBannerLines, resolveStartPort, portMovedNotice, SCAFFOLD_DEFAULT_PORT, schemaPushArgv, START_PORT_SOURCE_LABELS } from "./dev";
+import { appBannerLines, backendWatchCommand, DEV_FLAGS, DEV_PORT_FILENAME, databaseBannerValue, devCommand, devRestartTrigger, devServedSiteUrl, devStaticShape, devWatchArgs, devWatchIncludes, envFileHiddenFromTsx, needsStaleSchemaPreflight, pathWithinApp, pinnedPortRefusal, readEnvValue, devSwitchesMcpOn, mcpMountedUrl, mcpBannerLines, docsBannerLine, NO_TABLES_MARKER, resolveStartPort, portMovedNotice, SCAFFOLD_DEFAULT_PORT, schemaPushArgv, START_PORT_SOURCE_LABELS } from "./dev";
 import type { PreparedDatabase } from "../dev-db/prepare";
 import { validateManifest } from "../manifest";
 
@@ -58,6 +58,11 @@ describe("devWatchIncludes", () => {
             path.join("/srv/app", "services", "api", "handlers"),
             path.join("/srv/app", "services", "api", "schedules")
         ]);
+    });
+
+    it("watches the sql directory beside the tables, which boot applies", () => {
+        expect(devWatchIncludes("/srv/app", { CORABASE_DEV_TABLES: "backend/schema" }))
+            .toEqual([path.join("/srv/app", "backend", "sql")]);
     });
 
     it("drops an entry the manifest did not resolve", () => {
@@ -1042,6 +1047,31 @@ describe("mcpMountedUrl", () => {
     it("is undefined for any other line, so the banner shows MCP only once it mounted", () => {
         expect(mcpMountedUrl("[mcp] Surface enabled but CORABASE_PUBLIC_URL is not set — not mounting.", api)).toBeUndefined();
         expect(mcpMountedUrl("Server running at http://localhost:3914", api)).toBeUndefined();
+    });
+});
+
+describe("docsBannerLine", () => {
+    const api = "http://localhost:3914";
+
+    it("does not say a project serves no tables because its Swagger UI is off", () => {
+        const [, said] = docsBannerLine({ api, swaggerPath: null, noTables: false });
+        expect(said).not.toMatch(/no tables/);
+        expect(said).toContain("CORABASE_ENABLE_SWAGGER=true");
+    });
+
+    it("says there are no tables when the backend did, Swagger on or off", () => {
+        for (const swaggerPath of [null, "/api/swagger"]) {
+            expect(docsBannerLine({ api, swaggerPath, noTables: true })[1]).toMatch(/no tables served yet/);
+        }
+    });
+
+    it("links the Swagger UI when it is mounted over tables", () => {
+        expect(docsBannerLine({ api, swaggerPath: "/api/swagger", noTables: false })).toEqual(["➜ Swagger:  ", `${api}/api/swagger`]);
+    });
+
+    it("reads the line the backend prints", () => {
+        const source = fs.readFileSync(path.resolve(__dirname, "../../../server/src/backend/create-backend.ts"), "utf8");
+        expect(source.match(NO_TABLES_MARKER)).not.toBeNull();
     });
 });
 

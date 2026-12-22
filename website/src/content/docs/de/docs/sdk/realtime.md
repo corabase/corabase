@@ -1,5 +1,5 @@
 ---
-sourceHash: 491b6a122ffb58a4
+sourceHash: 160856df2bca465a
 title: Realtime-Abonnements
 sidebar_label: Realtime
 description: Abonnieren Sie Live-Datenänderungen mit dem typisierten Corabase-SDK über WebSocket-basierte Realtime-Listener.
@@ -264,6 +264,8 @@ await channel.join();                             // socket opens here
 ```
 
 Dies ist wichtig für Anwendungen mit nennenswertem Traffic von abgemeldeten Benutzern – Marketing-Seiten, öffentliche Nur-Lese-Ansichten, anonyme Tools –, die zuvor bei jedem Seitenaufruf eine Verbindung aufbauen mussten, nur um Realtime zur Verfügung zu haben.
+
+Ein Tabellen-Abonnement erfordert einen angemeldeten Benutzer (eine anonyme Anmeldung genügt). Ein Besucher ohne Sitzung wird mit `Authentication required` abgewiesen, auch bei einer Tabelle, deren Zeilen `find()` ihm liefert. Channels benötigen keinen.
 
 Zwei verwandte Verhaltensweisen:
 

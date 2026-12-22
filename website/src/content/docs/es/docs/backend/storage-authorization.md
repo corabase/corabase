@@ -1,5 +1,5 @@
 ---
-sourceHash: e128fd1f081baa92
+sourceHash: 0f46bc05e32841d1
 title: Autorización de almacenamiento
 sidebar_label: Autorización de almacenamiento
 description: Decide quién puede leer, escribir, eliminar o listar cada objeto de almacenamiento con storagePolicies y el hook storageAuthorize, y qué scopes de almacenamiento necesita una clave API.
@@ -40,7 +40,7 @@ Las políticas satisfacen la protección de arranque en producción por sí sola
 
 ### Como datos: `STORAGE_POLICIES`
 
-El entorno de ejecución administrado no puede leer un predicado de tu código, y un proyecto en el backend estándar de Corabase Cloud no tiene código para leer. Por lo tanto, las mismas reglas se pueden configurar como JSON en la variable de entorno `STORAGE_POLICIES`, nombrando en lugar de codificar los dos predicados que casi todas las aplicaciones escriben:
+El entorno de ejecución administrado no lee `storagePolicies` de tu código (de `backend/storage.ts` ejecuta `storageAuthorize`, más abajo), y un proyecto en el backend estándar de Corabase Cloud no tiene código para leer. Por lo tanto, las mismas reglas se pueden configurar como JSON en la variable de entorno `STORAGE_POLICIES`, nombrando en lugar de codificar los dos predicados que casi todas las aplicaciones escriben:
 
 ```bash
 STORAGE_POLICIES='[

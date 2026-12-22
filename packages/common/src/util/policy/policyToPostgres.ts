@@ -175,6 +175,8 @@ function compile(expr: PolicyExpression, scope: CompileScope): string {
         case "not":
             return `NOT (${compile(expr.operand, scope)})`;
         case "compare": {
+            const nullTest = nullTestSql(expr, scope);
+            if (nullTest) return nullTest;
             // `cora.uid()` returns text; cast the column side so uuid / integer
             // id columns compare cleanly instead of failing with
             // "operator does not exist: uuid = text" at CREATE POLICY time.
@@ -391,6 +393,30 @@ function compileExistsIn(expr: ExistsInPolicyExpression, scope: CompileScope): s
         inInitPlan: scope.inInitPlan
     };
     return `EXISTS (SELECT 1 FROM "${joinSchema}"."${joinTable}" "${alias}" WHERE ${compile(expr.where, innerScope)})`;
+}
+
+/**
+ * `= NULL` and `!= NULL` answer NULL for every row, so a comparison with a
+ * literal `null` is the test it reads as: `IS NULL` / `IS NOT NULL`. Refused
+ * for the caller's id and roles, which are never NULL for a client.
+ */
+function nullTestSql(expr: Extract<PolicyExpression, { kind: "compare" }>, scope: CompileScope): string | undefined {
+    if (expr.op !== "eq" && expr.op !== "neq") return undefined;
+    const isNull = (operand: PolicyOperand): boolean => operand.kind === "literal" && operand.value === null;
+    const tested = isNull(expr.right) ? expr.left : isNull(expr.left) ? expr.right : undefined;
+    if (!tested) return undefined;
+    if (tested.kind === "authUid" || tested.kind === "authRoles") {
+        // Neither is ever NULL for a client: an anonymous caller has the uid
+        // 'anonymous', and no roles is ''. "Not null" reads as "signed in" and
+        // would admit everyone.
+        const rule = scope.outerTable?.table ? `A rule on "${scope.outerTable.table}"` : "A rule";
+        throw new Error(
+            `${rule} compares \`policy.${tested.kind}()\` with null, and it is never null for a request from a client, ` +
+            "signed in or not. Write `policy.authenticated()` for \"signed in\", `policy.not(policy.authenticated())` for " +
+            "\"signed out\", or `policy.serverContext()` for \"only the server\"."
+        );
+    }
+    return `${operandToSql(tested, scope)} IS ${expr.op === "eq" ? "" : "NOT "}NULL`;
 }
 
 const COMPARE_SQL: Record<PolicyCompareOperator, string> = {

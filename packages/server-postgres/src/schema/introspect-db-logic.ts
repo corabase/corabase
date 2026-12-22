@@ -118,7 +118,7 @@ export interface IndexDefinitionRow {
 
 /** A database object a table definition does not carry: a function, a trigger, an extension. */
 export interface DatabaseObjectRow {
-    kind: "function" | "trigger" | "extension";
+    kind: "function" | "trigger" | "view" | "extension";
     name: string;
     /** The table a trigger is on. */
     table_name?: string | null;

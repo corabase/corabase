@@ -1,5 +1,5 @@
 ---
-sourceHash: 5556970f4f0ba4cb
+sourceHash: 4174685dd01974fa
 title: "Rezept: Benutzerdefiniertes Dashboard"
 sidebar_label: Benutzerdefiniertes Dashboard
 description: "Erstellen Sie eine Dashboard-Seite mit KPI-Kacheln und Diagrammen – Zahlen in SQL berechnet, dargestellt mit den Bausteinen von @corabase/ui."
@@ -18,20 +18,21 @@ stillschweigend falsch.
 
 ## Die Zahlen auf dem Server berechnen
 
-Eine Route pro Element, das die Seite darstellt, ausgeführt als der angemeldete Benutzer, sodass
-Berechtigungen und Row-Level Security auch für die Zahlen gelten:
+Eine Route pro Element, das die Seite darstellt. [`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller)
+führt die Abfrage als der angemeldete Benutzer aus, sodass Row-Level Security auch für die Zahlen
+gilt. `corabase.sql()` wäre hier ungeeignet: Es läuft als Eigentümer der Datenbank und zählt jede
+Zeile, unabhängig davon, wer anfragt.
 
 ```ts
 // functions/dashboard.ts
-import { defineFunction, requireAuth } from "@corabase/server/functions";
+import { defineFunction, getSql, requireAuth } from "@corabase/server/functions";
 
-export default defineFunction((app, { corabase }) => {
+export default defineFunction((app) => {
     app.use("/*", requireAuth);
 
     // GET /api/functions/dashboard/summary
     app.get("/summary", async (c) => {
-        if (!corabase.sql) return c.json({ error: "SQL not available" }, 501);
-        const [row] = await corabase.sql(`
+        const [row] = await getSql(c)(`
             SELECT
                 COUNT(*) FILTER (WHERE order_date >= now() - interval '30 days')                       AS orders,
                 COUNT(*) FILTER (WHERE order_date >= now() - interval '60 days'
@@ -48,8 +49,7 @@ export default defineFunction((app, { corabase }) => {
 
     // GET /api/functions/dashboard/daily — every day present, an empty one is zero
     app.get("/daily", async (c) => {
-        if (!corabase.sql) return c.json({ error: "SQL not available" }, 501);
-        const rows = await corabase.sql(`
+        const rows = await getSql(c)(`
             SELECT to_char(days.day, 'YYYY-MM-DD') AS day, COALESCE(SUM(o.total), 0) AS revenue
             FROM generate_series(current_date - 29, current_date, interval '1 day') AS days(day)
             LEFT JOIN orders o ON o.order_date >= days.day AND o.order_date < days.day + interval '1 day'
@@ -65,7 +65,8 @@ export default defineFunction((app, { corabase }) => {
 
 `useInsightData(key, load)` lädt einmal pro Schlüssel und angemeldetem Benutzer, und jede
 Komponente, die denselben Schlüssel liest, teilt sich das Ergebnis. Die Bausteine zeichnen ihre eigenen
-Lade-, Fehler- und Leerzustände:
+Lade-, Fehler- und Leerzustände. Der Hook befindet sich in einem Paket, das das Scaffold nicht
+installiert: Fügen Sie `@corabase/plugin-insights` zum Frontend hinzu.
 
 ```tsx
 import { useCorabaseClient } from "@corabase/app";
@@ -138,18 +139,10 @@ const views: AppView[] = [
 
 ```
 
-Übergeben Sie es an den Navigation Controller:
+Übergeben Sie es an `<CorabaseCMS>`, neben Ihren Anpassungen:
 
-```typescript
-const navigationStateController = useBuildNavigationStateController({
-    views,
-    collections: () => collections,
-    // These four are required — the controller resolves navigation against them.
-    authController,
-    data,
-    collectionRegistryController,
-    urlController
-});
+```tsx
+<CorabaseCMS tableCustomizations={tableCustomizations} views={views}/>
 ```
 
 Das Dashboard erscheint nun in der Seitenleiste unter "Analytics" und ist unter `/dashboard` erreichbar.

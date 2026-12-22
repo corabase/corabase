@@ -63,7 +63,7 @@ import { createHash } from "node:crypto";
 import { CORABASE_ADMIN_ROLE, type CompiledTable } from "@corabase/types";
 import { ADMIN_REQUEST_POLICY_SUFFIX, toPostgresIdentifier } from "@corabase/utils";
 import { planTablePolicies, type TablePolicyPlan } from "./generate-postgres-ddl-logic";
-import { isGeneratedPolicyName } from "../security/policy-drift";
+import { isDerivedJunctionPolicyName, isGeneratedPolicyName } from "../security/policy-drift";
 import { describeDriverError, type Queryable } from "./ensure-tables";
 import { assertSafeIdentifier } from "./plan/diff-plan";
 import { quoteSqlLiteral } from "./generate-postgres-ddl-logic";
@@ -187,8 +187,8 @@ const plannedPolicyNames = (plan: TablePolicyPlan): Set<string> => {
  * Generated policies on this table that the current plan does not produce.
  *
  * Scoped hard, because dropping a policy is destructive: only this one table,
- * only names matching the generated `<table>_<op>_<sha1>` shape, and only names
- * absent from the plan. A hand-written policy, or one belonging to another
+ * only names matching the generated `<table>_<op>_<sha1>` shape or a derived
+ * junction rule's (`<table>_default_edge_…`), and only names absent from the plan. A hand-written policy, or one belonging to another
  * table, is never touched — `isGeneratedPolicyName` is the same predicate `db
  * push` uses to draw that line.
  *
@@ -201,7 +201,7 @@ const orphansOf = (plan: TablePolicyPlan, present: readonly string[]): string[] 
     // An admin-request companion not planned is dropped too: it is planned only
     // where the boot made its role safe, and must not outlive that check.
     return present.filter(name => !expected.has(name)
-        && (isGeneratedPolicyName(name, plan.table) || ADMIN_REQUEST_POLICY_SUFFIX.test(name)));
+        && (isGeneratedPolicyName(name, plan.table) || isDerivedJunctionPolicyName(name, plan.table) || ADMIN_REQUEST_POLICY_SUFFIX.test(name)));
 };
 
 const dropPolicySql = (plan: TablePolicyPlan, name: string): string =>

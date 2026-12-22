@@ -172,7 +172,7 @@ test.describe("CMS Collections UI CRUD", () => {
             page.waitForResponse(
                 res => res.url().includes("/api/data/tags/") && res.request().method() === "DELETE"
             ),
-            deleteDialog.getByRole("button", { name: /^OK$/i }).click()
+            deleteDialog.getByRole("button", { name: "Delete", exact: true }).click()
         ]);
         expect(deleteResponse.status()).toBe(204);
 

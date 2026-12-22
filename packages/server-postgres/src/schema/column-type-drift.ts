@@ -293,6 +293,7 @@ export function columnTypeDriftMessage(drift: ColumnTypeDrift): string {
         "the database keeps what it has and writes that match the declaration will be rejected by " +
         "Postgres. Change it deliberately, when you can watch it:\n" +
         `    ALTER TABLE "${schema}"."${table}" ALTER COLUMN "${drift.column}" ` +
-        `TYPE ${drift.declared} USING "${drift.column}"::${drift.declared};`
+        `TYPE ${drift.declared} USING "${drift.column}"::${drift.declared};\n` +
+        "If these are only development rows, `cora db reset` starts the managed development database over instead."
     );
 }

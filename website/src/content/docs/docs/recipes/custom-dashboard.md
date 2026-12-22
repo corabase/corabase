@@ -17,20 +17,21 @@ quietly wrong.
 
 ## Compute the numbers on the server
 
-One route per thing the page draws, run as the signed-in user, so permissions
-and row-level security apply to the figures too:
+One route per thing the page draws. [`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller)
+runs the query as the signed-in user, so row-level security applies to the
+figures too. `corabase.sql()` would not do: it runs as the database owner and
+counts every row, whoever asks.
 
 ```ts
 // functions/dashboard.ts
-import { defineFunction, requireAuth } from "@corabase/server/functions";
+import { defineFunction, getSql, requireAuth } from "@corabase/server/functions";
 
-export default defineFunction((app, { corabase }) => {
+export default defineFunction((app) => {
     app.use("/*", requireAuth);
 
     // GET /api/functions/dashboard/summary
     app.get("/summary", async (c) => {
-        if (!corabase.sql) return c.json({ error: "SQL not available" }, 501);
-        const [row] = await corabase.sql(`
+        const [row] = await getSql(c)(`
             SELECT
                 COUNT(*) FILTER (WHERE order_date >= now() - interval '30 days')                       AS orders,
                 COUNT(*) FILTER (WHERE order_date >= now() - interval '60 days'
@@ -47,8 +48,7 @@ export default defineFunction((app, { corabase }) => {
 
     // GET /api/functions/dashboard/daily — every day present, an empty one is zero
     app.get("/daily", async (c) => {
-        if (!corabase.sql) return c.json({ error: "SQL not available" }, 501);
-        const rows = await corabase.sql(`
+        const rows = await getSql(c)(`
             SELECT to_char(days.day, 'YYYY-MM-DD') AS day, COALESCE(SUM(o.total), 0) AS revenue
             FROM generate_series(current_date - 29, current_date, interval '1 day') AS days(day)
             LEFT JOIN orders o ON o.order_date >= days.day AND o.order_date < days.day + interval '1 day'
@@ -64,7 +64,8 @@ export default defineFunction((app, { corabase }) => {
 
 `useInsightData(key, load)` loads once per key and signed-in user, and every
 component reading the same key shares the result. The blocks draw their own
-loading, error and empty states:
+loading, error and empty states. The hook is in a package the scaffold does not
+install: add `@corabase/plugin-insights` to the frontend.
 
 ```tsx
 import { useCorabaseClient } from "@corabase/app";
@@ -137,18 +138,10 @@ const views: AppView[] = [
 
 ```
 
-Pass it to the navigation controller:
+Pass it to `<CorabaseCMS>`, beside your customizations:
 
-```typescript
-const navigationStateController = useBuildNavigationStateController({
-    views,
-    collections: () => collections,
-    // These four are required — the controller resolves navigation against them.
-    authController,
-    data,
-    collectionRegistryController,
-    urlController
-});
+```tsx
+<CorabaseCMS tableCustomizations={tableCustomizations} views={views}/>
 ```
 
 The dashboard now appears in the sidebar under "Analytics" and is accessible at `/dashboard`.

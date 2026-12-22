@@ -170,6 +170,21 @@ describe("the plan reporting a drifted column", () => {
         expect(plan.statements.some(s => /ALTER COLUMN .* TYPE/i.test(s))).toBe(false);
     });
 
+    // `SET DEFAULT gen_random_uuid()` on an integer identity is refused (42601),
+    // and took the whole boot down before the drift could be reported.
+    it("plans no default for a key whose type drifted", () => {
+        const plan = planTableSchemaEnsure(compileSet([observations]), {
+            tables: new Map([["public.listing_observations", new Set(["id", "description_embedding"])]]),
+            enums: new Set(),
+            columnTypes: new Map([
+                ["public.listing_observations.id", "int4"],
+                ["public.listing_observations.description_embedding", "jsonb"]
+            ])
+        });
+        expect(plan.columnTypeDrift).toEqual([expect.objectContaining({ column: "id", actual: "int4" })]);
+        expect(plan.statements.filter(s => s.includes("SET DEFAULT"))).toEqual([]);
+    });
+
     it("says nothing when the database agrees with the declaration", () => {
         const agreeing = asDeployed();
         agreeing.columnTypes!.set("public.listing_observations.description_embedding", "jsonb");
