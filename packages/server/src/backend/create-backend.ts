@@ -4085,8 +4085,10 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         if (loadedCronJobs.length > 0) cronScheduler.registerJobs(loadedCronJobs);
 
         // Database jobs run here too, so they need the same coordination: with
-        // no store every replica runs every slot.
-        if (loadedCronJobs.length > 0 || (schedulesDbJobs && ownership.cronScheduler)) {
+        // no store every replica runs every slot. A process that only serves
+        // the cron routes needs it as much: a pause it kept to itself never
+        // reached the worker running the job.
+        if (loadedCronJobs.length > 0 || schedulesDbJobs) {
             // Attach database persistence if the driver supports SQL and persistence is enabled
             const admin = defaultBootstrapper.getAdmin?.(defaultDriverResult);
             const store = (admin && config.cronPersistence !== false)
@@ -4114,7 +4116,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         // `/jobs` first: the scheduler's own routes answer `GET /:id`, which
         // took `GET /jobs` as a job named "jobs" and listed nothing.
         if (defaultSqlAdmin && schedulesDbJobs) {
-            cronJobsStore = createCronJobsStore(defaultSqlAdmin);
+            cronJobsStore = createCronJobsStore(defaultSqlAdmin, { sharedState: config.cronPersistence !== false });
             await cronJobsStore.syncToScheduler(cronScheduler);
             cronRouter.route("/jobs", createCronJobsAdminRoutes(cronJobsStore));
         }
