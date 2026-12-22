@@ -1,4 +1,5 @@
 import type { CorabaseCallContext } from "../call_context";
+import type { CorabaseServerClient } from "../controllers/client";
 import type { GeneratedDatabase } from "../types/register";
 import type { User } from "../users";
 import type { RowStatus } from "../types/entities";
@@ -7,6 +8,22 @@ import type { TableDescriptor, TableHookFlags } from "./descriptor";
 
 /** A row, keyed by column key. */
 export type TableRow = Record<string, unknown>;
+
+/**
+ * The `context` a table hook receives. A table hook runs on the server, so
+ * `context.client` is the server's own client, with everything it always has.
+ *
+ * @group Schema
+ */
+export type TableHookContext<USER extends User = User, DB = GeneratedDatabase> =
+    Omit<CorabaseCallContext<USER, DB>, "client"> & {
+        /**
+         * The `corabase` singleton: functions, storage, email, and `dataAsAdmin`
+         * when a hook needs an admin's reach on purpose. A hook's own queries go
+         * through `context.data`, which acts as the caller.
+         */
+        client: CorabaseServerClient<DB>;
+    };
 
 /**
  * What every table hook receives.
@@ -24,7 +41,7 @@ export interface TableHookProps<USER extends User = User> {
      * a schema's own hooks typed from that same schema is a cycle TypeScript
      * refuses.
      */
-    context: CorabaseCallContext<USER, GeneratedDatabase>;
+    context: TableHookContext<USER>;
 }
 
 /**
@@ -155,7 +172,7 @@ export interface TableAfterCommitEvent<Row extends TableRow = TableRow> {
  *
  * @group Schema
  */
-export type TableAfterCommitContext<USER extends User = User> = Omit<CorabaseCallContext<USER, GeneratedDatabase>, "driver">;
+export type TableAfterCommitContext<USER extends User = User> = Omit<TableHookContext<USER>, "driver">;
 
 /**
  * Props of `hooks.afterCommit`: the write as JSON data, and the caller.

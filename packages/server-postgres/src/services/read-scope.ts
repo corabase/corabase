@@ -55,7 +55,7 @@ import type {
     QueryNarrowing,
     ReadOperation,
     ReadQuery,
-    CorabaseCallContext,
+    TableHookContext,
     TableDescriptor,
     TableHooks
 } from "@corabase/types";
@@ -76,7 +76,7 @@ import {
  * services that read through them — and because building a context costs an
  * object that a collection with no hooks should never pay for.
  */
-export type ReadCallContextProvider = () => CorabaseCallContext;
+export type ReadCallContextProvider = () => TableHookContext;
 
 /** The `beforeQuery` hooks of one table, in the order they run, and the table they run for. */
 interface ResolvedBeforeQuery {

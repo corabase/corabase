@@ -158,6 +158,7 @@ export type {
     TableDef,
     TableDeleteProps,
     TableDescriptor,
+    TableHookContext,
     TableHookProps,
     TableHooks,
     TableIndex,

@@ -68,6 +68,7 @@ export type {
     TableTenant,
     // Hooks.
     TableHooks,
+    TableHookContext,
     TableHookProps,
     TableBeforeQueryProps,
     TableAfterReadProps,

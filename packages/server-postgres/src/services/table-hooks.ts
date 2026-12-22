@@ -23,7 +23,7 @@ import {
     type ColumnTransform,
     type RowStatus,
     type JsonShape,
-    type CorabaseCallContext,
+    type TableHookContext,
     type TableDescriptor,
     type TableHooks,
     type TableMutationListener,
@@ -253,7 +253,7 @@ export async function afterReadOnRow(
     set: TableHookSet,
     row: TableRow,
     path: string,
-    context: CorabaseCallContext
+    context: TableHookContext
 ): Promise<TableRow> {
     if (!hasAfterRead(set)) return row;
     const table = requireHookTable(set, path);
@@ -343,7 +343,7 @@ export async function afterReadOnRows(
     set: TableHookSet,
     rows: TableRow[],
     path: string,
-    context: () => CorabaseCallContext,
+    context: () => TableHookContext,
     onHookRun?: () => void
 ): Promise<TableRow[]> {
     if (!rows || rows.length === 0) return rows;
@@ -401,7 +401,7 @@ export interface WriteHookCall {
     id: string | number | undefined;
     previousValues: TableRow | undefined;
     status: RowStatus;
-    context: CorabaseCallContext;
+    context: TableHookContext;
 }
 
 /**
@@ -489,7 +489,7 @@ export interface DeleteHookCall {
     id: string | number;
     /** The row being deleted, as stored. */
     values: TableRow;
-    context: CorabaseCallContext;
+    context: TableHookContext;
 }
 
 /**

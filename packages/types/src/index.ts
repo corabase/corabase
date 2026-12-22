@@ -890,6 +890,7 @@ export type {
     TableDeleteProps,
     TableDescriptor,
     TableHookFlags,
+    TableHookContext,
     TableHookProps,
     TableHooks,
     TableHookTier,

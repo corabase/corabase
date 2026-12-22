@@ -25,7 +25,7 @@
  */
 import { logger } from "@corabase/server";
 import type {
-    CorabaseCallContext,
+    TableHookContext,
     TableAfterCommitContext,
     TableAfterCommitEvent,
     TableAfterCommitProps,
@@ -36,7 +36,7 @@ import { runUnderFrame, type WriteFrame } from "./write-depth";
 import { currentWriteScope } from "./write-transaction-scope";
 
 /** One write's `afterCommit` hooks, ready to run with the caller's context. */
-export type AfterCommitTask = (context: CorabaseCallContext) => Promise<void>;
+export type AfterCommitTask = (context: TableHookContext) => Promise<void>;
 
 /** The `afterCommit` hooks a transaction's writes queued, in write order. */
 export class AfterCommitQueue {
@@ -83,7 +83,7 @@ export function toJsonData<T>(value: T): T {
  * one (the server's client is attached at boot, and a driver built outside it
  * has none).
  */
-export function afterCommitContext(context: CorabaseCallContext): TableAfterCommitContext {
+export function afterCommitContext(context: TableHookContext): TableAfterCommitContext {
     return {
         get client() {
             return context.client;
@@ -156,7 +156,7 @@ export function deferAfterCommit(
 }
 
 /** Run tasks whose transaction committed, in order. Each task guards its own hooks. */
-export async function runAfterCommitTasks(tasks: readonly AfterCommitTask[], context: CorabaseCallContext): Promise<void> {
+export async function runAfterCommitTasks(tasks: readonly AfterCommitTask[], context: TableHookContext): Promise<void> {
     for (const task of tasks) {
         try {
             await task(context);

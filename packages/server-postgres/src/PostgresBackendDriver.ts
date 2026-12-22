@@ -22,7 +22,7 @@ import {
     FilterValues,
     ListenCollectionProps,
     ListenOneProps,
-    CorabaseCallContext,
+    TableHookContext,
     CorabaseServerClient,
     CorabaseSdkData,
     RestFetchService,
@@ -952,7 +952,7 @@ export class PostgresBackendDriver implements DataDriver {
         return path ? this.registry.tableAt(path) : undefined;
     }
 
-    private buildCallContext(): CorabaseCallContext {
+    private buildCallContext(): TableHookContext {
         const client = this.client;
         return {
             user: this.user,
@@ -1570,7 +1570,7 @@ export class PostgresBackendDriver implements DataDriver {
         storedRow: Record<string, unknown>,
         path: string,
         hooks: TableHookSet,
-        context: CorabaseCallContext
+        context: TableHookContext
     ): Promise<Record<string, unknown>> {
         if (!storedRow || !hasAfterRead(hooks)) return storedRow;
         // A tier that returns nothing leaves the row: here it decided what the
@@ -2153,7 +2153,7 @@ export class PostgresBackendDriver implements DataDriver {
                 // owed with its own. `error` is what the hook exists to see;
                 // `id` is the caller's when there is one, and `previousValues`
                 // whatever the pre-write read managed to fetch.
-                const runHooks = (context: CorabaseCallContext) => afterSaveError(
+                const runHooks = (context: TableHookContext) => afterSaveError(
                     hooks,
                     updatedValues as Record<string, unknown>,
                     error,
@@ -2304,7 +2304,7 @@ export class PostgresBackendDriver implements DataDriver {
      * type promises both. This builds the context the REST path builds, bound to
      * the transaction the rows came from.
      */
-    callContextWithin(tx: DrizzleClient, user: User): CorabaseCallContext {
+    callContextWithin(tx: DrizzleClient, user: User): TableHookContext {
         const txDriver = new PostgresBackendDriver(
             tx, this.realtimeService, this.registry, user, this.poolManager, this.historyService
         );
@@ -4457,7 +4457,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 // written for, applied to the hook as well as to `afterRead`.
                 // Built at most once per request, and only for a collection
                 // that declares a hook.
-                let hookContext: CorabaseCallContext | undefined;
+                let hookContext: TableHookContext | undefined;
                 const txEntityService = new DataService(
                     tx, this.delegate.registry,
                     () => {

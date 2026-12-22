@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "crypto";
 import { isDeepStrictEqual } from "util";
 import { DataService } from "./dataService";
 
-import { ANONYMOUS_USER_ID, FetchCollectionProps, ListenCollectionProps, ListenOneProps, DataDriver, CollectionUpdateMessage, CollectionUpdateMeta, IncludeSpec, SingleUpdateMessage, CollectionPatchMessage, WebSocketMessage, FilterValues, LogicalCondition, OrderByTuple, CorabaseCallContext, resolveClientListLimit, ListLimitError } from "@corabase/types";
+import { ANONYMOUS_USER_ID, FetchCollectionProps, ListenCollectionProps, ListenOneProps, DataDriver, CollectionUpdateMessage, CollectionUpdateMeta, IncludeSpec, SingleUpdateMessage, CollectionPatchMessage, WebSocketMessage, FilterValues, LogicalCondition, OrderByTuple, TableHookContext, resolveClientListLimit, ListLimitError } from "@corabase/types";
 import { Pool } from "pg";
 import { sql as drizzleSql } from "drizzle-orm";
 import { RealtimeProvider, CollectionSubscriptionConfig, SingleSubscriptionConfig, DrizzleClient, type PgSqlDatabase } from "../interfaces";
@@ -91,7 +91,7 @@ export interface SubscriptionAuthContext {
  * open. `PostgresBackendDriver.callContextWithin` is the one implementation.
  */
 interface CallContextMinter {
-    callContextWithin(tx: DrizzleClient, user: User): CorabaseCallContext;
+    callContextWithin(tx: DrizzleClient, user: User): TableHookContext;
 }
 
 function mintsCallContexts(driver: DataDriver | undefined): driver is DataDriver & CallContextMinter {
@@ -114,7 +114,7 @@ function mintsCallContexts(driver: DataDriver | undefined): driver is DataDriver
  *
  * Refuses rather than falling back: the fallback IS the unscoped context.
  */
-function callbackContextWithin(driver: DataDriver | undefined, tx: DrizzleClient, auth: SubscriptionAuthContext): CorabaseCallContext {
+function callbackContextWithin(driver: DataDriver | undefined, tx: DrizzleClient, auth: SubscriptionAuthContext): TableHookContext {
     if (!mintsCallContexts(driver)) {
         throw new Error("This driver cannot run afterRead hooks inside the subscriber's transaction.");
     }
@@ -2378,7 +2378,7 @@ roles: ["anon"] };
                     // a `beforeQuery` narrows a subscription frame exactly as it
                     // narrows the `find()` that asked the same question. Lazy and
                     // memoized: nothing is built for a collection with no hook.
-                    let hookContext: CorabaseCallContext | undefined;
+                    let hookContext: TableHookContext | undefined;
                     const txEntityService = new DataService(
                         tx, this.registry,
                         () => (hookContext ??= callbackContextWithin(this.driver, tx, activeAuth))
@@ -2646,7 +2646,7 @@ roles: ["anon"] };
                     // a `beforeQuery` narrows a subscription frame exactly as it
                     // narrows the `find()` that asked the same question. Lazy and
                     // memoized: nothing is built for a collection with no hook.
-                    let hookContext: CorabaseCallContext | undefined;
+                    let hookContext: TableHookContext | undefined;
                     const txEntityService = new DataService(
                         tx, this.registry,
                         () => (hookContext ??= callbackContextWithin(this.driver, tx, activeAuth))

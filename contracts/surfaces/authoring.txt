@@ -306,6 +306,7 @@ type TableConfig
 type TableDef
 type TableDeleteProps
 type TableDescriptor
+type TableHookContext
 type TableHookProps
 type TableHooks
 type TableIndex
@@ -1286,14 +1287,14 @@ ColumnAccess.mask?: ColumnMask
 ColumnAccess.read?: readonly string[]
 ColumnAccess.write?: readonly string[]
 ColumnAfterReadProps requires context, path, table, value, values
-ColumnAfterReadProps.context: CorabaseCallContext<USER, unknown>
+ColumnAfterReadProps.context: TableHookContext<USER, unknown>
 ColumnAfterReadProps.path: string
 ColumnAfterReadProps.table: TableDescriptor
 ColumnAfterReadProps.value: T
 ColumnAfterReadProps.values: TableRow
 ColumnAfterReadProps<T = unknown, USER extends User = User>
 ColumnBeforeSaveProps requires context, path, previousValue, status, table, value, values
-ColumnBeforeSaveProps.context: CorabaseCallContext<USER, unknown>
+ColumnBeforeSaveProps.context: TableHookContext<USER, unknown>
 ColumnBeforeSaveProps.id?: number | string
 ColumnBeforeSaveProps.path: string
 ColumnBeforeSaveProps.previousValue: T | undefined
@@ -1736,49 +1737,6 @@ CorabaseBackendOptions.surfaces?: Partial<ResolvedSurfaces>
 CorabaseBackendOptions.tableDescriptors?: TableDescriptor[]
 CorabaseBackendOptions.tables?: (AnyTableDef | AnyViewDef)[]
 CorabaseBackendOptions.uiConfigFile?: string
-CorabaseCallbackClient requires auth
-CorabaseCallbackClient.admin?: AdminAPI
-CorabaseCallbackClient.apiKeys?: ApiKeysAPI
-CorabaseCallbackClient.apiPath?: string
-CorabaseCallbackClient.auth: AuthClient
-CorabaseCallbackClient.backups?: BackupsAPI
-CorabaseCallbackClient.baseUrl?: string
-CorabaseCallbackClient.bucket?(source: ResourceRef): StorageSource
-CorabaseCallbackClient.call?<T = unknown>(endpoint: string, payload?: unknown): Promise<T>
-CorabaseCallbackClient.createStorageSource?(storageId: ResourceRef): StorageSource
-CorabaseCallbackClient.cron?: CronAPI
-CorabaseCallbackClient.dataAsAdmin?: CorabaseSdkData<DB>
-CorabaseCallbackClient.email?: EmailService
-CorabaseCallbackClient.fetchStorageSources?(): Promise<StorageSourceDefinition[]>
-CorabaseCallbackClient.functions?: FunctionsAPI
-CorabaseCallbackClient.personalKeys?: PersonalKeysAPI
-CorabaseCallbackClient.resolveToken?(): Promise<string | null>
-CorabaseCallbackClient.rpc?<T = unknown, A extends Record<string, unknown> = Record<string, unknown>>(name: string, args?: A): Promise<T>
-CorabaseCallbackClient.schema?: SchemaAPI
-CorabaseCallbackClient.setAuthTokenGetter?(getter: () => Promise<string | null>): void
-CorabaseCallbackClient.setOnUnauthorized?(handler: () => Promise<boolean>): void
-CorabaseCallbackClient.setToken?(token: string | null): void
-CorabaseCallbackClient.simulate?(simulation: AccessSimulation): CorabaseClient<DB>
-CorabaseCallbackClient.sql?(query: string, options?: {…}): Promise<Record<string, unknown>[]>
-CorabaseCallbackClient.sql(options).database?: ResourceRef
-CorabaseCallbackClient.sql(options).params?: unknown[]
-CorabaseCallbackClient.sql(options).role?: string
-CorabaseCallbackClient.storage?: StorageSource
-CorabaseCallbackClient.storageRegistry?: StorageSourceRegistry
-CorabaseCallbackClient.ws?: CorabaseWebSocket
-CorabaseCallbackClient<DB = RegisteredDatabase>
-CorabaseCallContext requires client, data, storageSource
-CorabaseCallContext.client: CorabaseCallbackClient<DB>
-CorabaseCallContext.credential?: CallerCredential
-CorabaseCallContext.data: CorabaseSdkData<DB>
-CorabaseCallContext.driver?: DataDriver & {…}
-CorabaseCallContext.driver.withAuth?(user: {…}): Promise<DataDriver>
-CorabaseCallContext.driver.withAuth(user) requires uid
-CorabaseCallContext.driver.withAuth(user).roles?: string[]
-CorabaseCallContext.driver.withAuth(user).uid: string
-CorabaseCallContext.storageSource: StorageSource
-CorabaseCallContext.user?: USER
-CorabaseCallContext<USER extends User = User, DB = RegisteredDatabase>
 CorabaseClient requires auth, data
 CorabaseClient.admin?: AdminAPI
 CorabaseClient.apiKeys?: ApiKeysAPI
@@ -2505,6 +2463,7 @@ GCSStorageConfig.keyFilename?: string
 GCSStorageConfig.maxFileSize?: number
 GCSStorageConfig.projectId?: string
 GCSStorageConfig.type: "gcs"
+GeneratedDatabase = Register extends { database: infer DB } ? DB : unknown
 HasDefault = FlagsOf<C>["hasDefault"] extends true ? true : false
 HasDefault<C>
 HasManyDef requires brand, kind, target
@@ -4294,7 +4253,7 @@ StructuredSecurityRule.withCheck?: undefined
 TableAccessorOf = string extends S ? string : SafeAccessor<S> extends ReservedAccessor ? `${SafeAccessor<S>}Table` : SafeAccessor<S>
 TableAccessorOf<S extends string>
 TableAfterCommitContext requires client, data, storageSource
-TableAfterCommitContext.client: CorabaseCallbackClient<unknown>
+TableAfterCommitContext.client: CorabaseServerClient<unknown>
 TableAfterCommitContext.credential?: CallerCredential
 TableAfterCommitContext.data: CorabaseSdkData<unknown>
 TableAfterCommitContext.storageSource: StorageSource
@@ -4310,13 +4269,13 @@ TableAfterCommitProps.table: TableDescriptor
 TableAfterCommitProps.values: Partial<Row>
 TableAfterCommitProps<Row extends TableRow = TableRow, USER extends User = User>
 TableAfterReadProps requires context, path, table, values
-TableAfterReadProps.context: CorabaseCallContext<USER, unknown>
+TableAfterReadProps.context: TableHookContext<USER, unknown>
 TableAfterReadProps.path: string
 TableAfterReadProps.table: TableDescriptor
 TableAfterReadProps.values: Row
 TableAfterReadProps<Row extends TableRow = TableRow, USER extends User = User>
 TableAfterSaveErrorProps requires context, error, path, status, table, values
-TableAfterSaveErrorProps.context: CorabaseCallContext<USER, unknown>
+TableAfterSaveErrorProps.context: TableHookContext<USER, unknown>
 TableAfterSaveErrorProps.error: unknown
 TableAfterSaveErrorProps.id?: number | string
 TableAfterSaveErrorProps.path: string
@@ -4326,7 +4285,7 @@ TableAfterSaveErrorProps.table: TableDescriptor
 TableAfterSaveErrorProps.values: Partial<Row>
 TableAfterSaveErrorProps<Row extends TableRow = TableRow, USER extends User = User>
 TableAfterSaveProps requires context, id, path, status, table, values
-TableAfterSaveProps.context: CorabaseCallContext<USER, unknown>
+TableAfterSaveProps.context: TableHookContext<USER, unknown>
 TableAfterSaveProps.id: number | string
 TableAfterSaveProps.path: string
 TableAfterSaveProps.previousValues?: Partial<Row>
@@ -4335,14 +4294,14 @@ TableAfterSaveProps.table: TableDescriptor
 TableAfterSaveProps.values: Partial<Row>
 TableAfterSaveProps<Row extends TableRow = TableRow, USER extends User = User>
 TableBeforeQueryProps requires context, operation, path, query, table
-TableBeforeQueryProps.context: CorabaseCallContext<USER, unknown>
+TableBeforeQueryProps.context: TableHookContext<USER, unknown>
 TableBeforeQueryProps.operation: ReadOperation
 TableBeforeQueryProps.path: string
 TableBeforeQueryProps.query: ReadQuery<Row>
 TableBeforeQueryProps.table: TableDescriptor
 TableBeforeQueryProps<Row extends TableRow = TableRow, USER extends User = User>
 TableBeforeSaveProps requires context, path, status, table, values
-TableBeforeSaveProps.context: CorabaseCallContext<USER, unknown>
+TableBeforeSaveProps.context: TableHookContext<USER, unknown>
 TableBeforeSaveProps.id?: number | string
 TableBeforeSaveProps.path: string
 TableBeforeSaveProps.previousValues?: Partial<Row>
@@ -4382,7 +4341,7 @@ TableDef.config: TableConfig<C, R, User, S> (readonly)
 TableDef.name: N (readonly)
 TableDef<N extends string = string, C extends ColumnsShape = ColumnsShape, R extends RelationsShape = RelationsShape, S extends string = N>
 TableDeleteProps requires context, id, path, table, values
-TableDeleteProps.context: CorabaseCallContext<USER, unknown>
+TableDeleteProps.context: TableHookContext<USER, unknown>
 TableDeleteProps.id: number | string
 TableDeleteProps.path: string
 TableDeleteProps.table: TableDescriptor
@@ -4417,6 +4376,18 @@ TableEntryOf = T extends SchemaTableLike ? { Row: RowOfTable<ColumnsOfTable<T>, 
 TableEntryOf<T>
 TableExportsOf = { [K in keyof M]: M[K] extends SchemaTableLike ? M[K] : never }[keyof M]
 TableExportsOf<M>
+TableHookContext requires client, data, storageSource
+TableHookContext.client: CorabaseServerClient<DB>
+TableHookContext.credential?: CallerCredential
+TableHookContext.data: CorabaseSdkData<DB>
+TableHookContext.driver?: DataDriver & {…}
+TableHookContext.driver.withAuth?(user: {…}): Promise<DataDriver>
+TableHookContext.driver.withAuth(user) requires uid
+TableHookContext.driver.withAuth(user).roles?: string[]
+TableHookContext.driver.withAuth(user).uid: string
+TableHookContext.storageSource: StorageSource
+TableHookContext.user?: USER
+TableHookContext<USER extends User = User, DB = GeneratedDatabase>
 TableHookFlags.afterCommit?: true
 TableHookFlags.afterDelete?: true
 TableHookFlags.afterRead?: true
@@ -4425,7 +4396,7 @@ TableHookFlags.afterSaveError?: true
 TableHookFlags.beforeDelete?: true
 TableHookFlags.beforeQuery?: true
 TableHookFlags.beforeSave?: true
-TableHookProps.context: CorabaseCallContext<USER, unknown>
+TableHookProps.context: TableHookContext<USER, unknown>
 TableHookProps.path: string
 TableHookProps.table: TableDescriptor
 TableHookProps<USER extends User = User>

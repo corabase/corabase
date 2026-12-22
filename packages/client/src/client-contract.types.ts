@@ -14,7 +14,7 @@
  * Cloud console among them — stopped compiling. Nothing in this repo passes a
  * typed client anywhere that wants a `CorabaseClient`, so nothing here noticed.
  */
-import type { BelongsToDef, CorabaseClient, CorabaseServerClient, DatabaseOf, TableDef, ViewDef } from "@corabase/types";
+import type { BelongsToDef, CorabaseCallContext, CorabaseClient, CorabaseServerClient, DatabaseOf, TableDef, TableHookProps, TableHooks, ViewDef } from "@corabase/types";
 import type { createCorabaseClient, CreateCorabaseClientResult } from "./index";
 
 /**
@@ -105,6 +105,17 @@ export function readsTheBrowserOnlyMembers(server: CorabaseServerClient): unknow
 export function unsubscribes(client: CreateCorabaseClientResult): boolean {
     return client.auth.onAuthStateChange(() => undefined)();
 }
+
+/** A table hook runs on the server: what the server's client always has needs no `?.`. */
+export const inAHook = async ({ context }: TableHookProps): Promise<unknown> => {
+    await context.client.functions.invoke("welcome");
+    await context.client.email.send({ to: "a@example.com", subject: "s", html: "<p>t</p>" });
+    return context.client.storage.getSignedUrl("a.png");
+};
+export const afterCommitHook: TableHooks["afterCommit"] = async ({ context }) => { await context.client.functions.invoke("welcome"); };
+/** A helper of 0.43 takes the hook's context under the older name, and a hook of 0.43 is annotated with it. */
+export const handedToAHelper = ({ context }: TableHookProps, helper: (context: CorabaseCallContext) => void): void => helper(context);
+export const annotatedHook: TableHooks["afterSave"] = ({ context }: { context: CorabaseCallContext }) => { void context.client.functions?.invoke("welcome"); };
 
 /** A table of the release that writes the `corabase.` brand is a table, and its view is still read-only. */
 type Next<D extends { readonly brand: string }, B extends string> = Omit<D, "brand"> & { readonly brand: B };
