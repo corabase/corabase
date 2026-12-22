@@ -2,6 +2,7 @@ import type { SubscriptionAuthContext } from "./services/realtimeService";
 import { BranchingUnsupportedError } from "./services/BranchService";
 import { saveStatusOf } from "./services/save-status";
 import { invalidValueRefusal } from "./utils/pg-error-utils";
+import { windowOffset } from "./services/read-window";
 import { SQL_RESULT_BYTE_BUDGET, SqlResultTooLargeError } from "./services/sql-script";
 import { effectiveSqlRole, sqlRoleRanAs } from "./PostgresBackendDriver";
 import { assertReadRequestReadable } from "./services/read-field-access";
@@ -1726,7 +1727,7 @@ roles: verifiedUser.roles }
                 switch (type) {
                     case "FETCH_COLLECTION": {
                         wsDebug("📋 [WebSocket Server] Processing FETCH_COLLECTION request");
-                        const request: FetchCollectionProps = withDecodedFilter(payload);
+                        const { page, ...request }: FetchCollectionProps & { page?: unknown } = withDecodedFilter(payload);
                         assertReadRequest(request.path, request);
                         const delegate = await getScopedDelegate();
                         // Bound the client-supplied limit with the SAME guarantee
@@ -1736,11 +1737,13 @@ roles: verifiedUser.roles }
                         // clause — one socket frame streamed the whole table, on
                         // the one transport that skipped the ceiling every other
                         // read path enforces.
+                        const limit = resolveClientListLimit(request.limit, {
+                            vectorSearch: !!request.vectorSearch
+                        });
                         const rows = await delegate.fetchCollection({
                             ...request,
-                            limit: resolveClientListLimit(request.limit, {
-                                vectorSearch: !!request.vectorSearch
-                            })
+                            limit,
+                            offset: windowOffset({ offset: request.offset, page }, limit)
                         });
                         wsDebug("📋 [WebSocket Server] FETCH_COLLECTION result - rows count:", rows.length);
                         const response = {
