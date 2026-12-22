@@ -353,24 +353,27 @@ function buildHasPrecompressedFiles(frontendPath: string, budget = 5000): boolea
 }
 
 /**
- * A request path as `serveStatic` reads it — `decodeURI`, falling back per
- * escape — or `null` where `serveStatic` refuses it. Mirrored so the file the
- * validators below describe is the file `serveStatic` would send.
+ * The file a request path names, relative to the build — or `null` where it
+ * names none and the app answers.
+ *
+ * The one place a path becomes a file name: the containment check, the
+ * validators and `serveStatic` all use it, so the file that is judged is the
+ * file that is sent. Decoded once and completely, as
+ * {@link isForbiddenStaticPath} decodes it: `C%23%20guide.pdf` is the file
+ * `C# guide.pdf`, and `%2523` is a literal `%23`, never a `#`.
+ *
+ * No name holds a slash, a backslash or a NUL, so an encoded one names nothing;
+ * read as a separator it would be a second spelling of another path.
  */
 function decodeStaticPath(requestPath: string): string | null {
+    if (/%2f/i.test(requestPath)) return null;
     let decoded: string;
     try {
-        decoded = decodeURI(requestPath);
+        decoded = decodeURIComponent(requestPath);
     } catch {
-        decoded = requestPath.replace(/(?:%[0-9A-Fa-f]{2})+/g, (escape) => {
-            try {
-                return decodeURI(escape);
-            } catch {
-                return escape;
-            }
-        });
+        return null;
     }
-    return /(?:^|[/\\])\.{1,2}(?:$|[/\\])|[/\\]{2,}|\\/.test(decoded) ? null : decoded;
+    return /(?:^|\/)\.{1,2}(?:$|\/)|\/{2,}|[\\\0]/.test(decoded) ? null : decoded;
 }
 
 /** The file a static request maps to, and its validators. */
@@ -767,6 +770,10 @@ export function serveSPA<E extends import("hono").Env>(app: Hono<E>, config: Ser
         c.header("Cache-Control", isContentHashed(c.req.path) ? IMMUTABLE_CACHE : REVALIDATE_CACHE);
     });
 
+    /** {@link decodeStaticPath} of a request, below this app's prefix. */
+    const staticFileOf = (c: Context): string | null =>
+        decodeStaticPath(isRoot ? c.req.path : (c.req.path.slice(basePath.length) || "/"));
+
     const buildRoot = buildRootOf(frontendPath);
     const precompressed = buildHasPrecompressedFiles(frontendPath);
 
@@ -821,7 +828,8 @@ export function serveSPA<E extends import("hono").Env>(app: Hono<E>, config: Ser
         if (isForbiddenStaticPath(requestPath)) {
             return c.text("Not found", 404);
         }
-        if (!await resolvesInsideBuild(buildRoot, frontendPath, "." + requestPath)) {
+        const file = staticFileOf(c);
+        if (file !== null && !await resolvesInsideBuild(buildRoot, frontendPath, "." + file)) {
             logger.warn(
                 `[static] Refused ${c.req.path}: it resolves outside the build directory ` +
                 `(${frontendPath}). A symlink in a build is a way out of it.`
@@ -842,9 +850,8 @@ export function serveSPA<E extends import("hono").Env>(app: Hono<E>, config: Ser
             if (declines(c) || isExcludedFromApp(c.req.path)) return next();
             const url = new URL(c.req.url);
             const clean = cleanUrlFor(url.pathname);
-            const decoded = clean === undefined ? null : decodeStaticPath(c.req.path);
-            if (clean === undefined || decoded === null) return next();
-            const relative = isRoot ? decoded : (decoded.slice(basePath.length) || "/");
+            const relative = clean === undefined ? null : staticFileOf(c);
+            if (clean === undefined || relative === null) return next();
             const isFile = await fsp.stat(path.join(frontendPath, relative)).then(stats => stats.isFile(), () => false);
             return isFile ? c.redirect(`${clean}${url.search}`, 308) : next();
         });
@@ -863,9 +870,8 @@ export function serveSPA<E extends import("hono").Env>(app: Hono<E>, config: Ser
     //    `Content-Length`, instead of `CompressionStream` on every request.
     app.use(scope, async (c, next) => {
         if (declines(c) || (c.req.method !== "GET" && c.req.method !== "HEAD")) return next();
-        const decoded = decodeStaticPath(c.req.path);
-        if (decoded === null) return next();
-        const relative = isRoot ? decoded : (decoded.slice(basePath.length) || "/");
+        const relative = staticFileOf(c);
+        if (relative === null) return next();
         const file = await statStaticFile(path.join(frontendPath, relative));
         if (!file) return next();
 
@@ -907,14 +913,18 @@ export function serveSPA<E extends import("hono").Env>(app: Hono<E>, config: Ser
     });
 
     app.use(scope, unlessDeclined(responseCompression()));
-    app.use(scope, unlessDeclined(serveStatic({
+    const sendFile = serveStatic({
         root: path.relative(process.cwd(), frontendPath),
         // Only where the build has siblings to find; see buildHasPrecompressedFiles.
         precompressed,
-        // The prefix is a serving concern, not a directory: `/admin/assets/x.js`
-        // lives at `<adminBuild>/assets/x.js`.
-        ...(isRoot ? {} : { rewriteRequestPath: (p: string) => p.slice(basePath.length) || "/" })
-    })));
+        // `serveStatic` decodes less than a file name needs, and refuses what is
+        // left encoded; the name is this server's own reading of the path. The
+        // prefix is not in it, being a serving concern and not a directory:
+        // `/admin/assets/x.js` lives at `<adminBuild>/assets/x.js`.
+        allowPercentInPath: true,
+        rewriteRequestPath: (requestPath, c) => staticFileOf(c) ?? requestPath
+    });
+    app.use(scope, unlessDeclined((c, next) => staticFileOf(c) === null ? next() : sendFile(c, next)));
 
     // `cleanUrls`: `/x` serves `x.html`. After `serveStatic`, which has already
     // answered a file or directory of the exact name, and before the SPA
@@ -925,10 +935,9 @@ export function serveSPA<E extends import("hono").Env>(app: Hono<E>, config: Ser
         app.use(scope, async (c, next) => {
             if (c.req.method !== "GET" && c.req.method !== "HEAD") return next();
             if (declines(c) || isExcludedFromApp(c.req.path)) return next();
-            const decoded = decodeStaticPath(c.req.path);
-            if (decoded === null || decoded.endsWith("/") || decoded.endsWith(".html")) return next();
-            const relative = `${isRoot ? decoded : (decoded.slice(basePath.length) || "/")}.html`;
-            if (relative === "/.html") return next();
+            const named = staticFileOf(c);
+            if (named === null || named.endsWith("/") || named.endsWith(".html")) return next();
+            const relative = `${named}.html`;
             const target = path.join(frontendPath, relative);
             const file = await statStaticFile(target);
             // `statStaticFile` reads a directory as its index.html; a directory

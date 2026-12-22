@@ -130,6 +130,77 @@ describe("SPA serving stays inside the frontend root", () => {
         expect(body).not.toContain("TOP-SECRET-CONTENTS");
     });
 
+    /**
+     * A `#`, `?`, `+` or `%` in a file's name has to be percent-encoded in its
+     * URL, and it answered 200 with index.html. The name that is served is the
+     * name the checks above judged: decoded once, by both.
+     */
+    describe("a file whose name has to be percent-encoded", () => {
+        const names = ["C# guide.pdf", "a?b.txt", "a+b.txt", "50% off.txt", "a&b;c=d,e@f$g:h.txt", "literal%23.txt", "literal%2F.txt", "my café.txt"];
+
+        beforeAll(async () => {
+            await fsp.mkdir(path.join(frontendPath, "sub"), { recursive: true });
+            await fsp.writeFile(path.join(frontendPath, "sub", "inside.txt"), "INSIDE");
+            for (const name of names) await fsp.writeFile(path.join(frontendPath, name), `file ${name}`);
+            await fsp.symlink(path.join(tempRoot, "secret.txt"), path.join(frontendPath, "out#side.txt"));
+        });
+
+        it.each(names)("serves %s", async (name) => {
+            const res = await app.request(`/${encodeURIComponent(name)}`);
+            expect(res.status).toBe(200);
+            expect(await res.text()).toBe(`file ${name}`);
+            expect(res.headers.get("etag")).toBeTruthy();
+        });
+
+        it("serves it under a prefix", async () => {
+            const prefixed = new Hono();
+            serveSPA(prefixed, { frontendPath, basePath: "/admin" });
+            expect(await (await prefixed.request("/admin/C%23%20guide.pdf")).text()).toBe("file C# guide.pdf");
+        });
+
+        it("refuses a symlink of such a name that leaves the build directory", async () => {
+            const res = await app.request("/out%23side.txt");
+            expect(res.status).toBe(404);
+            expect(await res.text()).not.toContain("TOP-SECRET-CONTENTS");
+        });
+
+        // Not one of these names a file: an encoded slash or backslash is not
+        // a separator, and a name is decoded once.
+        it.each([
+            "/sub%2Finside.txt",
+            "/sub%2finside.txt",
+            "/sub%5Cinside.txt",
+            "/sub%252Finside.txt",
+            "/C%2523%20guide.pdf",
+            "/C%23%20guide.pdf%00",
+            "/C%23%20guide.pdf%2500",
+            "/%00",
+            "/%252e%252e/secret.txt",
+            "/%252eenv",
+            "/%2F%2Fetc%2Fpasswd"
+        ])("answers %s with the app, not a file", async (attempt) => {
+            const res = await app.request(attempt);
+            expect(res.status).toBe(200);
+            expect(await res.text()).toContain("<title>app</title>");
+        });
+
+        it.each([
+            "/..%2fsecret.txt",
+            "/sub%2f..%2f..%2fsecret.txt",
+            "/sub/..%2f..%2fsecret.txt",
+            "/C%23%20guide.pdf/..%2f..%2fsecret.txt",
+            "/..%5csecret.txt",
+            "/%2eenv",
+            "/sub%2f.env",
+            "/%zz",
+            "/50%"
+        ])("answers %s with a 404", async (attempt) => {
+            const res = await app.request(attempt);
+            expect(res.status).toBe(404);
+            expect(await res.text()).toBe("Not found");
+        });
+    });
+
     it("still falls back to index.html for an ordinary client route", async () => {
         const res = await app.request("/some/client/route");
         expect(res.status).toBe(200);
