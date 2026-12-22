@@ -409,6 +409,22 @@ export async function assertRoleChangesAllowed(
 }
 
 /**
+ * Whether `email` is another address than the one the user has.
+ *
+ * Read off the user's own row, not by looking the address up: the lookup finds
+ * lower-case addresses only, so an account stored as `Ada@Corp.com` was not
+ * found, and saving it unchanged counted as a move.
+ */
+export async function isAnotherAddress(
+    authRepo: Pick<AuthRepository, "getUserById">,
+    uid: string,
+    email: string
+): Promise<boolean> {
+    const current = await authRepo.getUserById(uid);
+    return !current || normalizeEmail(current.email) !== normalizeEmail(email);
+}
+
+/**
  * A user's new email, in the form sign-in looks it up by, and whether it is
  * another address than the one they have — or a 409 when another account holds
  * it.
@@ -432,7 +448,7 @@ export async function normalizeUserEmailChange(
     if (holder && holder.id !== uid) {
         throw ApiError.conflict("Email already registered", "EMAIL_EXISTS");
     }
-    return { email: normalized, moved: !holder };
+    return { email: normalized, moved: !holder && await isAnotherAddress(authRepo, uid, normalized) };
 }
 
 /**

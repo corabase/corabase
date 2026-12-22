@@ -37,7 +37,7 @@ import { isBootstrapWindowOpen, isUserTableEmpty } from "./registration-policy";
 import { createResetPasswordRoute } from "./reset-password-admin";
 import { createAdminRolesRoute } from "./admin-roles-route";
 import { createAdminUsersRoute } from "./admin-users-route";
-import { prepareAdminUserValues, finalizeAdminUserCreation, authCollectionUserAdmin, SKIP_PASSWORD_POLICY_FIELD } from "./admin-user-ops";
+import { prepareAdminUserValues, finalizeAdminUserCreation, authCollectionUserAdmin, isAnotherAddress, SKIP_PASSWORD_POLICY_FIELD } from "./admin-user-ops";
 import type { AuthRepository, OAuthProvider } from "./interfaces";
 import type { AuthHooks, ResolvedAuthHooks } from "./auth-hooks";
 import { resolveAuthHooks } from "./auth-hooks";
@@ -597,7 +597,7 @@ function createUserManagementFromRepo(repo: AuthRepository, resolvedOps: Resolve
 
         async updateUser(id: string, data: Partial<AuthCreateUserData>): Promise<AuthUserData | null> {
             const updateData: Record<string, unknown> = {};
-            const moved = data.email !== undefined && (await repo.getUserByEmail(data.email))?.id !== id;
+            const moved = data.email !== undefined && await isAnotherAddress(repo, id, data.email);
             if (data.email !== undefined) updateData.email = data.email;
             if (moved) updateData.emailVerified = data.emailVerified ?? false;
             if (data.displayName !== undefined) updateData.displayName = data.displayName;

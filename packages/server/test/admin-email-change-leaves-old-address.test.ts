@@ -148,6 +148,21 @@ describe.each(DOORS)("an address corrected through %s", (_name, move) => {
         expect(w.store.users.get(member.user.uid)?.emailVerified).toBe(true);
         expect((await w.call("POST", "/auth/reset-password", { token: "reset-link", password: "N3w-Passw0rd!" })).status).toBe(200);
     });
+
+    it("changes none of that for an account stored with capitals, saved as it is", async () => {
+        const w = await identityWorld();
+        const member = await w.member("jonh@corp.com");
+        // Written by an import, or by a release that stored addresses as typed.
+        const stored = w.store.users.get(member.user.uid);
+        if (!stored) throw new Error("no such user");
+        stored.email = "jonh@Corp.com";
+        await w.store.repo().createPasswordResetToken(member.user.uid, hashToken("reset-link"), new Date(Date.now() + 60_000));
+
+        expect((await move(w, member.user.uid, "jonh@Corp.com")).status).toBe(200);
+
+        expect(w.store.users.get(member.user.uid)).toMatchObject({ email: "jonh@corp.com", emailVerified: true });
+        expect((await w.call("POST", "/auth/reset-password", { token: "reset-link", password: "N3w-Passw0rd!" })).status).toBe(200);
+    });
 });
 
 describe("an address corrected through the data API", () => {
