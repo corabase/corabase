@@ -168,18 +168,12 @@ export class TableSourceEditor {
     /**
      * Write a previewed edit's files, refusing when one of them changed on
      * disk since the preview read it (an IDE save, another process): the edit
-     * was made against the old text.
+     * was made against the old text. All of the files are written or, when one
+     * cannot be, none.
      */
     async write(edit: TableSourceEdit): Promise<void> {
         this.assertUnchanged(edit);
-        for (const file of edit.files) {
-            if (file.deleted) {
-                await fsp.rm(file.path, { force: true });
-            } else {
-                await fsp.mkdir(path.dirname(file.path), { recursive: true });
-                await fsp.writeFile(file.path, file.contents, "utf8");
-            }
-        }
+        await writeTogether(edit.files);
     }
 
     /** Refuse when a file an edit rewrites is no longer what the edit read. */
@@ -346,6 +340,49 @@ export interface TableSourceSummary {
     relations: { name: string; editedInCode?: string }[];
     /** Why `rls` (or its rules) cannot be written, when it cannot. */
     rlsEditedInCode?: string;
+}
+
+// ── Writing the files ───────────────────────────────────────────────────────
+
+/**
+ * Write several files as one: each is written in full beside its place first,
+ * then all are moved in, which leaves no file half written and no moment for
+ * a server watching the directory to read one edit without the other. When a
+ * move fails, the files already moved are put back.
+ */
+async function writeTogether(files: readonly TableSourceFile[]): Promise<void> {
+    const staged: { file: TableSourceFile; place: string; beside?: string }[] = [];
+    const moved: typeof staged = [];
+    try {
+        for (const file of files) {
+            if (file.deleted) {
+                staged.push({ file, place: file.path });
+                continue;
+            }
+            // Through a symlink, to the file it names; with the mode it has.
+            const existing = fs.existsSync(file.path) ? await fsp.realpath(file.path) : undefined;
+            const place = existing ?? file.path;
+            if (existing !== undefined) await fsp.access(existing, fs.constants.W_OK);
+            await fsp.mkdir(path.dirname(place), { recursive: true });
+            const beside = path.join(path.dirname(place), `.${path.basename(place)}.${process.pid}.tmp`);
+            staged.push({ file, place, beside });
+            await fsp.writeFile(beside, file.contents, "utf8");
+            if (existing !== undefined) await fsp.chmod(beside, (await fsp.stat(existing)).mode);
+        }
+        for (const each of staged) {
+            moved.push(each);
+            if (each.beside !== undefined) await fsp.rename(each.beside, each.place);
+            else await fsp.rm(each.place, { force: true });
+        }
+    } catch (error) {
+        for (const { file, place } of moved) {
+            if (file.before === undefined) await fsp.rm(place, { force: true });
+            else if (!fs.existsSync(place) || fs.readFileSync(place, "utf8") !== file.before) await fsp.writeFile(place, file.before, "utf8");
+        }
+        throw error;
+    } finally {
+        for (const { beside } of staged) if (beside !== undefined) await fsp.rm(beside, { force: true });
+    }
 }
 
 // ── Reading the schema ──────────────────────────────────────────────────────

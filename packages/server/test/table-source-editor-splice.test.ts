@@ -303,3 +303,27 @@ describe("a relation", () => {
     });
 });
 
+describe("writing several files", () => {
+    it("puts every file back when one cannot be written", async () => {
+        const editor = open({});
+        const edit = await editor.preview([
+            { op: "addColumn", table: "posts", key: "x", column: TEXT },
+            { op: "addColumn", table: "tags", key: "x", column: TEXT }
+        ]);
+        const blocked = path.join(fixture!.dir, "tags.ts");
+        const rename = fsp.rename.bind(fsp);
+        jest.spyOn(fsp, "rename").mockImplementation(async (from, to) => {
+            if (to === fs.realpathSync(blocked)) throw new Error("EIO");
+            return rename(from, to);
+        });
+        const writeFile = fsp.writeFile.bind(fsp);
+        jest.spyOn(fsp, "writeFile").mockImplementation(async (file, data, options) => {
+            if (file === blocked) throw new Error("EIO");
+            return writeFile(file, data, options);
+        });
+        await expect(editor.write(edit)).rejects.toThrow("EIO");
+        expect(readSchemaFile(fixture!.dir, "posts.ts")).toBe(SCHEMA_FILES["posts.ts"]);
+        expect(readSchemaFile(fixture!.dir, "tags.ts")).toBe(SCHEMA_FILES["tags.ts"]);
+        expect(fs.readdirSync(fixture!.dir).sort()).toEqual(Object.keys(SCHEMA_FILES).sort());
+    });
+});
