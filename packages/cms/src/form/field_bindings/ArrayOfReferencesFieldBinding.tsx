@@ -112,7 +112,7 @@ export function ArrayOfReferencesFieldBinding({
                 includeRowLink={ofProperty.admin?.includeRowLink}
             />
         );
-    }, [ofProperty.path, ofProperty.admin?.previewProperties, references, disabled, isSubmitting]);
+    }, [ofProperty.path, ofProperty.admin?.previewProperties, references, disabled, isSubmitting, t]);
 
     const title = (<>
         <LabelWithIcon

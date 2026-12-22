@@ -462,7 +462,7 @@ export function LoginView({
                 console.error(`${result.provider} login failed:`, err);
             });
         }
-    }, [authController]);
+    }, [authController, t]);
 
     let logoComponent;
     if (logo) {

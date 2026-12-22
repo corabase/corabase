@@ -283,7 +283,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
             </RowTableCell>
         );
 
-    }, [size, additionalFieldsMap, context, scopedCollection]);
+    }, [size, additionalFieldsMap, context, scopedCollection, t]);
 
     // Date columns are sized from the dates they will show, which depends on
     // how the admin formats them.

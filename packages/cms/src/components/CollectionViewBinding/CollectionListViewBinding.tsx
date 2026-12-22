@@ -465,7 +465,7 @@ export function CollectionListViewBinding<M extends Record<string, unknown> = Re
             sortable: sortableKeys.has(key),
             priority: Number.MAX_SAFE_INTEGER
         };
-    }, [columnMode, resolvedCollection, titlePropertyKey, sortableKeys]);
+    }, [columnMode, resolvedCollection, titlePropertyKey, sortableKeys, t]);
 
     /**
      * The trailing columns the collection itself implies: the developer's

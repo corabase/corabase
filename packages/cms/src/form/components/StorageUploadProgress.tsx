@@ -44,6 +44,12 @@ export function StorageUploadProgress({
     const [loading, setLoading] = React.useState<boolean>(false);
     const mounted = React.useRef(false);
     const uploading = React.useRef(false);
+    // Read when an upload fails. As a dependency of `upload` it would start a
+    // failed upload again each time the person changes the language.
+    const latestT = React.useRef(t);
+    React.useEffect(() => {
+        latestT.current = t;
+    }, [t]);
 
     const upload = useCallback((file: File, fileName?: string) => {
 
@@ -72,7 +78,7 @@ export function StorageUploadProgress({
                     setLoading(false);
                     snackbarController.open({
                         type: "error",
-                        message: `${t("error_uploading_file")}: ${e.message}`
+                        message: `${latestT.current("error_uploading_file")}: ${e.message}`
                     });
                 }
             })

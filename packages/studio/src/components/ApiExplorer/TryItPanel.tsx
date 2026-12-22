@@ -174,7 +174,7 @@ time: elapsed });
         } finally {
             setLoading(false);
         }
-    }, [resolvedUrl, endpoint.method, hasBody, body, authMode, getAuthToken, customHeaders, selectedUser, currentUser?.uid]);
+    }, [resolvedUrl, endpoint.method, hasBody, body, authMode, getAuthToken, customHeaders, selectedUser, currentUser?.uid, t]);
 
     return (
         <div className="flex flex-col h-full">

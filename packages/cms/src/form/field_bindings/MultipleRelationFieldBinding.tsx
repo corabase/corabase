@@ -113,7 +113,7 @@ export function MultipleRelationFieldBinding({
                 includeRowLink={property.admin?.includeRowLink}
             />
         );
-    }, [relation, property.admin?.previewProperties, value, disabled, isSubmitting]);
+    }, [relation, property.admin?.previewProperties, value, disabled, isSubmitting, t]);
 
     const title = (<>
         <LabelWithIcon
