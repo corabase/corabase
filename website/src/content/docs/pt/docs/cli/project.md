@@ -1,5 +1,5 @@
 ---
-sourceHash: 829431fd577df0f1
+sourceHash: fdb252b0fb50fda4
 title: Um app em execução
 sidebar_label: Um app em execução
 description: Comandos da CLI que atuam em um app Corabase em execução por meio de sua API — linhas, usuários, cron, logs, funções, arquivos, o simulador de RLS — no cora dev, em um servidor especificado ou em um projeto Corabase Cloud.
@@ -117,10 +117,12 @@ A partir do Supabase:
 
 ```bash
 SUPABASE_DB_URL="postgresql://postgres:<password>@db.<project-ref>.supabase.co:5432/postgres"
-psql "$SUPABASE_DB_URL" -c "\copy (select id, email, created_at, email_confirmed_at is not null as email_verified, encrypted_password from auth.users) to users.csv csv header"
+psql "$SUPABASE_DB_URL" -c "\copy (select id, email, created_at, email_confirmed_at is not null as email_verified, encrypted_password from auth.users where deleted_at is null and (banned_until is null or banned_until < now()) and coalesce(email, '') <> '') to users.csv csv header"
 cora users import users.csv --password-hashes bcrypt --dry-run
 cora users import users.csv --password-hashes bcrypt --project my-app
 ```
+
+A exportação deixa de fora as contas banidas, excluídas, de convidados ou sem e-mail, para que ninguém que foi banido possa fazer login novamente. A [receita de migração](/docs/recipes/migrate-from-supabase/) as adiciona desativadas, para as linhas que apontam para elas.
 
 `users.csv` conterá o hash de senha de todas as contas: exclua-o assim que a importação for concluída.
 

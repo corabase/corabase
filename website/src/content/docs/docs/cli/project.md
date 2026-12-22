@@ -116,10 +116,12 @@ From Supabase:
 
 ```bash
 SUPABASE_DB_URL="postgresql://postgres:<password>@db.<project-ref>.supabase.co:5432/postgres"
-psql "$SUPABASE_DB_URL" -c "\copy (select id, email, created_at, email_confirmed_at is not null as email_verified, encrypted_password from auth.users) to users.csv csv header"
+psql "$SUPABASE_DB_URL" -c "\copy (select id, email, created_at, email_confirmed_at is not null as email_verified, encrypted_password from auth.users where deleted_at is null and (banned_until is null or banned_until < now()) and coalesce(email, '') <> '') to users.csv csv header"
 cora users import users.csv --password-hashes bcrypt --dry-run
 cora users import users.csv --password-hashes bcrypt --project my-app
 ```
+
+The export leaves out accounts that are banned, deleted, guests or without an email, so nobody who was banned can sign in again. The [migration recipe](/docs/recipes/migrate-from-supabase/) adds them switched off, for the rows that point at them.
 
 `users.csv` then holds every account's password hash: delete it once the import is done.
 
