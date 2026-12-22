@@ -3521,17 +3521,6 @@ data: u.data as AnyRow })),
                             this.patchStatus({ lastError: op.lastError });
                             break;
                         }
-                        // A delete of a row that is already gone did what it
-                        // was for. Rolling it back put a row the server no
-                        // longer has back on screen, and reported the opposite
-                        // of what happened.
-                        if (op.type === "delete" && isNotFoundError(error)) {
-                            this.connectivity.markSuccess();
-                            this.removeLocalRow(op.collection, op.id!, ticket, true);
-                            await this.drop(op, ticket);
-                            flushed++;
-                            continue;
-                        }
                         // Several edits merged into one request, refused as a
                         // whole: maybe over just one of them. Split it back,
                         // and let each edit stand or fall on its own.
@@ -3791,7 +3780,7 @@ data: u.data as AnyRow })),
                 // deleted one at a time, each under a key of its own, and a
                 // row that is gone by then counts as deleted too. Treated as a
                 // refusal, every row of the batch was put back.
-                if (!isNotFoundError(error)) throw error;
+                await this.assertRowGone(op.collection, error, ticket);
                 for (const id of ids) {
                     this.assertStillTheirs(ticket);
                     try {
@@ -3806,11 +3795,35 @@ data: u.data as AnyRow })),
             // A delete's request is its id, which nothing rewrites once it has
             // been sent, so it is always keyed: a replay of one that committed
             // is answered from the key instead of a 404 for the missing row.
-            await inner.delete(op.id!, {
-                idempotencyKey: op.sent?.idempotencyKey ?? op.mutationId,
-                ...(op.ifMatch ? { ifMatch: op.ifMatch } : {})
-            });
+            // One of a row that is already gone did what it was for. Rolled
+            // back, it put a row the server no longer has back on screen, and
+            // reported the opposite of what happened.
+            try {
+                await inner.delete(op.id!, {
+                    idempotencyKey: op.sent?.idempotencyKey ?? op.mutationId,
+                    ...(op.ifMatch ? { ifMatch: op.ifMatch } : {})
+                });
+            } catch (error) {
+                await this.assertRowGone(op.collection, error, ticket);
+            }
             this.removeLocalRow(op.collection, op.id!, ticket, true);
+        }
+    }
+
+    /**
+     * Throw what a delete failed with, unless it is the 404 of a row that is
+     * not there. A table the server no longer has, or serves under another
+     * name, answers the same 404 for every row in it: taken for a row gone,
+     * the delete counted as done, and nobody heard that nothing was deleted.
+     */
+    private async assertRowGone(slug: string, error: unknown, ticket: ScopeTicket): Promise<void> {
+        if (!isNotFoundError(error)) throw error;
+        this.assertStillTheirs(ticket);
+        try {
+            await this.innerFor(slug).find({ limit: 1 });
+        } catch (readError) {
+            if (isRetryableError(readError)) throw readError;
+            if (isNotFoundError(readError)) throw error;
         }
     }
 
