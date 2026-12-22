@@ -103,9 +103,8 @@ export interface OfflineConfig {
      */
     crossTab?: boolean;
     /**
-     * How many times a mutation answered with something that may pass, but may
-     * be about the mutation (a proxy says it is too large), is replayed before
-     * it is given up on, rolled back and reported. Only an answer about
+     * How many times a mutation the server *fails* over (a 500) is replayed
+     * before it is given up on, rolled back and reported. Only an answer about
      * the mutation counts: no answer, a server that is busy or unavailable
      * (429, 502, 503, 504) and a page from something other than the API do not,
      * however often they come. Defaults to 5.
@@ -416,10 +415,12 @@ const isOutcomeUnknown = (error: unknown): boolean => {
  *
  * - `"unavailable"`: nothing. The server was not there to judge it, or was too
  *   busy to, and would have answered any other write the same.
- * - `"failing"`: perhaps something. Maybe this once.
+ * - `"stopped"`: nothing, but something between here and the API may have
+ *   objected to this write alone (a company's filter, say).
+ * - `"failing"`: the server failed over it. Maybe this once.
  * - `"refused"`: no.
  */
-type Verdict = "unavailable" | "failing" | "refused";
+type Verdict = "unavailable" | "stopped" | "failing" | "refused";
 
 /** Statuses a proxy answers over the size of the very request it was sent. */
 const TOO_LARGE = new Set([413, 414, 431]);
@@ -430,10 +431,20 @@ function verdictOn(error: unknown): Verdict {
     if (!(error instanceof CorabaseApiError) || error.status === undefined) return "refused";
     if (isForeignAnswer(error)) {
         if (TOO_LARGE.has(error.status)) return "failing";
-        return "unavailable";
+        if (isRetryableError(error)) return "unavailable";
+        return error.status >= 400 && error.status < 500 && error.status !== 404 ? "stopped" : "unavailable";
     }
-    return isRetryableError(error) ? "unavailable" : "refused";
+    if (isRetryableError(error)) return "unavailable";
+    return error.status >= 500 ? "failing" : "refused";
 }
+
+/**
+ * May a refusal be over what a write still waiting would have changed: a row
+ * it references or stands in for, a permission, a value to be freed?
+ */
+const mayBeOutOfOrder = (error: unknown): boolean =>
+    error instanceof CorabaseApiError
+    && (error.status === 403 || error.status === 404 || error.status === 409 || error.code?.startsWith("23") === true);
 
 /** How long the server asked to be left alone, when it said. */
 const retryAfterMs = (error: unknown): number | undefined =>
@@ -875,6 +886,60 @@ interface Observer {
 // all 1,700 lines of it in silence.
 const MISSING = "\u0000missing";
 
+/** Every string and number in what a write sends, as text. Kept: a queue is gone through again and again. */
+const scalarsOf = (() => {
+    const known = new WeakMap<PendingMutation, ReadonlySet<string>>();
+    return (op: PendingMutation): ReadonlySet<string> => {
+        const before = known.get(op);
+        if (before) return before;
+        const found = new Set<string>();
+        const note = (value: unknown): void => {
+            if (typeof value === "string" || typeof value === "number") found.add(String(value));
+            else if (Array.isArray(value)) value.forEach(note);
+            else if (isPlainObject(value)) Object.values(value).forEach(note);
+        };
+        note(op.data);
+        note(op.updates?.map((update) => update.data));
+        known.set(op, found);
+        return found;
+    };
+})();
+
+/**
+ * The queued writes that wait, and which of the ones behind them have to wait
+ * as well: those to the same row, those that name a row one of them is for, and
+ * a delete of a row that one of them names. An upsert that was sent on a
+ * natural key may be for any row of its table.
+ */
+class WaitingWrites {
+    readonly ids: string[] = [];
+    private readonly rows = new Set<string>();
+    private readonly rowIds = new Set<string>();
+    private readonly named = new Set<string>();
+    private readonly tables = new Set<string>();
+    private readonly wholeTables = new Set<string>();
+
+    add(op: PendingMutation, targets: readonly string[]): void {
+        this.ids.push(op.mutationId);
+        this.tables.add(op.collection);
+        if (op.sent?.onConflict) this.wholeTables.add(op.collection);
+        for (const id of targets) {
+            this.rows.add(`${op.collection}|${id}`);
+            this.rowIds.add(id);
+        }
+        for (const value of scalarsOf(op)) this.named.add(value);
+    }
+
+    hold(op: PendingMutation, targets: readonly string[]): boolean {
+        if (this.ids.length === 0) return false;
+        if (this.wholeTables.has(op.collection) || (op.sent?.onConflict && this.tables.has(op.collection))) return true;
+        const deletes = op.type === "delete" || op.type === "deleteMany";
+        if (targets.some((id) => this.rows.has(`${op.collection}|${id}`) || (deletes && this.named.has(id)))) return true;
+        for (const value of scalarsOf(op)) if (this.rowIds.has(value)) return true;
+        return false;
+    }
+}
+
 /** Where site data is blocked, a browser can throw at the mere mention of it. */
 function hasIndexedDB(): boolean {
     try {
@@ -1087,7 +1152,11 @@ export class OfflineManager {
         }
 
         this.api = {
-            sync: () => this.sync(),
+            sync: () => {
+                // Asked for by name: whatever waits gets its attempt.
+                this.nothingWaits();
+                return this.sync();
+            },
             pending: async (options) => {
                 if (options?.orphaned) {
                     await this.scopeKnown();
@@ -1120,6 +1189,7 @@ export class OfflineManager {
                 // Anything in flight was read for the rows being thrown away.
                 this.scopeEpoch++;
                 this.renumberedRows.clear();
+                this.nothingWaits();
                 const { scope } = this;
                 await this.store.clear(`${scope}|`);
                 await this.store.clear(refusedPrefix(scope));
@@ -1234,6 +1304,7 @@ export class OfflineManager {
     /** Let go of the current user's rows and queue: in memory, and on screen. */
     private leaveScope(): void {
         this.scopeEpoch++;
+        this.nothingWaits();
         this.renumberedRows.clear();
         this.queueLoad = undefined;
         this.queue = [];
@@ -3474,11 +3545,40 @@ data: u.data as AnyRow })),
      */
     private ensureReplay(): void {
         if (!this.autoSync || this.disposed || this.flushPromise) return;
-        if (this.scopeHold || this.unverified || this.queue.length === 0) return;
+        if (this.scopeHold || this.unverified) return;
         if (this.connectivity.retryScheduled() || !this.connectivity.shouldAttempt()) return;
+        const next = this.nextToSend();
         // Waits for a newer version of the SDK, which no replay here can be.
-        if ((this.queue[0].schemaVersion ?? 1) > QUEUE_SCHEMA_VERSION) return;
+        if (!next || (this.queue[next.index].schemaVersion ?? 1) > QUEUE_SCHEMA_VERSION) return;
         void this.sync().catch(() => undefined);
+    }
+
+    /**
+     * Queued writes refused when they were sent ahead of ones that wait, over
+     * something those may be about to change. Not judged until they are gone.
+     */
+    private readonly outOfOrder = new Map<string, readonly string[]>();
+
+    private nothingWaits(): void {
+        this.outOfOrder.clear();
+    }
+
+    /**
+     * The first queued write that can be sent, and the ones ahead of it that
+     * wait. `failed` are those that failed in this drain.
+     */
+    private nextToSend(failed?: ReadonlySet<string>): { index: number; waiting: WaitingWrites } | undefined {
+        const waiting = new WaitingWrites();
+        const queued = this.outOfOrder.size > 0 ? new Set(this.queue.map((op) => op.mutationId)) : undefined;
+        for (let index = 0; index < this.queue.length; index++) {
+            const op = this.queue[index];
+            const targets = this.idsOf(op);
+            if (!failed?.has(op.mutationId)
+                && !this.outOfOrder.get(op.mutationId)?.some((id) => queued?.has(id))
+                && !waiting.hold(op, targets)) return { index, waiting };
+            waiting.add(op, targets);
+        }
+        return undefined;
     }
 
     /** Finish what a tab now closed left: writes to send, or refusals to report. */
@@ -3511,10 +3611,18 @@ data: u.data as AnyRow })),
         // Creates a folded replay was refused or deferred for: from then on,
         // in this drain, they go one at a time — see `replayBatchSize`.
         const unbatched = new Set<string>();
+        // Writes the server failed over in this drain. What does not depend on
+        // them goes on; a second failure with nothing accepted in between says
+        // more about the server than about either.
+        const failed = new Set<string>();
+        let failing = false;
         try {
             // Stops at a change of user: the queue in memory is theirs now.
-            while (this.queue.length > 0 && !this.disposed && this.isCurrent(ticket)) {
-                const head = this.queue[0];
+            while (!this.disposed && this.isCurrent(ticket)) {
+                const next = this.nextToSend(failed);
+                if (!next) break;
+                const { waiting } = next;
+                const head = this.queue[next.index];
                 // Written by a newer version of the SDK, in a layout this one
                 // may misread. It waits — with everything behind it, which may
                 // depend on it — for a client that can replay it.
@@ -3526,7 +3634,7 @@ data: u.data as AnyRow })),
                     break;
                 }
                 touched.add(head.collection);
-                const run = this.foldableRun(unbatched);
+                const run = this.foldableRun(unbatched, next.index, waiting);
                 if (run.length > 1) {
                     const outcome = await this.replayRun(run, ticket);
                     if (outcome === "later") break;
@@ -3581,12 +3689,28 @@ data: u.data as AnyRow })),
                             await this.postpone(op, error, ticket);
                             break;
                         }
-                        op.lastError = messageOf(error);
-                        op.attempts = (op.attempts ?? 0) + 1;
-                        if (verdict === "failing" && op.attempts < this.maxRetries) {
-                            await this.postpone(op, error, ticket);
-                            break;
+                        if (verdict !== "refused") {
+                            const again = failing;
+                            failing = true;
+                            failed.add(op.mutationId);
+                            if (verdict === "failing" && !again) op.attempts = (op.attempts ?? 0) + 1;
+                            if (again || verdict === "stopped" || (op.attempts ?? 0) < this.maxRetries) {
+                                await this.postpone(op, error, ticket);
+                                if (again) break;
+                                continue;
+                            }
+                            op.lastError = messageOf(error);
+                            await this.rejectMutation(op, error as Error, ticket);
+                            continue;
                         }
+                        failing = false;
+                        op.lastError = messageOf(error);
+                        if (waiting.ids.length > 0 && mayBeOutOfOrder(error)) {
+                            await this.saveOutcome(op, ticket);
+                            this.outOfOrder.set(op.mutationId, [...waiting.ids]);
+                            continue;
+                        }
+                        op.attempts = (op.attempts ?? 0) + 1;
                         // Several edits merged into one request, refused as a
                         // whole: maybe over just one of them. Split it back,
                         // and let each edit stand or fall on its own.
@@ -3598,6 +3722,7 @@ data: u.data as AnyRow })),
                         continue;
                     }
                     this.connectivity.markSuccess();
+                    failing = false;
                     // Acknowledged, so it leaves the queue of the user who
                     // made it — even if that is no longer the signed-in one.
                     await this.drop(op, ticket);
@@ -3647,12 +3772,12 @@ data: u.data as AnyRow })),
      * server may give that row a different id, which only a replay one at a
      * time can carry over.
      */
-    private foldableRun(unbatched: ReadonlySet<string>): PendingMutation[] {
+    private foldableRun(unbatched: ReadonlySet<string>, from: number, waiting: WaitingWrites): PendingMutation[] {
         if (this.replayBatchSize < 2) return [];
         // A run already sent once (its answer lost) is sent again only as the
         // same request: the same members, under the same key. Never sent,
         // members join while they fit.
-        const head = this.queue[0];
+        const head = this.queue[from];
         const resent = head?.sent?.run;
         const foldable = (op: PendingMutation | undefined, collection?: string): op is PendingMutation =>
             op !== undefined
@@ -3666,9 +3791,10 @@ data: u.data as AnyRow })),
             && (collection === undefined || op.collection === collection);
         if (!foldable(head)) return [];
         const run = [head];
-        for (let i = 1; i < this.queue.length && (resent !== undefined || run.length < this.replayBatchSize); i++) {
+        for (let i = from + 1; i < this.queue.length && (resent !== undefined || run.length < this.replayBatchSize); i++) {
             const next = this.queue[i];
             if (!foldable(next, head.collection)) break;
+            if (resent === undefined && waiting.hold(next, this.idsOf(next))) break;
             if (run.some((member) => mentionsMintedId(next, member.id!))) break;
             run.push(next);
         }
