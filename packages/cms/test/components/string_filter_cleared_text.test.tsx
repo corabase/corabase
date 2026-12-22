@@ -50,6 +50,17 @@ describe("StringNumberFilterField — typed values", () => {
         expect(setValue).toHaveBeenLastCalledWith(undefined);
     });
 
+    it("keeps a decimal's zeros while it is typed", () => {
+        const setValue = jest.fn();
+        render(<StringNumberFilterField name="price" type="number" value={["==", 2]} setValue={setValue}/>);
+        const input = screen.getByLabelText<HTMLInputElement>("price filter value");
+        for (const typed of ["1", "1.0", "1.05"]) {
+            fireEvent.change(input, { target: { value: typed } });
+            expect(input.value).toBe(typed);
+        }
+        expect(setValue).toHaveBeenLastCalledWith(["==", 1.05]);
+    });
+
     it("reads a fractional number enum id whole", () => {
         const ratings: EnumValueConfig[] = [
             { id: 1, label: "One" },

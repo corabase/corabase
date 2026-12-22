@@ -1,0 +1,134 @@
+/**
+ * The text in a focused number cell belongs to whoever is typing it.
+ *
+ * A cell saves after a pause, and the value it saved comes straight back as a
+ * prop. `1.` saves 1; writing `1` back over it turned the 5 typed next into
+ * 15, and `0.0` then `5` saved 5 where 0.05 was meant.
+ */
+import React from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { VirtualTableNumberInput } from "../src";
+
+beforeEach(() => {
+    jest.useFakeTimers();
+});
+afterEach(() => {
+    jest.useRealTimers();
+});
+
+const pause = () => act(() => {
+    jest.advanceTimersByTime(450);
+});
+const input = () => screen.getByRole<HTMLInputElement>("textbox");
+const type = (characters: string) => {
+    for (const character of characters) fireEvent.change(input(), { target: { value: input().value + character } });
+};
+const clear = () => fireEvent.change(input(), { target: { value: "" } });
+
+let setExternally: (value: number | null) => void = () => undefined;
+
+function Cell({ initial, saved, focused = true }: { initial: number | null; saved: (number | null)[]; focused?: boolean }) {
+    const [value, setValue] = React.useState(initial);
+    setExternally = setValue;
+    return <VirtualTableNumberInput
+        // The declared type leaves out the empty cell, which every caller has.
+        value={value as number}
+        focused={focused}
+        disabled={false}
+        updateValue={(next) => {
+            saved.push(next);
+            setValue(next);
+        }}/>;
+}
+
+test.each([
+    ["1.", "5", 1.5],
+    ["1,", "5", 1.5],
+    ["0.0", "5", 0.05],
+    ["-0", ".5", -0.5],
+    ["1.0", "5", 1.05]
+])("%s, a pause, then %s saves %d", (before, after, expected) => {
+    const saved: (number | null)[] = [];
+    render(<Cell initial={2} saved={saved}/>);
+    clear();
+    type(before);
+    pause();
+    expect(input().value).toBe(before.replace(",", "."));
+    type(after);
+    pause();
+    expect(saved[saved.length - 1]).toBe(expected);
+});
+
+test("a lone minus saves nothing and stays while the cell is edited", () => {
+    const saved: (number | null)[] = [];
+    render(<Cell initial={2} saved={saved}/>);
+    fireEvent.change(input(), { target: { value: "-" } });
+    pause();
+    expect(input().value).toBe("-");
+    expect(saved).toEqual([]);
+    type("3");
+    pause();
+    expect(saved).toEqual([-3]);
+});
+
+test("an exponent not finished yet is not cut short", () => {
+    const saved: (number | null)[] = [];
+    render(<Cell initial={2} saved={saved}/>);
+    clear();
+    type("-1e");
+    pause();
+    expect(input().value).toBe("-1e");
+    type("2");
+    pause();
+    expect(saved[saved.length - 1]).toBe(-100);
+});
+
+test("a value changed elsewhere shows while the cell is focused", () => {
+    const saved: (number | null)[] = [];
+    render(<Cell initial={2} saved={saved}/>);
+    clear();
+    type("1.");
+    pause();
+    act(() => setExternally(7));
+    expect(input().value).toBe("7");
+    act(() => setExternally(1));
+    expect(input().value).toBe("1");
+    act(() => setExternally(null));
+    expect(input().value).toBe("");
+    pause();
+    expect(saved).toEqual([1]);
+});
+
+test("a save that comes back late does not replace what was typed since", () => {
+    const saved: (number | null)[] = [];
+    const cell = (value: number) => <VirtualTableNumberInput value={value} focused disabled={false} updateValue={(next) => saved.push(next)}/>;
+    const { rerender } = render(cell(2));
+    clear();
+    type("1");
+    pause();
+    expect(saved).toEqual([1]);
+    type(".5");
+    rerender(cell(1));
+    expect(input().value).toBe("1.5");
+    pause();
+    expect(saved).toEqual([1, 1.5]);
+});
+
+test("leaving the cell saves what is typed and shows the number", () => {
+    const saved: (number | null)[] = [];
+    const { rerender } = render(<Cell initial={2} saved={saved}/>);
+    clear();
+    type("3.");
+    rerender(<Cell initial={2} saved={saved} focused={false}/>);
+    expect(saved).toEqual([3]);
+    expect(input().value).toBe("3");
+});
+
+test("selecting a cell and leaving it saves nothing", () => {
+    const saved: (number | null)[] = [];
+    const { rerender } = render(<Cell initial={null} saved={saved}/>);
+    pause();
+    rerender(<Cell initial={null} saved={saved} focused={false}/>);
+    pause();
+    expect(saved).toEqual([]);
+});

@@ -3,6 +3,11 @@ import { useDebouncedCallback } from "../../../hooks/useDebouncedCallback";
 import { cls } from "../../../util";
 import { focusedDisabled } from "../../../styles";
 
+/** The number a text stands for: `null` when it is empty, `NaN` when it is not a number yet (`-`). */
+function parseText(text: string | null): number | null {
+    return text ? parseFloat(text) : null;
+}
+
 export function VirtualTableNumberInput(props: {
     error?: Error;
     value: number;
@@ -13,27 +18,26 @@ export function VirtualTableNumberInput(props: {
 }) {
     const { align = "left", value, updateValue, focused, disabled } = props;
     // Not `value && …`: 0 is a value, and it used to render as an empty cell.
-    const propStringValue = typeof value === "number" ? value.toString() : "";
+    const propValue = typeof value === "number" ? value : null;
+    const propStringValue = propValue?.toString() ?? "";
     const [internalValue, setInternalValue] = useState<string | null>(propStringValue);
     const prevValue = useRef<number | null>(value);
 
     useEffect(() => {
-        if (prevValue.current !== value && String(value) !== internalValue)
+        // The text is left alone while it reads as the value: `1.` saves 1, and
+        // writing `1` back over it turned the 5 typed next into 15.
+        if (prevValue.current !== value && parseText(internalValue) !== propValue)
             setInternalValue(value !== undefined && value !== null ? value.toString() : null);
         prevValue.current = value;
     }, [value]);
 
     const doUpdate = React.useCallback(() => {
-        if (internalValue !== propStringValue) {
-            if (internalValue !== undefined && internalValue !== null) {
-                const numberValue = parseFloat(internalValue);
-                if (isNaN(numberValue)) return;
-                updateValue(numberValue);
-            } else {
-                updateValue(null);
-            }
-        }
-    }, [internalValue, value]);
+        const typed = parseText(internalValue);
+        if (Number.isNaN(typed) || typed === propValue) return;
+        // The value coming back is this one: more may have been typed by then.
+        prevValue.current = typed;
+        updateValue(typed);
+    }, [internalValue, value, updateValue]);
 
     useDebouncedCallback(internalValue, doUpdate, !focused, 400);
 

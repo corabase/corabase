@@ -196,7 +196,10 @@ export function StringNumberFilterField({
                     size={"medium"}
                     aria-label={`${title ?? name} filter value`}
                     type={type === "number" ? "number" : undefined}
-                    value={internalValue !== undefined && internalValue != null ? String(internalValue) : ""}
+                    // A number stays a number: handed "1", React compares
+                    // strings and rewrites "1.0" to "1" as the zero is typed,
+                    // so 1.05 could not be entered.
+                    value={typeof internalValue === "number" ? internalValue : String(internalValue ?? "")}
                     disabled={isNullOperation}
                     placeholder={isNullOperation ? "null" : undefined}
                     onChange={(evt) => {
