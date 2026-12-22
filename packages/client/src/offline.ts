@@ -1,4 +1,4 @@
-import { buildQueryString, FindParams, CorabaseApiError, accountChangedError, isTokenRefusedError } from "./transport";
+import { buildQueryString, FindParams, CorabaseApiError, accountChangedError, isForeignAnswer, isTokenRefusedError } from "./transport";
 import { FindAllParams, FindResult, IterateParams, LogicalCondition, SDKTableClient, WhereFilterOp, WhereValueFor, WriteOptions, hasFieldOperation, isUnsupported, type ByIdReadOptions, type FilteredWriteParams, type PaginationMeta, type UpdateValues, type UpsertOptions } from "@corabase/types";
 import { collectAllPages, normalizeOrderBy, paginateFind, withETag } from "@corabase/common";
 import { TableClient, LiveResult, ObserveOptions, RowSnapshotMeta, byIdRead, etagOf, invalidBulkBody, type ObserveByIdOptions, type RestoreOptions, type TrashClient } from "./table";
@@ -386,6 +386,14 @@ function isFieldRefusal(error: unknown): boolean {
     if (!(error instanceof CorabaseApiError)) return false;
     return error.status === 400 || error.status === 403 || error.status === 422;
 }
+
+/** Something else answered in the API's place, and said it went well. */
+const isPageInstead = (error: unknown): boolean =>
+    isForeignAnswer(error) && error instanceof CorabaseApiError && error.status !== undefined && error.status < 400;
+
+/** A success without what the method reads, so nothing says what became of the write. */
+const isUnexpectedAnswer = (error: unknown): boolean =>
+    error instanceof CorabaseApiError && error.status !== undefined && error.status < 400 && error.code === "UNEXPECTED_RESPONSE";
 
 /** How long the server asked to be left alone, when it said. */
 const retryAfterMs = (error: unknown): number | undefined =>
@@ -3488,14 +3496,19 @@ data: u.data as AnyRow })),
                         // failed for now (a rate limit, a restarting server) or
                         // for good, which signs the user out and leaves their
                         // queue for their next sign-in. Neither judges the
-                        // write, so it keeps its place and its attempts.
-                        if (isTokenRefusedError(error)) {
+                        // write, so it keeps its place and its attempts. Nor
+                        // does a page served in the API's place, which a hotel
+                        // puts there for as long as nobody signs in to it.
+                        if (isTokenRefusedError(error) || isPageInstead(error)) {
                             await this.saveOutcome(op, ticket);
                             this.connectivity.deferRetry();
                             if (this.isCurrent(ticket)) this.patchStatus({ lastError: op.lastError });
                             break;
                         }
-                        const deferred = isRetryableError(error);
+                        // An error from a proxy in front of the API is
+                        // likely to pass, but may be about this write (its
+                        // size, say), so it counts.
+                        const deferred = isRetryableError(error) || isForeignAnswer(error) || isUnexpectedAnswer(error);
                         if (!(deferred && tooSoon)) op.attempts = (op.attempts ?? 0) + 1;
                         // A key the server is still holding gets a longer
                         // budget than a busy server does. The claim outlives

@@ -580,6 +580,21 @@ export function isTokenRefusedError(error: unknown): boolean {
     return typeof error === "object" && error !== null && tokenRefusals.has(error);
 }
 
+/** See {@link isForeignAnswer}. */
+const foreignAnswers = new WeakSet<object>();
+
+/**
+ * Did something other than the API answer: a success that is not JSON, or an
+ * error without the API's envelope? A hotel's sign-in page, a proxy whose
+ * backend is being replaced, a web server that serves `index.html` for every
+ * path. It has not read the request, so it has not judged it.
+ *
+ * @internal
+ */
+export function isForeignAnswer(error: unknown): boolean {
+    return typeof error === "object" && error !== null && foreignAnswers.has(error);
+}
+
 /**
  * The refusal of a request made as an account that is no longer the one signed
  * in, raised instead of sending it as the account that is.
@@ -901,11 +916,13 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
             : "This usually means the request reached something other than the Corabase API — a single-page-app " +
               "fallback serving index.html, or a proxy error page — so check the API URL configuration " +
               "(e.g. VITE_API_URL).";
-        return new CorabaseApiError(
+        const error = new CorabaseApiError(
             `The server answered ${status} with a body that is not JSON, so there is nothing to return. ` +
             `${cause} The body began: ${JSON.stringify(text.slice(0, 120))}`,
             { status, code: "INVALID_JSON_RESPONSE", ...(type ? { details: { contentType: type } } : {}) }
         );
+        foreignAnswers.add(error);
+        return error;
     }
 
     /**
@@ -1070,6 +1087,7 @@ headers: getHeaders(retryToken, init) });
             const body = parseBody(text) ?? {};
             const error = errorFrom(res, body, fallbackMessage);
             if (res.status === 401 && sentToken && isTokenRefusal(body)) tokenRefusals.add(error);
+            if (typeof getErrorField(body, "code") !== "string") foreignAnswers.add(error);
             throw error;
         }
 
