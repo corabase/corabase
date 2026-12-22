@@ -1,5 +1,5 @@
 ---
-sourceHash: c38f564e9d371ec3
+sourceHash: e2a4893991ea46f5
 slug: es/docs/compatibility
 title: Compatibilidad
 description: Lo que Corabase promete entre versiones y lo que no — los seis contratos versionados, cómo falla cada uno y qué puede seguir cambiando en una versión menor.
@@ -58,7 +58,7 @@ Las tres clasificaciones significan:
 
 | Subsistema | Clasificación | En qué se basa la clasificación |
 |---|---|---|
-| API REST + SDK generado | Estable | Las rutas, los nombres de consulta, las cabeceras y las cookies tienen una línea base (`contracts/surfaces/http.txt` y `wire.txt`; una eliminación hace fallar la CI; consulta [Las barreras (gates) que sostienen esto](#las-barreras-gates-que-sostienen-esto)); `client-sdk-e2e` ejecuta registro → inicio de sesión → lecturas con alcance de RLS → refresco → almacenamiento → tiempo real de extremo a extremo |
+| API REST + SDK generado | Estable | Las rutas, los nombres de consulta, las cabeceras y las cookies tienen una línea base (`contracts/surfaces/http.txt` y `wire.txt`; una eliminación hace fallar la CI; consulta [Las barreras (gates) que sostienen esto](/docs/compatibility-gates/)); `client-sdk-e2e` ejecuta registro → inicio de sesión → lecturas con alcance de RLS → refresco → almacenamiento → tiempo real de extremo a extremo |
 | Autenticación — correo/contraseña, OAuth, OIDC, magic link, código de un solo uso | Estable | Se incluyen doce proveedores de OAuth. El esquema de autenticación es un contrato versionado, estampado y verificado en el arranque |
 | Autenticación — MFA (TOTP) | Beta | El registro, la verificación y la recuperación funcionan y están probados. La rotación de claves está implementada para la clave de cifrado, y un administrador restablece el factor de un usuario bloqueado desde las acciones de usuario de Studio (`DELETE /api/admin/users/:uid/mfa`) |
 | Seguridad a nivel de fila (RLS) | Estable | La pieza angular del producto. `pnpm rls:check` audita una base de datos activa contra quince comprobaciones, y la suite e2e de RLS se ejecuta en cada push |
@@ -74,7 +74,7 @@ Las tres clasificaciones significan:
 | Base de datos de desarrollo administrada por PGlite | Beta | `cora dev` sin configuración y sin Docker. Una sesión a la vez, por lo que las peticiones se serializan y la concurrencia no se puede reproducir contra ella; los comandos respaldados por Atlas (`db push`, `generate`, `migrate`) planifican contra un segundo PGlite desechable iniciado para el comando; `db branch` no funciona allí y lo advierte |
 | Chart de Helm | Beta | Renderiza la topología de procesos divididos y se publica en el registro OCI en cada versión. El valor predeterminado sigue siendo un único contenedor |
 | `@corabase/firebase` | Experimental | Firestore como fuente que el panel de administración lee directamente, junto a las tablas del backend: `defineFirestoreCollection` en `frontend/src/cms`, pasado como `externalCollections`. Sin RLS, sin superficie SQL; el conjunto de características de Postgres no se traslada. El controlador de Firestore ignora los grupos de filtros `or(...)`/`and(...)`, por lo que una consulta que use uno lee cada fila que sus filtros simples permitan |
-| Corabase Cloud | **Beta privada** | En producción, ejecutando tenants reales, acceso habilitado por lotes. No es de autoservicio |
+| Corabase Cloud | **Beta** | En producción, ejecutando tenants reales, acceso habilitado por lotes. No es de autoservicio |
 
 Dos entradas anteriores son el coste honesto de publicar esta tabla: el fan-out en
 tiempo real para listas restringidas únicamente por RLS y la accesibilidad de la
@@ -173,31 +173,60 @@ son internas.
 
 ### Los nombres congelados
 
+**Lo que la columna de lo congelado no nombra queda fuera de la promesa.** La última columna nombra lo que un lector podría tomar por congelado y no lo es. No es una lista completa. Lo que queda fuera funciona y está documentado donde se espera que se use, y puede cambiar en una versión menor, con una entrada en el changelog.
+
 | Superficie | Congelado | Fuera de la promesa |
 |---|---|---|
 | Esquema (`@corabase/server/schema`) | `defineTable`, `defineAuthTable`, `defineView`, `defineRpc`, `col.*` y sus constructores, `json.*`, `rel.*`, `pgEnum`, `sql`, `policy.*`, los hooks de tabla, `.transform()`, `InferRow`, `InferInsert`, `InferUpdate`, `database`, `bucket`, `queue`, `topic`, `StorageAuthorize`, `composeTableHooks` | Las constantes de marca, los reescritores `LEGACY_*` |
 | Funciones (`@corabase/server/functions`) | `defineFunction`, `defineCron`, `corabase`, `logger`, los helpers de autenticación `get*`, `has*`, `is*` y `require*`, `getSql`, `getSignal`, `rateLimit`, `getEnv`, `requireEnv`, `waitUntil`, `ApiError` | Los detalles internos de `HonoEnv` |
 | Raíz del servidor (`@corabase/server`) | `initializeCorabaseBackend`, `createCorabaseBackend`, `CorabaseBackendOptions`, `loadEnv`, las factorías de proveedores OAuth, `createCustomAuthAdapter`, los controladores de almacenamiento, `createEmailService`, la API de jobs, los tipos de herramientas MCP | El contrato del driver (se traslada a `@corabase/server/driver`), los helpers de pruebas (se trasladan a `@corabase/server/testing`), el código de bundle, arranque, pod, métricas y sondas |
 | Postgres (`@corabase/server-postgres`) | `createPostgresAdapter`, `createPostgresDatabaseConnection`, `openCorabase`, `postgresDriverConfigFromEnv` | Los helpers de la CLI, las tablas de autenticación de drizzle, los detalles internos de CDC y de branching |
-| HTTP | Rutas de autenticación; rutas de datos (list, query, count, get con `ETag`, create, update con `If-Match`, delete, bulk, batch, nested); rutas de almacenamiento; funciones y RPC; frames de tiempo real; `/health`, `/livez`, JWKS; el envoltorio de error REST y `{data, meta}` | `/api/admin/*`, los frames de socket de Studio |
+| HTTP | Rutas de autenticación; rutas de datos (list, query, count, `aggregate`, get con `ETag`, create, update con `If-Match`, delete, bulk, batch, nested); rutas de almacenamiento; funciones y RPC; frames de tiempo real; `/health`, `/livez`, JWKS; el envoltorio de error REST y `{data, meta}` | Las rutas así marcadas en [Las rutas HTTP, ruta por ruta](#las-rutas-http-ruta-por-ruta); los frames de socket de Studio; el texto de cualquier `message` |
+| Entregas de webhooks | Las cabeceras `X-Webhook-Id`, `X-Webhook-Event`, `X-Webhook-Delivery`, `X-Webhook-Attempt` y `X-Webhook-Signature` (`sha256=` y el HMAC-SHA256 hexadecimal del cuerpo sin procesar); en el cuerpo, `type`, `table`, `record`, `old_record`, `schema` y `timestamp` | Cuántas veces se intenta una entrega, y cuándo |
 | SDK de cliente (`@corabase/client`) | `createCorabaseClient` y sus opciones, el CRUD de tablas y el constructor de consultas, `listen` y `observe`, el núcleo de autenticación (`signUp`, `signInWithEmail`, `signInWithOAuth`, `signOut`, la sesión), el almacenamiento, `functions.invoke`, `rpc`, `batch`, `realtime.channel`, la configuración offline y el `database.types.ts` generado | El plano de administración (usuarios, claves, copias de seguridad, esquema, cron), los helpers de Apple JS, `@corabase/codegen` |
 | Admin (`@corabase/app`, `@corabase/cms`) | `Corabase`, `CorabaseAuth`, `CorabaseCMS`, `CorabaseShell`, `customizeTable` y sus tipos de opciones, los hooks de filas (`useRows`, `useRow`, `useRowWrites`, `useRowCount`, `useAggregate`), `CollectionPanel`, los componentes de formulario y detalle de registro, las acciones integradas, un único mecanismo de slots, un único `FieldProps`, `CorabasePlugin`, las cinco funciones del plugin de Vite | Los objetos de contexto (usa los hooks `use*`), `cms-types` como paquete, `forms`, `app/debug`, las aplicaciones guardadas |
-| Kit de UI (`@corabase/ui`) | Unos 45 componentes (nombres y props), `cls`, `ErrorBoundary`, `Icon`, los nombres de rol de los tokens | Las clases generadas, los mixins, los iconos por nombre, los gráficos, los detalles internos de `VirtualTable` |
-| CLI | `init`, `dev`, `build`, `start`, `upgrade`, `schema generate`, `schema introspect`, `schema stale`, `db push`, `db generate`, `db migrate`, `generate-sdk`, `doctor`, `verify`, `status`, `skills install` y sus flags documentados | `cora cloud`; los comandos de datos, usuarios, logs y consola; `eject`; `db branch` |
+| Kit de UI (`@corabase/ui`) | Unos 45 componentes (nombres y props), `cls`, `ErrorBoundary`, `iconSize`, los nombres de rol de los tokens | Las clases generadas, los mixins, los iconos por nombre, los gráficos, los detalles internos de `VirtualTable` |
+| CLI | `init`, `dev`, `build`, `start`, `upgrade`, `schema generate`, `schema introspect`, `schema stale`, `db push`, `db generate`, `db migrate`, `generate-sdk`, `doctor`, `verify`, `status`, `skills install` y sus flags documentados | Cualquier otro comando, documentado o no: `cora cloud`, `api`, `data`, `users`, `auth`, `api-keys`, `functions`, `cron`, `storage`, `rls`, `logs`, `console`, `mcp`, `migrate`, `eject`, `db branch`, `db backup`, `db restore` y los demás |
 | Configuración y entorno | Las claves de `corabase.json` (`$schema`, `corabase`, `apps.*`, `telemetry`), las rutas fijas del proyecto, las variables de entorno públicas, todas las que describe la documentación (`DATABASE_URL`, `JWT_*`, `CORABASE_SERVICE_KEY`, `STORAGE_TYPE` con `S3_*` y `GCS_*`, `SMTP_*` y otras; la lista es `tooling/scripts/env-registry.mjs`), el esquema `cora`, los roles `cora_user`, `cora_admin` y `cora_admin_request`, las cabeceras `x-corabase-*` | Las variables internas de esa lista: la fontanería `CORABASE_*` no documentada |
 
-Antes de 1.0, cada barrel se reduce a estos nombres y cada superficie congelada recibe
-una línea base aplicada, de modo que una eliminación hace fallar la CI (consulta
-[Las barreras (gates) que sostienen esto](#las-barreras-gates-que-sostienen-esto)).
+#### Las rutas HTTP, ruta por ruta
+
+Una ruta que termina en `/*` vale por sí misma y por todo lo que hay debajo, y decide la más larga que encaje. Cada ruta que registra el servidor cae bajo una de estas, y un test contrasta la tabla con `contracts/surfaces/http.txt`.
+
+| Ruta | En 1.0 | Por qué queda fuera |
+|---|---|---|
+| `/api/auth/*`, `/api/data/*`, `/api/storage/*`, `/api/functions/*`, `/api/rpc/*` | Congelado | |
+| `/health`, `/api/health`, `/livez`, `/.well-known/jwks.json` | Congelado | |
+| `/api/auth/keys/*`, `/api/data/:slug/:id/history/*` | Fuera | Claves de API personales, y el historial de filas con su reversión: sus campos aún se escriben en snake_case |
+| `/api/auth/platform-signin`, `/api/auth/platform-revoke` | Fuera | Las llama la plataforma de alojamiento |
+| `/api/admin/*` | Fuera | Las rutas propias del panel de administración y de Studio |
+| `/api/cron/*`, `/api/logs/*`, `/api/schema-editor/*` | Fuera | Donde estaban estas rutas de administración antes de pasar a `/api/admin` |
+| `/api/meta/*`, `/api/schema/*`, `/api/docs`, `/api/swagger` | Fuera | Describen el proyecto a herramientas y personas. Las rutas del documento OpenAPI están congeladas donde esta tabla lo dice; la forma del documento, no |
+| `/api/push/*` | Fuera | Aún sin decidir |
+| `/metrics/*` | Fuera | Los nombres y etiquetas de las métricas siguen a lo que se mide |
+| `/mcp`, `/api/oauth/*`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/*` | Fuera | Siguen el Model Context Protocol y su estándar de inicio de sesión |
+
+#### Congelado tal como responde hoy
+
+Algunas respuestas congeladas difieren entre sí. Se quedan como están:
+
+- Una creación responde 201. Las escrituras bulk y batch responden 200, porque una sola puede crear, actualizar y omitir filas.
+- Eliminar una fila responde 204. Eliminar un archivo, una sesión o varias filas responde 200 con un cuerpo. Fíate del estado: el texto de `message` no se promete.
+- `PUT` en una ruta de datos funciona como `PATCH` y responde con la cabecera `Deprecation: true`. Se mantiene hasta 2.0.
+- El inicio de sesión de dispositivos responde `authorization_pending`, `slow_down` y los demás códigos de la RFC 8628 en minúsculas, como los escribe el estándar.
+- Los frames de socket son para el SDK. Algunos aún dicen `COLLECTION`, y un error sobre un campo o un valor, también por HTTP, nombra la tabla en `details.collection`.
+
+Antes de 1.0, cada barrel se reduce a estos nombres y cada superficie congelada recibe una línea base aplicada, de modo que una eliminación hace fallar la CI (consulta [Las barreras (gates) que sostienen esto](/docs/compatibility-gates/)).
 
 ### Obsolescencia: dos versiones para cada eliminación
 
-Un nombre público renombrado o movido conserva su grafía antigua durante al menos una
-versión menor, como una declaración etiquetada con `@deprecated` que indica el
-reemplazo, de modo que tu editor la tacha. Una función obsoleta además registra una
-advertencia una vez por proceso. La eliminación llega en una versión posterior, nunca
-en la que declara la obsolescencia. Todo lo que siga obsoleto cuando se publique 1.0
-se mantiene hasta 2.0.
+Un nombre congelado solo desaparece tras declararse obsoleto. Ocurre en tres pasos:
+
+1. **Llega el nombre nuevo y el antiguo se queda, como alias.** Ambos hacen lo mismo. La declaración antigua lleva la etiqueta `@deprecated` y nombra el reemplazo, de modo que tu editor la tacha, y el changelog la lista en Deprecated.
+2. **El alias avisa una vez.** El primer uso en un proceso registra una advertencia que nombra el reemplazo. Un tipo no tiene uso que registrar, así que ahí la marca del editor es la única señal.
+3. **El alias se va, como pronto en la siguiente versión menor antes de 1.0, y en 2.0 para todo lo congelado.** Un nombre nunca se declara obsoleto y se elimina en la misma versión. Lo que siga obsoleto cuando se publique 1.0 se queda hasta 2.0.
+
+Lo que un nombre *significa* tampoco cambia: un comportamiento nuevo recibe un nombre nuevo. Para lo que queda fuera de la promesa, los mismos pasos son la costumbre y no la promesa.
 
 ### Nombres de antes del cambio de nombre
 
@@ -324,13 +353,9 @@ que un bundle que dice 3 se lee como 1. Un bundle del contrato 2 se compiló ant
 bundle rechazado: el mensaje indica a su propietario que lo vuelva a construir con
 `cora build`.
 
-### 4 — `AUTH_SCHEMA_VERSION` (actualmente 2)
+### 4 — `AUTH_SCHEMA_VERSION` (actualmente 3)
 
-Estampado en `cora.schema_meta` y comparado en el arranque. Un runtime **se niega
-a iniciar** contra una base de datos migrada por una versión más nueva del framework,
-en lugar de operar sobre una estructura que no comprende; durante un despliegue
-progresivo (rolling deploy), esa es la diferencia entre que la mitad de la flota
-devuelva errores y que la mitad de la flota se corrompa.
+Estampado en `cora.schema_meta` y comparado en el arranque. Un runtime **se niega a iniciar** contra una base de datos migrada por una versión más nueva del framework, en lugar de operar sobre una estructura que no comprende; durante un despliegue progresivo (rolling deploy), esa es la diferencia entre que la mitad de la flota devuelva errores y que la mitad de la flota se corrompa. Un runtime que ya está en marcha cuando otro más nuevo migra la base de datos sigue sirviendo: `/health` se queda en 200 y dice `notices: ["auth_schema_newer"]`.
 
 La migración hacia adelante es automática: `ensureAuthTablesExist` actualiza una base
 de datos más antigua. Ten en cuenta que este bloque de migración está deliberadamente
@@ -477,6 +502,8 @@ derivan priorizando el sufijo, como `<head>_<hash8>_<op>`. Cada nombre que funci
 conserva su grafía. El siguiente arranque o push elimina la única política truncada y crea
 una política para cada operación.
 
+Dos nombres de este tipo están en cada base de datos con columnas de búsqueda: `rebase_search_text` y `rebase_search_unaccent`, funciones en `public` que llaman las propias expresiones de las columnas. Conservan esos nombres.
+
 Lo único que siempre es seguro es *reconocer* un nombre antiguo para poder migrarlo:
 `legacyForeignKeyName` existe para ser detectado, nunca para ser generado, y la línea
 base también fija esas detecciones. Eliminar una desharía la migración silenciosamente
@@ -524,71 +551,9 @@ Dicho con total claridad, para que nadie infiera una promesa que nunca se hizo:
   nombre (0.40) —el esquema de compatibilidad con los nombres antiguos— y, en una base de
   datos aprovisionada antes de 0.13, del antiguo esquema `auth` hasta que el arranque lo retire.
 
-## Las barreras (gates) que sostienen esto
-
-Nada de lo anterior es una simple convención: cada elemento cuenta con una prueba que
-falla cuando se rompe:
-
-| Barrera (Gate) | Qué garantiza |
-|---|---|
-| `pnpm verify:corpus` | cada estructura de bundle jamás lanzada, arrancada en el runtime actual. Los fixtures en `tests/fixtures/bundles/` están **escritos a mano y congelados**: un fixture que el constructor regenera cambia cada vez que el constructor cambia |
-| `pnpm verify:selfhost` | un bundle real compilado, empaquetado, arrancado y consultado tal como lo haría un navegador |
-| `upgrade-e2e.test.ts` | esquemas de bases de datos antiguos (`schema-snapshots/`) recibidos por el runtime actual |
-| `tests/e2e/tests/cli-init-e2e.ts` | un proyecto generado a partir de un scaffold instalado desde **tarballs reales**, no desde enlaces de workspace |
-| `tests/e2e/tests/client-sdk-e2e.ts` | la ruta del usuario final: registro → inicio de sesión → lecturas con alcance de RLS → refresco → almacenamiento → tiempo real |
-| `pnpm check:derived-names` | cada columna, restricción, tabla de unión, enum y nombre de política que el framework deriva, y que el arranque y `db push` los deriven de forma idéntica |
-| `pnpm rls:check` | las políticas del esquema generado |
-| `pnpm check:api-surface` | cada exportación, y sus miembros, de los cinco paquetes que proporciona la imagen —`@corabase/server`, `types`, `client`, `common`, `utils`— más tres subrutas, `@corabase/server/functions`, `@corabase/server/schema` y `@corabase/common/migrate`, contra las ocho secciones de `contracts/server.api.txt`. Estos son los paquetes que `infra/docker/entrypoint.mjs` enlaza simbólicamente sobre las copias propias de un bundle desplegado, por lo que eliminar una exportación de uno de ellos no es un error de compilación para nadie: es un fallo de arranque en toda la flota, durante un despliegue que nadie solicitó |
-| `pnpm check:surfaces` | una línea base por cada superficie pública en `contracts/surfaces/`: `http.txt` (rutas, nombres de consulta, códigos de error), `wire.txt` (cabeceras, cookies, frames de socket, roles, las funciones SQL `cora.*`, prefijos de claves de API), `cli.txt` (comandos y flags), `config.txt` (claves de `corabase.json`), `env.txt` (variables de entorno) y `deprecated.txt` (alias que los editores no pueden ver), que debe seguir vacío y falla cuando no lo está. En las demás, una eliminación falla, en local y en CI, hasta que se registra a propósito; una adición se escribe en el archivo y se advierte en CI. Consulta [Aún no protegido por barreras](#aún-no-protegido-por-barreras) |
-| `pnpm check:surfaces:exports` | las exportaciones `.d.ts` compiladas de `@corabase/app`, `cms`, `server-postgres`, `studio` y `ui`, contra `contracts/surfaces/exports.txt`, y cada exportación de JavaScript de los cinco paquetes que aporta la imagen, incluidos los nombres ocultos en sus tipos, contra `runtime-exports.txt`. Aplicada como la anterior. Se ejecuta después de la compilación y rechaza un `dist` desactualizado |
-| `pnpm test:gates` | las pruebas propias de las barreras, sobre fixtures —ochenta archivos, entre ellos `check:api-surface` y la verificación de incremento de versión más abajo—, por lo que una barrera que deje de detectar lo que protege falla aquí. `check:api-surface` pasó toda su vida sin poder detectar si un miembro desaparecía de `const corabase` |
-| `node tooling/scripts/check-release-bump.mjs` | que el nivel de incremento bajo el cual se publica una versión coincida con lo que la versión hizo a las líneas base anteriores; ejecutado por `publish.yml` antes de que se estampe el registro de cambios |
-| CI de saas | el plano de control compilado contra `main` de este repositorio, en sus propios pushes y ejecuciones nocturnas |
-
-**Registra un fixture de bundle y un snapshot de esquema una vez por versión.** El valor de
-ambos corpus radica enteramente en qué tan atrás llega el más antiguo, y ninguno puede
-completarse retroactivamente después de los hechos.
-
-### Aún no protegido por barreras
-
-La tabla anterior es lo que se mantiene garantizado. Estas son las partes de la política
-que aún nada garantiza, listadas para que nadie suponga una promesa en ellas:
-
-- **Las líneas base de las superficies fijan nombres, no formas.** `check:surfaces` y
-  `check:surfaces:exports` fallan cuando un nombre desaparece del formato de red HTTP,
-  la CLI, `corabase.json`, las variables de entorno o las exportaciones de los paquetes
-  de administración. Una modificación en el cuerpo de una respuesta sigue detectándose
-  solo con una suite e2e que casualmente lo lea, salvo el sobre de error y el frame de
-  error del socket, que tienen un JSON Schema. Tampoco tienen línea base lo que un comando
-  de la CLI imprime con `--json` cuando termina bien ni las columnas de las tablas `cora`.
-- **`data:stage` y `admitScopes` de `defineFunction` son experimentales.** Sirven a la cola
-  de revisión, que aún no está publicada, y todavía pueden cambiar de nombre.
-- **Las correcciones llegan solo a la versión menor más reciente.** Ninguna versión menor
-  anterior recibe correcciones, tampoco las de seguridad. El periodo de obsolescencia es la
-  regla de dos versiones de [Lo que promete 1.0](#lo-que-promete-10).
-- **Una publicación en CI no registra ninguno de los dos corpus.** El flujo de trabajo de
-  publicación no registra ningún fixture de bundle ni snapshot de esquema; solo el script de
-  publicación local lo intenta, y emite una advertencia en lugar de detenerse cuando no puede.
-  Las versiones 0.18 a 0.21 no tienen ningún snapshot de proyecto registrado.
-
-## Modificar un contrato
-
-1. Decide cuál de los seis es. La mayoría de los cambios no son ninguno de ellos —pero
-   que no sea "ninguno de los seis" no significa que no sea "polémico"—. Eliminar o renombrar
-   una exportación de `@corabase/server`, o un miembro de esta, no pertenece a ninguno de
-   los seis y es el cambio individual más peligroso en el repositorio, porque el código que
-   rompe ya está compilado y no se recompilará. `pnpm check:api-surface` es lo que mantiene
-   esa línea, y [Lo que promete 1.0](#lo-que-promete-10) indica qué nombres están congelados.
-2. Añade primero un fixture o snapshot para la estructura **antigua** y comprueba que pase.
-3. Realiza el cambio e incrementa la constante.
-4. Confirma que el fixture antiguo siga pasando, o que ahora falle *con el mensaje que
-   un usuario necesitaría*. Ambos son resultados válidos; el silencio no lo es.
-5. Para el contrato 3, planifica la recompilación de cada bundle desplegado antes de fusionar (merge).
-6. El contrato 6 es la excepción a los pasos 3 y 4: no hay ninguna constante para incrementar
-   ni versión para rechazar, porque una columna no lleva ningún sello de versión. El paso que
-   los reemplaza es decidir no hacer el cambio —consulta la sección anterior para ver cómo es la alternativa—.
-
 ## Relacionado
+
+- [Barreras de compatibilidad](/docs/compatibility-gates/) — los tests que sostienen esta página, y cómo modificar un contrato
 
 - [Actualización](/docs/upgrading/) — qué se rompió realmente, versión por versión
 - [Registro de cambios](/docs/changelog/) — cada cambio, incluidos aquellos que no rompieron nada
