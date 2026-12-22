@@ -2434,7 +2434,7 @@ export interface CookieStorageOptions {
 /**
  * Sessions in cookies the page can read, instead of `localStorage`.
  *
- * On https, unless `domain` or `secure: false` is given, a value is read from a
+ * On https, unless `domain` or `secure: false` is given, a value is checked by a
  * cookie of its name behind `__Host-`, which no other host can set. An app on a
  * host under the same domain can set the plain one, so that is written for a
  * server of the app to read, and read back only when it is known to be the
@@ -2497,8 +2497,11 @@ export function createCookieStorage(options: CookieStorageOptions = {}): AuthSto
                 const [value] = values(name);
                 return value === undefined ? null : decodeURIComponent(value);
             }
+            // This SDK writes the two alike. Where the plain one says something
+            // else, or is gone, a tab of an earlier SDK or a server of the app
+            // has renewed or ended the session since, or a sibling host is at it.
             const [trusted] = values(own);
-            if (trusted !== undefined) return decodeURIComponent(trusted);
+            if (trusted !== undefined && values(name).includes(trusted)) return decodeURIComponent(trusted);
             const plain = ownPlainValue(name);
             if (plain === undefined) return null;
             const value = decodeURIComponent(plain);

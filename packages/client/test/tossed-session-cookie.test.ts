@@ -37,6 +37,8 @@ function page(protocol = "https:") {
         toss: (value: string, path = "/app", name = "session") => put({ name, value, domain: "example.test", path }, false),
         /** As an SDK of before this one wrote it. */
         before: (value: string) => put({ name: "session", value, domain: undefined, path: "/" }, false),
+        /** As that SDK, or a server of the app, removes it. */
+        removed: () => put({ name: "session", value: "", domain: undefined, path: "/" }, true),
         names: () => jar.filter(k => !k.domain).map(k => k.name).sort()
     };
 }
@@ -75,6 +77,20 @@ describe("a session cookie set by a sibling host", () => {
         const storage = createCookieStorage();
         expect(storage.getItem("session")).toBe("mine");
         expect(storage.getItem("session")).toBe("mine");
+    });
+});
+
+describe("a tab of an earlier SDK, open beside this one", () => {
+    it.each([["alone", false], ["with a sibling host's cookie", true]])("renews the session for both, %s", (_name, tossed) => {
+        const browser = page();
+        const storage = createCookieStorage();
+        if (tossed) browser.toss("theirs");
+        storage.setItem("session", "first");
+        browser.before("renewed");
+        expect(storage.getItem("session")).toBe("renewed");
+        expect(storage.getItem("session")).toBe("renewed");
+        browser.removed();
+        expect(storage.getItem("session")).toBeNull();
     });
 });
 
