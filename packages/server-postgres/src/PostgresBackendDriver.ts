@@ -64,6 +64,7 @@ import { AfterCommitQueue, afterCommitTask, deferAfterCommit, hasAfterCommit, ru
 import { currentWriteDepth, inWriteFrame, type WriteFrame } from "./services/write-depth";
 import { afterDelete, afterReadOnRow, afterReadOnRows, afterSave, afterSaveError, beforeDeleteVetoes, beforeSave, declaresAnyHook, hasAfterRead, hasBeforeQueryHook, hasBeforeSave, hasRowHook, requireHookTable, resolveTableHooks, type TableHookSet } from "./services/table-hooks";
 import { storedRowOf, stripUnreadable } from "./services/row-pipeline";
+import { saveStatusOf } from "./services/save-status";
 import { HistoryService } from "./history/HistoryService";
 import { ApiError, logger, resolveBatchRefs } from "@corabase/server";
 import { inCurrentSchema } from "@corabase/types";
@@ -1461,7 +1462,8 @@ export class PostgresBackendDriver implements DataDriver {
         // A frame per write, so a hook whose `context.data` write runs that
         // hook again is refused at a bounded depth instead of looping inside
         // the request's transaction. See `write-depth.ts`.
-        return inWriteFrame(props.path, "save", frame => this.saveInFrame(props, frame, undefined, rule));
+        const save = { ...props, status: saveStatusOf(props) };
+        return inWriteFrame(props.path, "save", frame => this.saveInFrame(save, frame, undefined, rule));
     }
 
     /**

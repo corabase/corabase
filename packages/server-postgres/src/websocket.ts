@@ -1,5 +1,6 @@
 import type { SubscriptionAuthContext } from "./services/realtimeService";
 import { BranchingUnsupportedError } from "./services/BranchService";
+import { saveStatusOf } from "./services/save-status";
 import { SQL_RESULT_BYTE_BUDGET, SqlResultTooLargeError } from "./services/sql-script";
 import { effectiveSqlRole, sqlRoleRanAs } from "./PostgresBackendDriver";
 import { assertReadRequestReadable } from "./services/read-field-access";
@@ -1775,7 +1776,14 @@ roles: verifiedUser.roles }
 
                     case "SAVE": {
                         wsDebug("💾 [WebSocket Server] Processing SAVE_ENTITY request");
-                        const request: SaveProps = payload;
+                        // The status decides which of the checks below, and
+                        // which of the driver's, this write gets: settled
+                        // before any of them reads it.
+                        const sent: Omit<SaveProps, "status"> & { status?: unknown } = payload;
+                        const request: SaveProps = { ...sent, status: saveStatusOf(sent) };
+                        if (request.status === "existing" && request.upsert !== true && (request.id === undefined || request.id === null || request.id === "")) {
+                            throw ApiError.badRequest("A save with status \"existing\" updates a row, so it must name that row's `id`.");
+                        }
                         wsDebug("💾 [WebSocket Server] Saving row with request:", inspect(request, { depth: null,
 colors: true }));
                         // The same two checks the REST write routes run, on the
