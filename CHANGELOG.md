@@ -91,6 +91,10 @@
   said it was saved while the table stayed on the API. The tab now shows the
   declared values, read-only, and says to change them in `backend/schema`.
   History itself was never affected.
+- **A checkbox that only shows a value is no longer a button.** `Checkbox`
+  with no `onCheckedChange`, as a record preview draws a boolean, was a tab
+  stop that did nothing, and a button inside a button in the relation picker.
+  It is still announced as a checkbox with its state.
 
 ### Security
 
