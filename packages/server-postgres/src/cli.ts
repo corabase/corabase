@@ -61,6 +61,8 @@ import {
     reportCommandFailure
 } from "./cli-errors";
 import { forAtlas, redactConnectionPasswords } from "./utils/connection-string";
+import type { ManagedTable, UnprotectedTable } from "./security/rls-enforcement";
+import type { GrantsMode } from "./security/rls-settings";
 import { ADMIN_POLICY_ROLE_SQL, dropLegacyAuthSchema, RLS_BOOTSTRAP_SQL, REQUEST_ROLE_FUNCTION_SQL } from "./schema/rls-bootstrap-sql";
 import { declaredRlsPolicyShape, CORABASE_ADMIN_ROLE } from "@corabase/types";
 
@@ -88,7 +90,7 @@ import { requestAtlasDevDatabase } from "./atlas-dev-database-request";
 import { baselineVersionProblem, describeBaselinePlan, latestRecordedMigration, planBaseline } from "./schema/migrate-baseline";
 import { existingTables, provisionedWithoutHistoryProblem, pushOnMigratedDatabaseNote, tablesCreatedBy } from "./schema/migrate-path-guard";
 import { promptConfirm } from "./cli-prompt";
-import { applyDeclaredPolicies, applyPushPlan, dryRunPolicyPlan, stampableTables, type PolicyStamping } from "./cli-push";
+import { applyDeclaredPolicies, applyPushPlan, dryRunPolicyPlan, policiesBetweenGrants, stampableTables, type PolicyStamping } from "./cli-push";
 import { branchNameIn, branchSourceIn, resolveBranchSwitches, unexpectedBranchArgs } from "./branch-argv";
 import { assertKnownFlags, parseDriverLine, resolveDriverSwitches, schemaDirIn, type RELAYED_FLAGS } from "./cli-flags";
 import {
@@ -1425,8 +1427,10 @@ async function dbSchemaCommand(
                     // switch is live, which this sets up as a boot would. After
                     // them, a fresh database got them TO public and its first boot
                     // moved every one.
-                    await ensureRlsUserRole(databaseUrl, schemaDir);
-                    await applyPolicies(databaseUrl, schemaDir, pruned);
+                    await withRlsUserRole(databaseUrl, schemaDir, async () => {
+                        await applyPolicies(databaseUrl, schemaDir, pruned);
+                        return true;
+                    });
                     await reportPolicyDrift(databaseUrl, schemaDir);
                     if (target.isDefault) {
                         await retireLegacyAuthSchema(databaseUrl);
@@ -1513,16 +1517,17 @@ async function dbSchemaCommand(
             if (databaseUrl) await withCompatViewsLiftedAt(databaseUrl, applyMigrations);
             else await applyMigrations();
             if (databaseUrl) {
-                await ensureRlsUserRole(databaseUrl, schemaDir);
-                if (target.isDefault) await retireLegacyAuthSchema(databaseUrl);
-                // As push stamps what it applies, so the first boot after a
-                // migrate does not re-apply every policy once.
-                const adminRoleAvailable = await readAdminPoliciesLive(databaseUrl);
-                const newest = latestMigrationVersion();
-                const recorded = newest === null ? null : await latestRecordedMigration(databaseUrl);
-                if (newest === null || (recorded !== null && recorded >= newest)) {
-                    await settleMigratedPolicies(databaseUrl, schemaDir, adminRoleAvailable);
-                } else {
+                await withRlsUserRole(databaseUrl, schemaDir, async () => {
+                    if (target.isDefault) await retireLegacyAuthSchema(databaseUrl);
+                    // As push stamps what it applies, so the first boot after a
+                    // migrate does not re-apply every policy once.
+                    const adminRoleAvailable = await readAdminPoliciesLive(databaseUrl);
+                    const newest = latestMigrationVersion();
+                    const recorded = newest === null ? null : await latestRecordedMigration(databaseUrl);
+                    if (newest === null || (recorded !== null && recorded >= newest)) {
+                        await settleMigratedPolicies(databaseUrl, schemaDir, adminRoleAvailable);
+                        return true;
+                    }
                     // The tables describe the database the pending migrations
                     // end at, so their policies are not this one's yet.
                     out(chalk.gray("  Migrations are still pending, so the policies stay as the applied ones wrote them; the last one brings them to your tables' `rls`."));
@@ -1530,7 +1535,8 @@ async function dbSchemaCommand(
                     await dropStaleCompanions(databaseUrl, schemaDir, adminRoleAvailable);
                     const { stampMigratedPolicies } = await import("./schema/migrate-policy-stamps");
                     await stampMigratedPolicies(databaseUrl, schemaDir, adminRoleAvailable);
-                }
+                    return false;
+                });
             }
         }
 
@@ -1876,7 +1882,7 @@ async function ensureAuthTables(databaseUrl: string, schemaDir: string): Promise
  * ones). Only needed — and only possible without extra setup — when the
  * connection would bypass RLS (superuser / BYPASSRLS / table owner).
  */
-async function ensureRlsUserRole(databaseUrl: string, schemaDir: string): Promise<void> {
+async function ensureRlsUserRole(databaseUrl: string, schemaDir: string, leftOut: readonly UnprotectedTable[]): Promise<RequestRoleGrants | undefined> {
     // Every failure in here used to escape uncaught, and `db migrate`'s caller
     // turns that into a bare `process.exit(1)` — so the migration would apply,
     // print `-- ok`, and then the command would die with NO output whatsoever
@@ -1900,7 +1906,7 @@ async function ensureRlsUserRole(databaseUrl: string, schemaDir: string): Promis
         outError(chalk.red(
             `\n  ✗ Could not load the RLS provisioning module: ${err instanceof Error ? err.message : String(err)}`
         ));
-        return;
+        return undefined;
     }
 
     // The project's tables, so one named like a Corabase table (`public.jobs`,
@@ -1942,7 +1948,7 @@ async function ensureRlsUserRole(databaseUrl: string, schemaDir: string): Promis
                     : settings.roles.join(",") !== rls.CORABASE_USER_ROLE;
                 if (differs) await rls.recordRequestRoles(runSql, settings.roles);
                 for (const role of settings.roles) {
-                    await rls.ensureAppRole(runSql, schemas, { role, provisionRole: settings.provisionRole, grants: settings.grants, declaredTables });
+                    await rls.ensureAppRole(runSql, schemas, { role, provisionRole: settings.provisionRole, grants: settings.grants, declaredTables, unprotectedTables: leftOut });
                 }
                 // The admin request roles and the connection's cora_admin, as
                 // the boot settles them (`settleAdminSwitch`), so the policies
@@ -1961,7 +1967,56 @@ async function ensureRlsUserRole(databaseUrl: string, schemaDir: string): Promis
             `provisioned: ${setup ? err.message.slice(0, -err.instructions.length).trimEnd() : err instanceof Error ? err.message : String(err)}`
         ));
         outError(chalk.gray(setup ? err.instructions : rls.appRoleSetupInstructions(connectionRole, schemas, settings?.defaultRole, settings?.grants)));
+        return undefined;
     }
+    return settings && { schemas, roles: settings.roles, mode: settings.grants, declaredTables };
+}
+
+/** What {@link ensureRlsUserRole} granted with, for the tables it left out. */
+interface RequestRoleGrants {
+    schemas: string[];
+    roles: readonly string[];
+    mode: GrantsMode;
+    declaredTables: ManagedTable[] | undefined;
+}
+
+/**
+ * Provision the request roles, run `applyPolicies`, and once it answers that
+ * every declared table has its policies, grant on those tables
+ * (`policiesBetweenGrants`).
+ */
+async function withRlsUserRole(databaseUrl: string, schemaDir: string, applyPolicies: () => Promise<boolean>): Promise<void> {
+    const { loadTables } = await import("./schema/load-tables");
+    let tables: Awaited<ReturnType<typeof loadTables>>;
+    try {
+        tables = await loadTables(schemaDir);
+    } catch {
+        // Which tables wait for their policies is unknown, so nothing is
+        // granted; the policies step reads the same tables and says why it cannot.
+        await applyPolicies();
+        return;
+    }
+    let granted: RequestRoleGrants | undefined;
+    await policiesBetweenGrants(tables, {
+        provision: async (leftOut) => { granted = await ensureRlsUserRole(databaseUrl, schemaDir, leftOut); },
+        applyPolicies,
+        grantRest: async () => {
+            if (!granted) return;
+            const { schemas, roles, mode, declaredTables } = granted;
+            const { ensureAppRoleGrants } = await import("./security/rls-enforcement");
+            try {
+                await withAppClient(databaseUrl, async client => {
+                    const runSql = async (text: string) => (await client.query(text)).rows as Record<string, unknown>[];
+                    for (const role of roles) await ensureAppRoleGrants(runSql, schemas, { role, mode, declaredTables });
+                });
+            } catch (err) {
+                outError(chalk.red(
+                    `\n  ✗ The policies were applied, but ${roles.map(r => `"${r}"`).join(", ")} could not be granted on the tables: ` +
+                    `${err instanceof Error ? err.message : String(err)}. Requests to one without the grant are refused until a server boot makes it.`
+                ));
+            }
+        }
+    });
 }
 
 /**
