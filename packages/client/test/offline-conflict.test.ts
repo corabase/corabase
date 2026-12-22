@@ -3,6 +3,8 @@ import { CorabaseApiError } from "@corabase/types";
 import { fakeTableClient } from "./support/fake-table";
 import { OfflineManager, type ConflictResolution } from "../src/offline";
 import { MemoryOfflineStore, type PendingMutation } from "../src/offline-store";
+import type { QueuedMutation } from "../src/queued-mutation";
+import { resetDeprecationWarningsForTests } from "@corabase/common";
 import { restoreNavigator, setNavigatorOnLine } from "./support/offline-fake-server";
 
 /**
@@ -135,6 +137,38 @@ describe("offline.onConflict", () => {
         expect(server.updates).toEqual([{ id: "p1", data: { title: "mine" }, ifMatch: "\"v1\"" }]);
         expect(onConflict).not.toHaveBeenCalled();
         expect(server.get("p1")?.title).toBe("mine");
+    });
+
+    it("the app is told the `table` everywhere, and `collection` answers with one warning", async () => {
+        resetDeprecationWarningsForTests();
+        const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+        const seen: QueuedMutation[] = [];
+        const { server, offline, posts } = setup({
+            onConflict: (_error, mutation) => {
+                seen.push(mutation);
+                return "overwrite";
+            },
+            onSyncError: (_error, mutation) => {
+                seen.push(mutation);
+            }
+        });
+        server.put({ id: "p1", title: "first" });
+        await posts.findById("p1");
+        await posts.update("gone", { title: "x" }).catch(() => undefined);
+        goOffline(server);
+        await posts.update("p1", { title: "mine" });
+        await posts.update("missing", { title: "nobody" });
+        seen.push(...await offline.api.pending());
+        server.put({ id: "p1", title: "theirs" });
+        goOnline(server);
+        await offline.sync();
+
+        // Two queued, one conflict, one refusal.
+        expect(seen.map(mutation => mutation.table)).toEqual(["posts", "posts", "posts", "posts"]);
+        expect(warn).not.toHaveBeenCalled();
+        expect(seen.map(mutation => mutation.collection)).toEqual(["posts", "posts", "posts", "posts"]);
+        expect(warn.mock.calls.map(call => String(call[0]))).toEqual([expect.stringContaining("use `table`")]);
+        warn.mockRestore();
     });
 
     it("\"overwrite\" sends the edit again without the precondition", async () => {

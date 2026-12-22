@@ -185,9 +185,11 @@ export type {
     StorageSource,
     ClientStorageSource,
     ClientUploadFileProps,
+    UploadColumnContext,
     UploadFileResult
 } from "@corabase/types";
 export type { OfflineStore, OfflineCacheEntry, OfflineCacheRecord, PendingMutation, MutationRollback } from "./offline-store";
+export type { QueuedMutation } from "./queued-mutation";
 export { MemoryOfflineStore } from "./offline-store";
 
 export interface CreateCorabaseClientOptions extends CorabaseClientConfig {

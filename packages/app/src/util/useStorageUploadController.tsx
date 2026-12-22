@@ -91,7 +91,7 @@ export function useStorageUploadController<M extends Record<string, unknown>>({
     const isPublic = storage?.public === true;
     const resolvedStorageSource = useMemo(() => withUploadOptions(propertySource, {
         ...(isPublic ? { public: true } : {}),
-        ...(collectionSlug ? { context: { collection: collectionSlug, property: propertyKey } } : {})
+        ...(collectionSlug ? { context: { table: collectionSlug, column: propertyKey, collection: collectionSlug, property: propertyKey } } : {})
     }), [propertySource, isPublic, collectionSlug, propertyKey]);
 
     if (!storage)

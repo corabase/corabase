@@ -240,7 +240,7 @@ export function MarkdownEditorFieldBinding({
                 // The property's own `storage.public`, and which property this
                 // is, so the server holds the image to its limits.
                 ...(storage?.public ? { public: true } : {}),
-                ...(collectionSlug ? { context: { collection: collectionSlug, property: propertyKey } } : {})
+                ...(collectionSlug ? { context: { table: collectionSlug, column: propertyKey, collection: collectionSlug, property: propertyKey } } : {})
             });
             // The text keeps a reference to the object, never its URL. A
             // private object's URL carries a download token that expires in

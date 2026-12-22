@@ -145,6 +145,7 @@ type PushClient
 type PushRegistrationOptions
 type PushSubscribeOptions
 type QueryComputedFields
+type QueuedMutation
 type RealtimeClientOptions
 type RealtimeDisconnectCause
 type RealtimeDisconnectInfo
@@ -167,6 +168,7 @@ type UncountedFindResult
 type UpdateApiKeyRequest
 type UpdateOf
 type UpdateValues
+type UploadColumnContext
 type UploadFileResult
 type UpsertOptions
 type User
@@ -931,10 +933,10 @@ ClientStorageSource.listObjects(prefix: string, options?: {…}): Promise<Storag
 ClientStorageSource.putObject(props: ClientUploadFileProps): Promise<UploadFileResult>
 ClientStorageSource.putObjectStream?(props: PutObjectStreamProps): Promise<PutObjectStreamResult>
 ClientStorageSource.statObject?(key: string, bucket?: string): Promise<StoredObjectInfo | null>
-ClientUploadFileProps extends Omit<UploadFileProps, "key" | "file">
+ClientUploadFileProps extends Omit<UploadFileProps, "key" | "file" | "context">
 ClientUploadFileProps requires file
 ClientUploadFileProps.bucket?: string
-ClientUploadFileProps.context?: UploadPropertyContext
+ClientUploadFileProps.context?: UploadColumnContext | UploadPropertyContext
 ClientUploadFileProps.file: Blob
 ClientUploadFileProps.key?: string
 ClientUploadFileProps.metadata?: Record<string, unknown>
@@ -1513,7 +1515,7 @@ ObserveOptions.realtime?: boolean
 OfflineApi.clear(options?: OfflineQueueOptions): Promise<void>
 OfflineApi.onQueueChange(listener: (count: number) => void): () => void
 OfflineApi.onStatusChange(listener: (status: OfflineStatus) => void): () => void
-OfflineApi.pending(options?: OfflineQueueOptions): Promise<PendingMutation[]>
+OfflineApi.pending(options?: OfflineQueueOptions): Promise<QueuedMutation[]>
 OfflineApi.status(): OfflineStatus
 OfflineApi.sync(): Promise<{…}>
 OfflineApi.sync().flushed: number
@@ -1530,8 +1532,8 @@ OfflineConfig.keepLastUser?: boolean
 OfflineConfig.maxCachedQueriesPerTable?: number
 OfflineConfig.maxCachedRowsPerTable?: number
 OfflineConfig.maxRetries?: number
-OfflineConfig.onConflict?(error: CorabaseApiError, mutation: PendingMutation): ConflictResolution | Promise<ConflictResolution>
-OfflineConfig.onSyncError?(error: Error, mutation: PendingMutation): void
+OfflineConfig.onConflict?(error: CorabaseApiError, mutation: QueuedMutation): ConflictResolution | Promise<ConflictResolution>
+OfflineConfig.onSyncError?(error: Error, mutation: QueuedMutation): void
 OfflineConfig.replayBatchSize?: number
 OfflineConfig.store?: OfflineStore
 OfflineConfig.syncIntervalMs?: number
@@ -1743,6 +1745,36 @@ PutObjectStreamResult.key: string
 PutObjectStreamResult.size: number
 PutObjectStreamResult.storageUrl: string
 QueryComputedFields = { _score?: number; _matches?: SearchMatch[]; _distance?: number; }
+QueuedMutation requires collection, mutationId, queuedAt, table, type
+QueuedMutation.attempts?: number
+QueuedMutation.collection: string (readonly)
+QueuedMutation.data?: Record<string, unknown> | Record<string, unknown>[]
+QueuedMutation.generatedId?: boolean
+QueuedMutation.id?: number | string
+QueuedMutation.ids?: (number | string)[]
+QueuedMutation.ifMatch?: string
+QueuedMutation.lastError?: string
+QueuedMutation.mintedIds?: (number | string)[]
+QueuedMutation.mutationId: string
+QueuedMutation.parts?: Record<string, unknown>[]
+QueuedMutation.queuedAt: number
+QueuedMutation.rollback?: MutationRollback
+QueuedMutation.schemaVersion?: number
+QueuedMutation.sent requires idempotencyKey
+QueuedMutation.sent?: {…}
+QueuedMutation.sent.data?: Record<string, unknown> | Record<string, unknown>[]
+QueuedMutation.sent.id?: number | string
+QueuedMutation.sent.idempotencyKey: string
+QueuedMutation.sent.onConflict?: readonly string[]
+QueuedMutation.sent.run?: string
+QueuedMutation.table: string
+QueuedMutation.type: "create" | "createMany" | "delete" | "deleteMany" | "update" | "updateMany"
+QueuedMutation.unservedSince?: number
+QueuedMutation.updates?: {…}[]
+QueuedMutation.updates[] requires data, id
+QueuedMutation.updates[].data: Record<string, unknown>
+QueuedMutation.updates[].id: number | string
+QueuedMutation.upsert?: boolean
 RawPolicyExpression.kind: "raw"
 RawPolicyExpression.sql: string
 RawSQLCheckOnlySecurityRule.access?: undefined
@@ -2265,6 +2297,9 @@ UpdateOf = T extends { Update: infer U extends Record<string, unknown> } ? U : P
 UpdateOf<T>
 UpdateValues = { [K in keyof U]?: U[K] | FieldOperationFor<U[K]> }
 UpdateValues<U>
+UploadColumnContext requires column, table
+UploadColumnContext.column: string
+UploadColumnContext.table: string
 UploadFileProps requires file, key
 UploadFileProps.bucket?: string
 UploadFileProps.context?: UploadPropertyContext
@@ -2276,9 +2311,12 @@ UploadFileResult requires bucket, key, storageUrl
 UploadFileResult.bucket: string
 UploadFileResult.key: string
 UploadFileResult.storageUrl: string
+UploadPropertyContext extends Partial<UploadColumnContext>
 UploadPropertyContext requires collection, property
 UploadPropertyContext.collection: string
+UploadPropertyContext.column?: string
 UploadPropertyContext.property: string
+UploadPropertyContext.table?: string
 UpsertOptions.idempotencyKey?: string
 UpsertOptions.ifMatch?: string
 UpsertOptions.ignoreDuplicates?: boolean

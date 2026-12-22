@@ -135,9 +135,9 @@ export interface UploadFileProps {
      */
     public?: boolean,
     /**
-     * Which property this file is being uploaded *for* — the collection's slug
-     * and the property path within it (`coverImage`, `meta.avatar`,
-     * `gallery` for an array of files).
+     * Which column this file is being uploaded *for* — the table's slug and
+     * the path within its row (`coverImage`, `meta.avatar`, `gallery` for an
+     * array of files).
      *
      * The server holds the upload to that property's own `storage.maxSize`
      * and `storage.acceptedFiles`. It holds every upload to the limits of the
@@ -153,14 +153,27 @@ export interface UploadFileProps {
 }
 
 /**
- * The property an upload is destined for.
+ * The column an upload is destined for.
  *
  * @group Models
  */
-export interface UploadPropertyContext {
-    /** The collection's slug, as the server registered it. */
+export interface UploadColumnContext {
+    /** The table's slug, as the server registered it. */
+    table: string;
+    /** The column, or a dotted path into its JSON: `coverImage`, `meta.avatar`. */
+    column: string;
+}
+
+/**
+ * The column an upload is destined for, as the panel hands it to a storage
+ * source: under the names it has, and under those it had.
+ *
+ * @group Models
+ */
+export interface UploadPropertyContext extends Partial<UploadColumnContext> {
+    /** @deprecated Use `table`. */
     collection: string;
-    /** Dotted path to the property — `coverImage`, `meta.avatar`. */
+    /** @deprecated Use `column`. */
     property: string;
 }
 
@@ -403,9 +416,11 @@ export interface StorageSource {
  *
  * @group Models
  */
-export interface ClientUploadFileProps extends Omit<UploadFileProps, "key" | "file"> {
+export interface ClientUploadFileProps extends Omit<UploadFileProps, "key" | "file" | "context"> {
     file: Blob;
     key?: string;
+    /** Which column the file is for: see {@link UploadFileProps.context}. */
+    context?: UploadColumnContext | UploadPropertyContext;
 }
 
 /**

@@ -4701,6 +4701,9 @@ UpdateWhereProps.logical?: LogicalCondition
 UpdateWhereProps.path: string
 UpdateWhereProps.values: Partial<M>
 UpdateWhereProps<M extends Record<string, unknown> = Record<string, unknown>>
+UploadColumnContext requires column, table
+UploadColumnContext.column: string
+UploadColumnContext.table: string
 UploadFileProps requires file, key
 UploadFileProps.bucket?: string
 UploadFileProps.context?: UploadPropertyContext
@@ -4712,9 +4715,12 @@ UploadFileResult requires bucket, key, storageUrl
 UploadFileResult.bucket: string
 UploadFileResult.key: string
 UploadFileResult.storageUrl: string
+UploadPropertyContext extends Partial<UploadColumnContext>
 UploadPropertyContext requires collection, property
 UploadPropertyContext.collection: string
+UploadPropertyContext.column?: string
 UploadPropertyContext.property: string
+UploadPropertyContext.table?: string
 UpsertOptions.idempotencyKey?: string
 UpsertOptions.ifMatch?: string
 UpsertOptions.ignoreDuplicates?: boolean

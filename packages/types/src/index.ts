@@ -692,6 +692,7 @@ export type {
     UpdateWhereProps,
     UploadFileProps,
     UploadFileResult,
+    UploadColumnContext,
     UploadPropertyContext,
     UpsertOptions,
     VectorSearchParams,

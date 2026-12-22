@@ -1,6 +1,7 @@
 import { buildQueryString, FindParams, CorabaseApiError, accountChangedError, isForeignAnswer, isTokenRefusedError } from "./transport";
 import { FindAllParams, FindResult, IterateParams, LogicalCondition, SDKTableClient, WhereFilterOp, WhereValueFor, WriteOptions, hasFieldOperation, isUnsupported, type ByIdReadOptions, type FilteredWriteParams, type PaginationMeta, type UpdateValues, type UpsertOptions } from "@corabase/types";
 import { collectAllPages, normalizeOrderBy, paginateFind, withETag } from "@corabase/common";
+import { forApp, type QueuedMutation } from "./queued-mutation";
 import { TableClient, LiveResult, ObserveOptions, RowSnapshotMeta, byIdRead, etagOf, invalidBulkBody, type ObserveByIdOptions, type RestoreOptions, type TrashClient } from "./table";
 import { SDKQueryBuilder } from "./sdk_query_builder";
 import { dehydrateMutation, dehydrateRow, hydrateMutation, hydrateRow, setOwn } from "./offline-codec";
@@ -128,7 +129,7 @@ export interface OfflineConfig {
      * does not serve (`TABLE_NOT_FOUND`) waits a week for it to be back, and is
      * then rejected.
      */
-    onSyncError?: (error: Error, mutation: PendingMutation) => void;
+    onSyncError?: (error: Error, mutation: QueuedMutation) => void;
     /**
      * Detect conflicts when a queued edit replays: an `update` made offline
      * is sent with `If-Match`, the version of the row it was made against,
@@ -154,7 +155,7 @@ export interface OfflineConfig {
      * it — the default — replay sends no precondition and the last writer
      * wins, per field.
      */
-    onConflict?: (error: CorabaseApiError, mutation: PendingMutation) => ConflictResolution | Promise<ConflictResolution>;
+    onConflict?: (error: CorabaseApiError, mutation: QueuedMutation) => ConflictResolution | Promise<ConflictResolution>;
     /**
      * Remember, on this device, the last user who signed in, and open their
      * local database when a reload cannot reach the server to restore the
@@ -261,7 +262,7 @@ export interface OfflineApi {
      * `{ orphaned: true }`, the ones queued while nobody was signed in (see
      * {@link OfflineQueueOptions.orphaned}).
      */
-    pending(options?: OfflineQueueOptions): Promise<PendingMutation[]>;
+    pending(options?: OfflineQueueOptions): Promise<QueuedMutation[]>;
     /** The current engine state — connectivity, queue depth, last sync. */
     status(): OfflineStatus;
     /** Subscribe to {@link OfflineStatus} changes (for a sync indicator). */
@@ -1209,13 +1210,13 @@ export class OfflineManager {
                     if (this.scope === SIGNED_OUT_SCOPE) return [];
                     // Read off the store, never loaded into `queue`: nothing
                     // here may replay under the signed-in user's credentials.
-                    return await this.readQueue(`${SIGNED_OUT_SCOPE}|`);
+                    return (await this.readQueue(`${SIGNED_OUT_SCOPE}|`)).map(forApp);
                 }
                 await this.ensureQueueLoaded();
                 // Deep-copied: these are live queue entries, and a caller must
                 // not be able to edit what will be replayed. Through the codec, which a bare
                 // structured clone would flatten every class instance past.
-                return this.queue.map((m) => hydrateMutation(structuredClone(dehydrateMutation(m))));
+                return this.queue.map((m) => forApp(hydrateMutation(structuredClone(dehydrateMutation(m)))));
             },
             status: () => ({ ...this.currentStatus }),
             onStatusChange: (listener) => {
@@ -4503,7 +4504,7 @@ data: u.data as AnyRow })),
         for (const dropped of doomed) {
             // A write the app chose to discard is not news to it.
             if (dropped === op && !report) continue;
-            callSafely(() => this.onSyncError?.(dropped === op ? error : dependencyRejected(op, error), dropped));
+            callSafely(() => this.onSyncError?.(dropped === op ? error : dependencyRejected(op, error), forApp(dropped)));
         }
         await this.forgetRefused(doomed, ticket);
     }
@@ -4520,7 +4521,7 @@ data: u.data as AnyRow })),
         for (const { refusal, ...op } of left) {
             // Still queued, in a store that could not do both at once: the
             // server is about to judge it again.
-            if (!queued.has(op.mutationId)) callSafely(() => this.onSyncError?.(refusalError(refusal), op));
+            if (!queued.has(op.mutationId)) callSafely(() => this.onSyncError?.(refusalError(refusal), forApp(op)));
         }
         await this.forgetRefused(left, ticket);
     }
@@ -4583,7 +4584,7 @@ data: u.data as AnyRow })),
             // waiting for this replay.
             for (const line of this.writing) if (line.syncing) line.release();
             try {
-                resolution = await this.onConflict(error, op) === "discard" ? "discard" : "overwrite";
+                resolution = await this.onConflict(error, forApp(op)) === "discard" ? "discard" : "overwrite";
             } catch (callbackError) {
                 console.error("Error in offline onConflict:", callbackError);
             } finally {
