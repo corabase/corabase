@@ -165,7 +165,7 @@ describe("a nested path that names nothing", () => {
         const res = await send(app, "POST", "/blogposts/1/comments", { featured: true });
 
         expect(res.status).toBe(404);
-        expect(await errorCode(res)).toBe("NOT_FOUND");
+        expect(await errorCode(res)).toBe("TABLE_NOT_FOUND");
         expect(calls).toHaveLength(0);
     });
 

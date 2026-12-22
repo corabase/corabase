@@ -738,11 +738,11 @@ PATCH /api/data/:slug/bulk 200 data[].rating null
 PATCH /api/data/:slug/bulk 200 data[].title string
 PATCH /api/data/:slug/bulk 200 meta object
 PATCH /api/data/:slug/bulk 200 meta.written number
-POST /api/data/_batch (unknown table) 400 (body) object
-POST /api/data/_batch (unknown table) 400 error object
-POST /api/data/_batch (unknown table) 400 error.code string
-POST /api/data/_batch (unknown table) 400 error.message string
-POST /api/data/_batch (unknown table) 400 error.requestId string
+POST /api/data/_batch (unknown table) 404 (body) object
+POST /api/data/_batch (unknown table) 404 error object
+POST /api/data/_batch (unknown table) 404 error.code string
+POST /api/data/_batch (unknown table) 404 error.message string
+POST /api/data/_batch (unknown table) 404 error.requestId string
 POST /api/data/_batch 200 (body) object
 POST /api/data/_batch 200 data array
 POST /api/data/_batch 200 data[] null|object

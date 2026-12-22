@@ -216,7 +216,8 @@ describe("POST /_batch", () => {
             operations: [{ op: "create", table: "nope", values: {} }]
         });
 
-        expect(res.status).toBe(400);
+        expect(res.status).toBe(404);
+        expect((await res.json() as { error: { code: string } }).error.code).toBe("TABLE_NOT_FOUND");
         expect(calls).toHaveLength(0);
     });
 

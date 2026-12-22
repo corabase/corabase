@@ -661,8 +661,8 @@ export class RestApiGenerator {
      */
     private createUnmatchedRoute(): void {
         const known = new Set(this.served.map(served => served.table.slug));
-        const notFound = (message: string): ApiError =>
-            new ApiError(404, "NOT_FOUND", message, undefined, true);
+        const notFound = (message: string, code = "NOT_FOUND"): ApiError =>
+            new ApiError(404, code, message, undefined, true);
 
         this.router.all("/:slug{.*}", (c) => {
             const slug = (c.req.param("slug") ?? "").split("/")[0];
@@ -674,7 +674,10 @@ export class RestApiGenerator {
             }
             throw notFound(
                 `Unknown table '${slug}'. It is not defined in this backend, `
-                + "or its route is not exposed."
+                + "or its route is not exposed.",
+                // Not a missing row's code: the SDK keeps a write queued for a
+                // table that a rollback or a rolling deploy took away.
+                "TABLE_NOT_FOUND"
             );
         });
     }
@@ -786,7 +789,7 @@ export class RestApiGenerator {
         if (!root) {
             throw new ApiError(
                 404,
-                "NOT_FOUND",
+                "TABLE_NOT_FOUND",
                 `Unknown table '${segments[0]}'. It is not defined in this backend, `
                 + "or its route is not exposed.",
                 undefined,

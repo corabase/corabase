@@ -169,10 +169,10 @@ export function parseBatchBody(
             // Named rather than enumerated, for the same reason the unmatched
             // route does not list the tables: an unauthenticated caller is
             // refused before routing, and echoing the set back would undo that.
-            throw ApiError.badRequest(
+            throw ApiError.notFound(
                 `${at} names the unknown table '${table}'. It is not defined in this backend, ` +
                 "or its route is not exposed.",
-                "INVALID_BATCH_BODY"
+                "TABLE_NOT_FOUND"
             );
         }
 

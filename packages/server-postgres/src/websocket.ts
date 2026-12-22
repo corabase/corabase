@@ -510,7 +510,7 @@ export const PUBLIC_TYPES = new Set([
 
 /**
  * Refuse a path whose collection — its first segment, for a nested path — this
- * server does not have, with the answer REST gives (`NOT_FOUND`).
+ * server does not have, with the answer REST gives (`TABLE_NOT_FOUND`).
  */
 function assertKnownCollection(
     registry: Pick<PostgresTableRegistry, "tableNamed"> | undefined,
@@ -519,7 +519,7 @@ function assertKnownCollection(
     if (!registry || typeof path !== "string") return;
     const root = path.split("/").find(segment => segment !== "");
     if (root !== undefined && !registry.tableNamed(root)) {
-        throw ApiError.notFound(`Unknown table '${root}'.`);
+        throw ApiError.notFound(`Unknown table '${root}'.`, "TABLE_NOT_FOUND");
     }
 }
 

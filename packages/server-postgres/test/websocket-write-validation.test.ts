@@ -336,7 +336,7 @@ describe("a write over the socket meets the same rules as a write over HTTP", ()
         await send({ type: "SAVE", requestId: "r-2", payload: { path: "unknown", values: { x: 1 } } });
 
         expect(saved).toHaveLength(0);
-        expect(lastFrame(ws)).toMatchObject({ type: "ERROR", requestId: "r-2", payload: { error: { code: "NOT_FOUND" } } });
+        expect(lastFrame(ws)).toMatchObject({ type: "ERROR", requestId: "r-2", payload: { error: { code: "TABLE_NOT_FOUND" } } });
     });
 });
 

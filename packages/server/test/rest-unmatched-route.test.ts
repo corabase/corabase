@@ -67,7 +67,7 @@ describe("an unmatched path under /api/data", () => {
         // The regression in one line: this used to be the string
         // "404 Not Found", and `JSON.parse` on it threw.
         const parsed = JSON.parse(res.body);
-        expect(parsed.error.code).toBe("NOT_FOUND");
+        expect(parsed.error.code).toBe("TABLE_NOT_FOUND");
         expect(parsed.error.message).toContain("nonexistent");
     });
 
@@ -84,6 +84,13 @@ describe("an unmatched path under /api/data", () => {
         const { body } = await request("/api/data/nonexistent");
         expect(body).not.toContain("users");
         expect(body).not.toContain("posts");
+    });
+
+    it("says so for a write to the table, one of its rows or several, and through it", async () => {
+        for (const [method, path] of [["POST", ""], ["PATCH", "/1"], ["DELETE", "/1"], ["POST", "/bulk"], ["POST", "/bulk/delete"], ["POST", "/1/posts"], ["GET", "/1/posts"]]) {
+            const res = await request(`/api/data/nonexistent${path}`, method);
+            expect([method, path, res.status, JSON.parse(res.body).error.code]).toEqual([method, path, 404, "TABLE_NOT_FOUND"]);
+        }
     });
 
     it("distinguishes an unknown table from an unsupported method on a real one", async () => {

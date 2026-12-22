@@ -244,7 +244,7 @@ async function dataRoutes(ask: ReturnType<typeof recorder>, token: string, membe
         { op: "update", table: "books", id: 10, values: { author_id: { $ref: "author.id" } } },
         { op: "delete", table: "books", id: 3 }
     ] } });
-    await data("POST /api/data/_batch (unknown table) 400", "_batch", { json: { operations: [{ op: "create", table: "nothing", values: {} }] } });
+    await data("POST /api/data/_batch (unknown table) 404", "_batch", { json: { operations: [{ op: "create", table: "nothing", values: {} }] } });
     await data("GET /api/data/:parent/:id/:child 200", "authors/1/books");
     await data("DELETE /api/data/:slug/:id 204", "books/10");
     await data("DELETE /api/data/:slug/:id 404", "books/999");

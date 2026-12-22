@@ -547,13 +547,13 @@ description: "Whether more records exist beyond this page" },
                     },
                     400: {
                         description:
-                            "Malformed body, an unknown table or field, an illegal field operation " +
+                            "Malformed body, an unknown field, an illegal field operation " +
                             "or conflict target, a forward `$ref`, or more operations than the limit. " +
                             "Nothing was written",
                         content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
                     },
                     404: {
-                        description: "An `update` or `delete` names a row that does not exist; nothing was written",
+                        description: "An operation names a table that is not served, or an `update` or `delete` a row that does not exist; nothing was written",
                         content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
                     },
                     409: {
