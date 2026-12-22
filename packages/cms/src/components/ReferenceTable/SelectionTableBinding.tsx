@@ -1,7 +1,8 @@
 
 import React, { MouseEventHandler, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { parseIdValues } from "@corabase/common";
 import { FilterValues } from "@corabase/types";
-import { CollectionSize, AdminCollection, Entity, getPrimaryKeys } from "@corabase/cms-types";
+import { CollectionSize, AdminCollection, Entity, resolvePrimaryKeys } from "@corabase/cms-types";
 
 import {
     CollectionRowActions,
@@ -76,13 +77,16 @@ export interface SelectionProps<M extends Record<string, unknown>> {
 
     /**
      * If `multiselect` is `true`: the rows selected and their ids, on every tick.
+     * A row given in `selectedIds` that is not read yet, or cannot be (deleted,
+     * or not the user's to read), stays selected and holds its key columns only.
      * @callback
      */
     onMultipleRowsSelected?(rows: Record<string, unknown>[], ids: string[]): void;
 
     /**
      * Called once, with the rows finally selected and their ids, when the
-     * user presses Done.
+     * user presses Done. A selected row that could not be read holds its key
+     * columns only, as in `onMultipleRowsSelected`.
      *
      * `onMultipleRowsSelected` reports every tick as it happens, which is
      * right when the selection *is* the value (a reference field). Use this
@@ -123,6 +127,18 @@ export interface EntitySelectionProps<M extends Record<string, unknown>> extends
     onSingleEntitySelected?(entity: Entity<any> | null): void;
     onMultipleEntitiesSelected?(entities: Entity<any>[]): void;
     onSelectionDone?(entities: Entity<M>[]): void;
+}
+
+/** A held row that has not been read: what its id says of it, and nothing else. */
+function unreadRow(id: string | number, path: string, collection: AdminCollection<any>): Entity<any> {
+    const keys = resolvePrimaryKeys(collection);
+    let values: Record<string, unknown> = {};
+    try {
+        values = keys.length === 1 ? { [keys[0].fieldName]: id } : parseIdValues(id, keys);
+    } catch {
+        // Not an id of this collection; it stays held all the same.
+    }
+    return { id, path, values };
 }
 
 function idsOf(entities: Entity<any>[]): string[] {
@@ -229,12 +245,15 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
     // ids. What it opens with is the value already held: reporting that back
     // would rewrite the field before anything was picked.
     const pickedRef = useRef(false);
+    // The selections reported and not handed back as the ids yet, oldest first.
+    const reportedRef = useRef<string[]>([]);
 
     // Propagate selection changes to the parent callback.
     // This runs after the selectionController state updates, ensuring
     // we always send the correct, non-stale selection to the parent.
     useEffect(() => {
         if (!pickedRef.current || !multiselect) return;
+        reportedRef.current.push(JSON.stringify(idsOf(selectedEntities)));
         onMultipleEntitiesSelected?.(selectedEntities);
     }, [selectedEntities]);
 
@@ -262,19 +281,19 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
      * stays selected until it is unticked or cleared.
      */
     useEffect(() => {
+        // The caller handing back what was picked here, possibly after another
+        // pick: the selection is already that, or ahead of it.
+        const reported = reportedRef.current.indexOf(JSON.stringify(heldIds.map(String)));
+        reportedRef.current = reported < 0 ? [] : reportedRef.current.slice(reported + 1);
         pickedRef.current = false;
-        const keys = getPrimaryKeys(collection);
+        if (reported >= 0) return;
         selectionController.setSelection(prev => {
             const current = prev.type === "entities" ? prev.entities : [];
             if (current.length === heldIds.length && heldIds.every((id, i) => String(id) === String(current[i].id))) return prev;
             const byId = new Map(current.map(entity => [String(entity.id), entity]));
             return {
                 type: "entities",
-                entities: heldIds.map((id): Entity<any> => byId.get(String(id)) ?? {
-                    id,
-                    path,
-                    values: keys.length === 1 ? { [keys[0]]: id } : {}
-                })
+                entities: heldIds.map((id): Entity<any> => byId.get(String(id)) ?? unreadRow(id, path, collection))
             };
         });
     }, [path, heldIds]);

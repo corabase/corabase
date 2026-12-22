@@ -177,6 +177,37 @@ describe("the multi-select picker, opened on a value", () => {
         expect(report.mock.calls.map(([, ids]) => ids)).toEqual([["1", "9", "2"], ["9", "2"]]);
     });
 
+    it("keeps a second pick made before the caller hands the first one back", async () => {
+        const report = jest.fn<Report>();
+        const echoes: (() => void)[] = [];
+        function Late() {
+            const [ids, setIds] = React.useState<string[]>([]);
+            return <SelectionTableBinding<Tag> collection={collection} path="tags" multiselect={true} selectedIds={ids}
+                onMultipleRowsSelected={(picked, pickedIds) => { report(picked, pickedIds); echoes.push(() => setIds(pickedIds)); }}/>;
+        }
+        await act(async () => { render(<Late/>); });
+        await click("row one");
+        await click("row two");
+        await act(async () => echoes[0]());
+        expect(screen.getByLabelText<HTMLInputElement>("check two").checked).toBe(true);
+        await act(async () => echoes[1]());
+        await click("row one");
+        expect(report.mock.calls.map(([, ids]) => ids)).toEqual([["1"], ["1", "2"], ["2"]]);
+    });
+
+    it("hands an unread row over with its key columns, composite ones too", async () => {
+        const { report } = await openOn({ selectedIds: ["7:::en"], collection: {
+            ...collection,
+            properties: {
+                post: { type: "number", name: "Post", isId: true },
+                locale: { type: "string", name: "Locale", isId: true },
+                name: { type: "string", name: "Name" }
+            }
+        } });
+        await click("row two");
+        expect(report.mock.lastCall?.[0][0]).toEqual({ post: 7, locale: "en" });
+    });
+
     it("holds maxSelection for the checkbox as for the row, and still unticks", async () => {
         const { reportedIds } = await openOn({ maxSelection: 1 });
         await tick("one");
