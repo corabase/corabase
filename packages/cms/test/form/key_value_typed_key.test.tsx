@@ -170,6 +170,22 @@ describe("naming a new entry", () => {
     });
 });
 
+describe("a key every object answers to", () => {
+    it.each(["constructor", "toString"])("%s is a key like another", async (key) => {
+        open({ en: "Hello" });
+        await press(/add/i);
+        await typeKey(key);
+        await leave(lastKey());
+        expect(screen.queryByText(/already an entry/)).toBeNull();
+        expect(attrs()).toEqual({ en: "Hello", [key]: "" });
+
+        // Removed again, it leaves nothing to save.
+        await press("delete", true);
+        expect(Object.keys(attrs() as Values)).toEqual(["en"]);
+        expect(formex.dirty).toBe(false);
+    });
+});
+
 describe("a key still being typed when the form is saved", () => {
     it("is saved", async () => {
         open({ en: "Hello" });

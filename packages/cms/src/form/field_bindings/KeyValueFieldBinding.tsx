@@ -188,7 +188,7 @@ function MapEditView<T extends Record<string, unknown>>({
                 }], index) => {
                     const entryValue = fieldKey ? value?.[fieldKey] : "";
                     const isKeyTaken = (newKey: string) =>
-                        value?.[newKey] !== undefined
+                        ownEntry(value, newKey) !== undefined
                         || internalState.some(([rowId, row]) => rowId !== id && row.key === newKey);
                     const onFieldKeyChange = (newKey: string) => {
 
@@ -203,7 +203,7 @@ function MapEditView<T extends Record<string, unknown>>({
                         }));
 
                         const newValue = { ...(value ?? {}) } as T;
-                        if (typeof initialValue === "object" && fieldKey in initialValue) {
+                        if (typeof initialValue === "object" && Object.hasOwn(initialValue, fieldKey)) {
                             (newValue as Record<string, unknown>)[fieldKey] = undefined; // set to undefined to remove from the object, the driver will remove it from the backend
                         } else {
                             delete (newValue as Record<string, unknown>)[fieldKey];
@@ -219,7 +219,7 @@ function MapEditView<T extends Record<string, unknown>>({
                                            value={value ?? {} as T}
                                            onDeleteClick={() => {
                                                const newValue = { ...(value ?? {}) as T };
-                                               if (initialValue && fieldKey in initialValue) {
+                                               if (initialValue && Object.hasOwn(initialValue, fieldKey)) {
                                                    (newValue as Record<string, unknown>)[fieldKey] = undefined;
                                                } else {
                                                    delete (newValue as Record<string, unknown>)[fieldKey];
@@ -661,6 +661,11 @@ function ArrayKeyValueRow<T>({
         </>
 
     );
+}
+
+/** The entry under `key`; not what every object answers to, as `constructor`. */
+function ownEntry(value: Record<string, unknown> | undefined, key: string): unknown {
+    return value && Object.hasOwn(value, key) ? value[key] : undefined;
 }
 
 function getRandomId() {
