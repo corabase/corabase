@@ -2,7 +2,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import type { CorabaseServerClient, RegisteredDatabase } from "@corabase/types";
 import type { HonoEnv } from "../api/types";
 import { corabase } from "../singleton";
-import { isHonoLike } from "./hono-like";
+import { isHonoLike, mountableApp } from "./hono-like";
 import { declareAdmittedScopes } from "./admitted-scopes";
 import { scopeGuardProblem } from "../auth/admin-roles";
 
@@ -190,6 +190,6 @@ export function defineFunction<DB = RegisteredDatabase>(
     // An app of the definition's own never saw the declaration above.
     const declared = new Hono<HonoEnv>();
     declared.use("*", declareTimeout);
-    declared.route("/", returned as Hono<HonoEnv>);
+    declared.route("/", mountableApp(returned as Hono<HonoEnv>));
     return declareAdmittedScopes(declared, admitScopes);
 }
