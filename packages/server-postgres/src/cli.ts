@@ -2551,6 +2551,8 @@ async function branchCommand(rawArgs: string[]): Promise<void> {
 max: 3 });
     const db = drizzle(pool);
     const poolManager = new DatabasePoolManager(databaseUrl);
+    const { keepPoolThroughLostConnections } = await import("./connection");
+    keepPoolThroughLostConnections(pool);
     const branchService = new BranchService(db, poolManager);
     // The SQL and branch halves of an admin, on this command's own pools: a
     // diff or a merge reads each database through `database`.

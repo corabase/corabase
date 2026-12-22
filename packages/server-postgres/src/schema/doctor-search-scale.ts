@@ -117,6 +117,7 @@ export async function runSearchScaleCheck(schemaDir: string, databaseUrl?: strin
     if (!databaseUrl) return;
     const { Client } = await import("pg");
     const client = new Client({ connectionString: databaseUrl });
+    client.on("error", () => undefined);
     try {
         const candidates = ilikeSearchedTables((await loadTables(schemaDir)).map(table => table.descriptor));
         if (candidates.length === 0) return;

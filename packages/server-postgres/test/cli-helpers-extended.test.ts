@@ -22,6 +22,7 @@ jest.mock("pg", () => ({
         connect: mockConnect,
         query: mockQuery,
         end: mockEnd,
+        on: jest.fn()
     })),
 }));
 

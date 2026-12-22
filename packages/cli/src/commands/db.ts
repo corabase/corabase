@@ -1756,6 +1756,7 @@ async function switchBranch(projectRoot: string, rawArgs: readonly string[]): Pr
     // Verified before the pointer is written, not after.
     const { Client } = await import("pg");
     const client = new Client({ connectionString: base });
+    client.on("error", () => undefined);
     try {
         await client.connect();
     } catch (error) {

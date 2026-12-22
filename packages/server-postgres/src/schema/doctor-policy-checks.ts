@@ -89,6 +89,7 @@ export async function runPolicyChecks(schemaDir: string, databaseUrl?: string): 
     let problems = false;
     const { Pool } = await import("pg");
     const pool = new Pool({ connectionString: databaseUrl });
+    pool.on("error", () => undefined);
     try {
         const tables = await loadTables(resolvedPath);
         const descriptors = tables.map(table => table.descriptor);

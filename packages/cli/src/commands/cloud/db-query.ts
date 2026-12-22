@@ -104,6 +104,7 @@ export async function dbQuery(rawArgs: string[]): Promise<void> {
     // Imported here: most commands never open a database connection.
     const { Client } = await import("pg");
     const db = new Client({ connectionString: localDsn({ port, username: info.username, database: info.database, password }) });
+    db.on("error", () => undefined);
 
     let summaries: QueryResultSummary[];
     try {

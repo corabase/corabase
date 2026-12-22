@@ -12,6 +12,7 @@ jest.mock("pg", () => ({
     Client: class {
         connect = async () => undefined;
         end = async () => undefined;
+        on = () => this;
         query = mockQuery;
     }
 }));

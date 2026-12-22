@@ -289,6 +289,7 @@ const FRAMEWORK_BACKUP_SCHEMAS = ["cora", "rebase"] as const;
 async function serverRegexMatches(connectionString: string, regex: string, name: string): Promise<boolean> {
     const { Client } = await import("pg");
     const client = new Client({ connectionString });
+    client.on("error", () => undefined);
     await client.connect();
     try {
         const { rows } = await client.query<{ matches: boolean }>(
@@ -552,6 +553,7 @@ export function describeCleanExtras(schemas: readonly string[], extras: readonly
 async function readTargetCorabaseSchemas(connectionString: string): Promise<TargetCorabaseSchemas> {
     const { Client } = await import("pg");
     const client = new Client({ connectionString });
+    client.on("error", () => undefined);
     try {
         await client.connect();
     } catch (err) {

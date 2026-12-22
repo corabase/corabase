@@ -114,6 +114,7 @@ export async function runDatabasePreflight(schemaDir: string, databaseUrl?: stri
     const { Pool } = await import("pg");
 
     const pool = new Pool({ connectionString: databaseUrl });
+    pool.on("error", () => undefined);
     try {
         const run: RawSqlRunner = async (text) => (await pool.query(text)).rows as Record<string, unknown>[];
         // B-PLAN-2 step 6: the table list from the descriptors.

@@ -663,6 +663,7 @@ export async function checkTablesVsDatabase(
     const pgModule = await import("pg");
     const { Pool } = pgModule.default ?? pgModule;
     const pool = new Pool({ connectionString: databaseUrl });
+    pool.on("error", () => undefined);
 
     // Every schema a table is declared in, plus public and cora
     const schemas = Array.from(new Set(["public", "cora", ...descriptors.map(d => d.schema)]));

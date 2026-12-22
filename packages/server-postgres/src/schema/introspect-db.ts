@@ -97,6 +97,7 @@ async function main() {
     // `cora.roles()` came back as `roles()`, which the push, pinned to
     // `public`, could not find.
     const client = new pg.Client({ connectionString: pinSearchPath(databaseUrl) });
+    client.on("error", () => undefined);
 
     try {
         await client.connect();

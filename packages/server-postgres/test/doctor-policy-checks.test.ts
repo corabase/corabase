@@ -34,7 +34,8 @@ jest.mock("pg", () => ({
     Pool: jest.fn().mockImplementation(() => ({
         query: jest.fn().mockResolvedValue({ rows: [] }),
         connect: jest.fn().mockResolvedValue({ query: jest.fn(), release: jest.fn() }),
-        end: (...args: unknown[]) => end(...args)
+        end: (...args: unknown[]) => end(...args),
+        on: jest.fn()
     }))
 }));
 
@@ -130,7 +131,8 @@ describe("cora doctor --policies", () => {
             const { Pool } = jest.requireMock("pg") as { Pool: jest.Mock };
             Pool.mockImplementation(() => ({
                 query: jest.fn().mockRejectedValue(new Error("connect ECONNREFUSED 127.0.0.1:5499")),
-                end: (...args: unknown[]) => end(...args)
+                end: (...args: unknown[]) => end(...args),
+                on: jest.fn()
             }));
         });
 

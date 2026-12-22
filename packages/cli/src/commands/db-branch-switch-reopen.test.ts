@@ -55,6 +55,7 @@ vi.mock("pg", () => {
             return { rows: [{ registered: true, present: true }] };
         }
         async end(): Promise<void> { /* nothing to close */ }
+        on(): this { return this; }
     }
     return { Client, default: { Client } };
 });

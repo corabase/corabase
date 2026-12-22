@@ -592,6 +592,7 @@ async function checkMigrations(
 async function checkAppliedMigrations(databaseUrl: string, files: string[]): Promise<VerifyFinding[]> {
     const pg = await import("pg");
     const client = new pg.default.Client({ connectionString: databaseUrl, connectionTimeoutMillis: 5_000 });
+    client.on("error", () => undefined);
     try {
         await client.connect();
         const present = await client.query<{ present: boolean }>(
@@ -654,6 +655,7 @@ function liveSeverity(severity: string): VerifyFinding["severity"] | null {
 async function databaseUnreachable(databaseUrl: string): Promise<string | null> {
     const pg = await import("pg");
     const client = new pg.default.Client({ connectionString: databaseUrl, connectionTimeoutMillis: 5_000 });
+    client.on("error", () => undefined);
     try {
         await client.connect();
         return null;

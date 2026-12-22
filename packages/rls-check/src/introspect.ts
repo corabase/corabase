@@ -451,6 +451,7 @@ async function connect(connectionString: string): Promise<{ client: Client; tlsV
     let lastError: unknown;
     for (const attempt of attempts) {
         const client = new PgClient({ ...base, ssl: attempt.ssl });
+        client.on("error", () => undefined);
         try {
             await client.connect();
             return { client, tlsVerificationDisabled: attempt.downgraded };

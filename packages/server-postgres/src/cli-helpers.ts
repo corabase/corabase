@@ -603,6 +603,7 @@ export async function createDevDatabase(databaseUrl: string, devDatabaseUrl: str
 
         parsed.pathname = "/postgres";
         const client = new Client({ connectionString: parsed.toString() });
+        client.on("error", () => undefined);
         await client.connect();
         try {
             const res = await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [devDbName]);
@@ -674,6 +675,7 @@ export async function dropDevDatabase(databaseUrl: string, devDatabaseUrl: strin
 
         parsed.pathname = "/postgres";
         const client = new Client({ connectionString: parsed.toString() });
+        client.on("error", () => undefined);
         await client.connect();
         try {
             await client.query(`DROP DATABASE IF EXISTS "${devDbName}"`);
@@ -1570,6 +1572,7 @@ export async function giveScratchTypes(devDatabaseUrl: string, types: readonly S
         // Tried once and undone, for the reason: from inside the trigger it
         // would reach nobody.
         await client.query("BEGIN");
+    client.on("error", () => undefined);
         for (const type of types) {
             await client.query("SAVEPOINT one");
             try {
@@ -1606,6 +1609,7 @@ export async function takeScratchTypesBack(devDatabaseUrl: string): Promise<void
         await client.end().catch(() => undefined);
     }
 }
+    client.on("error", () => undefined);
 
 /** The tables declared with `defineAuthTable`, as `schema.table`. */
 export async function authTablesIn(schemaDir: string): Promise<string[]> {
