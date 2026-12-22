@@ -27,6 +27,7 @@ function table(meta: DbTableInfo["meta"]): DbTableInfo {
         exposed: true,
         served: true,
         declared: false,
+        undeclared: false,
         comment: null,
         rowEstimate: null,
         columns: [
