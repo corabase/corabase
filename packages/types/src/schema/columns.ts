@@ -306,7 +306,7 @@ export class ColumnBuilder<TData, TKind extends BuilderKind = BuilderKind, F ext
     /** Type-level only: the flags. */
     declare readonly $flags: F;
 
-    readonly brand = COLUMN_BRAND;
+    readonly brand: typeof COLUMN_BRAND | "corabase.column" = COLUMN_BRAND;
 
     constructor(
         /** Everything this column has been told. */

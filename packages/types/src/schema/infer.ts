@@ -167,7 +167,7 @@ export type RelationKeyOf<T extends Schematic> =
 
 /** A table or view export of a schema module, by its brand alone. */
 interface SchemaTableLike {
-    readonly brand: typeof TABLE_BRAND | typeof VIEW_BRAND;
+    readonly brand: typeof TABLE_BRAND | "corabase.table" | typeof VIEW_BRAND | "corabase.view";
     readonly name: string;
 }
 
@@ -329,8 +329,8 @@ type RelationsMapOf<C, R> =
 /** One table's entry, shaped as the generated `Database`'s. */
 type TableEntryOf<T> = T extends SchemaTableLike ? {
     Row: RowOfTable<ColumnsOfTable<T>, RelationsOfTable<T>>;
-    Insert: T extends { readonly brand: typeof VIEW_BRAND } ? never : InsertOfTable<ColumnsOfTable<T>, RelationsOfTable<T>>;
-    Update: T extends { readonly brand: typeof VIEW_BRAND } ? never : UpdateOfTable<ColumnsOfTable<T>, RelationsOfTable<T>>;
+    Insert: T extends { readonly brand: typeof VIEW_BRAND | "corabase.view" } ? never : InsertOfTable<ColumnsOfTable<T>, RelationsOfTable<T>>;
+    Update: T extends { readonly brand: typeof VIEW_BRAND | "corabase.view" } ? never : UpdateOfTable<ColumnsOfTable<T>, RelationsOfTable<T>>;
     Relations: RelationsMapOf<ColumnsOfTable<T>, RelationsOfTable<T>>;
     Slug: TableSlugOf<T>;
 } : never;

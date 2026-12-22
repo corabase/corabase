@@ -143,7 +143,7 @@ export interface TableDef<
     R extends RelationsShape = RelationsShape,
     S extends string = N
 > {
-    readonly brand: typeof TABLE_BRAND;
+    readonly brand: typeof TABLE_BRAND | "corabase.table";
     /** The name it was defined under. */
     readonly name: N;
     /** What it was defined with, as written. */
@@ -352,7 +352,7 @@ export interface ViewDef<
     R extends RelationsShape = RelationsShape,
     S extends string = N
 > {
-    readonly brand: typeof VIEW_BRAND;
+    readonly brand: typeof VIEW_BRAND | "corabase.view";
     /** The name it was defined under. */
     readonly name: N;
     /** What it was defined with, as written. */
@@ -428,7 +428,7 @@ type Structural<T> = { [K in keyof T]: T[K] };
  * @group Schema
  */
 export interface AnyTableDef {
-    readonly brand: typeof TABLE_BRAND;
+    readonly brand: typeof TABLE_BRAND | "corabase.table";
     readonly name: string;
     readonly config: Structural<TableConfig<ColumnsShape, RelationsShape>>;
     readonly auth?: AuthTableOptions;
@@ -440,7 +440,7 @@ export interface AnyTableDef {
  * @group Schema
  */
 export interface AnyViewDef {
-    readonly brand: typeof VIEW_BRAND;
+    readonly brand: typeof VIEW_BRAND | "corabase.view";
     readonly name: string;
     readonly config: Structural<ViewConfig<ColumnsShape, RelationsShape>>;
 }

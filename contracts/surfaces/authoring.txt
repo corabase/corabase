@@ -495,7 +495,7 @@ AnyColumn.$onUpdateFn(..._args: unknown[]): never
 AnyColumn.$type<T>(): ColumnBuilder<T, BuilderKind, ColumnFlags>
 AnyColumn.access(access: ColumnAccess): ColumnBuilder<unknown, BuilderKind, ColumnFlags>
 AnyColumn.array(size?: "Postgres ignores array sizes: write `.array()`."): ColumnBuilder<unknown[], "array", InitialColumnFlags>
-AnyColumn.brand: "rebase.column" (readonly)
+AnyColumn.brand: "corabase.column" | "rebase.column" (readonly)
 AnyColumn.dbDefault(): ColumnBuilder<unknown, BuilderKind, WithDefault<ColumnFlags>>
 AnyColumn.def: ColumnDef (readonly)
 AnyColumn.default(value: unknown): ColumnBuilder<unknown, BuilderKind, WithDefault<ColumnFlags>>
@@ -541,16 +541,16 @@ AnyJsonField.transform(transform: ColumnTransform<unknown, User>): JsonField<unk
 AnyJsonField.userId(): JsonField<string, "string", boolean>
 AnyJsonField.validate(rules: ArrayValidation | BaseValidation | DateValidation | NumberValidation | StringValidation): JsonField<unknown, "array" | "boolean" | "date" | "geopoint" | "number" | "object" | "oneOf" | "string" | "unknown", boolean>
 AnyRpcDef requires brand, config, name
-AnyRpcDef.brand: "rebase.rpc" (readonly)
+AnyRpcDef.brand: "corabase.rpc" | "rebase.rpc" (readonly)
 AnyRpcDef.config: RpcConfig<RpcArgsShape> (readonly)
 AnyRpcDef.name: string (readonly)
 AnyTableDef requires brand, config, name
 AnyTableDef.auth?: AuthTableOptions (readonly)
-AnyTableDef.brand: "rebase.table" (readonly)
+AnyTableDef.brand: "corabase.table" | "rebase.table" (readonly)
 AnyTableDef.config: Structural<TableConfig<ColumnsShape, RelationsShape, User, string>> (readonly)
 AnyTableDef.name: string (readonly)
 AnyViewDef requires brand, config, name
-AnyViewDef.brand: "rebase.view" (readonly)
+AnyViewDef.brand: "corabase.view" | "rebase.view" (readonly)
 AnyViewDef.config: Structural<ViewConfig<ColumnsShape, RelationsShape, User, string>> (readonly)
 AnyViewDef.name: string (readonly)
 ApiError extends Error
@@ -1045,7 +1045,7 @@ BatchWriteProps.returning?: boolean
 BatchWriteProps<M extends Record<string, unknown> = Record<string, unknown>>
 BelongsToDef requires brand, kind, target
 BelongsToDef.access?: ColumnAccess
-BelongsToDef.brand: "rebase.relation" (readonly)
+BelongsToDef.brand: "corabase.relation" | "rebase.relation" (readonly)
 BelongsToDef.constraint?: boolean
 BelongsToDef.index?: boolean
 BelongsToDef.kind: "belongsTo" (readonly)
@@ -1314,7 +1314,7 @@ ColumnBuilder.$onUpdateFn(..._args: unknown[]): never
 ColumnBuilder.$type<T>(): ColumnBuilder<T, TKind, F>
 ColumnBuilder.access(access: ColumnAccess): ColumnBuilder<TData, TKind, F>
 ColumnBuilder.array(size?: "Postgres ignores array sizes: write `.array()`."): ColumnBuilder<TData[], "array", InitialColumnFlags>
-ColumnBuilder.brand: "rebase.column" (readonly)
+ColumnBuilder.brand: "corabase.column" | "rebase.column" (readonly)
 ColumnBuilder.dbDefault(): ColumnBuilder<TData, TKind, WithDefault<F>>
 ColumnBuilder.def: ColumnDef (readonly)
 ColumnBuilder.default(value: DefaultValueFor<TData, TKind> | SqlTemplate): ColumnBuilder<TData, TKind, WithDefault<F>>
@@ -2509,7 +2509,7 @@ HasDefault = FlagsOf<C>["hasDefault"] extends true ? true : false
 HasDefault<C>
 HasManyDef requires brand, kind, target
 HasManyDef.access?: ColumnAccess
-HasManyDef.brand: "rebase.relation" (readonly)
+HasManyDef.brand: "corabase.relation" | "rebase.relation" (readonly)
 HasManyDef.foreignKey?: string
 HasManyDef.kind: "hasMany" (readonly)
 HasManyDef.orderBy?: OrderByTuple | readonly OrderByTuple[]
@@ -2523,7 +2523,7 @@ HasManyOptions.private?: boolean
 HasManyOptions.sourceKey?: string
 HasOneDef requires brand, kind, target
 HasOneDef.access?: ColumnAccess
-HasOneDef.brand: "rebase.relation" (readonly)
+HasOneDef.brand: "corabase.relation" | "rebase.relation" (readonly)
 HasOneDef.foreignKey?: string
 HasOneDef.kind: "hasOne" (readonly)
 HasOneDef.private?: boolean
@@ -2901,7 +2901,7 @@ MagicLinkTemplateFunction(user).displayName?: string | null
 MagicLinkTemplateFunction(user).email: string
 ManyToManyDef requires brand, kind, target
 ManyToManyDef.access?: ColumnAccess
-ManyToManyDef.brand: "rebase.relation" (readonly)
+ManyToManyDef.brand: "corabase.relation" | "rebase.relation" (readonly)
 ManyToManyDef.kind: "manyToMany" (readonly)
 ManyToManyDef.onDelete?: OnAction
 ManyToManyDef.pivot?: P
@@ -3719,7 +3719,7 @@ RpcConfig.rateLimit?: RpcRateLimit
 RpcConfig.schema?: string
 RpcConfig.write?: boolean
 RpcConfig<A extends RpcArgsShape = RpcArgsShape>
-RpcDef.brand: "rebase.rpc" (readonly)
+RpcDef.brand: "corabase.rpc" | "rebase.rpc" (readonly)
 RpcDef.config: RpcConfig<A> (readonly)
 RpcDef.name: N (readonly)
 RpcDef<N extends string = string, A extends RpcArgsShape = RpcArgsShape>
@@ -3824,7 +3824,7 @@ SchemaReconcilePlan.relaxed[].undeclared?: boolean
 SchemaReconcilePlan.statements: string[]
 SchemaReconcilePlan.undeclared: SchemaReconcileColumn[]
 SchemaTableLike requires brand, name
-SchemaTableLike.brand: "rebase.table" | "rebase.view" (readonly)
+SchemaTableLike.brand: "corabase.table" | "corabase.view" | "rebase.table" | "rebase.view" (readonly)
 SchemaTableLike.name: string (readonly)
 SchemaTablesOptions@server/backend/options.persons?: "all" | "granted"
 SchemaTablesOptions@server/backend/options.public?: boolean
@@ -4377,7 +4377,7 @@ TableConfig.table?: string
 TableConfig.tenant?: TableTenant<NoInfer<Extract<keyof C, string> | BelongsToKeys<R>>>
 TableConfig<C extends ColumnsShape, R extends RelationsShape = Record<never, never>, USER extends User = User, S extends string = string>
 TableDef.auth?: AuthTableOptions (readonly)
-TableDef.brand: "rebase.table" (readonly)
+TableDef.brand: "corabase.table" | "rebase.table" (readonly)
 TableDef.config: TableConfig<C, R, User, S> (readonly)
 TableDef.name: N (readonly)
 TableDef<N extends string = string, C extends ColumnsShape = ColumnsShape, R extends RelationsShape = RelationsShape, S extends string = N>
@@ -4413,7 +4413,7 @@ TableDescriptor.strictWrites?: false
 TableDescriptor.table: string
 TableDescriptor.tenant?: TenantDescriptor
 TableDescriptor.view?: ViewDescriptor
-TableEntryOf = T extends SchemaTableLike ? { Row: RowOfTable<ColumnsOfTable<T>, RelationsOfTable<T>>; Insert: T extends { readonly brand: typeof VIEW_BRAND } ? never : InsertOfTable<ColumnsOfTable<T>, RelationsOfTable<T>>; Update: T extends { readonly brand: typeof VIEW_BRAND } ? never : UpdateOfTable<ColumnsOfTable<T>, RelationsOfTable<T>>; Relations: RelationsMapOf<ColumnsOfTable<T>, RelationsOfTable<T>>; Slug: TableSlugOf<T>; } : never
+TableEntryOf = T extends SchemaTableLike ? { Row: RowOfTable<ColumnsOfTable<T>, RelationsOfTable<T>>; Insert: T extends { readonly brand: typeof VIEW_BRAND | "corabase.view" } ? never : InsertOfTable<ColumnsOfTable<T>, RelationsOfTable<T>>; Update: T extends { readonly brand: typeof VIEW_BRAND | "corabase.view" } ? never : UpdateOfTable<ColumnsOfTable<T>, RelationsOfTable<T>>; Relations: RelationsMapOf<ColumnsOfTable<T>, RelationsOfTable<T>>; Slug: TableSlugOf<T>; } : never
 TableEntryOf<T>
 TableExportsOf = { [K in keyof M]: M[K] extends SchemaTableLike ? M[K] : never }[keyof M]
 TableExportsOf<M>
@@ -4830,7 +4830,7 @@ VerifiedCredential.scopes: string[]
 VerifiedCredential.uid: string
 ViaDef requires brand, kind, steps, target
 ViaDef.access?: ColumnAccess
-ViaDef.brand: "rebase.relation" (readonly)
+ViaDef.brand: "corabase.relation" | "rebase.relation" (readonly)
 ViaDef.cardinality?: "many" | "one"
 ViaDef.kind: "via" (readonly)
 ViaDef.private?: boolean
@@ -4856,7 +4856,7 @@ ViewConfig.schema?: string
 ViewConfig.slug?: S
 ViewConfig.table?: string
 ViewConfig<C extends ColumnsShape, R extends RelationsShape = Record<never, never>, USER extends User = User, S extends string = string>
-ViewDef.brand: "rebase.view" (readonly)
+ViewDef.brand: "corabase.view" | "rebase.view" (readonly)
 ViewDef.config: ViewConfig<C, R, User, S> (readonly)
 ViewDef.name: N (readonly)
 ViewDef<N extends string = string, C extends ColumnsShape = ColumnsShape, R extends RelationsShape = RelationsShape, S extends string = N>

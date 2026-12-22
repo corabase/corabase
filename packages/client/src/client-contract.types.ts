@@ -14,7 +14,7 @@
  * Cloud console among them — stopped compiling. Nothing in this repo passes a
  * typed client anywhere that wants a `CorabaseClient`, so nothing here noticed.
  */
-import type { CorabaseClient, CorabaseServerClient } from "@corabase/types";
+import type { BelongsToDef, CorabaseClient, CorabaseServerClient, DatabaseOf, TableDef, ViewDef } from "@corabase/types";
 import type { createCorabaseClient, CreateCorabaseClientResult } from "./index";
 
 /**
@@ -105,3 +105,13 @@ export function readsTheBrowserOnlyMembers(server: CorabaseServerClient): unknow
 export function unsubscribes(client: CreateCorabaseClientResult): boolean {
     return client.auth.onAuthStateChange(() => undefined)();
 }
+
+/** A table of the release that writes the `corabase.` brand is a table, and its view is still read-only. */
+type Next<D extends { readonly brand: string }, B extends string> = Omit<D, "brand"> & { readonly brand: B };
+type Notes = TableDef<"notes", Record<never, never>>;
+type Totals = ViewDef<"totals", Record<never, never>>;
+export const nextTable = (def: Next<Notes, "corabase.table">): Notes => def;
+export const nextView = (def: Next<Totals, "corabase.view">): Totals => def;
+export const nextRelation = (def: Next<BelongsToDef, "corabase.relation">): BelongsToDef => def;
+export const nextViewTakesNoInsert = (row: DatabaseOf<{ totals: Next<Totals, "corabase.view"> }>["totals"]["Insert"]): never => row;
+export const viewTakesNoInsert = (row: DatabaseOf<{ totals: Totals }>["totals"]["Insert"]): never => row;
