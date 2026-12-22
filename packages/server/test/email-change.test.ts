@@ -84,7 +84,7 @@ describe("POST /auth/change-email, then /auth/confirm-email-change", () => {
         const member = await w.register("old@corp.com");
         w.mails.length = 0;
 
-        const asked = await w.call("POST", "/auth/change-email", { newEmail: "New@Corp.com" }, member.tokens.accessToken);
+        const asked = await w.call("POST", "/auth/change-email", { newEmail: "New@Corp.com", password: PASSWORD }, member.tokens.accessToken);
         expect(asked.status).toBe(200);
         expect(asked.json.pendingEmail).toBe("new@corp.com");
 
@@ -121,7 +121,7 @@ describe("POST /auth/change-email, then /auth/confirm-email-change", () => {
         // A link still sitting in the old inbox, as /magic-link/send leaves one.
         await w.store.repo().createMagicLinkToken(member.user.uid, hashToken("old-inbox-link"), new Date(Date.now() + 15 * 60 * 1000));
 
-        await w.call("POST", "/auth/change-email", { newEmail: "new@corp.com" }, member.tokens.accessToken);
+        await w.call("POST", "/auth/change-email", { newEmail: "new@corp.com", password: PASSWORD }, member.tokens.accessToken);
         const confirmed = await w.call("POST", "/auth/confirm-email-change", { token: await w.linkMailedTo("new@corp.com") });
         expect(confirmed.status).toBe(200);
 
@@ -135,18 +135,18 @@ describe("POST /auth/change-email, then /auth/confirm-email-change", () => {
         const member = await w.register("me@corp.com");
         await w.register("taken@corp.com");
 
-        expect((await w.call("POST", "/auth/change-email", { newEmail: "TAKEN@corp.com" }, member.tokens.accessToken)).json.error.code).toBe("EMAIL_EXISTS");
-        const synthetic = await w.call("POST", "/auth/change-email", { newEmail: "x@anonymous.local" }, member.tokens.accessToken);
+        expect((await w.call("POST", "/auth/change-email", { newEmail: "TAKEN@corp.com", password: PASSWORD }, member.tokens.accessToken)).json.error.code).toBe("EMAIL_EXISTS");
+        const synthetic = await w.call("POST", "/auth/change-email", { newEmail: "x@anonymous.local", password: PASSWORD }, member.tokens.accessToken);
         expect(synthetic.status).toBe(409);
         expect(synthetic.json.error.code).toBe("UNDELIVERABLE_ADDRESS");
-        expect((await w.call("POST", "/auth/change-email", { newEmail: "me@corp.com" }, member.tokens.accessToken)).json.error.code).toBe("EMAIL_UNCHANGED");
+        expect((await w.call("POST", "/auth/change-email", { newEmail: "me@corp.com", password: PASSWORD }, member.tokens.accessToken)).json.error.code).toBe("EMAIL_UNCHANGED");
         expect(w.store.pendingEmailChanges.size).toBe(0);
     });
 
     it("refuses when the address is taken by the time the link is followed, and moves nothing", async () => {
         const w = world();
         const member = await w.register("first@corp.com");
-        await w.call("POST", "/auth/change-email", { newEmail: "contested@corp.com" }, member.tokens.accessToken);
+        await w.call("POST", "/auth/change-email", { newEmail: "contested@corp.com", password: PASSWORD }, member.tokens.accessToken);
         const token = await w.linkMailedTo("contested@corp.com");
 
         // A second account claims the address mid-flight: registering it is
@@ -164,9 +164,9 @@ describe("POST /auth/change-email, then /auth/confirm-email-change", () => {
         const w = world();
         const a = await w.register("a@corp.com");
         const b = await w.register("b@corp.com");
-        await w.call("POST", "/auth/change-email", { newEmail: "shared@corp.com" }, a.tokens.accessToken);
+        await w.call("POST", "/auth/change-email", { newEmail: "shared@corp.com", password: PASSWORD }, a.tokens.accessToken);
         const tokenA = await w.linkMailedTo("shared@corp.com");
-        await w.call("POST", "/auth/change-email", { newEmail: "shared@corp.com" }, b.tokens.accessToken);
+        await w.call("POST", "/auth/change-email", { newEmail: "shared@corp.com", password: PASSWORD }, b.tokens.accessToken);
         const tokenB = await w.linkMailedTo("shared@corp.com");
         expect(tokenB).not.toBe(tokenA);
 
@@ -183,7 +183,7 @@ describe("POST /auth/change-email, then /auth/confirm-email-change", () => {
         // A second identity, linked with a different address.
         await w.store.repo().linkUserIdentity(uid, "github", "gh-1", { email: "someone@elsewhere.com", emailVerified: true });
 
-        await w.call("POST", "/auth/change-email", { newEmail: "new@corp.com" }, signedIn.json.tokens.accessToken);
+        await w.call("POST", "/auth/change-email", { newEmail: "new@corp.com", password: PASSWORD }, signedIn.json.tokens.accessToken);
         const confirmed = await w.call("POST", "/auth/confirm-email-change", { token: await w.linkMailedTo("new@corp.com") });
 
         expect(confirmed.json.removedProviders).toEqual(["google"]);
@@ -193,9 +193,9 @@ describe("POST /auth/change-email, then /auth/confirm-email-change", () => {
     it("keeps one pending change: a new request replaces the last, whose link stops working", async () => {
         const w = world();
         const member = await w.register("me@corp.com");
-        await w.call("POST", "/auth/change-email", { newEmail: "first-try@corp.com" }, member.tokens.accessToken);
+        await w.call("POST", "/auth/change-email", { newEmail: "first-try@corp.com", password: PASSWORD }, member.tokens.accessToken);
         const first = await w.linkMailedTo("first-try@corp.com");
-        await w.call("POST", "/auth/change-email", { newEmail: "second-try@corp.com" }, member.tokens.accessToken);
+        await w.call("POST", "/auth/change-email", { newEmail: "second-try@corp.com", password: PASSWORD }, member.tokens.accessToken);
 
         expect((await w.call("POST", "/auth/confirm-email-change", { token: first })).json.error.code).toBe("INVALID_TOKEN");
         expect((await w.call("POST", "/auth/confirm-email-change", { token: await w.linkMailedTo("second-try@corp.com") })).status).toBe(200);
@@ -204,7 +204,7 @@ describe("POST /auth/change-email, then /auth/confirm-email-change", () => {
     it("refuses a link older than 24 hours", async () => {
         const w = world();
         const member = await w.register("me@corp.com");
-        await w.call("POST", "/auth/change-email", { newEmail: "late@corp.com" }, member.tokens.accessToken);
+        await w.call("POST", "/auth/change-email", { newEmail: "late@corp.com", password: PASSWORD }, member.tokens.accessToken);
         const token = await w.linkMailedTo("late@corp.com");
         w.store.pendingEmailChanges.get(member.user.uid)!.sentAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
 
@@ -219,16 +219,16 @@ describe("POST /auth/change-email, then /auth/confirm-email-change", () => {
         await w.store.repo().verifyMfaFactor(factor.id);
 
         const aal1 = await generateAccessToken(member.user.uid, [], "aal1", undefined, false);
-        expect((await w.call("POST", "/auth/change-email", { newEmail: "x@corp.com" }, aal1)).json.error.code).toBe("AAL2_REQUIRED");
+        expect((await w.call("POST", "/auth/change-email", { newEmail: "x@corp.com", password: PASSWORD }, aal1)).json.error.code).toBe("AAL2_REQUIRED");
         const aal2 = await generateAccessToken(member.user.uid, [], "aal2", undefined, false);
-        expect((await w.call("POST", "/auth/change-email", { newEmail: "x@corp.com" }, aal2)).status).toBe(200);
+        expect((await w.call("POST", "/auth/change-email", { newEmail: "x@corp.com", password: PASSWORD }, aal2)).status).toBe(200);
     });
 
     it("is not for a guest, and needs a session", async () => {
         const w = world({ allowAnonymous: true });
         const guest = await w.call("POST", "/auth/anonymous");
-        expect((await w.call("POST", "/auth/change-email", { newEmail: "g@corp.com" }, guest.json.tokens.accessToken)).json.error.code).toBe("ANONYMOUS_USER");
-        expect((await w.call("POST", "/auth/change-email", { newEmail: "g@corp.com" })).status).toBe(401);
+        expect((await w.call("POST", "/auth/change-email", { newEmail: "g@corp.com", password: PASSWORD }, guest.json.tokens.accessToken)).json.error.code).toBe("ANONYMOUS_USER");
+        expect((await w.call("POST", "/auth/change-email", { newEmail: "g@corp.com", password: PASSWORD })).status).toBe(401);
     });
 
     it("lets beforeEmailChange refuse the new address", async () => {
@@ -242,7 +242,7 @@ describe("POST /auth/change-email, then /auth/confirm-email-change", () => {
             }
         });
         const member = await w.register("me@corp.com");
-        const refused = await w.call("POST", "/auth/change-email", { newEmail: "me@gmail.com" }, member.tokens.accessToken);
+        const refused = await w.call("POST", "/auth/change-email", { newEmail: "me@gmail.com", password: PASSWORD }, member.tokens.accessToken);
         expect(refused.status).toBe(400);
         expect(refused.json.error.code).toBe("HOOK_REJECTED");
         expect(w.store.pendingEmailChanges.size).toBe(0);
@@ -251,13 +251,13 @@ describe("POST /auth/change-email, then /auth/confirm-email-change", () => {
     it("needs email to be configured, since the link is mailed", async () => {
         const w = world({ emailService: undefined });
         const member = await w.register("me@corp.com");
-        expect((await w.call("POST", "/auth/change-email", { newEmail: "x@corp.com" }, member.tokens.accessToken)).status).toBe(503);
+        expect((await w.call("POST", "/auth/change-email", { newEmail: "x@corp.com", password: PASSWORD }, member.tokens.accessToken)).status).toBe(503);
     });
 
     it("stores only the hash of the token it mails", async () => {
         const w = world();
         const member = await w.register("me@corp.com");
-        await w.call("POST", "/auth/change-email", { newEmail: "hashed@corp.com" }, member.tokens.accessToken);
+        await w.call("POST", "/auth/change-email", { newEmail: "hashed@corp.com", password: PASSWORD }, member.tokens.accessToken);
         const token = await w.linkMailedTo("hashed@corp.com");
         expect(w.store.pendingEmailChanges.get(member.user.uid)?.tokenHash).toBe(hashToken(token!));
     });

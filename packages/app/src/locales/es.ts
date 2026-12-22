@@ -803,6 +803,8 @@ export const es: CorabaseTranslations = {
     email_change_undeliverable: "Ningún correo puede llegar a esa dirección.",
     email_change_unchanged: "Esa ya es tu dirección de correo.",
     email_change_needs_second_factor: "Vuelve a iniciar sesión con tu segundo factor antes de cambiar tu dirección de correo.",
+    email_change_needs_password: "Escribe tu contraseña actual para cambiar tu dirección de correo.",
+    email_change_needs_sign_in: "Vuelve a iniciar sesión y cambia tu dirección de correo en los 10 minutos siguientes.",
     auth_confirming_email_change: "Cambiando tu dirección de correo…",
     auth_email_change_confirmed_title: "Dirección de correo cambiada",
     auth_email_change_confirmed_body: "Tu cuenta ahora usa {{email}}.",

@@ -1656,15 +1656,21 @@ password })
      * link is followed and {@link confirmEmailChange} is called with its
      * token. A new request replaces the last.
      *
+     * Pass the account's current `password`. An account without one asks
+     * within ten minutes of signing in. Otherwise this rejects with
+     * `REAUTHENTICATION_REQUIRED`, whose `details.needs` says which of the two
+     * to ask the person for: `"password"` or `"recent_sign_in"`. A wrong
+     * password rejects with `INVALID_CREDENTIALS`.
+     *
      * Rejects with `EMAIL_EXISTS` or `UNDELIVERABLE_ADDRESS` (409),
      * `EMAIL_UNCHANGED` (400), `AAL2_REQUIRED` when the account has a second
      * factor this session did not present, and `ANONYMOUS_USER` for a guest.
      */
-    async function changeEmail(newEmail: string) {
+    async function changeEmail(newEmail: string, options?: { password?: string }) {
         const uid = currentSession?.user.uid;
         const data = await transport.request<{ success: boolean; pendingEmail: string; expiresAt: string }>(authPath + "/change-email", {
             method: "POST",
-            body: JSON.stringify({ newEmail })
+            body: JSON.stringify({ newEmail, ...(options?.password ? { password: options.password } : {}) })
         });
         // The user this client holds says a change is waiting, as `/me` does.
         if (currentSession && currentSession.user.uid === uid) {

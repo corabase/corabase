@@ -18,7 +18,7 @@ import {
     Typography
 } from "@corabase/ui";
 import { useAuthController, useTranslation } from "../hooks";
-import { emailChangeErrorMessage } from "./email-change-message";
+import { emailChangeErrorMessage, reauthenticationNeeded } from "./email-change-message";
 
 interface SessionInfo {
     id: string;
@@ -29,10 +29,10 @@ interface SessionInfo {
 }
 
 interface ExtendedAuthController {
-    user: { displayName?: string | null; photoURL?: string | null; email?: string | null; pendingEmail?: string | null } | null;
+    user: { displayName?: string | null; photoURL?: string | null; email?: string | null; pendingEmail?: string | null; providerId?: string } | null;
     updateProfile?: (displayName: string, photoURL?: string) => Promise<void>;
     changePassword?: (oldPassword: string, newPassword: string) => Promise<void>;
-    changeEmail?: (newEmail: string) => Promise<{ pendingEmail: string; expiresAt: string }>;
+    changeEmail?: (newEmail: string, options?: { password?: string }) => Promise<{ pendingEmail: string; expiresAt: string }>;
     fetchSessions?: () => Promise<SessionInfo[]>;
     revokeSession?: (id: string) => Promise<void>;
     revokeAllSessions?: () => Promise<void>;
@@ -61,6 +61,11 @@ export function UserSettingsView() {
     const [pendingEmail, setPendingEmail] = useState<string | null>(user?.pendingEmail ?? null);
     const [changingEmail, setChangingEmail] = useState(false);
     const [emailError, setEmailError] = useState<string | null>(null);
+    const [emailPassword, setEmailPassword] = useState("");
+    // What the server asked for first. Someone who signed in through a
+    // provider may have a password too, and only the server knows.
+    const [emailNeeds, setEmailNeeds] = useState<"password" | "recent_sign_in" | undefined>();
+    const asksEmailPassword = user?.providerId === "password" || emailNeeds === "password";
 
     // Password change state
     const [currentPassword, setCurrentPassword] = useState("");
@@ -112,9 +117,12 @@ export function UserSettingsView() {
         setChangingEmail(true);
         setEmailError(null);
         try {
-            const { pendingEmail: waiting } = await authController.changeEmail(newEmail.trim());
+            const { pendingEmail: waiting } = await authController.changeEmail(newEmail.trim(), { password: emailPassword || undefined });
             setPendingEmail(waiting);
+            setEmailPassword("");
+            setEmailNeeds(undefined);
         } catch (e: unknown) {
+            setEmailNeeds(previous => reauthenticationNeeded(e) ?? previous);
             setEmailError(emailChangeErrorMessage(e, t));
         } finally {
             setChangingEmail(false);
@@ -272,18 +280,35 @@ export function UserSettingsView() {
                                     setEmailError(null);
                                 }}
                             />
+                            {asksEmailPassword && (
+                                <TextField
+                                    label={t("current_password")}
+                                    type="password"
+                                    autoComplete="current-password"
+                                    value={emailPassword}
+                                    onChange={(e) => {
+                                        setEmailPassword(e.target.value);
+                                        setEmailError(null);
+                                    }}
+                                />
+                            )}
                             {pendingEmail && (
                                 <Alert color="info">
                                     {t("email_change_pending", { email: pendingEmail })}
                                 </Alert>
                             )}
                             {emailError && <Typography color="error">{emailError}</Typography>}
-                            <div>
+                            <div className="flex gap-2">
+                                {emailNeeds === "recent_sign_in" && (
+                                    <Button variant="outlined" onClick={() => authController.signOut()}>
+                                        {t("auth_mfa_sign_in_again")}
+                                    </Button>
+                                )}
                                 <LoadingButton
                                     variant="filled"
                                     onClick={handleChangeEmail}
                                     loading={changingEmail}
-                                    disabled={changingEmail || !newEmail.trim() || newEmail.trim().toLowerCase() === (user.email ?? "").toLowerCase()}
+                                    disabled={changingEmail || !newEmail.trim() || (asksEmailPassword && !emailPassword) || newEmail.trim().toLowerCase() === (user.email ?? "").toLowerCase()}
                                 >
                                     {t("email_change_button")}
                                 </LoadingButton>

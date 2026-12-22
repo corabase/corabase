@@ -440,9 +440,9 @@ export function useCorabaseAuthController(
     }, [auth]);
 
 
-    const changeEmail = useCallback(async (newEmail: string) => {
+    const changeEmail = useCallback(async (newEmail: string, options?: { password?: string }) => {
         if (!auth?.changeEmail) throw new Error("Corabase client with email change is required");
-        return await auth.changeEmail(newEmail);
+        return await auth.changeEmail(newEmail, options);
     }, [auth]);
 
     const confirmEmailChange = useCallback(async (token: string) => {

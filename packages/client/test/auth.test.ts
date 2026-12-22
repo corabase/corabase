@@ -1007,6 +1007,17 @@ message: "Sent" });
             expect(result).toEqual({ pendingEmail: "new@b.c", expiresAt: "2026-10-03T10:00:00.000Z" });
         });
 
+        it("changeEmail sends the password it is given, and passes on what a refusal asks for", async () => {
+            const auth = createAuth(transport, { storage: createMemoryStorage() });
+            mockRequest.mockResolvedValueOnce({ success: true, pendingEmail: "new@b.c", expiresAt: "2026-10-03T10:00:00.000Z" });
+            await auth.changeEmail("new@b.c", { password: "pw" });
+            expect(mockRequest).toHaveBeenCalledWith("/auth/change-email", { method: "POST", body: JSON.stringify({ newEmail: "new@b.c", password: "pw" }) });
+
+            const refusal = Object.assign(new Error("Enter your current password"), { code: "REAUTHENTICATION_REQUIRED", details: { needs: "password" } });
+            mockRequest.mockRejectedValueOnce(refusal);
+            await expect(auth.changeEmail("new@b.c")).rejects.toBe(refusal);
+        });
+
         it("changeEmail marks the signed-in user's change as waiting", async () => {
             const auth = createAuth(transport, { storage: createMemoryStorage() });
             mockFetch.mockResolvedValueOnce(jsonResponse({

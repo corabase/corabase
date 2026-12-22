@@ -54,7 +54,7 @@ export type CorabaseAuthController = AuthController & {
     /** Change password for authenticated user */
     changePassword: (oldPassword: string, newPassword: string) => Promise<void>;
     /** Ask to move the signed-in account to another address. Absent when the client cannot. */
-    changeEmail?: (newEmail: string) => Promise<{ pendingEmail: string; expiresAt: string }>;
+    changeEmail?: (newEmail: string, options?: { password?: string }) => Promise<{ pendingEmail: string; expiresAt: string }>;
     /** Follow an address-change link. Absent when the client cannot. */
     confirmEmailChange?: (token: string) => Promise<{ email: string; removedProviders: string[] }>;
     /** Update user profile */
@@ -113,7 +113,7 @@ export interface ClientAuth {
     /** Optional so a hand-built auth client need not implement it. */
     signInWithPlatformToken?(token: string): Promise<unknown>;
     /** Optional so a hand-built auth client need not implement it. */
-    changeEmail?(newEmail: string): Promise<{ pendingEmail: string; expiresAt: string }>;
+    changeEmail?(newEmail: string, options?: { password?: string }): Promise<{ pendingEmail: string; expiresAt: string }>;
     /** Optional so a hand-built auth client need not implement it. */
     confirmEmailChange?(token: string): Promise<{ email: string; removedProviders: string[] }>;
     updateUser(updates: { displayName?: string; photoURL?: string }): Promise<User>;

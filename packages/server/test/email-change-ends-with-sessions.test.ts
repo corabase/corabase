@@ -47,7 +47,7 @@ describe("a pending change of address", () => {
         const w = await identityWorld();
         const owner = await w.member("victim@corp.com");
         // Asked for from a copy of the owner's access token.
-        expect((await w.call("POST", "/auth/change-email", { newEmail: "thief@evil.com" }, owner.tokens.accessToken)).status).toBe(200);
+        expect((await w.call("POST", "/auth/change-email", { newEmail: "thief@evil.com", password: MEMBER_PASSWORD }, owner.tokens.accessToken)).status).toBe(200);
         const link = await w.linkTo("thief@evil.com", "confirm-email-change");
         expect(link).toBeDefined();
 
@@ -74,7 +74,7 @@ describe("a pending change of address", () => {
     it("stays when the person signs out of the device they asked from, to follow the link elsewhere", async () => {
         const w = await identityWorld();
         const owner = await w.member("member@corp.com");
-        await w.call("POST", "/auth/change-email", { newEmail: "new@corp.com" }, owner.tokens.accessToken);
+        await w.call("POST", "/auth/change-email", { newEmail: "new@corp.com", password: MEMBER_PASSWORD }, owner.tokens.accessToken);
         expect((await w.call("POST", "/auth/logout", { refreshToken: owner.tokens.refreshToken }, owner.tokens.accessToken)).status).toBe(200);
 
         const link = await w.linkTo("new@corp.com", "confirm-email-change");

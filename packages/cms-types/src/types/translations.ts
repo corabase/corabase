@@ -960,6 +960,8 @@ export interface CorabaseTranslations {
     email_change_undeliverable?: string;
     email_change_unchanged?: string;
     email_change_needs_second_factor?: string;
+    email_change_needs_password?: string;
+    email_change_needs_sign_in?: string;
     auth_confirming_email_change?: string;
     auth_email_change_confirmed_title?: string;
     auth_email_change_confirmed_body?: string;

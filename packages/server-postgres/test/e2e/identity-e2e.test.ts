@@ -526,9 +526,9 @@ describe("identity after the account changes (E2E)", () => {
             const a = await register("first");
             const b = await register("second");
             const contested = fresh("contested");
-            expect((await http("POST", "/api/auth/change-email", { newEmail: contested }, a.accessToken)).status).toBe(200);
+            expect((await http("POST", "/api/auth/change-email", { newEmail: contested, password: PASSWORD }, a.accessToken)).status).toBe(200);
             const tokenA = changeLinkTo(contested)!;
-            expect((await http("POST", "/api/auth/change-email", { newEmail: contested }, b.accessToken)).status).toBe(200);
+            expect((await http("POST", "/api/auth/change-email", { newEmail: contested, password: PASSWORD }, b.accessToken)).status).toBe(200);
             const tokenB = changeLinkTo(contested)!;
 
             // Both links followed at once: the unique index lets one through.
@@ -551,7 +551,7 @@ describe("identity after the account changes (E2E)", () => {
         it("moves nothing when the address was registered while the link waited", async () => {
             const mover = await register("waiting");
             const target = fresh("target");
-            await http("POST", "/api/auth/change-email", { newEmail: target }, mover.accessToken);
+            await http("POST", "/api/auth/change-email", { newEmail: target, password: PASSWORD }, mover.accessToken);
             const token = changeLinkTo(target)!;
             expect((await http("POST", "/api/auth/register", { email: target, password: PASSWORD })).status).toBe(201);
 

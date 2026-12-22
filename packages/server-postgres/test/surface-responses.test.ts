@@ -197,7 +197,7 @@ async function authRoutes(stand: SurfaceStand, ask: ReturnType<typeof recorder>)
     await auth("POST /api/auth/reset-password 200", "reset-password", { json: { token: await mailed(stand, "guest@example.com", TOKEN_IN_LINK), password: `${PASSWORD}3` } });
     const guestAgain = await ask(STEP, "POST /api/auth/login 200", "/api/auth/login", { json: { email: "guest@example.com", password: `${PASSWORD}3` } });
     const guestToken = textAt(guestAgain, "tokens.accessToken");
-    await auth("POST /api/auth/change-email 200", "change-email", { token: guestToken, json: { newEmail: "moved@example.com" } });
+    await auth("POST /api/auth/change-email 200", "change-email", { token: guestToken, json: { newEmail: "moved@example.com", password: `${PASSWORD}3` } });
     await auth("POST /api/auth/confirm-email-change 200", "confirm-email-change", { json: { token: await mailed(stand, "moved@example.com", TOKEN_IN_LINK) } });
     const moved = await ask(STEP, "POST /api/auth/login 200", "/api/auth/login", { json: { email: "moved@example.com", password: `${PASSWORD}3` } });
     const session = await ask(STEP, "GET /api/auth/sessions 200", "/api/auth/sessions", { token: textAt(moved, "tokens.accessToken") });

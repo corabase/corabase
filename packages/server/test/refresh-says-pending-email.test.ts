@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, beforeAll, jest } from "@jest/globals";
 import { configureJwt } from "../src/auth/jwt";
-import { identityWorld } from "./helpers/identity-world";
+import { identityWorld, MEMBER_PASSWORD } from "./helpers/identity-world";
 
 jest.mock("../src/utils/logger", () => ({
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), child: jest.fn().mockReturnThis() }
@@ -18,7 +18,7 @@ describe("the user a refresh returns", () => {
     it("carries the address a change is waiting on", async () => {
         const w = await identityWorld();
         const { tokens } = await w.member("me@corp.com");
-        await w.call("POST", "/auth/change-email", { newEmail: "new@corp.com" }, tokens.accessToken);
+        await w.call("POST", "/auth/change-email", { newEmail: "new@corp.com", password: MEMBER_PASSWORD }, tokens.accessToken);
 
         const refreshed = await w.call("POST", "/auth/refresh", { refreshToken: tokens.refreshToken });
         const me = await w.call("GET", "/auth/me", undefined, tokens.accessToken);

@@ -182,8 +182,13 @@ export interface AuthControllerExtended<USER extends User = User, ExtraData = un
     /**
      * Ask to move the signed-in account to `newEmail`: a link is mailed to
      * it, and nothing changes until the link is followed.
+     *
+     * `password` is the account's current one. Without it, or on an account
+     * that has none and signed in more than ten minutes ago, this is refused
+     * with `REAUTHENTICATION_REQUIRED`, whose `details.needs` says what to ask
+     * for: `"password"` or `"recent_sign_in"`.
      */
-    changeEmail?(newEmail: string): Promise<{ pendingEmail: string; expiresAt: string }>;
+    changeEmail?(newEmail: string, options?: { password?: string }): Promise<{ pendingEmail: string; expiresAt: string }>;
     /**
      * Follow an address-change link with its token. Needs no session.
      * `removedProviders` names the sign-in providers detached because they

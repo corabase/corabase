@@ -762,12 +762,28 @@ All auth endpoints are mounted under `/api/auth`. Admin endpoints are under `/ap
 | `GET` | `/auth/me` | Required | Get current user profile + roles. |
 | `PATCH` | `/auth/me` | Required | Update profile. Body: `{ displayName?, photoURL? }`. |
 | `POST` | `/auth/change-password` | Required | Change password. Body: `{ oldPassword, newPassword }`. Invalidates all sessions. |
+| `POST` | `/auth/change-email` | Required | Ask to move the account to another address. Body: `{ newEmail, password }`: a link goes to the new address, a notice to the current one. `password` is the current one; an account without one must have signed in within the last 10 minutes. See below. |
+| `POST` | `/auth/confirm-email-change` | No | Follow that link. Body: `{ token }`. Sessions stay; provider sign-ins the old address vouched for are detached (`removedProviders`). |
 | `POST` | `/auth/send-verification` | Required | Send email verification link. Requires email service. |
 | `POST` | `/auth/link/{provider}` | Required | Link an OAuth provider to the current account. Body: the provider's sign-in payload (e.g. `{ idToken }`). `409 IDENTITY_ALREADY_LINKED` if it belongs to another user. |
 | `GET` | `/auth/sessions` | Required | List active sessions (refresh tokens). |
 | `DELETE` | `/auth/sessions` | Required | Revoke all sessions (remote logout). |
 | `DELETE` | `/auth/sessions/:id` | Required | Revoke a specific session. Also cancels a change of email address waiting on its link, which that session may have asked for. |
 | `POST` | `/auth/anonymous/link` | Required | Upgrade anonymous → permanent. Body: `{ email, password }`. |
+
+**Changing the email address asks who is asking.** A session alone is not
+enough, since whoever moves the address can then reset the password. From the
+SDK: `client.auth.changeEmail(newEmail, { password })`. A refusal is
+`403 REAUTHENTICATION_REQUIRED` with `details.needs`:
+
+| `details.needs` | Ask the person for |
+|---|---|
+| `"password"` | their current password, then call again with it (a wrong one is `401 INVALID_CREDENTIALS`) |
+| `"recent_sign_in"` | a new sign-in: the account has no password, and this session began more than 10 minutes ago. A token refresh does not count, nor does a device sign-in |
+
+An account with a verified second factor also needs a session that presented it
+(`403 AAL2_REQUIRED`). Attempts count with those on `/auth/change-password`: 10
+per account every 15 minutes, together.
 
 ### Auth Response Format
 

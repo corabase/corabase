@@ -795,6 +795,8 @@ export const hi: CorabaseTranslations = {
     email_change_undeliverable: "इस पते पर कोई ईमेल नहीं पहुँच सकता।",
     email_change_unchanged: "यह पहले से आपका ईमेल पता है।",
     email_change_needs_second_factor: "अपना ईमेल पता बदलने से पहले अपने दूसरे फ़ैक्टर से फिर से साइन इन करें।",
+    email_change_needs_password: "अपना ईमेल पता बदलने के लिए अपना वर्तमान पासवर्ड डालें।",
+    email_change_needs_sign_in: "फिर से साइन इन करें, फिर 10 मिनट के भीतर अपना ईमेल पता बदलें।",
     auth_confirming_email_change: "आपका ईमेल पता बदला जा रहा है…",
     auth_email_change_confirmed_title: "ईमेल पता बदल गया",
     auth_email_change_confirmed_body: "आपका खाता अब {{email}} इस्तेमाल करता है।",

@@ -79,9 +79,15 @@ describe("UserSettingsView password change", () => {
 });
 
 describe("UserSettingsView email change", () => {
-    function EmailHost({ changeEmail, pendingEmail }: { changeEmail: (email: string) => Promise<{ pendingEmail: string; expiresAt: string }>; pendingEmail?: string }) {
+    type ChangeEmail = (email: string, options?: { password?: string }) => Promise<{ pendingEmail: string; expiresAt: string }>;
+    function EmailHost({ changeEmail, pendingEmail, providerId = "google", signOut = async () => undefined }: {
+        changeEmail: ChangeEmail;
+        pendingEmail?: string;
+        providerId?: string;
+        signOut?: () => Promise<void>;
+    }) {
         const authController = {
-            ...fakeAuthController({ user: fakeUser({ uid: "u1", email: "me@corp.com", displayName: "Me", pendingEmail: pendingEmail ?? null }) }),
+            ...fakeAuthController({ user: fakeUser({ uid: "u1", email: "me@corp.com", displayName: "Me", providerId, pendingEmail: pendingEmail ?? null }), signOut }),
             changeEmail
         };
         return (
@@ -103,8 +109,51 @@ describe("UserSettingsView email change", () => {
             fireEvent.click(screen.getByRole("button", { name: "email_change_button" }));
         });
 
-        expect(changeEmail).toHaveBeenCalledWith("new@corp.com");
+        expect(changeEmail).toHaveBeenCalledWith("new@corp.com", { password: undefined });
         expect(screen.getByText("email_change_pending")).toBeInTheDocument();
+    });
+
+    const submit = () => act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "email_change_button" }));
+    });
+    const refusal = (needs: string) => Object.assign(new Error("server words"), { code: "REAUTHENTICATION_REQUIRED", details: { needs } });
+
+    it("asks someone who signed in with a password for it", async () => {
+        const changeEmail = jest.fn<ReturnType<ChangeEmail>, Parameters<ChangeEmail>>(async (email) => ({ pendingEmail: email, expiresAt: "2026-10-03T10:00:00.000Z" }));
+        render(<EmailHost changeEmail={changeEmail} providerId="password"/>);
+        fireEvent.change(screen.getByLabelText("email_address"), { target: { value: "new@corp.com" } });
+        expect(screen.getByRole("button", { name: "email_change_button" })).toBeDisabled();
+        fireEvent.change(screen.getByLabelText("current_password"), { target: { value: "0ldPassword!" } });
+        await submit();
+        expect(changeEmail).toHaveBeenCalledWith("new@corp.com", { password: "0ldPassword!" });
+        expect(screen.getByLabelText<HTMLInputElement>("current_password").value).toBe("");
+    });
+
+    it("asks for the password when the server says the account has one", async () => {
+        const changeEmail = jest.fn<ReturnType<ChangeEmail>, Parameters<ChangeEmail>>(async () => { throw refusal("password"); });
+        render(<EmailHost changeEmail={changeEmail}/>);
+        expect(screen.queryByLabelText("current_password")).toBeNull();
+        fireEvent.change(screen.getByLabelText("email_address"), { target: { value: "new@corp.com" } });
+        await submit();
+        expect(screen.getByText("email_change_needs_password")).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText("current_password"), { target: { value: "wrong" } });
+        changeEmail.mockRejectedValueOnce(Object.assign(new Error("server words"), { code: "INVALID_CREDENTIALS" }));
+        await submit();
+        expect(screen.getByText("auth_verify_email_wrong_password")).toBeInTheDocument();
+        expect(screen.getByLabelText("current_password")).toBeInTheDocument();
+    });
+
+    it("offers to sign in again when the account has none and the sign-in is old", async () => {
+        const signOut = jest.fn(async () => undefined);
+        render(<EmailHost changeEmail={async () => { throw refusal("recent_sign_in"); }} signOut={signOut}/>);
+        fireEvent.change(screen.getByLabelText("email_address"), { target: { value: "new@corp.com" } });
+        await submit();
+        expect(screen.getByText("email_change_needs_sign_in")).toBeInTheDocument();
+        expect(screen.queryByLabelText("current_password")).toBeNull();
+        await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "auth_mfa_sign_in_again" }));
+        });
+        expect(signOut).toHaveBeenCalledTimes(1);
     });
 
     it("says what a refusal means rather than the server's words", async () => {

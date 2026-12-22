@@ -132,7 +132,7 @@ describe.each(DOORS)("an address corrected through %s", (_name, move) => {
         const w = await identityWorld({ enableMagicLink: true });
         const member = await w.member("jonh@corp.com");
         await w.store.repo().createMagicLinkToken(member.user.uid, hashToken("old-inbox-link"), new Date(Date.now() + 60_000));
-        await w.call("POST", "/auth/change-email", { newEmail: "third@corp.com" }, member.tokens.accessToken);
+        await w.call("POST", "/auth/change-email", { newEmail: "third@corp.com", password: MEMBER_PASSWORD }, member.tokens.accessToken);
         const confirm = await w.linkTo("third@corp.com", "confirm-email-change");
 
         await move(w, member.user.uid, "john@corp.com");

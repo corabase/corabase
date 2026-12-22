@@ -795,6 +795,8 @@ export const fr: CorabaseTranslations = {
     email_change_undeliverable: "Aucun e-mail ne peut atteindre cette adresse.",
     email_change_unchanged: "C'est déjà votre adresse e-mail.",
     email_change_needs_second_factor: "Reconnectez-vous avec votre second facteur avant de modifier votre adresse e-mail.",
+    email_change_needs_password: "Saisissez votre mot de passe actuel pour modifier votre adresse e-mail.",
+    email_change_needs_sign_in: "Reconnectez-vous, puis modifiez votre adresse e-mail dans les 10 minutes.",
     auth_confirming_email_change: "Modification de votre adresse e-mail…",
     auth_email_change_confirmed_title: "Adresse e-mail modifiée",
     auth_email_change_confirmed_body: "Votre compte utilise désormais {{email}}.",

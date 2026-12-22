@@ -1409,29 +1409,30 @@ message: "Password has been reset successfully" });
     });
 
     /**
-     * Per-account throttle on `/change-password`.
+     * Per-account throttle on guesses at the current password, on
+     * `/change-password` and `/change-email` together.
      *
      * The current password is what stands between a stolen access token and
-     * the account: it is the one thing a token holder does not have, and
-     * changing the password signs every other device out. Unthrottled, the
-     * route would answer whether a guess is right as fast as the hash allows,
-     * for as long as the token lives. Keyed on the account, not the address,
-     * because the token is the attacker's to replay from anywhere. The same
-     * numbers as `mfaVerificationLimiter`, which guards the other factor.
+     * the account: it is the one thing a token holder does not have, and it
+     * buys the password or the address. Unthrottled, either route would answer
+     * whether a guess is right as fast as the hash allows, for as long as the
+     * token lives. Keyed on the account, not the address, because the token is
+     * the attacker's to replay from anywhere. The same numbers as
+     * `mfaVerificationLimiter`, which guards the other factor.
      */
-    const passwordChangeLimiter = limiters.named({
+    const currentPasswordLimiter = limiters.named({
         name: "auth-change-password",
         windowMs: 15 * 60 * 1000,
         limit: 10,
         keyGenerator: (c, callerAddress) => `change-password:${(c.get("user") as { uid?: string } | undefined)?.uid ?? callerAddress()}`,
-        message: "Too many password change attempts for this account, please try again later."
+        message: "Too many attempts at this account's password, please try again later."
     });
 
     /**
      * POST /auth/change-password
      * Change password for authenticated user
      */
-    router.post("/change-password", requireLiveSession, passwordChangeLimiter, async (c) => {
+    router.post("/change-password", requireLiveSession, currentPasswordLimiter, async (c) => {
         const userCtx = c.get("user") as { uid: string; roles?: string[]; aal?: "aal1" | "aal2" } | undefined;
         if (!userCtx) {
             throw ApiError.unauthorized("Not authenticated");
@@ -1931,7 +1932,7 @@ aal: sessionAal };
     // ═══════════════════════════════════════════════════════════════════════
     // Self-service email change
     // ═══════════════════════════════════════════════════════════════════════
-    mountEmailChangeRoutes({ router, config, ops, parseBody, requireLiveSession, limiters });
+    mountEmailChangeRoutes({ router, config, ops, parseBody, requireLiveSession, limiters, currentPasswordLimiter });
 
     mountSessionRoutes({
         router,
