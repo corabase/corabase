@@ -1,6 +1,7 @@
 import { WebSocket } from "ws";
 import { EventEmitter } from "events";
 import { createHash, randomUUID } from "crypto";
+import { isDeepStrictEqual } from "util";
 import { DataService } from "./dataService";
 
 import { ANONYMOUS_USER_ID, FetchCollectionProps, ListenCollectionProps, ListenOneProps, DataDriver, CollectionUpdateMessage, CollectionUpdateMeta, IncludeSpec, SingleUpdateMessage, CollectionPatchMessage, WebSocketMessage, FilterValues, LogicalCondition, OrderByTuple, CorabaseCallContext, resolveClientListLimit, ListLimitError } from "@corabase/types";
@@ -368,6 +369,16 @@ type SubscriptionGroup = {
 
 /** The pre-filtered list groups on one path, by the field each is indexed by, then by value. */
 type PrefilterIndex = Map<string, { kind: ListPrefilter["index"]["kind"]; buckets: Map<string, Set<SubscriptionGroup>> }>;
+
+/**
+ * An app write whose capture echo is still expected.
+ *
+ * `judged` when the write said what it did to the row, so that only the lists
+ * its versions can be in were asked to refetch; `after` is then the row it
+ * left. A change taken for the echo may be another writer's, and the lists
+ * the write did not ask are the ones that would never hear of it.
+ */
+type AppEmit = { expiry: number; judged: boolean; after?: RowChangeImage["after"] };
 
 /**
  * How many group refetches may run at once: a quarter of the connection pool
@@ -828,17 +839,29 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * back to *this* instance, we suppress the duplicate — the change was already
      * delivered locally. Other instances have no such record, so they still
      * deliver the CDC event. External writes (psql, cron, SQL editor) never match
-     * and always flow through. Keyed → expiry timestamp (ms).
+     * and always flow through — or, arriving in the echo's place, reach the
+     * groups the mutation did not schedule.
      */
-    private recentAppEmits = new Map<string, number>();
+    private recentAppEmits = new Map<string, AppEmit>();
+    /**
+     * Captured changes delivered with no mark to pair them with, by the same
+     * key, until when. A commit's echo can arrive before the app announces the
+     * write (the hooks after a save run first); marking the write then left a
+     * mark no echo was coming for, to swallow someone else's change instead.
+     * At most {@link UNPAIRED_CDC_MAX}: past it, {@link unpairedCdcOverflowUntil}.
+     */
+    private unpairedCdc = new Map<string, number>();
+    /** Until when too many unpaired changes are arriving to remember each: no write is marked meanwhile. */
+    private unpairedCdcOverflowUntil = 0;
+    private static readonly UNPAIRED_CDC_MAX = 1000;
     /**
      * How long an app-emit key suppresses its own CDC echo: the refetch
      * debounce, and no longer.
      *
      * The mark cannot tell an echo from another writer's change to the same
-     * row, and a save that touches no row of the table (a to-many relation
-     * only, an empty payload) is announced with no echo ever coming to consume
-     * it. Held for seconds, it swallowed the next change psql, a cron or
+     * row (see {@link AppEmit} for what it does about that), and a save that
+     * touches no row of the table (a to-many relation only, an empty payload)
+     * is announced with no echo ever coming to consume it. Held for seconds, it swallowed the next change psql, a cron or
      * another instance made to that row. Inside the debounce nothing is lost:
      * the refetch the app emit scheduled has not started yet — its timer fires
      * no earlier than this — and it reads after any commit whose NOTIFY has
@@ -2089,15 +2112,15 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         // see `aliasPaths`.
         const aliases = this.aliasPaths(path);
 
+        let echoOf: AppEmit | undefined;
         if (this.cdcActive) {
             const key = this.dedupKey(path, id, databaseId);
             if (origin === "cdc") {
-                if (this.consumeAppEmit(key)) {
-                    this.debugLog("🔁 [RealtimeService] Suppressing CDC echo of local app mutation:", key);
-                    return;
-                }
-            } else {
-                this.markAppEmit(key);
+                echoOf = this.consumeAppEmit(key);
+                if (echoOf) this.debugLog("🔁 [RealtimeService] CDC echo of a local app mutation: only lists it did not ask look again:", key);
+                else this.noteUnpairedCdc(key);
+            } else if (this.expectsEcho(key, image)) {
+                this.markAppEmit(key, image);
                 // CDC reports the change under the table's own collection, so a
                 // write through a nested path echoes back under the root one.
                 // The aliases below have already delivered it there.
@@ -2120,13 +2143,13 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
 
         // Process each path that needs notification
         for (const notifyPath of pathsToNotify) {
-            this.notifyPathUpdate(notifyPath, path, id, notifyPath === path && !isNestedPath(path) ? image : undefined);
+            this.notifyPathUpdate(notifyPath, path, id, notifyPath === path && !isNestedPath(path) ? image : undefined, echoOf);
         }
 
         // Each alias is an address of this very row, so its single-row
         // subscribers match by id exactly as the written path's do.
         for (const alias of aliases) {
-            this.notifyPathUpdate(alias, alias, id);
+            this.notifyPathUpdate(alias, alias, id, undefined, echoOf);
         }
 
         // Broadcast to other instances via pg_notify (only for local mutations).
@@ -2181,8 +2204,14 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * cross-tab feedback now waits for the debounce. That is the price of not
      * being able to know, without asking the database as this subscriber,
      * whether this subscriber may see the row at all.
+     *
+     * @param echoOf The app write this captured change is taken to be the echo
+     *   of. A group whose refetch is still to start is left to it, clock and
+     *   all: that read sees every commit captured so far, whoever made it.
+     *   Only the groups the write never asked, or that have read since, are
+     *   asked again.
      */
-    private notifyPathUpdate(notifyPath: string, originalPath: string, id: string, image?: RowChangeImage) {
+    private notifyPathUpdate(notifyPath: string, originalPath: string, id: string, image?: RowChangeImage, echoOf?: AppEmit) {
         this.debugLog(`📡 [RealtimeService] Notifying path: ${notifyPath} (original: ${originalPath})`);
 
         // Every list on the path may have changed — but every changed row of a
@@ -2199,10 +2228,19 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         // A change it cannot judge — no image, or one that leaves out a field
         // groups are indexed by — asks every group on the path, as before.
         if (this.collectionGroupsByPath.has(notifyPath)) {
-            this.listPathChangedAt.set(notifyPath, Date.now());
-            const index = image ? this.prefilterIndex.get(notifyPath) : undefined;
-            const reached = index && image ? this.groupsReachedBy(index, image) : undefined;
-            if (reached) {
+            if (!echoOf) this.listPathChangedAt.set(notifyPath, Date.now());
+            // The row as the app write left it is what a change after it
+            // started from, when the capture does not say.
+            const judged: RowChangeImage | undefined = image && image.before === undefined && echoOf?.judged
+                ? { before: echoOf.after, after: image.after }
+                : image;
+            const index = judged ? this.prefilterIndex.get(notifyPath) : undefined;
+            const reached = index && judged ? this.groupsReachedBy(index, judged) : undefined;
+            // An echo that carries too little to judge (a capture trigger sends
+            // the key alone) is taken at its word: the write asked the lists
+            // it reaches, and asking all of them for each echo would undo
+            // the pre-filter for every write made here.
+            if (reached || echoOf?.judged) {
                 const plain = this.unscheduledPlainListGroups.get(notifyPath);
                 if (plain?.size) {
                     const unscheduled = this.unscheduledListGroups.get(notifyPath);
@@ -2212,7 +2250,9 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                     }
                     plain.clear();
                 }
-                for (const group of reached) this.scheduleGroupRefetch(group);
+                for (const group of reached ?? []) {
+                    if (!echoOf || !this.refetchIsDue(group)) this.scheduleGroupRefetch(group);
+                }
             } else {
                 const unscheduled = this.unscheduledListGroups.get(notifyPath);
                 if (unscheduled?.size) {
@@ -2231,8 +2271,13 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             ? this.singleGroupsByPath.get(notifyPath)
             : this.singleGroupsByAddress.get(`${notifyPath}\u0000${id}`);
         for (const group of singles ?? []) {
-            this.scheduleGroupRefetch(group);
+            if (!echoOf || !this.refetchIsDue(group)) this.scheduleGroupRefetch(group);
         }
+    }
+
+    /** Whether every member of `group` is waiting for a read that has not started. */
+    private refetchIsDue(group: SubscriptionGroup): boolean {
+        return group.pending === "all" && group.firstPendingAt !== undefined;
     }
 
     /**
@@ -4191,6 +4236,7 @@ lastSeen: Date.now() });
         this.cdcTableMap = undefined;
         this.junctionLinkMap = undefined;
         this.recentAppEmits.clear();
+        this.unpairedCdc.clear();
         this.cdcBacklog = [];
     }
 
@@ -4431,6 +4477,43 @@ lastSeen: Date.now() });
     }
 
     /**
+     * Whether change capture will still report the write just announced.
+     *
+     * Not when it left the row as it was — a save of a to-many relation alone
+     * updates no row — and not when a change to that row was captured moments
+     * ago with nothing to pair it with: that was this write's echo, arrived
+     * first. A mark without an echo to come would take the next change anyone
+     * makes to the row for one. Wrong the other way costs a refetch.
+     */
+    private expectsEcho(key: string, image?: RowChangeImage): boolean {
+        if (image?.before && image.after && isDeepStrictEqual(image.before, image.after)) return false;
+        const now = Date.now();
+        const until = this.unpairedCdc.get(key);
+        if (until !== undefined) {
+            this.unpairedCdc.delete(key);
+            if (until > now) return false;
+        }
+        return now >= this.unpairedCdcOverflowUntil;
+    }
+
+    /** Remember a captured change delivered with no mark — see {@link unpairedCdc}. */
+    private noteUnpairedCdc(key: string): void {
+        const now = Date.now();
+        if (now < this.unpairedCdcOverflowUntil) return;
+        const until = now + RealtimeService.CDC_DEDUP_WINDOW_MS;
+        if (this.unpairedCdc.size >= RealtimeService.UNPAIRED_CDC_MAX) {
+            const live = [...this.unpairedCdc].filter(([, expiry]) => expiry > now);
+            this.unpairedCdc = new Map(live);
+            if (live.length >= RealtimeService.UNPAIRED_CDC_MAX) {
+                this.unpairedCdc.clear();
+                this.unpairedCdcOverflowUntil = until;
+                return;
+            }
+        }
+        this.unpairedCdc.set(key, until);
+    }
+
+    /**
      * Record that this instance just delivered `key` via the app path.
      *
      * Expired entries are purged so the map cannot grow unbounded under write
@@ -4440,12 +4523,15 @@ lastSeen: Date.now() });
      * all of it each time (703 ms of event loop for 20,000 marks). Once a
      * window, the map holds at most two windows' writes.
      */
-    private markAppEmit(key: string): void {
+    private markAppEmit(key: string, image?: RowChangeImage): void {
         const now = Date.now();
-        this.recentAppEmits.set(key, now + RealtimeService.CDC_DEDUP_WINDOW_MS);
+        const expiry = now + RealtimeService.CDC_DEDUP_WINDOW_MS;
+        this.recentAppEmits.set(key, image?.before === undefined || image.after === undefined
+            ? { expiry, judged: false }
+            : { expiry, judged: true, after: image.after });
         if (this.recentAppEmits.size > 1000 && now >= this.nextAppEmitPurgeAt) {
             this.nextAppEmitPurgeAt = now + RealtimeService.CDC_DEDUP_WINDOW_MS;
-            for (const [k, expiry] of this.recentAppEmits) {
+            for (const [k, { expiry }] of this.recentAppEmits) {
                 if (expiry <= now) this.recentAppEmits.delete(k);
             }
         }
@@ -4453,12 +4539,12 @@ lastSeen: Date.now() });
     /** When {@link markAppEmit} may next purge expired entries. */
     private nextAppEmitPurgeAt = 0;
 
-    /** Consume a matching app-emit record if present and unexpired; true ⇒ suppress the CDC echo. */
-    private consumeAppEmit(key: string): boolean {
-        const expiry = this.recentAppEmits.get(key);
-        if (expiry === undefined) return false;
+    /** Take the unexpired record of an app write announced under `key`, if there is one. */
+    private consumeAppEmit(key: string): AppEmit | undefined {
+        const emit = this.recentAppEmits.get(key);
+        if (!emit) return undefined;
         this.recentAppEmits.delete(key);
-        return expiry > Date.now();
+        return emit.expiry > Date.now() ? emit : undefined;
     }
 
     // =============================================================================
