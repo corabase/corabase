@@ -2713,7 +2713,7 @@ data: u.data as AnyRow })),
         if (known && ticket.unverified) return;
         const state = this.collectionState(slug);
         const key = String(id);
-        const existed = state.rows.delete(key);
+        state.rows.delete(key);
         state.etags?.delete(key);
         if (known) {
             state.absent.add(key);
@@ -2723,7 +2723,8 @@ data: u.data as AnyRow })),
         } else {
             state.freshRows.delete(key);
         }
-        if (existed) void this.deleteCache([this.rowKey(slug, key)]);
+        // Held here or not: the tab that stored it may be another.
+        void this.deleteCache([this.rowKey(slug, key)]);
     }
 
     private forgetTombstone(slug: string, key: string): void {
@@ -3844,7 +3845,6 @@ data: u.data as AnyRow })),
             for (const id of this.targetsOf(ops[i])) {
                 if (moved.includes(String(id)) || !this.isCurrent(ticket)) continue;
                 this.removeLocalRow(op.collection, id, ticket);
-                void this.deleteCache([this.rowKey(op.collection, id)]);
             }
         });
         return taken;
