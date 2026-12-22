@@ -721,7 +721,9 @@ const webhookHooks: TableHooks = {
 | **`previousEntity` not passed for UPDATE** | `old_record` is `undefined` (omitted from JSON). |
 | **`onEntityChange` is async** | The entire retry sequence is awaited: up to 10s per attempt plus 1s and 5s of backoff, so **~36s** worst case for the slowest matching webhook — not the ~6s the backoffs alone suggest. Inside a collection callback that is transaction time; use `enqueueEntityChange`. |
 | **`enqueueEntityChange` returns `void`** | Deliveries run after the caller returns. Nothing awaits them but `flush()`, and results arrive only through `onDelivery`. |
-| **Process exits with deliveries queued** | They are lost. `await dispatcher.flush(10_000)` on shutdown. |
+| **Process exits with deliveries queued** | For a dispatcher you build they are lost: `await dispatcher.flush(10_000)` on shutdown. The server gives the webhooks made in Studio up to 5 s. |
+| **A Studio webhook on "All tables" (`*`)** | Every table of the project's. Corabase's own (users, sessions, API keys) only by name. A receiver that writes back to the API loops: name the tables instead. |
+| **A sign-up sends no webhook** | It writes the user directly and runs no table hooks. Use an auth hook (`afterUserCreate`). |
 | **One receiver is down** | Each webhook has its own in-process queue: its deliveries wait out their retries, every other webhook's go out as usual. Order is kept per webhook. Past 10,000 waiting, new ones are refused as `"queue full"` through `onDelivery`; with `jobQueue` they are rows instead, with no such bound. |
 
 ## References

@@ -552,7 +552,7 @@ Outgoing frames are batched into one `pg_notify` per ~10ms window, leading-edge 
 
 1. **The Postgres bus needs a direct connection.** `LISTEN` is session state, so it must not go through pgBouncer or any transaction-mode pooler. Corabase uses `DATABASE_DIRECT_URL` when set.
 
-2. **`pg_notify` caps payloads at 8000 bytes.** On a **retained** channel a large message travels as a `(channel, seq)` pointer and each instance reads the body back — no size limit. On an **ephemeral** channel it cannot: the message is delivered locally, the sender gets a `CHANNEL_BUS_PAYLOAD_TOO_LARGE` error, and a warning names the channel. The fix is always the same — add a retention rule for that channel.
+2. **`pg_notify` caps payloads at 8000 bytes.** On a **retained** channel a large message travels as a `(channel, seq)` pointer and each instance reads the body back — no size limit. On an **ephemeral** channel it is sent in parts, up to 1 MiB. Above that the message is delivered locally only and the sender gets a `CHANNEL_BUS_PAYLOAD_TOO_LARGE` error: add a retention rule for that channel.
 
 With a bus active, presence rosters live in `cora.channel_presence` (created automatically), so `presence_state` answers for the whole cluster. Rows whose instance stops heartbeating are reaped after the 30s presence timeout, which is also how a crashed pod's clients disappear from everyone's roster.
 

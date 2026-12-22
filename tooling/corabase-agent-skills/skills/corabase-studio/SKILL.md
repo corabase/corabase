@@ -348,6 +348,9 @@ order and hidden columns. Keep `uiConfig={uiConfig}` on `<CorabaseCMS>`
   `externalCollections` entry).
 - **A file changed on disk** since the editor read it answers 409
   `SCHEMA_EDIT_STALE_FILE` and writes nothing: reload and redo the edit.
+  `replaceRule` and `removeRule` take an `expected` rule and answer the same when
+  another one is at that index now. A live edit changes the default database
+  only; for a table on another one, save to source and restart.
 - A change to a table's rules is enforced in the same live apply, or reported
   `policies: "deferred" | "failed"` ("Rules saved to source; they take effect
   on the next deploy.").
