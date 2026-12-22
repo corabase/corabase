@@ -16,6 +16,7 @@ import {
 import {
     IndexedDBOfflineStore,
     MemoryOfflineStore,
+    OfflineCacheRecord,
     OfflineStore,
     PendingMutation,
     QUEUE_SCHEMA_VERSION,
@@ -2446,14 +2447,8 @@ data: u.data as AnyRow })),
                 // A scope switch mid-load must not graft the previous user's
                 // rows onto the new one.
                 if (this.scope !== scope || this.collections.get(slug) !== state) return;
-                for (const entry of rows) {
-                    const row = entry.value as AnyRow | undefined;
-                    if (!row || row.id === undefined || row.id === null) continue;
-                    state.rows.set(String(row.id), {
-                        row: hydrateRow(row),
-                        cachedAt: entry.cachedAt,
-                        rev: ++this.revCounter
-                    });
+                for (const [key, stored] of this.withQueuedWrites(slug, rows)) {
+                    state.rows.set(key, { ...stored, rev: ++this.revCounter });
                 }
                 for (const entry of snapshots) {
                     const key = entry.key.slice(`${scope}|q|${slug}|`.length);
@@ -2843,6 +2838,37 @@ data: u.data as AnyRow })),
             row = this.afterWrite(op, slug, idKey, row);
         }
         return row;
+    }
+
+    /**
+     * A table's stored rows with every queued write on top. The queue is what
+     * was promised, and the stored rows can lack a write in it: the page
+     * closed, or the storage was full, after the write was queued and before
+     * its row was stored; or two tabs edited one row, and the last to store it
+     * left out the other's edit.
+     */
+    private withQueuedWrites(slug: string, stored: readonly OfflineCacheRecord[]): Map<string, Omit<RowEntry, "rev">> {
+        const rows = new Map<string, Omit<RowEntry, "rev">>();
+        for (const { value, cachedAt } of stored) {
+            const row = value as AnyRow | undefined;
+            if (row && row.id !== undefined && row.id !== null) rows.set(String(row.id), { row: hydrateRow(row), cachedAt });
+        }
+        const put = (key: string, row: AnyRow | undefined, op: PendingMutation) => {
+            if (row) rows.set(key, { row, cachedAt: rows.get(key)?.cachedAt ?? op.queuedAt });
+            else rows.delete(key);
+        };
+        for (const op of this.queue) {
+            if (op.collection !== slug) continue;
+            if (op.type === "createMany") {
+                for (const row of (op.data as AnyRow[] | undefined) ?? []) put(String(row.id), { ...row }, op);
+                continue;
+            }
+            for (const key of this.idsOf(op)) {
+                const before = rows.get(key)?.row ?? op.rollback?.rows?.[key] ?? undefined;
+                put(key, this.afterWrite(op, slug, key, before), op);
+            }
+        }
+        return rows;
     }
 
     /** A row, or its absence, as one queued write leaves it. */
@@ -4428,23 +4454,12 @@ data: u.data as AnyRow })),
         ]);
         if (this.scope !== scope || this.collections.get(slug) !== state) return;
         const next = new Map<string, RowEntry>();
-        for (const entry of rows) {
-            const row = entry.value as AnyRow | undefined;
-            if (!row || row.id === undefined || row.id === null) continue;
-            const key = String(row.id);
+        for (const [key, stored] of this.withQueuedWrites(slug, rows)) {
             const existing = state.rows.get(key);
-            // Each tab stores the whole row as it had it, so of two that
-            // edited one row the last to store it left out the other's edit.
-            const hydrated = this.applyPendingToRow(slug, key, hydrateRow<AnyRow>(row));
-            if (!hydrated) continue;
             // Keep the previous revision when nothing actually changed, so a
             // cross-tab ping does not re-render every observer.
-            const unchanged = existing && JSON.stringify(existing.row) === JSON.stringify(hydrated);
-            next.set(key, {
-                row: hydrated,
-                cachedAt: entry.cachedAt,
-                rev: unchanged ? existing!.rev : ++this.revCounter
-            });
+            const unchanged = existing && JSON.stringify(existing.row) === JSON.stringify(stored.row);
+            next.set(key, { ...stored, rev: unchanged ? existing.rev : ++this.revCounter });
         }
         state.rows = next;
         state.snapshots = new Map();
