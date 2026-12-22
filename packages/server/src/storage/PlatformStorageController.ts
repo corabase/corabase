@@ -44,6 +44,7 @@ import {
     type StoredObjectStream
 } from "./types";
 import { folderKey, listingPrefix } from "./keys";
+import { fromHeaderValue, toHeaderValue } from "./header-metadata";
 import { meteredChunks } from "./streams";
 import { ApiError } from "../api/errors";
 import { validateUploadedFile } from "./upload-validation";
@@ -135,11 +136,6 @@ function bodyOf(buffer: Buffer): Uint8Array<ArrayBuffer> {
     return buffer.buffer instanceof ArrayBuffer
         ? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
         : new Uint8Array(buffer);
-}
-
-/** A metadata value as a header can carry it: printable ASCII as is, anything else percent-encoded. */
-function headerSafe(value: string): string {
-    return /^[\x20-\x7e]*$/.test(value) ? value : encodeURIComponent(value);
 }
 
 export class PlatformStorageController implements StorageController {
@@ -441,7 +437,7 @@ uploadId });
         for (const [name, value] of Object.entries(metadata)) {
             const header = name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+/, "").slice(0, 64);
             if (!header || value === undefined || value === null) continue;
-            flattened[header] = headerSafe(typeof value === "string" ? value : JSON.stringify(value));
+            flattened[header] = toHeaderValue(typeof value === "string" ? value : JSON.stringify(value));
         }
         return flattened;
     }
@@ -463,7 +459,7 @@ metadata };
         if (!response.ok) throw await this.storeFailure(response, `reading ${key}`);
         const customMetadata: Record<string, string> = {};
         response.headers.forEach((value, name) => {
-            if (name.startsWith("x-amz-meta-")) customMetadata[name.slice("x-amz-meta-".length)] = value;
+            if (name.startsWith("x-amz-meta-")) customMetadata[name.slice("x-amz-meta-".length)] = fromHeaderValue(value);
         });
         return {
             bucket: "default",

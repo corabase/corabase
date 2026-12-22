@@ -15,6 +15,7 @@ import {
     type StoredObjectStream
 } from "./types";
 import { folderKey, listingPrefix } from "./keys";
+import { fromHeaderName, fromHeaderValue, toHeaderName, toHeaderValue } from "./header-metadata";
 import { meteredChunks, ObjectTooLargeError, webStreamFrom } from "./streams";
 import { ApiError } from "../api/errors";
 import { validateUploadedFile } from "./upload-validation";
@@ -232,15 +233,16 @@ export class S3StorageController implements StorageController {
     }
 
     /**
-     * Flatten nested metadata to string values (S3 requirement)
+     * Flatten nested metadata to string values (S3 requirement), each as a
+     * header can carry it — {@link customMetadataOf} reads it back.
      */
     private flattenMetadata(metadata: Record<string, unknown>): Record<string, string> {
         const flattened: Record<string, string> = {};
         for (const [key, value] of Object.entries(metadata)) {
             if (typeof value === "string") {
-                flattened[key] = value;
+                flattened[toHeaderName(key)] = toHeaderValue(value);
             } else if (value !== undefined && value !== null) {
-                flattened[key] = JSON.stringify(value);
+                flattened[toHeaderName(key)] = toHeaderValue(JSON.stringify(value));
             }
         }
         return flattened;
@@ -290,7 +292,7 @@ export class S3StorageController implements StorageController {
                 name: resolvedPath.split("/").pop() || resolvedPath,
                 size: headResult.ContentLength || 0,
                 contentType: headResult.ContentType || "application/octet-stream",
-                customMetadata: headResult.Metadata || {}
+                customMetadata: customMetadataOf(headResult.Metadata)
             };
 
             return {
@@ -399,7 +401,7 @@ export class S3StorageController implements StorageController {
                 name: location.key.split("/").pop() || location.key,
                 size: head.ContentLength || 0,
                 contentType: head.ContentType || "application/octet-stream",
-                customMetadata: head.Metadata || {}
+                customMetadata: customMetadataOf(head.Metadata)
             };
         } catch (error: unknown) {
             if (isS3NotFound(error)) return null;
@@ -574,6 +576,11 @@ export class S3StorageController implements StorageController {
             nextPageToken: response.NextContinuationToken
         };
     }
+}
+
+/** An object's custom metadata as it was given, from the headers S3 keeps it in. */
+function customMetadataOf(stored: Record<string, string> | undefined): Record<string, string> {
+    return Object.fromEntries(Object.entries(stored ?? {}).map(([name, value]) => [fromHeaderName(name), fromHeaderValue(value)]));
 }
 
 /** The error name and HTTP status an SDK error carries, read without assuming its shape. */

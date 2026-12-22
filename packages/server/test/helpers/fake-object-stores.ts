@@ -163,6 +163,26 @@ function s3Error(name: string, status: number, message: string): Error {
     });
 }
 
+/**
+ * `Metadata` as it survives the trip: each entry is an `x-amz-meta-<name>`
+ * header, so its name comes back in lower case and Node refuses what a header
+ * cannot hold. Strict about Latin-1 too, which Node sends and S3 then answers
+ * with `SignatureDoesNotMatch`.
+ */
+function s3Metadata(metadata: unknown): Record<string, string> {
+    const stored: Record<string, string> = {};
+    for (const [name, value] of Object.entries((metadata as Record<string, string> | undefined) ?? {})) {
+        if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)) {
+            throw Object.assign(new TypeError(`Header name must be a valid HTTP token ["x-amz-meta-${name}"]`), { code: "ERR_INVALID_HTTP_TOKEN" });
+        }
+        if (!/^[\x20-\x7e]*$/.test(value)) {
+            throw Object.assign(new TypeError(`Invalid character in header content ["x-amz-meta-${name}"]`), { code: "ERR_INVALID_CHAR" });
+        }
+        stored[name.toLowerCase()] = value;
+    }
+    return stored;
+}
+
 /** `LastModified` as the SDK hands it back: a Date parsed from an HTTP date, so whole seconds. */
 const s3LastModified = (writtenAt: number) => new Date(Math.floor(writtenAt / 1000) * 1000);
 
@@ -208,7 +228,7 @@ export class FakeS3Client {
                     contentType: typeof input.ContentType === "string" && input.ContentType
                         ? input.ContentType
                         : "binary/octet-stream",
-                    metadata: (input.Metadata as Record<string, string> | undefined) ?? {},
+                    metadata: s3Metadata(input.Metadata),
                     writtenAt: Date.now()
                 });
                 return { ETag: `"${key}-${Date.now()}"`, $metadata: { httpStatusCode: 200 } };
@@ -246,7 +266,7 @@ export class FakeS3Client {
                     bucket: bucketName,
                     key: key!,
                     contentType: typeof input.ContentType === "string" && input.ContentType ? input.ContentType : "binary/octet-stream",
-                    metadata: (input.Metadata as Record<string, string> | undefined) ?? {},
+                    metadata: s3Metadata(input.Metadata),
                     parts: new Map()
                 });
                 return { UploadId: uploadId, $metadata: { httpStatusCode: 200 } };
