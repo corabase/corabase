@@ -458,6 +458,39 @@ describe("writing", () => {
         expect(describeChanges(changes.at(-1) ?? [])).toBe("In the Corabase view, the user saved these changes: "
             + "updated status on row o1 of orders. Rows you read before them may be out of date.");
     });
+
+    it("names a row it created by the collection's own key", async () => {
+        const authors: CollectionConfig = {
+            slug: "authors",
+            name: "Authors",
+            table: "authors",
+            properties: { handle: { type: "string", isId: true }, name: { type: "string" } }
+        };
+        const written: string[] = [];
+        const { driver, changes } = driverWith(() => ok({ handle: "ada", name: "Ada" }), {
+            collection: () => authors,
+            onWritten: intent => written.push(String(intent.id))
+        });
+
+        await driver.save({ path: "authors", values: { handle: "ada", name: "Ada" }, status: "new" });
+
+        expect(changes.at(-1)).toEqual([{ action: "created", collection: "authors", id: "ada", fields: ["handle", "name"] }]);
+        expect(written).toEqual(["ada"]);
+    });
+
+    it("names a saved row by its key where another column is called id", async () => {
+        const authors: CollectionConfig = {
+            slug: "authors",
+            name: "Authors",
+            table: "authors",
+            properties: { handle: { type: "string", isId: true }, id: { type: "number" } }
+        };
+        const { driver, changes } = driverWith(() => ok({ handle: "ada", id: 7 }), { collection: () => authors });
+
+        await driver.save({ path: "authors", id: "ada", values: { id: 7 }, status: "existing" });
+
+        expect(changes.at(-1)).toEqual([{ action: "updated", collection: "authors", id: "ada", fields: ["id"] }]);
+    });
 });
 
 describe("a write the person's own click made", () => {

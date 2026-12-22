@@ -355,6 +355,13 @@ export function createToolDriver(options: ToolDriverOptions): ToolDriver {
         return toWireRow(defined, props.collection ?? configOf(collection) ?? NO_CONFIG, { included: false });
     };
 
+    /** A row's id, by the collection's declared key where its config is known, by `id` otherwise. */
+    const idOf = (row: Record<string, unknown>, config: CmsFetchCollectionProps["collection"]): string | undefined => {
+        const keys = config ? getDeclaredPrimaryKeys(config) : [];
+        const id = keys.length > 1 ? buildCompositeId(row, keys) : row[keys[0]?.fieldName ?? "id"];
+        return typeof id === "string" || typeof id === "number" ? String(id) : undefined;
+    };
+
     /**
      * A page's rows into the row cache, keyed as {@link fetchOne} asks for
      * them: the row a view lists is the row its record opens with, and a row
@@ -364,11 +371,10 @@ export function createToolDriver(options: ToolDriverOptions): ToolDriver {
      * that lists deleted rows: `get` answers none for those.
      */
     const remember = (collection: string, page: Row[], config?: CmsFetchCollectionProps["collection"], at = Date.now()) => {
-        const keys = config ? getDeclaredPrimaryKeys(config) : [];
         for (const row of page) {
-            const id = keys.length > 1 ? buildCompositeId(row, keys) : row[keys[0]?.fieldName ?? "id"];
-            if (typeof id !== "string" && typeof id !== "number") continue;
-            rows.set(`${collection}/${String(id)}`, { read: Promise.resolve(row), at });
+            const id = idOf(row, config);
+            if (id === undefined) continue;
+            rows.set(`${collection}/${id}`, { read: Promise.resolve(row), at });
         }
     };
     // A seeded row opens with no call of its own — a record form, a detail,
@@ -577,7 +583,7 @@ export function createToolDriver(options: ToolDriverOptions): ToolDriver {
             ? await write(action, { table: collection, data, ...(props.id !== undefined && { id: String(props.id) }) }, intent)
             : await write(action, { table: collection, id: String(props.id), data }, intent);
         const row = isRecord(saved) ? saved : { ...data };
-        const id = String(row.id ?? props.id ?? "");
+        const id = idOf(row, props.collection ?? configOf(collection)) ?? String(props.id ?? "");
         const label = options.rowLabel?.(collection, id, row);
         changed({ action: creating ? "created" : "updated", collection, id, ...(label && { label }), fields: Object.keys(data) });
         options.onWritten?.({ ...intent, id, ...(label && { title: label }) });
