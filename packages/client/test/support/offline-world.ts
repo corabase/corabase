@@ -20,7 +20,10 @@ export interface Request {
     id?: unknown;
     data?: unknown;
     key?: string;
+    onConflict?: readonly string[];
 }
+
+type BulkOptions = { upsert?: boolean; onConflict?: readonly string[] } & WriteOptions;
 
 /**
  * What goes wrong with a request: an error instead of an answer, or `"lost"` —
@@ -41,12 +44,15 @@ export const busy = (status = 429) => new CorabaseApiError("Slow down", { status
 export function offlineWorld(options: WorldOptions = {}) {
     const tables = new Map<string, Map<string, Row>>();
     const requests: Request[] = [];
+    const applied: Request[] = [];
     const answers = new Map<string, { request: string; answer: unknown }>();
     const state = {
         online: true,
         fault: undefined as ((request: Request) => Fault) | undefined,
         /** Awaited before a request is applied. */
-        gate: undefined as ((request: Request) => Promise<unknown> | undefined) | undefined
+        gate: undefined as ((request: Request) => Promise<unknown> | undefined) | undefined,
+        /** Awaited between applying a request and answering it. */
+        answerGate: undefined as ((request: Request) => Promise<unknown> | undefined) | undefined
     };
     let serial = 0;
     const rows = (table: string): Map<string, Row> => {
@@ -96,7 +102,9 @@ export function offlineWorld(options: WorldOptions = {}) {
             throw new CorabaseApiError("Key reused", { status: 422, code: "IDEMPOTENCY_KEY_REUSED" });
         }
         const answer = stored ? stored.answer as T : apply();
+        if (write && !stored) applied.push(request);
         if (write && key !== undefined && !stored) answers.set(key, { request: asked, answer: structuredClone(answer) });
+        await state.answerGate?.(request);
         if (fault === "lost") throw networkError();
         return structuredClone(answer);
     };
@@ -111,20 +119,23 @@ export function offlineWorld(options: WorldOptions = {}) {
         }
     };
 
+    const bulk = (table: string, data: Row[], o: BulkOptions = {}) => serve(
+        { table, op: o.upsert ? "upsert" : "createMany", id: data.map((row) => row.id), data, key: o.idempotencyKey, onConflict: o.onConflict },
+        () => atomically(table, () => data.map((row) => {
+            const [column] = o.onConflict ?? [];
+            const held = column === undefined ? undefined : [...rows(table).values()].find((other) => other[column] === row[column]);
+            return insert(table, row, held?.id, o.upsert);
+        }))
+    );
+
     const client = (table: string) => fakeTableClient<Row>({
         find: (params) => serve({ table, op: "find" }, () => runLocalQuery([...rows(table).values()], params), false),
         findById: (id) => serve({ table, op: "findById", id }, () => rows(table).get(String(id)), false),
         create: (data: Row, id?: string | number, o?: WriteOptions) =>
             serve({ table, op: "create", id: id ?? data.id, data, key: o?.idempotencyKey }, () => insert(table, data, id)),
-        createMany: (data: Row[], o?: { upsert?: boolean; onConflict?: readonly string[] } & WriteOptions) =>
-            serve({ table, op: "createMany", data, key: o?.idempotencyKey },
-                () => atomically(table, () => data.map((row) => insert(table, row, undefined, o?.upsert)))),
-        upsert: (data: Row, o?: { onConflict?: readonly string[] } & WriteOptions) =>
-            serve({ table, op: "upsert", id: data.id, data, key: o?.idempotencyKey }, () => {
-                const [column] = o?.onConflict ?? [];
-                const held = column === undefined ? undefined : [...rows(table).values()].find((row) => row[column] === data[column]);
-                return insert(table, data, held?.id, true);
-            }),
+        createMany: (data: Row[], o?: BulkOptions) => bulk(table, data, o),
+        // As the client sends it: a bulk write of one row.
+        upsert: (data: Row, o?: BulkOptions) => bulk(table, [data], { ...o, upsert: true }).then(([row]) => row),
         update: (id: string | number, data: Row, o?: WriteOptions) =>
             serve({ table, op: "update", id, data, key: o?.idempotencyKey }, () => change(table, id, data)),
         updateMany: (updates: { id: string | number; data: Row }[], o?: WriteOptions) =>
@@ -145,6 +156,8 @@ export function offlineWorld(options: WorldOptions = {}) {
         state,
         rows,
         requests,
+        /** The writes that took effect, in order. */
+        applied,
         client,
         /** The writes that went out, as `op table id data`. */
         writes: () => requests
