@@ -36,12 +36,12 @@
 - **A second `.validate({ matches })` does not keep the first pattern's flags.** `col.text().validate({ matches: /^a$/i }).validate({ matches: /^b$/ })` accepted `"B"`.
 - **With `offline` on, a page the server answered is returned as the server answered it.** A table whose key is not `id` read as empty; `meta.nextCursor` was dropped, so continuing from it read page one again; a query with `count: "none"` reported an invented `total`; `orderBy` with nulls placed `"first"` or `"last"` was re-sorted without them; and ties were re-sorted by the browser's collation.
 - **With `offline` on, a page read from a cursor no longer repeats a row created offline, and is refused offline if the server never answered it.** It was answered with the first page.
-- **A realtime channel's `leave()` releases its `onError` handlers, and `join()` after one that could not be sent asks again.**
+- **Leaving a realtime channel releases its `onError` handlers, and `join()` after one that could not be sent asks again.**
 - **The panel shows a `time` column's value.** Every one read as empty, and duplicating a record lost it.
 - **The panel's date fields show dates inside lists.** A date in an array column, in a map inside a list or in a list's typed blocks reached its field as text and was blank. Saving such a document sends the dates nobody changed as they were stored.
 - **An update with `ifMatch` through the panel's data layer is refused when its data source cannot check it.** The version was ignored and the write saved. `search(term, { explain: true })` keeps `explain` there, and in server functions, too.
 - **`DatabaseOf<typeof schema>` names a derived foreign key as the server does.** A relation `author_two` was typed `author_twoId` where the server serves `authorTwoId`. A name the server changes in a way a type cannot follow (`campus`, `media`, `children`, `URLRef`) has no typed key any more, instead of one the server refuses, so code that spells it stops compiling: give the relation a `localKey`, or declare the column.
-- **The migration from collections keeps `requiredMessage` on references and on booleans, geopoints and maps inside a document.** It was dropped without a note.
+- **The migration from collections keeps the custom "required" message on references and on booleans, geopoints and maps inside a document.** It was dropped without a note.
 - **A picker keeps the values it could not read.** Opening the picker of a relation, reference or filter that held records not loaded yet, deleted or not visible to you, and picking another one, dropped them. They stay until you remove them. `useSelectionDialog` and `ReferenceWidget` report such a row with its key columns only. A second pick made before the caller hands the first one back is kept.
 - **A relation selector keeps what it holds while its records load, and says when its list fails to load.** A pick made before the held records were read replaced them, and a failed load looked like an empty list.
 - **A `CollectionPanel` given another collection starts afresh.** It kept the rows ticked in the previous one, so a bulk delete removed those, and its filter.
@@ -66,7 +66,7 @@
 - **An in-process `listen()` serves what `find()` serves.** A `where` in bare or wire form was ignored, so every row was delivered, and `include`, `fields` and `distinct` were dropped. `after` is refused with `CURSOR_NOT_LIVE`.
 - **`sum` and `avg` over a JSON path skip a value like `"1-5"`.** It failed the whole query.
 - **An array operator on a column that is not an array, or a bare value compared with an array column, is a 400.** Both answered 500.
-- **An in-process `find({ limit: 0 })` is refused with `INVALID_LIMIT`, as over HTTP.** It read the whole table: leave `limit` out for that.
+- **An in-process `find({ limit: 0 })` is refused, with the error HTTP gives.** It read the whole table: leave `limit` out for that.
 - **History records what a column holds, whoever wrote the row.** When the writer is served a column masked (`.access({ mask })`), the entry held the mask, and a revert to it wrote the mask over the value. Entries are still narrowed for whoever reads them. An entry recorded before this keeps its mask: check it before you revert to it.
 - **A live list filtered on a masked column follows every writer's change.** It missed the change when the writer is served that column masked.
 - **`createMany` no longer answers an error for rows it stored.** When a trigger skipped a row, the rest were already committed, and a retry stored them twice. A batch is now two round trips instead of one.
