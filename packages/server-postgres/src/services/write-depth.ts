@@ -30,6 +30,8 @@ export interface WriteFrame {
     readonly parent: WriteFrame | undefined;
     /** The hook running right now — what a nested write was started from. */
     stage: string | undefined;
+    /** When the outermost write last began a write under it. One object for the whole chain. */
+    readonly progress: { at: number };
 }
 
 /**
@@ -49,7 +51,8 @@ export function inWriteFrame<T>(
     fn: (frame: WriteFrame) => Promise<T>
 ): Promise<T> {
     const parent = frames.getStore();
-    const frame: WriteFrame = { path, operation, depth: (parent?.depth ?? 0) + 1, parent, stage: undefined };
+    const frame: WriteFrame = { path, operation, depth: (parent?.depth ?? 0) + 1, parent, stage: undefined, progress: parent?.progress ?? { at: 0 } };
+    frame.progress.at = Date.now();
     if (frame.depth > MAX_WRITE_DEPTH) {
         return Promise.reject(recursionError(frame));
     }

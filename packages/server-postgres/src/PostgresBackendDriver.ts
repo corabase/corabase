@@ -1594,7 +1594,7 @@ export class PostgresBackendDriver implements DataDriver {
         // the request's transaction. See `write-depth.ts`.
         const status = saveStatusOf(props);
         const written = { ...props, status, values: this.normalizeWrite(this.tableAt(props.path), props.values, status) };
-        return this.undoneWhole(driver =>
+        return this.undoneWhole(`save "${props.path}"`, driver =>
             inWriteFrame(props.path, "save", frame => driver.saveInFrame(written, frame, undefined, rule)));
     }
 
@@ -2108,9 +2108,9 @@ export class PostgresBackendDriver implements DataDriver {
      * transaction rolls back whole. One a hook started gets a savepoint, since
      * the hook may catch the failure; one on the pool gets a transaction.
      */
-    private undoneWhole<T>(write: (driver: PostgresBackendDriver) => Promise<T>): Promise<T> {
+    private undoneWhole<T>(name: string, write: (driver: PostgresBackendDriver) => Promise<T>): Promise<T> {
         const startedByAHook = boundIn.get(this)?.write !== currentWriteFrame();
-        return this.onTransaction() && !startedByAHook ? write(this) : this.inBatchTransaction(write);
+        return this.onTransaction() && !startedByAHook ? write(this) : this.inBatchTransaction(name, write);
     }
 
     /**
@@ -2122,9 +2122,11 @@ export class PostgresBackendDriver implements DataDriver {
      * On the server's own driver that transaction is a write's like any
      * request's ({@link WriteTransactionScope}), on the owner's connection and
      * as nobody in particular.
+     *
+     * `name` is what an error calls the write, `save "orders"`.
      */
-    private async inBatchTransaction<T>(run: (txDriver: PostgresBackendDriver) => Promise<T>): Promise<T> {
-        if (this.onTransaction()) return inSavepointLevel(() => this.inSavepoint(run));
+    private async inBatchTransaction<T>(name: string, run: (txDriver: PostgresBackendDriver) => Promise<T>): Promise<T> {
+        if (this.onTransaction()) return inSavepointLevel(name, () => this.inSavepoint(run));
 
         const ownNotifications = !this._deferNotifications;
         const pending: PendingNotifications = ownNotifications ? [] : this._pendingNotifications;
@@ -2277,7 +2279,7 @@ export class PostgresBackendDriver implements DataDriver {
         // Together first, in a transaction of its own; a batch the database
         // refuses is undone whole and replayed row by row below, which names
         // the row that fails.
-        const writeTogether = (unreadable: boolean) => this.inBatchTransaction(txDriver =>
+        const writeTogether = (unreadable: boolean) => this.inBatchTransaction(`saveMany "${path}"`, txDriver =>
             txDriver.saveRowsTogether<M>(path, rows, upsert === true, onConflict, rule, unreadable));
         if (rows.length > 1 && this.writesRowsTogether(path)) {
             try {
@@ -2295,7 +2297,7 @@ export class PostgresBackendDriver implements DataDriver {
             }
         }
 
-        return this.inBatchTransaction(async (txDriver) => {
+        return this.inBatchTransaction(`saveMany "${path}"`, async (txDriver) => {
 
             const saved: Record<string, unknown>[] = [];
 
@@ -2496,7 +2498,7 @@ export class PostgresBackendDriver implements DataDriver {
         // undone and replayed one by one below, which names the entry and why.
         if (updates.length > 1 && this.writesRowsTogether(path)) {
             try {
-                const together = await this.inBatchTransaction(txDriver => txDriver.updateRowsTogether<M>(path, updates));
+                const together = await this.inBatchTransaction(`updateMany "${path}"`, txDriver => txDriver.updateRowsTogether<M>(path, updates));
                 if (together) return together;
             } catch (error) {
                 logger.debug(`[updateMany] A batch update of "${path}" failed; updating its rows one by one to name the row`, {
@@ -2505,7 +2507,7 @@ export class PostgresBackendDriver implements DataDriver {
             }
         }
 
-        return this.inBatchTransaction(async (txDriver) => {
+        return this.inBatchTransaction(`updateMany "${path}"`, async (txDriver) => {
 
             const saved: Record<string, unknown>[] = [];
 
@@ -2559,7 +2561,7 @@ export class PostgresBackendDriver implements DataDriver {
     }: DeleteManyProps<M>): Promise<void> {
         this.assertWritable(path);
         const commitsWithLastWrite = this._commitsWithLastWrite;
-        await this.inBatchTransaction(async (txDriver) => {
+        await this.inBatchTransaction(`deleteMany "${path}"`, async (txDriver) => {
 
             for (let i = 0; i < ids.length; i++) {
                 const id = ids[i];
@@ -2593,7 +2595,7 @@ export class PostgresBackendDriver implements DataDriver {
     async updateWhere<M extends Record<string, unknown>>(props: UpdateWhereProps<M>): Promise<Record<string, unknown>[]> {
         const { path, filter, logical, values } = props;
         this.assertWritable(path);
-        if (this.needsItsOwnTransaction(path)) return this.undoneWhole(driver => driver.updateWhere(props));
+        if (this.needsItsOwnTransaction(path)) return this.undoneWhole(`updateWhere "${path}"`, driver => driver.updateWhere(props));
         const resolved = this.assertFilteredWrite(this.tableAt(path), path, filter, logical);
         const written = foldLinkSpellings(values as Record<string, unknown>, resolved.descriptor);
         assertUpdateDoesNotSoftDelete(resolved, written, path);
@@ -2632,7 +2634,7 @@ export class PostgresBackendDriver implements DataDriver {
     async deleteWhere<M extends Record<string, unknown>>(props: DeleteWhereProps<M>): Promise<number> {
         const { path, filter, logical, hard } = props;
         this.assertWritable(path);
-        if (this.needsItsOwnTransaction(path)) return this.undoneWhole(driver => driver.deleteWhere(props));
+        if (this.needsItsOwnTransaction(path)) return this.undoneWhole(`deleteWhere "${path}"`, driver => driver.deleteWhere(props));
         const resolved = this.assertFilteredWrite(this.tableAt(path), path, filter, logical);
         const softDeleting = !hard && resolveSoftDelete(resolved) !== undefined;
         if (!softDeleting && !resolved.descriptor.history && !declaresAnyHook(this.hooksAt(path))) {
@@ -2688,7 +2690,7 @@ export class PostgresBackendDriver implements DataDriver {
      */
     private async deleteWhileMatching(path: string, id: string, matching: RowFilter, hard: boolean | undefined): Promise<boolean> {
         try {
-            await this.inBatchTransaction(driver => inWriteFrame(path, "delete", frame =>
+            await this.inBatchTransaction(`delete "${path}"`, driver => inWriteFrame(path, "delete", frame =>
                 driver.deleteInFrame({ row: { id, path }, hard }, frame, matching)));
             return true;
         } catch (error) {
@@ -2770,7 +2772,7 @@ export class PostgresBackendDriver implements DataDriver {
             return write(driver, matched.filter(id => still.has(id)), locked);
         };
         // A caller's write is already in its transaction.
-        return this.undoneWhole(run);
+        return this.undoneWhole(`write by a filter "${path}"`, run);
     }
 
     /**
@@ -2816,7 +2818,7 @@ export class PostgresBackendDriver implements DataDriver {
         operations,
         returning
     }: BatchWriteProps<M>): Promise<(Record<string, unknown> | null)[]> {
-        return this.inBatchTransaction(async (txDriver) => {
+        return this.inBatchTransaction("a batch of writes", async (txDriver) => {
 
             const results: (Record<string, unknown> | null)[] = [];
             /** What each named operation wrote, for the `$ref`s after it. */
@@ -2920,7 +2922,7 @@ export class PostgresBackendDriver implements DataDriver {
         // Through a many-to-many path the row is shared with other parents,
         // and what goes is this parent's link to it: an edit of the parent.
         const hop = isNestedPath(path) ? resolveNestedPath(path, this.registry) : undefined;
-        return this.undoneWhole(driver => hop && isJunctionBackedRelation(hop.relation)
+        return this.undoneWhole(`delete "${path}"`, driver => hop && isJunctionBackedRelation(hop.relation)
             ? inWriteFrame(hop.parent.slug, "save", frame => driver.unlinkInFrame(props, hop, frame))
             // A frame per write, as `save` has: see `write-depth.ts`.
             : inWriteFrame(path, "delete", frame => driver.deleteInFrame(props, frame)));
@@ -3273,7 +3275,7 @@ export class PostgresBackendDriver implements DataDriver {
 
     async updateRelationPivot({ path, targetId, pivot }: UpdateRelationPivotProps): Promise<void> {
         this.assertWritable(path);
-        await oneAtATime(() => this.dataService.updateRelationPivot(path, targetId, pivot));
+        await oneAtATime(`save the link columns of "${path}"`, () => this.dataService.updateRelationPivot(path, targetId, pivot));
         // The junction row itself is what changed. Under change capture the
         // junction table's trigger reaches the subscribers of
         // `<parent>/<id>/<relation>` — the same route a link or an unlink

@@ -59,7 +59,7 @@ export class WriteTransactionScope implements AmbientTransaction {
         }
         // Not between a sibling write's savepoint and its rollback, which
         // would undo this statement with it.
-        return this.track(oneAtATime(() => this.active
+        return this.track(oneAtATime("a statement of `@corabase/server` (a job, a queue message)", () => this.active
             ? this.run!(sqlText, params)
             : Promise.reject(new Error("This write's transaction is no longer open to new statements."))));
     }
@@ -278,6 +278,14 @@ const storage: AsyncLocalStorage<WriteTransactionScope | undefined> =
         new AsyncLocalStorage<WriteTransactionScope | undefined>()) as AsyncLocalStorage<WriteTransactionScope | undefined>;
 
 /**
+ * How long a write waits its turn behind another while no write begins or ends
+ * in the transaction. A hook of the one ahead may be waiting for this very
+ * write, and nothing says so: an `await` leaves no trace of what it waits on.
+ * Twice the default statement timeout, so no single statement gets here.
+ */
+export const QUIET_WRITE_LIMIT_MS = 60_000;
+
+/**
  * One level of a write transaction: the transaction itself, or a savepoint
  * opened in it for a write a hook started.
  *
@@ -289,6 +297,8 @@ const storage: AsyncLocalStorage<WriteTransactionScope | undefined> =
 class SavepointLevel {
     /** The last turn taken, while it has not ended. */
     private tail: Promise<void> | undefined;
+    /** The write whose turn it is. */
+    private running: string | undefined;
 
     constructor(
         readonly scope: WriteTransactionScope,
@@ -296,20 +306,57 @@ class SavepointLevel {
         readonly openedIn: WriteFrame | undefined
     ) {}
 
-    /** Run `work` once every turn before it has ended — at once when none is running. */
-    takeTurn<T>(work: () => Promise<T>): Promise<T> {
-        const start = async () => work();
-        const turn = this.tail ? this.tail.then(start) : start();
-        const ended: Promise<void> = turn.then(() => undefined, () => undefined).then(() => {
+    /**
+     * Run `work` once every turn before it has ended — at once when none is
+     * running. `write` names it, for the refusal of a turn that never comes.
+     */
+    takeTurn<T>(write: string, work: () => Promise<T>): Promise<T> {
+        const before = this.tail;
+        const start = async () => {
+            this.running = write;
+            return work();
+        };
+        const turn = before ? this.turnAfter(before, write).then(start) : start();
+        // A refused turn ends at once, and the one it waited behind has not.
+        const ended: Promise<void> = Promise.allSettled([before, turn]).then(() => {
+            const progress = currentWriteFrame()?.progress;
+            if (progress) progress.at = Date.now();
             if (this.tail === ended) this.tail = undefined;
         });
         this.tail = ended;
         return turn;
     }
 
+    /** `before`, or a refusal once the transaction has been quiet for {@link QUIET_WRITE_LIMIT_MS}. */
+    private turnAfter(before: Promise<void>, write: string): Promise<void> {
+        const queued = Date.now();
+        const progress = currentWriteFrame()?.progress;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const refused = new Promise<never>((_resolve, reject) => {
+            const check = () => {
+                const left = Math.max(queued, progress?.at ?? 0) + QUIET_WRITE_LIMIT_MS - Date.now();
+                if (left <= 0) reject(waitingError(write, this.running));
+                else timer = setTimeout(check, left);
+            };
+            check();
+        });
+        return Promise.race([before, refused]).finally(() => clearTimeout(timer));
+    }
+
     async idle(): Promise<void> {
         while (this.tail) await this.tail;
     }
+}
+
+function waitingError(write: string, ahead = "another write"): ApiError {
+    return new ApiError(
+        500,
+        "WRITES_WAIT_FOR_EACH_OTHER",
+        `The write ${write} waited ${QUIET_WRITE_LIMIT_MS / 1000} seconds for the write ${ahead}, started before it on the same ` +
+        "transaction, and was not made. Writes a hook starts together run one after the other, so when a hook of the first " +
+        "awaits the second neither can end. Start the second from inside that hook, or await the first before starting it.",
+        { waiting: write, ahead }
+    );
 }
 
 const LEVEL_SLOT = Symbol.for("corabase.postgres.savepointLevel");
@@ -324,16 +371,16 @@ function currentLevel(): SavepointLevel | undefined {
 }
 
 /** Run `work` when no write started at the caller's level is in progress, and before the next one starts. */
-export function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+export function oneAtATime<T>(write: string, work: () => Promise<T>): Promise<T> {
     const level = currentLevel();
-    return level ? level.takeTurn(work) : work();
+    return level ? level.takeTurn(write, work) : work();
 }
 
 /** Run `work`, which opens a savepoint, in its turn and as a level of its own. */
-export function inSavepointLevel<T>(work: () => Promise<T>): Promise<T> {
+export function inSavepointLevel<T>(write: string, work: () => Promise<T>): Promise<T> {
     const level = currentLevel();
     if (!level) return work();
-    return level.takeTurn(() => levels.run(new SavepointLevel(level.scope, currentWriteFrame()), work));
+    return level.takeTurn(write, () => levels.run(new SavepointLevel(level.scope, currentWriteFrame()), work));
 }
 
 /**
