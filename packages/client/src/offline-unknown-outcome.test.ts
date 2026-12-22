@@ -128,23 +128,6 @@ it.each([
     client.close();
 });
 
-it("a queued write a signed-out caller may not make is reported, not kept", async () => {
-    let down = true;
-    const errors: unknown[] = [];
-    const { client, offline } = clientFor(({ method }) => {
-        if (down) throw new TypeError("Failed to fetch");
-        return method === "POST"
-            ? json({ error: { message: "sign in", code: "UNAUTHORIZED" } }, 401)
-            : json({ data: [], meta: { total: 0, hasMore: false } });
-    }, { offline: { store: new MemoryOfflineStore(), syncIntervalMs: 0, onSyncError: error => { errors.push(error); } } });
-    await client.table("posts").create({ title: "mine" });
-    down = false;
-    await offline.sync();
-    expect(errors).toHaveLength(1);
-    expect(await offline.pending()).toEqual([]);
-    client.close();
-});
-
 it("keepLastUser: a rate-limited check of who is signed in is not a sign-out", async () => {
     const store = new MemoryOfflineStore();
     let mode: "ok" | "down" | "limited" = "ok";

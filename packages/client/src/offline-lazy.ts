@@ -143,6 +143,10 @@ export class LazyOfflineManager {
         void this.run((engine) => engine.setScope(uid, options)).catch(() => undefined);
     }
 
+    credentialsChanged(): void {
+        void this.run((engine) => engine.credentialsChanged()).catch(() => undefined);
+    }
+
     onReachedUnconfirmed(listener: () => void): () => void {
         return this.subscribe((engine) => engine.onReachedUnconfirmed(listener));
     }

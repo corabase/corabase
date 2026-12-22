@@ -783,6 +783,7 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
         offlineManager.holdScope();
         auth.onAuthStateChange((event, session) => {
             offlineManager.setScope(event === "SIGNED_OUT" ? undefined : session?.user?.uid);
+            if (event === "SIGNED_IN") offlineManager.credentialsChanged();
         });
         void auth.isInitialized().then(() => {
             const uid = auth.getSession()?.user?.uid;
@@ -837,6 +838,7 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
      * do: one opened later authenticates itself.
      */
     function credentialChanged(): void {
+        offlineManager?.credentialsChanged();
         if (!ws?.hasSocket) return;
         ws.disconnect();
         ws.ensureConnected();

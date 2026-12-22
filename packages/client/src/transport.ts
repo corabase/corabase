@@ -570,9 +570,10 @@ function isTokenRefusal(body: Record<string, unknown>): boolean {
 const tokenRefusals = new WeakSet<object>();
 
 /**
- * Did the server refuse the token a request was sent with, rather than the
- * request? The code alone cannot tell: `UNAUTHORIZED` answers an expired token
- * and a caller who sent none, and only the transport knows which it was.
+ * Did the server refuse the token a request was sent with, and could no other
+ * be had for now? The code alone cannot tell: `UNAUTHORIZED` answers an expired
+ * token and a caller who sent none, and only the transport knows which it was.
+ * Not when a renewed token was refused too: asking again will not help then.
  *
  * @internal
  */
@@ -1043,12 +1044,14 @@ headers: getHeaders(activeToken, init) });
         // A body read to decide on a refresh is spent; it is kept here so the
         // error built from the same response can still quote it.
         let readText: string | undefined;
+        let renewed = false;
 
         if (res.status === 401 && onUnauthorizedHandler) {
             readText = await res.text().catch(() => "");
             if (isTokenRefusal(parseBody(readText) ?? {}) && !accountChanged()) {
                 const retried = await onUnauthorizedHandler();
                 if (retried && !accountChanged()) {
+                    renewed = true;
                     let retryToken = heldToken();
                     if (tokenGetter) {
                         try {
@@ -1086,7 +1089,7 @@ headers: getHeaders(retryToken, init) });
             // status is the answer and the message falls back to `statusText`.
             const body = parseBody(text) ?? {};
             const error = errorFrom(res, body, fallbackMessage);
-            if (res.status === 401 && sentToken && isTokenRefusal(body)) tokenRefusals.add(error);
+            if (res.status === 401 && sentToken && !renewed && isTokenRefusal(body)) tokenRefusals.add(error);
             if (typeof getErrorField(body, "code") !== "string") foreignAnswers.add(error);
             throw error;
         }

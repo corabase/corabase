@@ -106,8 +106,8 @@ export interface OfflineConfig {
      * How many times a mutation the server *fails* over (a 500) is replayed
      * before it is given up on, rolled back and reported. Only an answer about
      * the mutation counts: no answer, a server that is busy or unavailable
-     * (429, 502, 503, 504) and a page from something other than the API do not,
-     * however often they come. Defaults to 5.
+     * (429, 502, 503, 504), a page from something other than the API, and a
+     * 401 do not, however often they come. Defaults to 5.
      */
     maxRetries?: number;
     /**
@@ -118,8 +118,10 @@ export interface OfflineConfig {
      * were built on a change that never happened. Each discarded mutation is
      * reported here.
      *
-     * Network failures are not errors, nor is a server that is unavailable:
-     * those mutations stay queued.
+     * Network failures are not errors, nor is a server that is unavailable, nor
+     * a 401: those mutations stay queued. One that is answered 401 waits for its
+     * author to sign in again, or, made signed out, for an attempt that is
+     * accepted; until then `lastError` on it says so.
      */
     onSyncError?: (error: Error, mutation: PendingMutation) => void;
     /**
@@ -417,16 +419,18 @@ const isOutcomeUnknown = (error: unknown): boolean => {
  *   busy to, and would have answered any other write the same.
  * - `"stopped"`: nothing, but something between here and the API may have
  *   objected to this write alone (a company's filter, say).
+ * - `"signIn"`: that it takes somebody signed in.
  * - `"failing"`: the server failed over it. Maybe this once.
  * - `"refused"`: no.
  */
-type Verdict = "unavailable" | "stopped" | "failing" | "refused";
+type Verdict = "unavailable" | "stopped" | "signIn" | "failing" | "refused";
 
 /** Statuses a proxy answers over the size of the very request it was sent. */
 const TOO_LARGE = new Set([413, 414, 431]);
 
-function verdictOn(error: unknown): Verdict {
-    if (isTokenRefusedError(error)) return "unavailable";
+function verdictOn(error: unknown, signedOut: boolean): Verdict {
+    // Not sent at all, or its token can be renewed later.
+    if (isTokenRefusedError(error) && !(signedOut && error instanceof CorabaseApiError)) return "unavailable";
     if (isUnexpectedAnswer(error)) return "unavailable";
     if (!(error instanceof CorabaseApiError) || error.status === undefined) return "refused";
     if (isForeignAnswer(error)) {
@@ -434,6 +438,7 @@ function verdictOn(error: unknown): Verdict {
         if (isRetryableError(error)) return "unavailable";
         return error.status >= 400 && error.status < 500 && error.status !== 404 ? "stopped" : "unavailable";
     }
+    if (error.status === 401) return "signIn";
     if (isRetryableError(error)) return "unavailable";
     return error.status >= 500 ? "failing" : "refused";
 }
@@ -948,6 +953,9 @@ function hasIndexedDB(): boolean {
         return false;
     }
 }
+
+/** In place of a table's name, which is never empty. */
+const EVERY_TABLE = "";
 
 /** The scope of whatever is cached and queued while nobody is signed in. */
 const SIGNED_OUT_SCOPE = "anon";
@@ -3554,13 +3562,29 @@ data: u.data as AnyRow })),
     }
 
     /**
+     * The tables whose queued writes were answered that it takes somebody
+     * signed in, or {@link EVERY_TABLE} when the account's own token is what was
+     * refused. They are not sent again until something can have changed that: a
+     * sign-in, `sync()` called by the app, a page loaded again.
+     */
+    private readonly signInNeeded = new Set<string>();
+
+    /**
      * Queued writes refused when they were sent ahead of ones that wait, over
      * something those may be about to change. Not judged until they are gone.
      */
     private readonly outOfOrder = new Map<string, readonly string[]>();
 
     private nothingWaits(): void {
+        this.signInNeeded.clear();
         this.outOfOrder.clear();
+    }
+
+    /** Somebody signed in, or the app set another token: what waited for that can go. */
+    credentialsChanged(): void {
+        if (this.signInNeeded.size === 0) return;
+        this.signInNeeded.clear();
+        void this.sync().catch(() => undefined);
     }
 
     /**
@@ -3568,12 +3592,14 @@ data: u.data as AnyRow })),
      * wait. `failed` are those that failed in this drain.
      */
     private nextToSend(failed?: ReadonlySet<string>): { index: number; waiting: WaitingWrites } | undefined {
+        if (this.signInNeeded.has(EVERY_TABLE)) return undefined;
         const waiting = new WaitingWrites();
         const queued = this.outOfOrder.size > 0 ? new Set(this.queue.map((op) => op.mutationId)) : undefined;
         for (let index = 0; index < this.queue.length; index++) {
             const op = this.queue[index];
             const targets = this.idsOf(op);
             if (!failed?.has(op.mutationId)
+                && !this.signInNeeded.has(op.collection)
                 && !this.outOfOrder.get(op.mutationId)?.some((id) => queued?.has(id))
                 && !waiting.hold(op, targets)) return { index, waiting };
             waiting.add(op, targets);
@@ -3638,6 +3664,7 @@ data: u.data as AnyRow })),
                 if (run.length > 1) {
                     const outcome = await this.replayRun(run, ticket);
                     if (outcome === "later") break;
+                    if (outcome === "signIn") continue;
                     if (outcome === "changed") {
                         this.afterQueueChange(false);
                         continue;
@@ -3682,12 +3709,16 @@ data: u.data as AnyRow })),
                             await this.resolveConflict(op, error, ticket);
                             continue;
                         }
-                        const verdict = verdictOn(error);
+                        const verdict = verdictOn(error, ticket.scope === SIGNED_OUT_SCOPE);
                         // Kept with its place in line, since later writes may
                         // depend on it, and with its attempts.
                         if (verdict === "unavailable") {
                             await this.postpone(op, error, ticket);
                             break;
+                        }
+                        if (verdict === "signIn") {
+                            await this.awaitSignIn(op, error, ticket);
+                            continue;
                         }
                         if (verdict !== "refused") {
                             const again = failing;
@@ -3810,6 +3841,7 @@ data: u.data as AnyRow })),
      * - `"later"`: the connection failed, or what answered does not say
      *   whether the request was carried out; the members stay queued, as one
      *   write would, to be sent again as this same request.
+     * - `"signIn"`: it takes somebody signed in; the members wait for that.
      * - `"changed"`: nothing was sent, since another tab took a member out of
      *   the queue. What is left is another run.
      * - `"unbatch"`: anything else — a refusal, a busy server. Nothing was
@@ -3822,7 +3854,7 @@ data: u.data as AnyRow })),
      * same request under the same key, and is answered from the server's
      * record of it.
      */
-    private async replayRun(members: PendingMutation[], ticket: ScopeTicket): Promise<"done" | "later" | "changed" | "unbatch"> {
+    private async replayRun(members: PendingMutation[], ticket: ScopeTicket): Promise<"done" | "later" | "signIn" | "changed" | "unbatch"> {
         const inner = this.innerFor(members[0].collection);
         const idempotencyKey = runKey(members);
         for (const member of members) this.inFlight.add(member.mutationId);
@@ -3844,13 +3876,17 @@ data: u.data as AnyRow })),
                     this.connectivity.markFailure();
                     return "later";
                 }
+                const [first] = run;
+                if (verdictOn(error, ticket.scope === SIGNED_OUT_SCOPE) === "signIn") {
+                    await this.awaitSignIn(first, error, ticket);
+                    return "signIn";
+                }
                 // Alone, each would go under a key of its own, and on a table
                 // that numbers its rows be a second one next to what this
                 // request wrote. Timeouts are counted, on the first member, so
                 // that a batch too big for a proxy to wait for does go one by
                 // one at last.
                 if (!isOutcomeUnknown(error)) return "unbatch";
-                const [first] = run;
                 if (isTimeout(error)) first.attempts = (first.attempts ?? 0) + 1;
                 if ((first.attempts ?? 0) >= this.maxRetries) {
                     // On its own it starts over.
@@ -4047,7 +4083,7 @@ data: u.data as AnyRow })),
         try {
             await this.innerFor(slug).find({ limit: 1 });
         } catch (readError) {
-            if (isNetworkError(readError) || verdictOn(readError) !== "refused") throw readError;
+            if (isNetworkError(readError) || verdictOn(readError, ticket.scope === SIGNED_OUT_SCOPE) !== "refused") throw readError;
             if (isNotFoundError(readError)) throw error;
         }
     }
@@ -4144,6 +4180,17 @@ data: u.data as AnyRow })),
     /** Record how the last attempt at a write went, for the next one to count on. */
     private saveOutcome(op: PendingMutation, ticket: ScopeTicket): Promise<void> {
         return this.amend(op, ticket, (stored) => ({ ...stored, attempts: op.attempts, lastError: op.lastError }));
+    }
+
+    /** Keep a write, and the ones the same answer is waiting for, until somebody signs in. */
+    private async awaitSignIn(op: PendingMutation, error: unknown, ticket: ScopeTicket): Promise<void> {
+        op.lastError = messageOf(error);
+        await this.saveOutcome(op, ticket);
+        if (!this.isCurrent(ticket)) return;
+        // Signed out, another table may take writes from anybody. An account
+        // whose token is refused has nothing any table would take.
+        this.signInNeeded.add(ticket.scope === SIGNED_OUT_SCOPE ? op.collection : EVERY_TABLE);
+        this.patchStatus({ lastError: op.lastError });
     }
 
     /** Keep a write as it is and come back after a backoff, or when the server said to. */
