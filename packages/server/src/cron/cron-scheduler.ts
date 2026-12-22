@@ -14,6 +14,7 @@ import { processTimeZone } from "./process-time-zone";
 import type { CronJobRunSummary, CronStore } from "./cron-store";
 import { logger, redactSensitiveText, stringifyForLog } from "../utils/logger.js";
 import { buildScaleToZeroWarning } from "./scale-to-zero.js";
+import { gotNoAnswer, isDatabaseAway } from "./database-away";
 
 // ─── Cron expression parser (minimal, no external dependency) ────────
 // Supports standard 5-field cron (minute hour dom month dow).
@@ -551,6 +552,28 @@ const LEASE_GRACE_SECONDS = 30;
  */
 const MAX_UNBOUNDED_LEASE_SECONDS = 3600;
 
+/** The waits between looks for a database that is away; the last one repeats. */
+const DATABASE_AWAY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000];
+
+/** The wait before look number `looks`, spread so that replicas do not all ask at once. */
+function databaseAwayDelay(looks: number): number {
+    const delay = DATABASE_AWAY_DELAYS_MS[Math.min(looks, DATABASE_AWAY_DELAYS_MS.length - 1)];
+    return delay * (0.8 + Math.random() * 0.2);
+}
+
+/**
+ * How long a slot held for the database waits for another process's run
+ * lease. A process whose run the outage cut could not release its own, and
+ * does so at one of its next looks.
+ */
+const STRAY_LEASE_WAIT_MS = 90_000;
+
+/** Runs held for the history while the database is away; past it the oldest are only in the server log. */
+const MAX_UNWRITTEN_RUNS = 500;
+
+/** Slots past their window that one outage records as missed, the latest ones. */
+const MAX_MISSED_SLOTS = 100;
+
 /**
  * What {@link CronScheduler.startJob} answers: the run began at `startedAt`
  * (its history entry will carry the same timestamp), or it did not start and
@@ -601,6 +624,12 @@ interface RegisteredJob {
     logs: CronJobLogEntry[];
     /** True while a handler is actively executing (prevents concurrent runs). */
     executing: boolean;
+    /** Set while the job waits for the database to answer — see {@link CronScheduler.waitForDatabase}. */
+    hold?: DatabaseHold;
+    /** A run lease of this process that may still be in the store, its release or its answer lost. */
+    strayLease?: string;
+    /** The latest slot that ran without a claim, until the claim is written. */
+    unclaimedSlot?: Date;
     /**
      * The next slot a listing showed, on a process whose scheduler is not
      * started — see {@link CronScheduler.listedNextRun}.
@@ -639,12 +668,53 @@ type LeaseOutcome =
     | { acquired: true; token?: string }
     | { acquired: false; holder?: string };
 
+/** A slot on its way to a run. */
+interface DueSlot {
+    slot: Date;
+    /** This process holds the slot's claim. */
+    claimed?: boolean;
+    /** The run that failed because the database was away, and so did not count. */
+    failed?: CronJobLogEntry;
+    /** The slot was missed: found by the catch-up at start, or held for the database. */
+    late?: boolean;
+    /** Until when a held slot waits for another process's run lease. */
+    leaseWaitUntil?: number;
+    /** Only the catch-up at start asks for it: not run unless its claim is won. */
+    catchUp?: boolean;
+}
+
+/** One job waiting for the database. */
+interface DatabaseHold {
+    /** The latest slot whose timer fired meanwhile. */
+    fired?: Date;
+    /** End the wait's current pause. */
+    wake?: () => void;
+}
+
+/** The database gave no answer, so what was asked of it did not happen. `failed` is the run it ended, if one had begun. */
+class DatabaseAwayError extends Error {
+    constructor(cause: unknown, readonly failed?: CronJobLogEntry) {
+        super("The database could not be reached", { cause });
+        this.name = "DatabaseAwayError";
+    }
+}
+
+/** Another process holds the job's run lease, and the slot can wait for it. */
+class LeaseHeldError extends Error {}
+
 /** What one run is for, beyond the job itself. */
 interface RunOptions {
     /** The slot a scheduled or catch-up run fires for. Absent for a manual run. */
     slot?: Date;
     /** A first line for the run's captured log. */
     seedLog?: string;
+    /**
+     * The run can be made again: when the database is away it is not recorded,
+     * and rejects with a {@link DatabaseAwayError} instead.
+     */
+    repeatable?: boolean;
+    /** Reject with a {@link LeaseHeldError}, rather than record a skip, while another process has the job. */
+    waitsForLease?: boolean;
     /** Called with the run's start time once its handler is about to be called. */
     onStart?: (startedAt: string) => void;
 }
@@ -676,6 +746,10 @@ export class CronScheduler {
     private readonly instanceLabel = `${hostname()}:${process.pid}`;
     /** The hourly claim- and log-retention sweep, while the scheduler is started with a store. */
     private claimSweepTimer?: ReturnType<typeof setInterval>;
+    /** Runs whose history entry the database was not there to take, oldest first. */
+    private unwritten: CronJobLogEntry[] = [];
+    private unwrittenTimer?: ReturnType<typeof setTimeout>;
+    private writingUnwritten?: Promise<void>;
     private sweepingClaims = false;
     private sweepingLogs = false;
 
@@ -793,6 +867,7 @@ export class CronScheduler {
     start(): void {
         if (this.started) return;
         this.started = true;
+        if (this.hasUnwritten()) this.writeLater();
 
         // Seed counters from DB (non-blocking — scheduler starts immediately)
         if (this.store) {
@@ -893,16 +968,27 @@ export class CronScheduler {
      */
     async stop(timeoutMs?: number): Promise<void> {
         this.started = false;
-        for (const [id] of this.jobs) {
+        for (const [id, job] of this.jobs) {
             this.stopJob(id);
+            // The slot it waits with stays unclaimed, for the next start to catch up.
+            const hold = job.hold;
+            job.hold = undefined;
+            hold?.wake?.();
         }
+        clearTimeout(this.unwrittenTimer);
+        this.unwrittenTimer = undefined;
+        if (this.hasUnwritten()) this.track(this.writeUnwritten());
         if (this.claimSweepTimer) {
             clearInterval(this.claimSweepTimer);
             this.claimSweepTimer = undefined;
         }
         if (this.inFlight.size === 0) return;
 
-        const settled = Promise.allSettled([...this.inFlight]).then(() => true);
+        // Until nothing is left: a run that ends starts its own log write.
+        const settled = (async () => {
+            while (this.inFlight.size > 0) await Promise.allSettled([...this.inFlight]);
+            return true;
+        })();
         if (timeoutMs === undefined) {
             await settled;
             return;
@@ -1171,18 +1257,99 @@ export class CronScheduler {
             manual
         };
 
-        job.logs.push(logEntry);
-        if (job.logs.length > MAX_LOGS_PER_JOB) job.logs.shift();
+        this.remember(job, logEntry);
 
-        // Tracked like a run's own write, so a shutdown does not close the pool
-        // under it.
-        if (this.store) {
-            this.track(this.store.insertLog(logEntry).catch((persistErr) => {
-                logger.error(`[cron] Failed to persist skip for "${job.id}"`, { error: persistErr });
-            }));
-        }
+        this.persist(logEntry);
 
         return logEntry;
+    }
+
+    /**
+     * Write a run to the history, and later when the database is away. Not
+     * awaited by the run, but tracked, so a shutdown does not close the pool
+     * under the write.
+     */
+    private persist(entry: CronJobLogEntry): void {
+        if (!this.store) return;
+        this.track(this.store.insertLog(entry).catch((error: unknown) => {
+            if (!gotNoAnswer(error)) {
+                logger.error(`[cron] Failed to persist log for "${entry.jobId}"`, { error });
+                return;
+            }
+            this.unwritten.push(entry);
+            if (this.unwritten.length > MAX_UNWRITTEN_RUNS) this.unwritten.shift();
+            logger.warn(`[cron] The database is away; the run of "${entry.jobId}" is written to the history when it is back`, { error });
+            this.writeLater();
+        }));
+    }
+
+    private hasUnwritten(): boolean {
+        return this.unwritten.length > 0 || [...this.jobs.values()].some(job => job.unclaimedSlot || job.strayLease);
+    }
+
+    /** Try {@link writeUnwritten} again in a while, for as long as something is left. */
+    private writeLater(looks = 0): void {
+        if (this.unwrittenTimer || !this.started) return;
+        this.unwrittenTimer = setTimeout(() => {
+            this.unwrittenTimer = undefined;
+            const writing = this.writeUnwritten();
+            this.track(writing);
+            void writing.then(() => {
+                if (this.hasUnwritten()) this.writeLater(looks + 1);
+            });
+        }, databaseAwayDelay(looks));
+        this.unwrittenTimer.unref?.();
+    }
+
+    /** Write the history entries and the claims an outage left unwritten, and release its leases. Never rejects. */
+    private writeUnwritten(): Promise<void> {
+        this.writingUnwritten ??= this.writeEachUnwritten().finally(() => { this.writingUnwritten = undefined; });
+        return this.writingUnwritten;
+    }
+
+    private async writeEachUnwritten(): Promise<void> {
+        const store = this.store;
+        if (!store) return;
+        // First: a lease left behind keeps every other process off the job.
+        for (const job of this.jobs.values()) {
+            const lease = job.strayLease;
+            if (!lease || job.executing) continue;
+            try {
+                await store.releaseRunLease?.(job.id, lease);
+            } catch (error) {
+                if (gotNoAnswer(error)) return;
+            }
+            if (job.strayLease === lease) job.strayLease = undefined;
+        }
+        while (this.unwritten.length > 0) {
+            const entry = this.unwritten[0];
+            try {
+                await store.insertLog(entry);
+            } catch (error) {
+                if (gotNoAnswer(error)) return;
+                logger.error(`[cron] Failed to persist log for "${entry.jobId}"`, { error });
+            }
+            const index = this.unwritten.indexOf(entry);
+            if (index >= 0) this.unwritten.splice(index, 1);
+        }
+        // The claim is what tells a later start that the slot has run.
+        for (const job of this.jobs.values()) {
+            const slot = job.unclaimedSlot;
+            if (!slot || !store.tryClaimRun) continue;
+            try {
+                await store.tryClaimRun(job.id, slot.toISOString());
+                if (job.unclaimedSlot === slot) job.unclaimedSlot = undefined;
+            } catch (error) {
+                // A claims table that cannot be written: a later start goes by the history.
+                if (!gotNoAnswer(error)) job.unclaimedSlot = undefined;
+            }
+        }
+    }
+
+    /** Add a run to what this process remembers of the job. */
+    private remember(job: RegisteredJob, entry: CronJobLogEntry): void {
+        job.logs.push(entry);
+        if (job.logs.length > MAX_LOGS_PER_JOB) job.logs.shift();
     }
 
     // ─── Internal ────────────────────────────────────────────────────
@@ -1226,9 +1393,11 @@ export class CronScheduler {
      * spend its slot. A store that cannot answer falls back to the code's
      * `enabled`, with a warning: a scheduled run fails open, as it does when
      * the claims table cannot answer, because a broken state table must not
-     * silently stop every job.
+     * silently stop every job. Except where the caller can wait for the
+     * database: with `canWait` one that is away throws a
+     * {@link DatabaseAwayError}.
      */
-    private async isEnabledNow(job: RegisteredJob): Promise<boolean> {
+    private async isEnabledNow(job: RegisteredJob, canWait = false): Promise<boolean> {
         if (!this.store?.fetchJobStates || !this.sharesEnabledState()) return job.enabled;
         try {
             const state = (await this.store.fetchJobStates([job.id])).get(job.id);
@@ -1236,6 +1405,7 @@ export class CronScheduler {
             this.applyEnabled(job, enabled);
             return enabled;
         } catch (err) {
+            if (canWait && gotNoAnswer(err)) throw new DatabaseAwayError(err);
             const enabled = this.codeEnabled(job);
             logger.warn(
                 `[cron] Could not read the enabled state of "${job.id}" — falling back to the code's ` +
@@ -1260,15 +1430,23 @@ export class CronScheduler {
      * Take the job's run lease, the cross-process half of "already
      * executing". A store without leases, or one that cannot answer, lets the
      * run go ahead unleased — with a warning in the second case — the same way
-     * a claim that cannot answer does.
+     * a claim that cannot answer does. `canWait` is {@link isEnabledNow}'s.
      */
-    private async acquireLease(job: RegisteredJob): Promise<LeaseOutcome> {
+    private async acquireLease(job: RegisteredJob, canWait = false): Promise<LeaseOutcome> {
         if (!this.store?.tryAcquireRunLease) return { acquired: true };
         const token = `${this.instanceLabel}#${randomUUID().slice(0, 8)}`;
         try {
+            // Left there, it would refuse this process its own job until it lapses.
+            if (job.strayLease) {
+                await this.store.releaseRunLease?.(job.id, job.strayLease);
+                job.strayLease = undefined;
+            }
             const lease = await this.store.tryAcquireRunLease(job.id, token, this.leaseSeconds(job));
             return lease.acquired ? { acquired: true, token } : lease;
         } catch (err) {
+            job.strayLease ??= token;
+            this.writeLater();
+            if (canWait && gotNoAnswer(err)) throw new DatabaseAwayError(err);
             logger.warn(
                 `[cron] Could not take the run lease for "${job.id}" — running without it, ` +
                 "so another process may run it at the same time",
@@ -1283,6 +1461,8 @@ export class CronScheduler {
         try {
             await this.store?.releaseRunLease?.(job.id, token);
         } catch (err) {
+            job.strayLease = token;
+            this.writeLater();
             logger.warn(
                 `[cron] Could not release the run lease for "${job.id}" — it lapses on its own ` +
                 `within ${this.leaseSeconds(job)}s`,
@@ -1464,6 +1644,18 @@ export class CronScheduler {
                     return;
                 }
 
+                // The job waits for the database, and takes this slot with it.
+                if (job.hold && !job.executing) {
+                    job.hold.fired = nextRun;
+                    return;
+                }
+
+                if (this.canWait(job) && !job.executing) {
+                    const waits = await this.runSlot(job, { slot: nextRun });
+                    if (!waits && this.started && this.shouldArm(job)) this.scheduleNext(id);
+                    return;
+                }
+
                 // Paused or resumed — perhaps by another replica, perhaps
                 // before this process started. Asked of the store at every
                 // fire, and before the claim, so a paused job leaves its slot
@@ -1493,11 +1685,13 @@ export class CronScheduler {
                 // runs uncoordinated; a throwing store fails open — either way
                 // this callback must never reject, or the job would silently
                 // stop rescheduling.
+                let unclaimed = false;
                 if (this.store?.tryClaimRun) {
                     let claimed = true;
                     try {
                         claimed = await this.store.tryClaimRun(id, nextRun.toISOString());
                     } catch (err) {
+                        unclaimed = true;
                         logger.warn(`[cron] Claim check threw for "${id}" — running uncoordinated`, { error: err });
                     }
                     if (!claimed) {
@@ -1513,6 +1707,7 @@ export class CronScheduler {
                 // process — the api role's, say — turns this slot into a
                 // recorded skip rather than a second run beside it.
                 await this.executeJob(job, false, { slot: nextRun });
+                if (unclaimed) this.claimLater(job, nextRun);
 
                 // Schedule the next tick (only if still started + armed)
                 if (this.started && this.shouldArm(job)) {
@@ -1532,6 +1727,228 @@ export class CronScheduler {
             job.state = "error";
             job.lastError = err instanceof Error ? err.message : String(err);
         }
+    }
+
+    /**
+     * Whether a slot of this job can wait for the database: the job has a
+     * window to run late in, and the store claims that keep a late run single.
+     */
+    private canWait(job: RegisteredJob): boolean {
+        return (job.definition.catchUpWindowSeconds ?? 0) > 0 && Boolean(this.store?.tryClaimRun);
+    }
+
+    /** Write the claim of a slot that ran without one, once the store takes it. */
+    private claimLater(job: RegisteredJob, slot: Date): void {
+        job.unclaimedSlot = slot;
+        this.writeLater();
+    }
+
+    /**
+     * Run a slot of a job with a catch-up window. Resolves with whether the job
+     * is left waiting for the database; the wait then arms the next slot.
+     */
+    private async runSlot(job: RegisteredJob, due: DueSlot): Promise<boolean> {
+        try {
+            await this.attemptSlot(job, due);
+            return false;
+        } catch (error) {
+            if (!(error instanceof DatabaseAwayError)) throw error;
+            due.failed = error.failed ?? due.failed;
+            if (!this.started) {
+                if (due.failed) this.recordRun(job, due.failed);
+                return false;
+            }
+            this.track(this.waitForDatabase(job, due, error));
+            return true;
+        }
+    }
+
+    /**
+     * One go at a slot: read the pause, claim the slot, run it. Throws a
+     * {@link DatabaseAwayError} where the database was not there for one of
+     * them, and `due` keeps how far it came.
+     */
+    private async attemptSlot(job: RegisteredJob, due: DueSlot): Promise<void> {
+        if (!(await this.isEnabledNow(job, true)) || !this.started) return;
+        if (due.catchUp && job.executing) return;
+
+        const slotIso = due.slot.toISOString();
+        let unclaimed = false;
+        if (!due.claimed) {
+            try {
+                if (!(await this.store?.tryClaimRun?.(job.id, slotIso))) {
+                    logger.info(`[cron] Slot ${slotIso} for "${job.id}" claimed by another instance — skipping`);
+                    return;
+                }
+                due.claimed = true;
+            } catch (error) {
+                if (gotNoAnswer(error)) throw new DatabaseAwayError(error);
+                if (due.catchUp) {
+                    // Fail closed, unlike the scheduled path. A missed slot is
+                    // a recovery, not an obligation — running it against a
+                    // store that cannot tell us whether it already ran risks a
+                    // duplicate on every boot.
+                    logger.warn(`[cron] Catch-up claim threw for "${job.id}" — skipping catch-up`, { error });
+                    return;
+                }
+                unclaimed = true;
+                logger.warn(`[cron] Claim check threw for "${job.id}" — running uncoordinated`, { error });
+            }
+        }
+        if (due.catchUp && await this.ranWithoutClaim(job, due.slot)) return;
+
+        let seedLog: string | undefined;
+        if (due.late) {
+            const lateBy = Math.round((Date.now() - due.slot.getTime()) / 1000);
+            logger.info(`[cron] Catching up missed slot ${slotIso} for "${job.id}" (${lateBy}s late)`);
+            seedLog = `⏰ Catch-up run for missed slot ${slotIso} (${lateBy}s late)`;
+            if (!due.catchUp) seedLog += ", held until the database answered";
+            if (due.failed) seedLog += `; its run at ${due.failed.startedAt} did not count: ${due.failed.error}`;
+        }
+        const waitsForLease = due.late && !due.catchUp
+            && Date.now() < (due.leaseWaitUntil ??= Date.now() + STRAY_LEASE_WAIT_MS);
+        await this.executeJob(job, false, { slot: due.slot, seedLog, repeatable: true, waitsForLease });
+        due.failed = undefined;
+        if (unclaimed) this.claimLater(job, due.slot);
+    }
+
+    /**
+     * Whether the history holds a successful run of `slot`, or a later one: a
+     * slot that ran while the claims table could not be written has no claim
+     * to say so. A manual run is not one.
+     */
+    private async ranWithoutClaim(job: RegisteredJob, slot: Date): Promise<boolean> {
+        try {
+            const runs = await this.store?.fetchLogs(job.id) ?? [];
+            return runs.some(run => run.success && !run.manual && !isAlreadyExecutingSkip(run)
+                && Date.parse(run.startedAt) >= slot.getTime());
+        } catch (error) {
+            if (gotNoAnswer(error)) throw new DatabaseAwayError(error);
+            logger.warn(`[cron] Could not read the history of "${job.id}" — going by its claims alone`, { error });
+            return false;
+        }
+    }
+
+    /**
+     * Hold a slot until the database answers, then run it — or the most recent
+     * slot that came round meanwhile, as a catch-up at start would. A slot the
+     * window passed is recorded as missed instead, by whichever replica claims
+     * it. Then arm the job's timer again.
+     */
+    private async waitForDatabase(job: RegisteredJob, due: DueSlot, away: DatabaseAwayError): Promise<void> {
+        const hold: DatabaseHold = {};
+        job.hold = hold;
+        const windowMs = (job.definition.catchUpWindowSeconds ?? 0) * 1000;
+        const missed: DueSlot[] = [];
+        // Since the last run. A run can fail to connect to something that is
+        // not this database: while the store answers, it is made up for once.
+        let storeWasAway = false;
+        logger.warn(`[cron] The database is away; "${job.id}" waits for it with slot ${due.slot.toISOString()}`, { error: away.cause });
+        try {
+            for (let looks = 0; ; looks++) {
+                await new Promise<void>(resolve => {
+                    const pause = setTimeout(resolve, databaseAwayDelay(looks));
+                    pause.unref?.();
+                    hold.wake = () => {
+                        clearTimeout(pause);
+                        resolve();
+                    };
+                });
+                if (job.hold !== hold || this.jobs.get(job.id) !== job) return;
+
+                const now = Date.now();
+                const { schedule, timezone } = job.definition;
+                const newest = findMostRecentSlot(schedule, new Date(now - windowMs), new Date(now), timezone);
+                if (newest && newest.getTime() > due.slot.getTime()) {
+                    if (now - due.slot.getTime() > windowMs) {
+                        missed.push(due);
+                        if (missed.length > MAX_MISSED_SLOTS) missed.shift();
+                    } else if (due.failed) {
+                        this.recordRun(job, due.failed);
+                    }
+                    due = { slot: newest };
+                }
+                due.late = true;
+                due.catchUp = false;
+
+                try {
+                    while (missed.length > 0) {
+                        await this.recordMissed(job, missed[0]);
+                        missed.shift();
+                    }
+                    if (Date.now() - due.slot.getTime() > windowMs) await this.recordMissed(job, due);
+                    else await this.attemptSlot(job, due);
+                } catch (error) {
+                    if (error instanceof LeaseHeldError) continue;
+                    if (!(error instanceof DatabaseAwayError)) throw error;
+                    if (!error.failed) {
+                        storeWasAway = true;
+                        continue;
+                    }
+                    const again = due.failed !== undefined;
+                    due.failed = error.failed;
+                    if (again && !storeWasAway) return;
+                    storeWasAway = false;
+                    looks = -1;
+                    continue;
+                }
+                // A slot that fired while this one was being asked about.
+                if (!hold.fired || hold.fired.getTime() <= due.slot.getTime()) return;
+                due = { slot: hold.fired };
+                looks = -1;
+            }
+        } catch (error) {
+            logger.error(`[cron] Could not run the slot "${job.id}" was held with`, { error });
+        } finally {
+            // Not made up after all: a failed run like any other.
+            if (due.failed) this.recordRun(job, due.failed);
+            if (job.hold === hold) {
+                job.hold = undefined;
+                if (this.started && this.shouldArm(job)) this.scheduleNext(job.id);
+            }
+        }
+    }
+
+    /** Record that a slot never ran, if no other process has answered for it. */
+    private async recordMissed(job: RegisteredJob, due: DueSlot): Promise<void> {
+        if (!(await this.isEnabledNow(job, true))) return;
+        const slotIso = due.slot.toISOString();
+        if (!due.claimed) {
+            try {
+                if (!(await this.store?.tryClaimRun?.(job.id, slotIso))) return;
+                due.claimed = true;
+            } catch (error) {
+                if (gotNoAnswer(error)) throw new DatabaseAwayError(error);
+                logger.warn(`[cron] Could not claim the missed slot ${slotIso} of "${job.id}"`, { error });
+            }
+        }
+        const now = new Date().toISOString();
+        const error = `Missed slot ${slotIso}: the database could not be reached within its catch-up window ` +
+            `of ${job.definition.catchUpWindowSeconds}s` +
+            (due.failed ? `. Its run at ${due.failed.startedAt} failed: ${due.failed.error}` : "");
+        logger.error(`[cron] "${job.id}": ${error}`, { component: "cron", cron: job.id });
+        due.failed = undefined;
+        this.recordRun(job, {
+            jobId: job.id,
+            startedAt: now,
+            finishedAt: now,
+            durationMs: 0,
+            success: false,
+            error,
+            result: { skipped: true, reason: "missed" },
+            logs: [],
+            manual: false
+        });
+    }
+
+    /** Count and keep a failed run that was held back while it could still be made up. */
+    private recordRun(job: RegisteredJob, entry: CronJobLogEntry): void {
+        job.totalRuns++;
+        job.totalFailures++;
+        job.state = "error";
+        job.lastError = entry.error;
+        this.remember(job, entry);
+        this.persist(entry);
     }
 
     /**
@@ -1574,10 +1991,7 @@ export class CronScheduler {
 
         for (const job of candidates) {
             try {
-                if (!this.started || job.executing) continue;
-                // The persisted pause outlives the deploy that is catching up.
-                if (!(await this.isEnabledNow(job))) continue;
-                if (!this.started || job.executing) continue;
+                if (!this.started || job.executing || job.hold) continue;
 
                 // Read per job, not once for the pass: the jobs ahead of this
                 // one ran their catch-ups first, and this job's own timer may
@@ -1589,31 +2003,10 @@ export class CronScheduler {
                 const slot = findMostRecentSlot(job.definition.schedule, from, now, job.definition.timezone);
                 if (!slot) continue;
 
-                const slotIso = slot.toISOString();
-
                 // Same key the scheduled path claims with, so a slot that fired
-                // normally is already taken and this is a no-op.
-                let claimed: boolean;
-                try {
-                    claimed = await this.store.tryClaimRun(job.id, slotIso);
-                } catch (err) {
-                    // Fail closed, unlike the scheduled path. A missed slot is
-                    // a recovery, not an obligation — running it against a
-                    // store that cannot tell us whether it already ran risks a
-                    // duplicate on every boot.
-                    logger.warn(`[cron] Catch-up claim threw for "${job.id}" — skipping catch-up`, { error: err });
-                    continue;
-                }
-
-                if (!claimed) continue;
-
-                const lateBy = Math.round((now.getTime() - slot.getTime()) / 1000);
-                logger.info(`[cron] Catching up missed slot ${slotIso} for "${job.id}" (${lateBy}s late)`);
-
-                await this.executeJob(job, false, {
-                    slot,
-                    seedLog: `⏰ Catch-up run for missed slot ${slotIso} (${lateBy}s late)`
-                });
+                // normally is already taken and this is a no-op. A persisted
+                // pause outlives the deploy that is catching up.
+                await this.runSlot(job, { slot, late: true, catchUp: true });
             } catch (err) {
                 logger.error(`[cron] Catch-up failed for "${job.id}"`, { error: err });
             }
@@ -1671,7 +2064,7 @@ export class CronScheduler {
         job: RegisteredJob,
         manual: boolean,
         abort: AbortController,
-        { slot, seedLog, onStart }: RunOptions
+        { slot, seedLog, onStart, repeatable, waitsForLease }: RunOptions
     ): Promise<CronJobLogEntry> {
         // Checked here as well as by each caller, because each caller awaits
         // something (a claim, a state read) between its own check and this.
@@ -1685,9 +2078,13 @@ export class CronScheduler {
         // The lease is what keeps the other processes off: the worker's
         // scheduled run and the api role's manual trigger never saw each
         // other's in-process flag.
-        const lease = await this.acquireLease(job);
+        const lease = await this.acquireLease(job, repeatable).catch((error: unknown) => {
+            job.executing = false;
+            throw error;
+        });
         if (!lease.acquired) {
             job.executing = false;
+            if (waitsForLease) throw new LeaseHeldError(`"${job.id}" is running on ${lease.holder ?? "another process"}`);
             logger.warn(`[cron] Skipping ${manual ? "manual trigger" : "scheduled run"} of "${job.id}" — it is running on ${lease.holder ?? "another process"}`);
             return this.recordSkip(job, "already_executing", manual, lease.holder ?? "another process");
         }
@@ -1752,6 +2149,7 @@ export class CronScheduler {
 
         let success = true;
         let error: string | undefined;
+        let away: unknown;
         let result: unknown;
 
         // The run ends when the handler settles or when `abort` fires,
@@ -1793,6 +2191,7 @@ export class CronScheduler {
             // statement and every bound value — in a table, indefinitely.
             error = redactSensitiveText(err instanceof Error ? err.message : String(err));
             job.totalFailures++;
+            if (repeatable && isDatabaseAway(err)) away = err;
         } finally {
             // The lease before the flag: in between, a trigger on this process
             // would pass the flag and then find its own process's lease held.
@@ -1820,19 +2219,14 @@ export class CronScheduler {
             manual
         };
 
-        // Push to ring buffer
-        job.logs.push(logEntry);
-        if (job.logs.length > MAX_LOGS_PER_JOB) {
-            job.logs.shift();
+        if (away !== undefined) {
+            job.totalRuns--;
+            job.totalFailures--;
+            throw new DatabaseAwayError(away, logEntry);
         }
 
-        // Persist to database (non-blocking for the run, but tracked, so a
-        // shutdown does not close the pool under the write)
-        if (this.store) {
-            this.track(this.store.insertLog(logEntry).catch((persistErr) => {
-                logger.error(`[cron] Failed to persist log for "${job.id}"`, { error: persistErr });
-            }));
-        }
+        this.remember(job, logEntry);
+        this.persist(logEntry);
 
         // The run's outcome as fields — job, duration, outcome, and the
         // handler's result when it is small — so "which runs failed" and "how
