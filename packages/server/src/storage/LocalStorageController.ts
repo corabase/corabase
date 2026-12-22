@@ -696,13 +696,9 @@ export class LocalStorageController implements StorageController {
                 }
             }
         } catch (error: unknown) {
-            if (error instanceof Error) {
-                const code = (error as NodeJS.ErrnoException).code;
-                if (code === "ENOENT" || code === "ENOTEMPTY") {
-                    // File doesn't exist or directory not empty — ignore
-                    return;
-                }
-            }
+            // File doesn't exist or directory not empty — ignore
+            const code = errorCode(error);
+            if (code === "ENOENT" || code === "ENOTEMPTY") return;
             throw error;
         }
     }

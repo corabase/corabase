@@ -62,6 +62,14 @@ import {
     type RenditionCacheConfig
 } from "./rendition-cache";
 
+async function isFolder(path: string): Promise<boolean> {
+    try {
+        return (await fsp.stat(path)).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
 /**
  * The in-memory half of transform caching, per router (LRU, 500 entries, 1
  * hour TTL) together with the transforms currently being computed.
@@ -1431,6 +1439,12 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
         await checkAuthorized(c, "delete", resolvedPath, bucket, storageId);
 
         await resolved.deleteObject(resolvedPath, bucket);
+
+        // A local folder that still holds files is left as it is, so there is
+        // no delete to report.
+        if (fireTrigger && resolved instanceof LocalStorageController && await isFolder(resolved.getAbsolutePath(resolvedPath, bucket))) {
+            return c.json({ message: "File deleted" });
+        }
 
         await fireTrigger?.({
             event: "delete",
