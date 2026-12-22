@@ -274,3 +274,46 @@ describe("UserSelector closed from its list", () => {
         expect(document.activeElement).toBe(next);
     });
 });
+
+describe("UserSelector's clear button", () => {
+
+    afterEach(() => {
+        delete (globalThis as { fetch?: unknown }).fetch;
+    });
+
+    // It was inside the trigger, which is a button: a screen reader reads a
+    // button's contents as its name and stops there.
+    it("is beside the trigger, and clears without opening the list", async () => {
+        mockFetch(async () => ({ users: [user("u-1", "Ada Lovelace")] }));
+        const Field = () => {
+            const [value, setValue] = React.useState<string | null>("u-1");
+            return <UserSelector value={value} onValueChange={setValue}/>;
+        };
+        render(<Field/>);
+        await waitFor(() => expect(screen.getByTestId("user")).toBeTruthy());
+
+        const trigger = screen.getByRole("button", { name: "Ada Lovelace" });
+        const clear = screen.getByRole("button", { name: "clear" });
+        expect(trigger.contains(clear)).toBe(false);
+
+        clear.focus();
+        await act(async () => { fireEvent.click(clear); });
+        expect(screen.queryByRole("button", { name: "clear" })).toBeNull();
+        expect(trigger.getAttribute("aria-expanded")).toBe("false");
+        expect(document.activeElement).toBe(trigger);
+    });
+
+    it("leaves the rest of the field to open and close the list", async () => {
+        mockFetch(async () => ({ users: [user("u-1", "Ada Lovelace")] }));
+        render(<UserSelector value="u-1"/>);
+        const shown = await screen.findByTestId("user");
+        const trigger = screen.getByRole("button", { name: "Ada Lovelace" });
+        for (const expanded of ["true", "false"]) {
+            await act(async () => {
+                fireEvent.mouseDown(shown);
+                fireEvent.click(shown);
+            });
+            expect(trigger.getAttribute("aria-expanded")).toBe(expanded);
+        }
+    });
+});
