@@ -21,7 +21,7 @@ jest.mock("execa", () => ({
         return { stdout: "", stderr: "" };
     })
 }));
-import { LocalStorageController } from "@corabase/server";
+import { corabase, LocalStorageController } from "@corabase/server";
 import { createBackupCron } from "../src/backup/backup-cron";
 
 const HOUR = 60 * 60_000;
@@ -76,7 +76,8 @@ describe("a scheduled backup to object storage", () => {
             jobId: "backup",
             scheduledAt: new Date(),
             log: () => undefined,
-            signal: new AbortController().signal
+            signal: new AbortController().signal,
+            corabase
         };
         return { uploaded, run: async () => job.handler(context) };
     }

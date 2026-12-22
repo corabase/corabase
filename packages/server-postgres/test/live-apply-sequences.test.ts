@@ -67,9 +67,9 @@ function nextEdit(tables: Map<string, Table>, next: () => number, n: number): Ed
     const edits: Record<string, () => Omit<Edit, "name"> | undefined> = {
         addColumn: () => {
             table.columns.push(`c${n}`);
-            return { patches: [{ op: "addColumn", table: on, key: `c${n}`, column: pick([
-                { type: { kind: "text" } }, { type: { kind: "integer" }, default: 3 }, { type: { kind: "text" }, unique: true }, { type: { kind: "boolean" }, notNull: true, default: false }
-            ] satisfies { type: { kind: string } }[]) as Extract<TablePatch, { op: "addColumn" }>["column"] }] };
+            return { patches: [{ op: "addColumn", table: on, key: `c${n}`, column: pick<Extract<TablePatch, { op: "addColumn" }>["column"]>([
+                { type: { kind: "text" } }, { type: { kind: "integer" }, default: { kind: "literal", value: 3 } }, { type: { kind: "text" }, unique: true }, { type: { kind: "boolean" }, notNull: true, default: { kind: "literal", value: false } }
+            ]) }] };
         },
         dropColumn: () => {
             if (spare.length === 0 || table.indexed) return undefined;

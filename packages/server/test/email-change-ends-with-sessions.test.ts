@@ -63,7 +63,7 @@ describe("a pending change of address", () => {
         const w = await identityWorld({ refreshTokenReuse: "revoke-session", refreshTokenReuseIntervalSeconds: 0 });
         const owner = await w.member("victim@corp.com");
         await w.call("POST", "/auth/refresh", { refreshToken: owner.tokens.refreshToken });
-        await w.store.repo().setPendingEmailChange(owner.user.uid, { email: "thief@evil.com", tokenHash: hashToken("thief-link") });
+        await w.store.repo().setPendingEmailChange?.(owner.user.uid, { email: "thief@evil.com", tokenHash: hashToken("thief-link") });
         await new Promise(resolve => setTimeout(resolve, 5));
 
         expect((await w.call("POST", "/auth/refresh", { refreshToken: owner.tokens.refreshToken })).json.error?.code).toBe("SESSION_REVOKED");

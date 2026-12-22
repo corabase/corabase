@@ -533,7 +533,7 @@ export async function checkPolicyDrift(
     // independent of the name-keyed diff above: a database pushed before the
     // `authenticated()` fix matches its expected policy on name, roles, command
     // and clause presence, so nothing else here would flag it.
-    const declaredSql = new Map(planTablePolicies(compiledTables).flatMap(plan => plan.policies.map(policy =>
+    const declaredSql = new Map<string, string>(planTablePolicies(compiledTables).flatMap(plan => plan.policies.map(policy =>
         [`${plan.schema}.${plan.table}.${toPostgresIdentifier(policy.name)}`, policy.statements.join("\n")] as const)));
     const droppedByPush = new Set(drift.orphaned.filter(isWrittenByCorabase).map(keyOf));
     for (const p of live) {

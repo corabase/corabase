@@ -56,13 +56,14 @@ async function session(refreshTokenReuse: "reject" | "revoke-session") {
     const adapter = createBuiltinAuthAdapter({ authRepository, refreshTokenReuse, allowRegistration: true });
     const routes = adapter.createAuthRoutes?.();
     if (!routes) throw new Error("no auth routes");
+    const request = async (path: string, init: RequestInit) => routes.fetch(new Request(`http://localhost${path}`, init));
     const refresh = async (refreshToken: string) => {
-        const res = await routes.request("/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refreshToken }) });
+        const res = await request("/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refreshToken }) });
         await Promise.all(pruned);
         const json = await res.json() as { tokens?: { refreshToken: string }; error?: { code: string } };
         return { status: res.status, token: json.tokens?.refreshToken ?? "", code: json.error?.code };
     };
-    const registered = await routes.request("/register", {
+    const registered = await request("/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: `${refreshTokenReuse}-${Date.now()}@corp.test`, password: "Passw0rd-Owner" })

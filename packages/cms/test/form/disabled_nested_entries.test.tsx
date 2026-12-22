@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { render, within } from "@testing-library/react";
-import type { AdminCollection, AdminRow, Property } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow, PostgresProperty } from "@corabase/cms-types";
 
 /**
  * A field that cannot be edited, all the way down.
@@ -47,7 +47,7 @@ import { rowOf, saving } from "../helpers/form_rows";
 
 type Values = Record<string, unknown>;
 
-const fields: Record<string, { property: Property, value: unknown }> = {
+const fields: Record<string, { property: PostgresProperty, value: unknown }> = {
     "a block list": {
         property: { type: "array", name: "Field", oneOf: { properties: { heading: { type: "string", name: "Heading" } } } },
         value: [{ type: "heading", value: "Hello" }, { type: "heading", value: "World" }]
@@ -67,11 +67,11 @@ const fields: Record<string, { property: Property, value: unknown }> = {
     }
 };
 
-function open({ property, value }: { property: Property, value: unknown }, { disabledField = false, disabledForm = false }) {
+function open({ property, value }: { property: PostgresProperty, value: unknown }, { disabledField = false, disabledForm = false }) {
     const collection: AdminCollection = {
         slug: "posts",
         name: "Posts",
-        properties: { field: disabledField ? { ...property, admin: { disabled: true } } as Property : property }
+        properties: { field: disabledField ? { ...property, admin: { disabled: true } } as PostgresProperty : property }
     };
     const stored: AdminRow<Values> = { id: "1", path: "posts", values: { field: value } };
     const { container } = render(<CorabaseI18nProvider locale="en">

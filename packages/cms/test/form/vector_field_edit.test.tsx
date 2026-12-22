@@ -4,7 +4,7 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { AdminCollection, AdminRow, FormexController } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import { Vector } from "@corabase/cms-types";
 
 /**
@@ -40,7 +40,7 @@ jest.mock("@corabase/app", () => {
 });
 
 import { AuthControllerContext, CorabaseI18nProvider, CustomizationControllerContext } from "@corabase/app";
-import { useFormex } from "@corabase/forms";
+import { useFormex, type FormexController } from "@corabase/forms";
 import { AdminRowForm } from "../../src/form/EntityForm";
 import { fakeAuthController, fakeCustomization } from "../helpers/fakes";
 import { rowOf, saving } from "../helpers/form_rows";
@@ -231,7 +231,7 @@ describe("in a form that saves itself", () => {
         await wait();
         expect(writes).toEqual([{ embedding: new Vector([3, 4]) }]);
         await press("Cancel");
-        // Undone, and saved as any other edit is.
+        // Undone, and saved like every other edit.
         expect(numbers()).toEqual([1, 2]);
         expect(formex.dirty).toBe(true);
     });

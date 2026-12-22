@@ -113,12 +113,12 @@ async function boot(rateLimitConfig: CorabaseBackendConfig["rateLimit"]): Promis
 
 type Knock = (booted: Booted) => Promise<unknown>;
 
-const post = (url: string, body: unknown = {}): Knock => ({ app }) => app.request(url, {
+const post = (url: string, body: unknown = {}): Knock => async ({ app }) => app.request(url, {
     method: "POST",
     headers: { ...PROXIED, "content-type": "application/json" },
     body: JSON.stringify(body)
 });
-const get = (url: string): Knock => ({ app }) => app.request(url, { headers: PROXIED });
+const get = (url: string): Knock => async ({ app }) => app.request(url, { headers: PROXIED });
 
 /** Limits on guessing a credential, on mail, and on anonymous writes: they hold whatever the data API's do. */
 const CREDENTIAL_DOORS: Record<string, Knock> = {

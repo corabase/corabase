@@ -8,18 +8,18 @@
  * A hook that refuses one of those rows still refuses them all.
  */
 import { afterEach, describe, expect, it } from "@jest/globals";
-import { col, defineTable, type AnyTableDef } from "@corabase/types";
+import { col, defineTable, type AnyTableDef, type TableHooks } from "@corabase/types";
 import { ADMIN, PLAIN, pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
 
 /** The rows hooks were asked about, and the one they refuse. */
 let asked: string[];
 let refused: string | undefined;
-const ask = (what: string) => ({ id }: { id?: unknown }) => {
+const ask = (what: string, id: unknown) => {
     asked.push(`${what} ${String(id)}`);
     if (String(id) === refused) throw new Error("not this one");
 };
 
-type Extra = Pick<Parameters<typeof defineTable>[1], "history" | "hooks" | "softDelete">;
+type Extra = { history?: boolean; softDelete?: boolean; hooks?: TableHooks };
 
 const shared = defineTable("shared", { columns: { noteId: col.integer().primaryKey(), with: col.text() }, rls: [{ operation: "select", access: "public" }] });
 
@@ -55,13 +55,16 @@ const all = { where: { id: [">", 0] } };
 const titles = () => s.rows("SELECT id, title FROM notes ORDER BY id");
 const live = async () => (await s.rows("SELECT id FROM notes WHERE deleted_at IS NULL ORDER BY id")).map(row => row.id);
 
-const hooks = { beforeSave: ask("save"), beforeDelete: ask("delete") };
+const hooks: TableHooks = {
+    beforeSave: ({ id, values }) => { ask("save", id); return values; },
+    beforeDelete: ({ id }) => { ask("delete", id); }
+};
 
-describe.each<[string, Extra]>([
-    ["one statement", {}],
-    ["row by row, for history", { history: true }],
-    ["row by row, for hooks", { hooks }]
-])("a filtered write (%s)", (_name, extra) => {
+describe.each<{ how: string; extra: Extra }>([
+    { how: "one statement", extra: {} },
+    { how: "row by row, for history", extra: { history: true } },
+    { how: "row by row, for hooks", extra: { hooks } }
+])("a filtered write ($how)", ({ extra }) => {
     it("updates the rows the caller may update, and answers those", async () => {
         await stand(extra);
         const { status, body } = await s.rest(PLAIN, "notes/bulk", "PATCH", { ...all, data: { title: "b" } });

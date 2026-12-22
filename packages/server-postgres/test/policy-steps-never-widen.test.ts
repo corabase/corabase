@@ -16,7 +16,8 @@ import { ensureTablePolicies } from "../src/schema/ensure-policies";
 import { checkPolicyDrift, dropOrphanedPolicies, type Queryable } from "../src/security/policy-drift";
 import { policyStand, runAs } from "./helpers/policy-stand";
 
-const docs = (rules: SecurityRule[]): AnyTableDef[] => [defineTable("docs", {
+type Rules = readonly [SecurityRule, ...SecurityRule[]];
+const docs = (rules: Rules): AnyTableDef[] => [defineTable("docs", {
     columns: { id: col.integer().primaryKey(), ownerId: col.text("owner_id"), orgId: col.text("org_id") },
     rls: rules
 })];
@@ -27,7 +28,7 @@ let db: PGlite | undefined;
 afterEach(async () => { await db?.close(); db = undefined; });
 
 /** Rows 1 and 2 are u1's, in A and B; row 3 is u2's, in A. */
-async function served(rules: SecurityRule[]): Promise<PGlite> {
+async function served(rules: Rules): Promise<PGlite> {
     const stand = await policyStand(docs(rules));
     db = stand.db;
     await db.exec("INSERT INTO docs VALUES (1, 'u1', 'A'), (2, 'u1', 'B'), (3, 'u2', 'A')");
@@ -102,7 +103,7 @@ describe("a start, when a table's policies cannot all be applied in one transact
         ["two gates that change together",
             [EVERYONE, gate("{org_id} = 'A'"), gate("true", "other")], [EVERYONE, gate("true"), gate("{owner_id} = 'u1'", "other")], [1, 3], [1, 2]],
         ["a gate that lets go as a grant tightens", [EVERYONE, gate("{org_id} = 'A'")], [{ operation: "select", ownerField: "ownerId" }, gate("true")], [1, 3], [1, 2]]
-    ] satisfies [string, SecurityRule[], SecurityRule[], number[], number[]][])("shows nobody a row neither the old nor the new rules give: %s", async (_what, before, after, old, now) => {
+    ] satisfies [string, Rules, Rules, number[], number[]][])("shows nobody a row neither the old nor the new rules give: %s", async (_what, before, after, old, now) => {
         const on = await served(before);
         const { connection, seen } = watched(on);
         const result = await ensureTablePolicies(connection, compileSchema(docs([...after, REFUSED])), undefined, LOCK);

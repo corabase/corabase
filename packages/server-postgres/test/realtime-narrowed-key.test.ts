@@ -12,7 +12,7 @@
  */
 import http from "http";
 import WebSocket from "ws";
-import { col, defineTable, rel } from "@corabase/types";
+import { col, defineTable, rel, type AnyTableDef } from "@corabase/types";
 import { resolveApiKey, type ApiKeyStore } from "@corabase/server";
 
 import { createApiKeyStore } from "../../server/src/auth/api-keys/api-key-store";
@@ -26,7 +26,7 @@ const authors = defineTable("authors", {
     relations: { notes: rel.hasMany(() => notes, { foreignKey: "author_id" }) },
     rls: "admin-only"
 });
-const notes: ReturnType<typeof defineTable> = defineTable("notes", {
+const notes: AnyTableDef = defineTable("notes", {
     columns: { id: col.integer().primaryKey(), title: col.text(), author_id: col.integer() },
     relations: { author: rel.belongsTo(() => authors, { localKey: "author_id" }) },
     rls: "admin-only"
@@ -83,7 +83,7 @@ async function mintKey(scopes: string[], expires_at: string | null = null) {
 /** A connected client, signed in with `token`. */
 async function connect(token: string, options: {
     routed?: boolean;
-    dataRateLimit?: () => Promise<{ allowed: boolean }>;
+    dataRateLimit?: () => Promise<{ allowed: boolean; retryAfterMs: number }>;
     adapterScopes?: () => string[] | undefined;
 } = {}) {
     const realtimeService: SocketRealtimeService = options.routed
@@ -202,7 +202,7 @@ describe("a key whose scopes are edited", () => {
         const key = await mintKey(["data:read:notes"]);
         let release = () => {};
         const held = new Promise<void>(resolve => { release = resolve; });
-        const client = await connect(key.key, { dataRateLimit: async () => { await held; return { allowed: true }; } });
+        const client = await connect(key.key, { dataRateLimit: async () => { await held; return { allowed: true, retryAfterMs: 0 }; } });
         client.send("subscribe_collection", { path: "notes", subscriptionId: "held" });
         // Past the socket's own allowance every subscribe asks the limiter. Refused ones spend it without a read.
         for (let i = 0; i < 1010; i++) client.send("subscribe_collection", { path: "notes", limit: -1, subscriptionId: "spent" });

@@ -22,14 +22,16 @@ const notes = defineTable("notes", {
 });
 
 let s: PgliteStand;
-let warn: ReturnType<typeof jest.spyOn>;
+let warned: string[];
+let warn: { mockRestore(): void };
 const ids = async (where = "") => (await s.rows(`SELECT id FROM notes ${where} ORDER BY id`)).map(row => row.id);
-const deprecations = () => warn.mock.calls.filter(([message]) => String(message).includes("deleteAll"));
+const deprecations = () => warned.filter(message => message.includes("deleteAll"));
 
 beforeEach(async () => {
     asked = [];
+    warned = [];
     resetDeprecationWarningsForTests();
-    warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    warn = jest.spyOn(console, "warn").mockImplementation((...message: unknown[]) => { warned.push(message.join(" ")); });
     s = await pgliteStand([notes], "INSERT INTO notes (id, owner_id) VALUES (1, 'plain'), (2, 'plain'), (3, 'other')", { policies: true });
 });
 afterEach(async () => {
@@ -42,7 +44,7 @@ describe("deleteAll", () => {
         await s.driver.deleteAll("notes");
         expect(await ids()).toEqual([]);
         await s.driver.deleteAll("notes");
-        expect(deprecations()).toEqual([[expect.stringMatching(/`deleteAll` is deprecated; use `deleteWhere`/)]]);
+        expect(deprecations()).toEqual([expect.stringMatching(/`deleteAll` is deprecated; use `deleteWhere`/)]);
     });
 
     it("runs no hook, keeps nothing in the trash and records no history", async () => {

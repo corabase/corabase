@@ -165,16 +165,17 @@ describe("the markdown field on a text the visual editor cannot hold in full", (
 });
 
 describe("the markdown field while its form saves by itself", () => {
-    let form: FormexController<{ body: string | null }>;
+    let form: FormexController<Record<string, unknown>>;
 
     function Host({ body }: { body: string }) {
-        const [initialValues] = useState<{ body: string | null }>({ body });
-        const formex = useCreateFormex<{ body: string | null }>({ initialValues });
+        const [initialValues] = useState<Record<string, unknown>>({ body });
+        const formex = useCreateFormex({ initialValues });
         form = formex;
+        const value = formex.values.body;
         return <MarkdownEditorFieldBinding
             property={{ type: "string", admin: { markdown: true } }}
             propertyKey="body"
-            value={formex.values.body}
+            value={typeof value === "string" ? value : null}
             setValue={(next: string | null) => formex.setFieldValue("body", next)}
             setFieldValue={() => undefined}
             context={{ ...fakeFormContext({}, { id: "1", path: "posts" }), formex }}

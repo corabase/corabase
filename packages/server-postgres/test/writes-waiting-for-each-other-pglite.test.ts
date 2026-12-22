@@ -18,7 +18,7 @@ const orders = defineTable("orders", {
     columns, rls: "admin-only", hooks: { afterSave: async ({ context }) => { await inOrder(context); } }
 });
 const firsts = defineTable("firsts", {
-    columns, rls: "admin-only", hooks: { beforeSave: async () => { await inFirst(); } }
+    columns, rls: "admin-only", hooks: { beforeSave: async ({ values }) => { await inFirst(); return values; } }
 });
 const seconds = defineTable("seconds", { columns, rls: "admin-only" });
 

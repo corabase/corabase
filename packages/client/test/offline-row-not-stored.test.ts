@@ -11,11 +11,10 @@ import { restoreNavigator, setNavigatorOnLine } from "./support/offline-fake-ser
  */
 class NoRoomForRows extends MemoryOfflineStore {
     full = false;
-    private readonly store = this.setCache;
-    override setCache: OfflineStore["setCache"] = async (key, entry) => {
+    override async setCache(...[key, entry]: Parameters<OfflineStore["setCache"]>) {
         if (this.full) throw new DOMException("no room", "QuotaExceededError");
-        return this.store.call(this, key, entry);
-    };
+        return super.setCache(key, entry);
+    }
 }
 
 describe("a queued write whose row was never stored", () => {

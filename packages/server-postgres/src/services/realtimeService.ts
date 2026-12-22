@@ -2896,15 +2896,16 @@ roles: ["anon"] };
             return id; // as in `collectionSlugAt`
         }
         const keys = served ? getPrimaryKeys(served, this.registry) : [];
-        const parts = keys.length === 1 ? [id] : splitCompositeId(id, keys.length);
-        if (!keys.length || !parts) return id;
-        const spelledParts = parts.map((part, i) => {
+        if (!keys.length) return id;
+        const stored = <P extends string>(part: P, i: number): P | string => {
             const kind = served?.columnsByKey.get(keys[i].fieldName)?.type.kind;
             const spelled = kind && canonicalValue(kind, part);
             if (spelled === undefined || kind === "boolean") return part;
             return kind === "uuid" ? spelled.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-") : spelled;
-        });
-        return keys.length === 1 ? spelledParts[0] : joinCompositeId(spelledParts);
+        };
+        if (keys.length === 1) return stored(id, 0);
+        const parts = splitCompositeId(id, keys.length);
+        return parts ? joinCompositeId(parts.map(stored)) : id;
     }
 
     /** The slug of the collection a path lands on, or `undefined` for one that names none. */

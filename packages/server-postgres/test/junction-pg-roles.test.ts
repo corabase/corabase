@@ -18,7 +18,8 @@ const READ: SecurityRule = { operation: "select", access: "public" };
 /** Owners update their own row, but only over a connection holding `etl_writer`. */
 const OWN_AS_ETL: SecurityRule = { operation: "update", ownerField: "ownerId", pgRoles: ["etl_writer"] };
 
-const schema = (postRules: SecurityRule[], tagRules: SecurityRule[] = [READ]) => {
+type Rules = readonly [SecurityRule, ...SecurityRule[]];
+const schema = (postRules: Rules, tagRules: Rules = [READ]) => {
     const tags = defineTable("tags", { columns: { id: col.integer().primaryKey(), ownerId: col.text("owner_id") }, rls: tagRules });
     const posts = defineTable("posts", {
         columns: { id: col.integer().primaryKey(), ownerId: col.text("owner_id") },
@@ -31,7 +32,7 @@ const schema = (postRules: SecurityRule[], tagRules: SecurityRule[] = [READ]) =>
 let db: PGlite | undefined;
 afterEach(async () => { await db?.close(); db = undefined; });
 
-async function stand(postRules: SecurityRule[], role = true): Promise<PolicyStand> {
+async function stand(postRules: Rules, role = true): Promise<PolicyStand> {
     const booted = await policyStand(schema(postRules), async database => {
         if (role) await database.exec("CREATE ROLE etl_writer NOLOGIN");
     });

@@ -135,15 +135,15 @@ describe("comments the edit did not name", () => {
     });
 
     it("comments inside a list of indexes stay when another index is added", async () => {
-        const files = columns(`${ID}        label: col.text()`, HEAD, "", "    rls: \"admin-only\",\n    indexes: [\n        // the search box\n        { fields: ['label'] } // keep\n    ]\n");
-        expect(await edited(files, [{ op: "setOption", table: "tags", option: "indexes", value: [{ fields: ["label"] }, { fields: ["id", "label"] }] }]))
-            .toBe(files["tags.ts"].replace("{ fields: ['label'] } // keep", "{ fields: ['label'] }, // keep\n        { fields: [\"id\", \"label\"] }"));
+        const files = columns(`${ID}        label: col.text()`, HEAD, "", "    rls: \"admin-only\",\n    indexes: [\n        // the search box\n        { columns: ['label'] } // keep\n    ]\n");
+        expect(await edited(files, [{ op: "setOption", table: "tags", option: "indexes", value: [{ columns: ["label"] }, { columns: ["id", "label"] }] }]))
+            .toBe(files["tags.ts"].replace("{ columns: ['label'] } // keep", "{ columns: ['label'] }, // keep\n        { columns: [\"id\", \"label\"] }"));
     });
 });
 
 describe("a column written with code", () => {
     const LABELS_FILE = "export const LABELS = [\"a\", \"b\"] as const;\nexport interface Meta { a: string }\n";
-    const files = {
+    const files: Record<string, string> = {
         ...columns(
             `${ID}        label: col.text({ enum: LABELS }) // trailing\n            // must match the mobile app\n            .default(LABELS[0]),\n        meta: col.jsonb().$type<Meta>()`,
             `${HEAD}import { LABELS, type Meta } from "./labels";\n`
@@ -192,7 +192,7 @@ describe("a column written with code", () => {
 
 describe("a rule written with code", () => {
     const RULES_FILE = "import { policy } from \"@corabase/server/schema\";\nexport const STAFF = [\"staff\"];\nexport const staffOnly = { roles: STAFF };\nexport const ownsRow = (f: string) => policy.compare(policy.field(f), \"eq\", policy.authUid());\n";
-    const files = {
+    const files: Record<string, string> = {
         ...columns(`${ID}        ownerId: col.text("owner_id")`, "import { defineTable, col, policy } from \"@corabase/server/schema\";\nimport { ownsRow, staffOnly, STAFF } from \"./rules\";\n", "",
             "    rls: [\n        {\n            operation: \"select\",\n            // GDPR: never widen this without legal\n            roles: STAFF,\n            condition: ownsRow(\"ownerId\")\n        },\n        { ...staffOnly, operation: \"update\" },\n        { operation: \"delete\", condition: policy.compare(policy.field(\"ownerId\"), \"eq\", policy.authUid()) }\n    ]\n"),
         "rules.ts": RULES_FILE

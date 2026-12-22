@@ -15,7 +15,8 @@ import { describePolicyFailure, ensureTablePolicies, type PolicyEnsureResult } f
 import type { Queryable } from "../src/schema/ensure-tables";
 import { bootConnection, policyStand, runAs } from "./helpers/policy-stand";
 
-const docs = (rules: SecurityRule[]): AnyTableDef[] => [defineTable("docs", {
+type Rules = readonly [SecurityRule, ...SecurityRule[]];
+const docs = (rules: Rules): AnyTableDef[] => [defineTable("docs", {
     columns: { id: col.integer().primaryKey(), ownerId: col.text("owner_id"), orgId: col.text("org_id") },
     rls: rules
 })];
@@ -39,7 +40,7 @@ const dropsOldPolicy = (text: string): boolean => /DROP POLICY IF EXISTS "docs_s
 let db: PGlite | undefined;
 afterEach(async () => { await db?.close(); db = undefined; });
 
-async function openTable(rules: SecurityRule[] = [OPEN, OWN_INSERT]): Promise<PGlite> {
+async function openTable(rules: Rules = [OPEN, OWN_INSERT]): Promise<PGlite> {
     const stand = await policyStand(docs(rules));
     db = stand.db;
     expect(stand.result.failures).toEqual([]);
@@ -50,7 +51,7 @@ const reads = async (on: PGlite, uid: string, roles = ["user"]): Promise<unknown
     (await runAs(on, { uid, roles }, "SELECT id FROM docs ORDER BY id")).map(row => row.id);
 const policyNames = async (on: PGlite): Promise<string[]> =>
     (await on.query<{ name: string }>("SELECT policyname AS name FROM pg_policies WHERE tablename = 'docs' ORDER BY 1")).rows.map(row => row.name);
-const boot = (connection: Queryable, rules: SecurityRule[]): Promise<PolicyEnsureResult> =>
+const boot = (connection: Queryable, rules: Rules): Promise<PolicyEnsureResult> =>
     ensureTablePolicies(connection, compileSchema(docs(rules)), undefined, LOCK);
 
 describe.each([

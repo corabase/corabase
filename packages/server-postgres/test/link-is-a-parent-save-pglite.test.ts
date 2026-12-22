@@ -23,7 +23,7 @@ let inRun: (context: CorabaseCallContext) => Promise<unknown>;
 const logged = (table: string): TableHooks => ({
     beforeSave: ({ values, status }) => {
         log.push(`${table} beforeSave ${status} ${JSON.stringify(values)}`);
-        return (table === "posts" ? postBeforeSave?.(values as Record<string, unknown>) : undefined) ?? undefined;
+        return (table === "posts" ? postBeforeSave?.(values as Record<string, unknown>) : undefined) ?? values;
     },
     afterSave: ({ id, values, previousValues }) => {
         log.push(`${table} afterSave ${String(id)} ${JSON.stringify(values)} was ${JSON.stringify(previousValues)}`);
@@ -223,7 +223,7 @@ describe("who may link", () => {
     const link = (name: string) => rel.manyToMany(() => labels, { through: `${name}_labels`, sourceKey: "owner_id", targetKey: "label_id" });
     const plain = defineTable("plain", {
         columns: { id: col.integer().primaryKey() }, relations: { labels: link("plain") }, rls: [readable], history: true,
-        hooks: { beforeSave: ({ status }) => { log.push(`plain ${status}`); } }
+        hooks: { beforeSave: ({ values, status }) => { log.push(`plain ${status}`); return values; } }
     });
     const stamped = defineTable("stamped", {
         columns: { id: col.integer().primaryKey(), updatedAt: col.timestamp({ withTimezone: true }).onUpdateNow() },
@@ -249,7 +249,7 @@ describe("who may link", () => {
             columns: { id: col.integer().primaryKey(), deletedAt: col.timestamp({ withTimezone: true }) },
             relations: { labels: rel.manyToMany(() => labels, { through: "labelled_labels", sourceKey: "owner_id", targetKey: "label_id", access: { read: ["hr"] } }) },
             rls: "admin-only", softDelete: { field: "deletedAt" },
-            hooks: { beforeSave: ({ values }) => { handed.push(values); } }
+            hooks: { beforeSave: ({ values }) => { handed.push(values); return values; } }
         });
         await s.close();
         s = await pgliteStand([labels, labelled], `

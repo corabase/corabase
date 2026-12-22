@@ -43,7 +43,7 @@ export const ADMIN = testUser({ uid: "admin", roles: ["admin"] });
  * `policies`: the tables' `rls` rendered as boot renders it, and every request
  * run as the restricted role it binds. Without it nothing narrows a caller.
  */
-export async function pgliteStand(defs: readonly AnyTableDef[], seed: string, options: { policies?: boolean } = {}) {
+export async function pgliteStand(defs: Parameters<typeof compileSchema>[0], seed: string, options: { policies?: boolean } = {}) {
     const compiled = compileSchema(defs);
     const db = new PGlite();
     await db.waitReady;

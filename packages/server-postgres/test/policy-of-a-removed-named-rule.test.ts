@@ -18,7 +18,8 @@ import { formatPolicyPushPlan, planPolicyPush } from "../src/schema/push-policy-
 import { checkPolicyDrift, formatPolicyDrift, type Queryable } from "../src/security/policy-drift";
 import { policyStand, runAs } from "./helpers/policy-stand";
 
-const table = (slug: string, rls: SecurityRule[] | "admin-only" | "unmanaged"): AnyTableDef => defineTable(slug, {
+type Rules = readonly [SecurityRule, ...SecurityRule[]];
+const table = (slug: string, rls: Rules | "admin-only" | "unmanaged"): AnyTableDef => defineTable(slug, {
     columns: { id: col.integer().primaryKey(), ownerId: col.text("owner_id") },
     rls
 });
@@ -30,7 +31,7 @@ const LOCK = { attempts: 1, lockTimeoutMs: 500, backoffMs: () => 1 };
 let db: PGlite | undefined;
 afterEach(async () => { await db?.close(); db = undefined; });
 
-async function served(rules: SecurityRule[]): Promise<PGlite> {
+async function served(rules: Rules): Promise<PGlite> {
     const stand = await policyStand([table("docs", rules)]);
     db = stand.db;
     await db.exec("INSERT INTO docs VALUES (1, 'u1'), (2, 'u2')");

@@ -15,7 +15,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import {
     col, defineTable, pgEnum, policy,
-    type AnyTableDef, type PolicyCompareOperator, type PolicyExpression, type SecurityRule
+    type AnyTableDef, type PolicyCompareOperator, type PolicyExpression, type RlsPosture, type SecurityRule
 } from "@corabase/types";
 import { compilePolicyExpression, evaluatePolicy } from "@corabase/common";
 
@@ -112,6 +112,9 @@ const comparison = (kind: Kind, op: PolicyCompareOperator, side: Side): PolicyEx
     ? compare(field(kind), op, authClaim("c"))
     : compare(authClaim("c"), op, field(kind));
 
+/** Rules as a table takes them: at least one. */
+const someRules = ([first, ...rest]: SecurityRule[]): RlsPosture => [first, ...rest];
+
 /** One rule per operator and side, each in force for the caller whose `case` claim names it. */
 const rulesFor = (kind: Kind): SecurityRule[] => OPERATORS.flatMap(op => SIDES.map((side): SecurityRule => ({
     operation: "select",
@@ -138,18 +141,18 @@ describe("a claim in a policy", () => {
     beforeAll(async () => {
         const defs: AnyTableDef[] = KINDS.map(kind => defineTable(kind, {
             columns: { id: col.integer().primaryKey(), [kind]: COLUMNS[kind] },
-            rls: rulesFor(kind)
+            rls: someRules(rulesFor(kind))
         }));
         for (const [name, { value }] of Object.entries(LITERALS)) {
             defs.push(defineTable(name, {
                 columns: { id: col.integer().primaryKey() },
-                rls: OPERATORS.flatMap(op => SIDES.map((side): SecurityRule => ({
+                rls: someRules(OPERATORS.flatMap(op => SIDES.map((side): SecurityRule => ({
                     operation: "select",
                     condition: policy.and(
                         compare(authClaim("case"), "eq", literal(`${op}:${side}`)),
                         side === "left" ? compare(literal(value), op, authClaim("c")) : compare(authClaim("c"), op, literal(value))
                     )
-                })))
+                }))))
             }));
         }
         stand = await policyStand(defs);

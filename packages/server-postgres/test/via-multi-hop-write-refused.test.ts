@@ -128,12 +128,14 @@ describe("a create or update naming a via relation", () => {
 describe("a nested write through a via relation", () => {
     it("is refused even for a single-hop one: the nested door does not link through a chain", () => {
         const registry = new FixtureTableRegistry([users, tags, badges]);
+        const parent = registry.requireTable("users");
         const hop: NestedPathHop = {
-            parent: registry.requireTable("users"),
+            parent,
             parentId: "u-1",
             relationKey: "tags",
             relation: relationOfTable(registry, "users", "tags"),
-            target: registry.requireTable("tags")
+            target: registry.requireTable("tags"),
+            ancestors: [{ table: parent, id: "u-1" }]
         };
         expect(() => assertWritableThrough(hop, "users/u-1/tags")).toThrow(expect.objectContaining({ code: "RELATION_NOT_WRITABLE" }));
     });

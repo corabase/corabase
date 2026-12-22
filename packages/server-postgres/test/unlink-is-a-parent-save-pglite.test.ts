@@ -22,8 +22,8 @@ let postRefusal: string | undefined;
 const logged = (table: string): TableHooks => ({
     beforeSave: ({ values, status }) => {
         log.push(`beforeSave ${table} ${status} ${JSON.stringify(values)}`);
-        if (table !== "posts") return undefined;
-        return postBeforeSave?.(values as Record<string, unknown>) ?? undefined;
+        if (table !== "posts") return values;
+        return postBeforeSave?.(values as Record<string, unknown>) ?? values;
     },
     afterSave: ({ id, values, previousValues }) => {
         log.push(`afterSave ${table}:${String(id)} ${JSON.stringify(values)} was ${JSON.stringify(previousValues)}`);

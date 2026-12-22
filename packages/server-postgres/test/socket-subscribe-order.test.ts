@@ -53,7 +53,7 @@ beforeEach(async () => {
         driver: stand.driver,
         auth: { requireAuth: true },
         authAdapter: fakeAuthAdapter({ verifyToken: async () => ({ uid: "admin", email: "", roles: ["admin"], isAdmin: true }) }),
-        dataRateLimit: () => new Promise(resolve => { asked.push(allowed => resolve({ allowed })); })
+        dataRateLimit: () => new Promise(resolve => { asked.push(allowed => resolve({ allowed, retryAfterMs: 0 })); })
     });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();

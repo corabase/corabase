@@ -269,7 +269,7 @@ describe("an onConflict callback that writes", () => {
                 upserting ??= posts.upsert({ slug: "a", title: "newer" }, { onConflict: ["slug"] }).catch(() => undefined);
                 await new Promise((resolve) => setTimeout(resolve, 5));
                 await posts.create({ id: "log", title: "conflict" });
-                return "overwrite";
+                return "overwrite" as const;
             }
         });
         let upserting: Promise<unknown> | undefined;

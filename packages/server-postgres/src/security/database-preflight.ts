@@ -118,7 +118,7 @@ export async function preflightDatabase(
             findings.push({
                 level: "fail",
                 check: `Framework tables open to "${role}"`,
-                detail: `SQL run as any caller can read or write ${exposed.join(", ")}. ` +
+                detail: `SQL run by any caller can read or write ${exposed.join(", ")}. ` +
                     (settings.grants === "none"
                         ? "rls.grants is \"none\", so Corabase does not take that back."
                         : "`cora db push`, or a boot that provisions, takes that back; so does the SQL below."),

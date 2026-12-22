@@ -134,7 +134,7 @@ describe.each(["a request's driver", "the server's own driver"])("a nested write
     });
 
     it("a nested filtered delete is undone whole", async () => {
-        inHook = context => attempt(() => context.driver.deleteWhere!({ path: "strict", filter: { id: [">", 6] } }));
+        inHook = context => attempt(() => context.driver!.deleteWhere!({ path: "strict", filter: { id: [">", 6] } }));
         await saveOuter(driver());
         expect(caught).toHaveLength(1);
         await onlyTheOuterWrite();
@@ -178,7 +178,7 @@ describe.each(["a request's driver", "the server's own driver"])("a nested write
 describe("a nested filtered write the database refuses", () => {
     it("is undone on its own when it is one statement", async () => {
         await stand.db.exec("ALTER TABLE plain ADD CONSTRAINT no_y CHECK (body <> 'y')");
-        inHook = context => attempt(() => context.driver.updateWhere!({ path: "plain", filter: { body: ["==", "x"] }, values: { body: "y" } }));
+        inHook = context => attempt(() => context.driver!.updateWhere!({ path: "plain", filter: { body: ["==", "x"] }, values: { body: "y" } }));
         await saveOuter(user);
         expect(caught).toHaveLength(1);
         expect(await ids("orders")).toEqual([1]);
@@ -211,7 +211,7 @@ describe("what undoing a nested write whole costs", () => {
     });
 
     it("one savepoint for a batch a hook started", async () => {
-        inHook = context => context.driver.saveMany!({ path: "plain", rows: [{ id: 61 }, { id: 62 }] });
+        inHook = context => context.driver!.saveMany!({ path: "plain", rows: [{ id: 61 }, { id: 62 }] });
         expect(await savepoints(() => saveOuter(user))).toEqual(["savepoint", "release savepoint"]);
     });
 });
@@ -277,7 +277,7 @@ describe("a write on the server's own driver", () => {
     });
 
     it("is refused, not reported saved, when a hook caught a failed statement", async () => {
-        inHook = context => attempt(() => context.driver.fetchCollection({ path: "plain", filter: { id: ["==", "not a number"] } }));
+        inHook = context => attempt(() => context.driver!.fetchCollection({ path: "plain", filter: { id: ["==", "not a number"] } }));
         await expect(stand.driver.save({ path: "notes", values: { id: 1 }, status: "new" }))
             .rejects.toMatchObject({ code: "TRANSACTION_ABORTED" });
         expect(caught).toHaveLength(1);

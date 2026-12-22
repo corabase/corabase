@@ -86,6 +86,7 @@ const listeners = {
         connectionString: "postgres://localhost/db",
         publication: "cora_test",
         onEvents: () => undefined,
+        identityColumns: () => undefined,
         reconnectDelayMs: 1000,
         onReconnect
     })

@@ -80,6 +80,7 @@ describe("the job queue", () => {
         const jobStore: JobStore = {
             ensureTable: async () => undefined,
             insert: async () => "1",
+            fetch: async () => null,
             async claim() {
                 seen.claims++;
                 if (handedOut) return [];

@@ -686,12 +686,11 @@ describe("a socket write to the auth collection", () => {
 
         await send({ type: "SAVE", requestId: "s", payload: { path: "users", id: "u-2", status: "existing", values: { email: "Ann@Example.COM" } } });
 
-        const [prepared] = await userAdmin.prepareUserUpdates.mock.results[0].value;
         expect(writes).toHaveLength(1);
         expect(userAdmin.finalizeUserUpdates).toHaveBeenCalledTimes(1);
         const [[finalized]] = userAdmin.finalizeUserUpdates.mock.calls[0];
         expect(finalized.uid).toBe("u-2");
-        expect(finalized.values).toBe(prepared);
+        await expect(userAdmin.prepareUserUpdates.mock.results[0].value).resolves.toContain(finalized.values);
     });
 
     it("does not finalize an update whose write failed", async () => {

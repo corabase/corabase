@@ -14,7 +14,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import { Hono } from "hono";
-import { col, defineTable, json } from "@corabase/types";
+import { col, defineTable, json, type AnyTableDef } from "@corabase/types";
 import { compileTables } from "@corabase/common";
 import { HonoEnv } from "../src/api/types";
 import { errorHandler } from "../src/api/errors";
@@ -42,7 +42,7 @@ const postsDef = defineTable("posts", {
         loose: col.storage({ path: "loose" }),
         photo: col.storage({ path: "mixed", accept: ["image/*"], maxBytes: 1024 }),
         anything: col.storage({ path: "mixed" }),
-        // Limitless too, and its path could be read as any folder at all.
+        // Limitless too, and its path could be read as naming any folder.
         document: col.storage({ path: "{path}" })
     },
     rls: "admin-only"
@@ -99,7 +99,7 @@ describe("createUploadPathResolver", () => {
 
 describe("a column's claim on a key is weighed by how well its path names it", () => {
     const image = { accept: ["image/*"] };
-    const claimed = (columns: Parameters<typeof defineTable>[1]["columns"], ...others: ReturnType<typeof defineTable>[]) => {
+    const claimed = (columns: Parameters<typeof defineTable>[1]["columns"], ...others: AnyTableDef[]) => {
         const users = defineTable("users", { columns: { id: col.serial().primaryKey(), ...columns }, rls: "admin-only" });
         const rules = createUploadPathResolver(compileTables([users, ...others]));
         return (key: string) => rules("(default)", key).map(c => c.source).sort();

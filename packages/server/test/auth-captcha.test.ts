@@ -95,8 +95,9 @@ describe("buildCaptchaMiddlewares", () => {
 
     it("refuses to boot on a route it does not know, rather than protecting nothing", () => {
         for (const route of ["signup", "toString"]) {
-            // Deliberately invalid, as a config written in JavaScript can be.
-            expect(() => buildCaptchaMiddlewares({ enabled: true, verify: ok, routes: [route as never] }))
+            // Deliberately invalid, as routes read from a project's own JSON can be.
+            const { routes } = JSON.parse(JSON.stringify({ routes: [route] }));
+            expect(() => buildCaptchaMiddlewares({ enabled: true, verify: ok, routes }))
                 .toThrow(new RegExp(`"${route}".*register, login, forgotPassword, magicLink, emailOtp`));
         }
     });

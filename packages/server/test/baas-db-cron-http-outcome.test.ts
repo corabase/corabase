@@ -19,7 +19,7 @@ jest.mock("../src/services/outbound-post", () => {
     return {
         ...actual,
         createOutboundPost: (): ReturnType<typeof actual.createOutboundPost> => async (url, init) => {
-            const post = await actual.createNodePost({ lookup: async () => ["127.0.0.1"] }, () => undefined);
+            const post = await actual.createNodePost({ lookup: async () => ["127.0.0.1"] }, () => null);
             if (!post) throw new Error("node:http is unavailable");
             return post(url, init);
         }

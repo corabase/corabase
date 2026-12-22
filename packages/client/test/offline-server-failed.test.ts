@@ -86,6 +86,34 @@ describe("a queued write the server fails over", () => {
         offline.dispose();
     });
 
+    it("holds an edit by number of what may be the row it made", async () => {
+        const world = offlineWorld({ serialIds: true });
+        const { offline, table } = world.tab({ syncIntervalMs: 0 });
+        const notes = table("notes");
+        world.rows("notes").set("7", { id: 7, text: "old" });
+        await notes.find();
+        // Saved, and the answer was a 500; a read then shows the row by its number.
+        world.state.fault = ({ op }) => op === "create" ? { applied: crashed() } : undefined;
+        setNavigatorOnLine(false);
+        const { id } = await notes.create({ text: "typed" });
+        setNavigatorOnLine(true);
+        await offline.sync();
+        const made = [...world.rows("notes").values()].find((row) => row.text === "typed")!;
+        world.state.fault = ({ op }) => op === "create" ? crashed() : undefined;
+        setNavigatorOnLine(false);
+        await notes.update(id as number, { text: "older" });
+        await notes.update(made.id as number, { text: "newer" });
+        setNavigatorOnLine(true);
+        await offline.sync();
+        expect(world.rows("notes").get(String(made.id))).toMatchObject({ text: "typed" });
+
+        world.state.fault = undefined;
+        await offline.sync();
+        expect(world.rows("notes").get(String(made.id))).toMatchObject({ text: "newer" });
+        expect(await offline.api.pending()).toEqual([]);
+        offline.dispose();
+    });
+
     it("a refusal that may be over what it would have changed is not a refusal until it is gone", async () => {
         const { world, told, offline, failFor, waiting } = await queued(async (table) => {
             await table("teams").create({ name: "bad" });
@@ -96,7 +124,7 @@ describe("a queued write the server fails over", () => {
         world.state.fault = ({ table, id }) => {
             if (table === "teams") return crashed();
             if (id === "p1" && world.rows("teams").size === 0) return forbidden();
-            return id === "p2" ? refused(400) : undefined;
+            return id === "p2" ? refused() : undefined;
         };
         await offline.sync();
         // The value nobody will take is refused all the same.
