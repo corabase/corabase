@@ -2866,6 +2866,8 @@ data: u.data as AnyRow })),
                 this.queue = queue;
                 this.patchStatus({ pending: queue.length });
                 this.notifyQueue();
+                // Left by an earlier visit: nothing was set in this one to send it.
+                this.ensureReplay();
             }).catch(() => undefined);
         }
         return this.queueLoad;

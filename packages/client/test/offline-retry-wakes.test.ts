@@ -188,4 +188,21 @@ describe("a queued write while the client is online", () => {
             disconnect();
         }
     });
+
+    it("is sent after a reload, by a page that only reads", async () => {
+        const store = new MemoryOfflineStore();
+        const before = tab({ store });
+        await before.posts.find();
+        world.state.online = false;
+        await before.posts.update("1", { title: "new" });
+        before.offline.dispose();
+        world.state.online = true;
+
+        const after = tab({ store });
+        await after.posts.find();
+        await jest.advanceTimersByTimeAsync(MINUTE);
+
+        expect(world.rows("posts").get("1")).toMatchObject({ title: "new" });
+        expect(after.offline.api.status().pending).toBe(0);
+    });
 });
