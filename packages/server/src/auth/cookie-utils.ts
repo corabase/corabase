@@ -260,13 +260,13 @@ export function readRefreshTokens(c: Context<HonoEnv>, body: { refreshToken?: st
 /**
  * The values the request carries under a cookie name, as they were sent.
  *
- * Only a space or a tab is taken off, which no browser keeps in a name. `trim()`
+ * Only a space or a tab is taken off the name, which no browser keeps there. `trim()`
  * also takes off a no-break space, and a browser does let any host set a cookie
  * named that and then `__Host-…`.
  */
 function cookieValues(c: Context<HonoEnv>, name: string): string[] {
     const prefix = `${name}=`;
-    return (c.req.header("cookie") || "").split(";").map(part => part.replace(/^[ \t]+|[ \t]+$/g, ""))
+    return (c.req.header("cookie") || "").split(";").map(part => part.replace(/^[ \t]+/, "").trimEnd())
         .filter(part => part.startsWith(prefix)).map(part => part.slice(prefix.length));
 }
 
