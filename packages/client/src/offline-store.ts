@@ -66,6 +66,11 @@ export interface PendingMutation {
      * can — and there the delete must still replay to remove the server row.
      */
     generatedId?: boolean;
+    /**
+     * For a `createMany`: the ids in it the SDK minted, as `generatedId` says of
+     * a create's one. Absent on entries queued up to 0.43.
+     */
+    mintedIds?: (string | number)[];
     /** The payload: a row for create/update, an array of rows for createMany. */
     data?: Record<string, unknown> | Record<string, unknown>[];
     /**

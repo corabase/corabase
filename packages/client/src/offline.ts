@@ -23,7 +23,8 @@ import {
     compareMutationIds,
     createMutationId,
     createMutationIdAfter,
-    isPieceMutationId
+    isPieceMutationId,
+    pieceMutationId
 } from "./offline-store";
 import {
     isExactlyEvaluable,
@@ -467,6 +468,23 @@ interface UndoneRow {
 
 /** The order queued writes were made in, and replay in. */
 const byMutationId = (a: PendingMutation, b: PendingMutation): number => compareMutationIds(a.mutationId, b.mutationId);
+
+/**
+ * The ids of rows this write creates that were minted here, and so name nothing
+ * else. A batch queued by 0.43 does not say which of its ids are: they are told
+ * by their form, and an upsert's, which may name rows that exist, not at all.
+ */
+function mintedIdsOf(op: PendingMutation): readonly (string | number)[] {
+    if (op.type === "create") return op.generatedId === true && op.id !== undefined ? [op.id] : [];
+    if (op.type !== "createMany") return [];
+    if (op.mintedIds) return op.mintedIds;
+    return op.upsert ? [] : rowIds(op.data as AnyRow[] | undefined ?? []).filter(looksMinted);
+}
+
+/** Whether an id has the form {@link generateOfflineStringId} or {@link generateOfflineNumericId} gives one. */
+const looksMinted = (id: string | number): boolean => typeof id === "number"
+    ? id < -1e12
+    : /^(off-|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$)/.test(id);
 
 /** Whether a queued write's payload mentions `id` anywhere — see {@link replaceMintedId}. */
 function mentionsMintedId(op: PendingMutation, id: string | number): boolean {
@@ -1204,8 +1222,7 @@ export class OfflineManager {
     private isBehindQueue(slug: string, rows: readonly (string | number)[] | "any", values?: unknown): boolean {
         if (this.queue.length === 0) return false;
         if (rows === "any" ? this.hasPendingIn(slug) : rows.some((id) => this.hasPending(slug, id))) return true;
-        return this.queue.some((op) =>
-            op.type === "create" && op.generatedId === true && op.id !== undefined && replaceMintedId(values, op.id, "").changed);
+        return this.queue.some((op) => mintedIdsOf(op).some((id) => replaceMintedId(values, id, "").changed));
     }
 
     /**
@@ -1532,6 +1549,8 @@ export class OfflineManager {
                     collection: slug,
                     type: "createMany",
                     data: rows,
+                    mintedIds: rows.filter((_, i) => (data[i] as AnyRow).id === undefined || (data[i] as AnyRow).id === null)
+                        .map((row) => row.id as string | number),
                     upsert: options?.upsert,
                     ...(sent
                         ? {
@@ -3805,7 +3824,7 @@ data: u.data as AnyRow })),
             // The queue is ordered across tables for exactly this case;
             // the id used to be moved only in the row's own table, so the
             // post replayed pointing at an author that never existed.
-            const minted = op.type === "create" && op.generatedId === true;
+            const minted = mintedIdsOf(op).some((id) => String(id) === oldKey);
             const moved = { collection: slug, from: localId, to: serverId, minted };
             if (minted) {
                 // Before the queue is moved: a write that misses that joins
@@ -3879,7 +3898,7 @@ data: u.data as AnyRow })),
         const undone = await this.changeQueueAnyway(ticket, undefined, (entries) => {
             const position = entries.findIndex((m) => m.mutationId === op.mutationId);
             const later = position < 0 ? [] : entries.slice(position + 1);
-            const doomed = [op, ...this.doomedWith(op, later)];
+            const doomed = [op, ...this.doomedWith(op, later, error)];
             const kept = later.filter((m) => !doomed.includes(m));
             // Each row goes back to what it was before the first write
             // discarded, with whatever is still queued after that on top. What
@@ -3938,7 +3957,7 @@ data: u.data as AnyRow })),
     }
 
     /** The writes queued after a refused one that are discarded with it — see {@link rejectMutation}. */
-    private doomedWith(op: PendingMutation, later: PendingMutation[]): PendingMutation[] {
+    private doomedWith(op: PendingMutation, later: PendingMutation[], error: Error): PendingMutation[] {
         const doomed: PendingMutation[] = [];
         const orphaned = new Set([...Object.keys(op.rollback?.rows ?? {}), ...this.idsOf(op)]);
         // Rows created offline that the server will now never have. A write
@@ -3946,16 +3965,18 @@ data: u.data as AnyRow })),
         // create was refused — can only fail on the reference, or worse, be
         // written pointing at nothing. See `replaceMintedId` for why matching
         // by value is sound for a minted id.
-        const neverCreated: (string | number)[] = op.type === "create" && op.generatedId === true && op.id !== undefined
-            ? [op.id]
-            : [];
+        const neverCreated = [...mintedIdsOf(op)];
+        // One of several edits that were sent merged, refused over what it
+        // contains: the ones after it were made apart from it, and each is
+        // judged on its own. Discarding them lost good edits to a bad one.
+        const alone = isPieceMutationId(op.mutationId) && isFieldRefusal(error);
         for (const next of later) {
             if (neverCreated.some((id) => mentionsMintedId(next, id))) {
                 doomed.push(next);
-                if (next.type === "create" && next.generatedId === true && next.id !== undefined) neverCreated.push(next.id);
+                neverCreated.push(...mintedIdsOf(next));
                 continue;
             }
-            if (next.collection !== op.collection) continue;
+            if (alone || next.collection !== op.collection) continue;
             const hit = this.idsOf(next).filter((id) => orphaned.has(id));
             if (hit.length === 0) continue;
             if (next.type === "update") doomed.push(next);
@@ -4024,7 +4045,7 @@ data: u.data as AnyRow })),
         let before: AnyRow | null = op.rollback?.rows?.[idKey] ?? null;
         const pieces: PendingMutation[] = parts.map((part, index) => {
             const piece: PendingMutation = {
-                mutationId: `${op.mutationId}:${index}`,
+                mutationId: pieceMutationId(op.mutationId, index),
                 collection: op.collection,
                 type: "update",
                 id: op.id,
