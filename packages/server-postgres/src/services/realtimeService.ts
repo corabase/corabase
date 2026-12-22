@@ -41,6 +41,7 @@ import { ChannelPresenceStore } from "./channel-presence";
 import { CHANNEL_BUS_NOTIFY_CHANNEL, LEGACY_CHANNEL_BUS_NOTIFY_CHANNEL, ChannelBus, ChannelBusFrame, MemoryChannelBus, PostgresChannelBus, frameByteLength } from "./channel-bus";
 import type { ChannelHistoryEntry, ChannelRetentionRule, RealtimeCounts, RealtimeListenerHealth, User } from "@corabase/types";
 import { unref } from "@corabase/utils";
+import { stopIndexBuilds } from "../schema/deferred-index-build";
 
 /** Channel name used for Postgres LISTEN/NOTIFY cross-instance realtime. */
 export const PG_NOTIFY_CHANNEL = "cora_entity_changes";
@@ -4118,8 +4119,12 @@ lastSeen: Date.now() });
      *  3. The dedicated LISTEN client (outside the pool) is disconnected.
      *  4. All WebSocket clients are closed with 1001 ("going away"); one that
      *     does not answer the close frame is dropped after a short grace.
+     *  5. The index builds the boot left for later are stopped: they run on
+     *     the pool that closes next.
      */
     async destroy(): Promise<void> {
+        const indexBuildsStopped = stopIndexBuilds(this);
+
         // 1. Cancel every pending debounced refetch timer
         for (const group of this.groups.values()) {
             if (group.timer) clearTimeout(group.timer);
@@ -4204,6 +4209,7 @@ lastSeen: Date.now() });
         this.clients.clear();
         closeWebSockets(sockets, WEBSOCKET_CLOSE_GRACE_MS);
 
+        await indexBuildsStopped;
         this.debugLog("🧹 [RealtimeService] destroy() complete — all resources released.");
     }
 

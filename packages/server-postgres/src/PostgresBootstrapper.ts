@@ -2666,16 +2666,18 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             // returns. See `ensureHistoryIndexes`.
             const historyIndexes = await ensureHistoryIndexes(db, { lockTimeoutMs: BOOT_LOCK_TIMEOUT_MS });
             if (historyIndexes.length > 0) {
-                const { buildDeferredIndexes, scheduleDeferredIndexBuild } = await import("./schema/deferred-index-build");
+                const { buildDeferredIndexes, scheduleDeferredIndexBuild, stopIndexBuildWith } = await import("./schema/deferred-index-build");
                 const indexOptions = { log: (message: string) => logger.info(`[history] ${message}`), lockTimeoutMs: BOOT_LOCK_TIMEOUT_MS };
                 const provisionOnly = ["1", "true"].includes((process.env.CORABASE_PROVISION_ONLY ?? "").trim().toLowerCase());
                 if (provisionOnly) {
                     await buildDeferredIndexes(openIndexBuildSession(driverResult), historyIndexes, indexOptions);
                 } else {
-                    scheduleDeferredIndexBuild(openIndexBuildSession(driverResult), historyIndexes, {
+                    const build = scheduleDeferredIndexBuild(openIndexBuildSession(driverResult), historyIndexes, {
                         ...indexOptions,
                         delayMs: DEFERRED_INDEX_BUILD_DELAY_MS
-                    }).start();
+                    });
+                    stopIndexBuildWith(internals.realtimeService, build);
+                    build.start();
                 }
             }
 
@@ -2803,7 +2805,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             pendingIndexBuild?.cancel();
             pendingIndexBuild = undefined;
             if (!provisionOnly && plan.deferredIndexes.length > 0) {
-                const { scheduleDeferredIndexBuild } = await import("./schema/deferred-index-build");
+                const { scheduleDeferredIndexBuild, stopIndexBuildWith } = await import("./schema/deferred-index-build");
                 logger.info(
                     `[schema] ${plan.deferredIndexes.length} index(es) are missing, or were left INVALID, on tables that ` +
                     "already exist. They are built in the background once the server is serving, one at a time, " +
@@ -2814,6 +2816,8 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                     lockTimeoutMs: BOOT_LOCK_TIMEOUT_MS,
                     delayMs: DEFERRED_INDEX_BUILD_DELAY_MS
                 });
+                const internals = driverResult?.internals as PostgresDriverInternals | undefined;
+                if (internals) stopIndexBuildWith(internals.realtimeService, pendingIndexBuild);
             }
             return { applied: plan.actions.length - plan.failures.length };
         },

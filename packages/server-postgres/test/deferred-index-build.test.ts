@@ -162,4 +162,81 @@ describe("scheduleDeferredIndexBuild", () => {
         await Promise.all([first.done, second.done]);
         expect(maxOpen).toBe(1);
     });
+
+    describe("stopped at shutdown", () => {
+        const stopped = async (scheduled: ReturnType<typeof scheduleDeferredIndexBuild>, ms: number): Promise<boolean> => {
+            let settled = false;
+            void scheduled.stop().then(() => { settled = true; });
+            await jest.advanceTimersByTimeAsync(ms);
+            return settled;
+        };
+
+        it("starts nothing afterwards, and holds nothing up", async () => {
+            const opened = jest.fn(async () => fakeSession([]));
+            const scheduled = scheduleDeferredIndexBuild(opened, [index("a_ix_0000001")], { delayMs: 5_000 });
+            scheduled.start();
+            expect(await stopped(scheduled, 0)).toBe(true);
+            await jest.advanceTimersByTimeAsync(120_000);
+            expect(opened).not.toHaveBeenCalled();
+        });
+
+        it("does not wait for another backend's build it is queued behind", async () => {
+            let finish = (): void => undefined;
+            const other = scheduleDeferredIndexBuild(async () => {
+                const session = fakeSession([]);
+                return { ...session, release: () => new Promise<void>(resolve => { finish = resolve; }) };
+            }, [index("a_ix_0000001")], { delayMs: 0 });
+            const opened = jest.fn(async () => fakeSession([]));
+            const queued = scheduleDeferredIndexBuild(opened, [index("b_ix_0000002")], { delayMs: 0 });
+            other.start();
+            queued.start();
+            await jest.advanceTimersByTimeAsync(10);
+            expect(await stopped(queued, 0)).toBe(true);
+            finish();
+            await other.done;
+            await jest.advanceTimersByTimeAsync(10);
+            expect(opened).not.toHaveBeenCalled();
+        });
+
+        it("waits for the index being built, and does not begin the next", async () => {
+            const log: string[] = [];
+            const session = fakeSession(log);
+            const scheduled = scheduleDeferredIndexBuild(async () => ({
+                ...session,
+                query: async <T>(sql: string) => {
+                    if (sql.startsWith("CREATE INDEX")) await new Promise(resolve => setTimeout(resolve, 1_000));
+                    return session.query<T>(sql);
+                }
+            }), [index("a_ix_0000001"), index("b_ix_0000002")], { delayMs: 0 });
+            scheduled.start();
+            await jest.advanceTimersByTimeAsync(10);
+            expect(await stopped(scheduled, 500)).toBe(false);
+            await jest.advanceTimersByTimeAsync(600);
+            expect((await scheduled.done)?.built).toEqual(["public.a_ix_0000001"]);
+            expect(log.filter(line => line.startsWith("CREATE INDEX"))).toHaveLength(1);
+            expect(log.at(-1)).toBe("release");
+        });
+
+        it("gives up the connection of a build that outlasts the grace, once", async () => {
+            const session = fakeSession([]);
+            const released: (boolean | undefined)[] = [];
+            let fail = (_error: Error): void => undefined;
+            const scheduled = scheduleDeferredIndexBuild(async () => ({
+                ...session,
+                query: <T>(sql: string) => sql.startsWith("CREATE INDEX")
+                    ? new Promise<{ rows: T[] }>((_resolve, reject) => { fail = reject; })
+                    : session.query<T>(sql),
+                release: (abandon) => {
+                    released.push(abandon);
+                    fail(new Error("Connection terminated"));
+                }
+            }), [index("a_ix_0000001")], { delayMs: 0 });
+            scheduled.start();
+            await jest.advanceTimersByTimeAsync(10);
+            expect(await stopped(scheduled, 2_900)).toBe(false);
+            await jest.advanceTimersByTimeAsync(200);
+            await scheduled.done;
+            expect(released).toEqual([true]);
+        });
+    });
 });
