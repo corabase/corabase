@@ -133,11 +133,11 @@ export interface DatabaseObjectRow {
  * the files.
  */
 export interface TableDetailRow {
-    kind: "unique" | "unique index" | "exclude" | "foreign key" | "identity" | "collation";
+    kind: "unique" | "unique index" | "exclude" | "foreign key" | "identity" | "collation" | "domain" | "partitioned";
     table_name: string;
     /** The constraint, the index, or the column. */
     name: string;
-    /** As Postgres prints it: the constraint, the index's statement, the collation. */
+    /** As Postgres prints it: the constraint, the index's statement, the collation, the domain, the partition key. */
     definition: string | null;
 }
 

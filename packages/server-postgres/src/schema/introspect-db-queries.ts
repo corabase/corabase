@@ -447,6 +447,19 @@ export const TABLE_DETAILS_QUERY = `
     WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND NOT c.relispartition
       AND a.attnum > 0 AND NOT a.attisdropped
       AND (a.attidentity = 'a' OR (a.attcollation <> 0 AND a.attcollation <> t.typcollation))
+    UNION ALL
+    SELECT 'domain', c.relname, a.attname, format_type(t.oid, NULL)
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_type t ON t.oid = a.atttypid
+    WHERE n.nspname = $1 AND c.relkind = 'r' AND NOT c.relispartition
+      AND a.attnum > 0 AND NOT a.attisdropped AND t.typtype = 'd'
+    UNION ALL
+    SELECT 'partitioned', c.relname, c.relname, pg_get_partkeydef(c.oid)
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $1 AND c.relkind = 'p' AND NOT c.relispartition
     ORDER BY 2, 1, 3
 `;
 

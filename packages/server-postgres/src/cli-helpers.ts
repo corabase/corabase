@@ -11,6 +11,7 @@ import { applySqlFilesOn, pgClientSqlFilesSession } from "./schema/sql-files-app
 import type { ColumnDependent } from "./schema/column-dependents-sql";
 import type { LiveColumnSetting } from "./schema/plan-removals";
 import type { ChangedSearchColumn } from "./schema/search-column";
+import type { RefusedScratchType, ScratchType } from "./schema/scratch-types";
 import type { PushTransactionContext } from "./schema/push-transaction";
 import { COLUMN_TYPES_SQL, type ExistingColumnType } from "./schema/destructive-sql";
 import { UNDECLARABLE_CONSTRAINTS_SQL, undeclaredConstraintExcludes, type ExistingConstraint } from "./schema/undeclarable-constraints";
@@ -1181,12 +1182,24 @@ export interface ExistingTable {
      * excluded and the type not.
      */
     types?: readonly ExistingType[];
+    /** Split into partitions, which Atlas has no model of. */
+    partitioned?: boolean;
+}
+
+/** The partitioned tables of the database a push manages, as `schema.table`. */
+export async function readPartitionedTables(databaseUrl: string, schemaDir: string): Promise<string[]> {
+    const declared = await getTableIncludes(schemaDir);
+    return (await queryExistingTables(databaseUrl))
+        .filter(t => t.partitioned && declared.includes(`${t.schema}.${t.table}`))
+        .map(t => `${t.schema}.${t.table}`);
 }
 
 export async function queryExistingTables(databaseUrl: string): Promise<ExistingTable[]> {
     return withAppClient(databaseUrl, async client => {
         const res = await client.query<ExistingTable>(`
-            SELECT t.table_schema AS "schema", t.table_name AS "table", COALESCE(used.types, '[]'::json) AS "types"
+            SELECT t.table_schema AS "schema", t.table_name AS "table", COALESCE(used.types, '[]'::json) AS "types",
+                   COALESCE((SELECT p.relkind = 'p' FROM pg_class p JOIN pg_namespace pn ON pn.oid = p.relnamespace
+                             WHERE pn.nspname = t.table_schema AND p.relname = t.table_name), false) AS "partitioned"
             FROM information_schema.tables t
             LEFT JOIN LATERAL (
                 SELECT json_agg(DISTINCT jsonb_build_object('schema', tn.nspname, 'name', ty.typname)) AS types
@@ -1356,7 +1369,10 @@ export async function getTableExcludes(
         excludes.push(atlasExcludePattern(schema), `${atlasExcludePattern(schema)}.*`);
     }
 
-    const excluded = (t: ExistingTable): boolean => wholeSchemas.has(t.schema) || !includes.includes(`${t.schema}.${t.table}`);
+    // A declared table that is partitioned too: Atlas's free tier reads it as a
+    // plain one and stops the whole push on it ("cannot make a partitioned
+    // table non-partitioned"). The push says it is left alone.
+    const excluded = (t: ExistingTable): boolean => wholeSchemas.has(t.schema) || t.partitioned === true || !includes.includes(`${t.schema}.${t.table}`);
     for (const t of existingTables) {
         if (!wholeSchemas.has(t.schema) && elsewhere(t.schema) && excluded(t)) excludes.push(atlasExcludePattern(t.schema, t.table));
     }
@@ -1515,6 +1531,79 @@ export async function readAuthTableNotes(databaseUrl: string, schemaDir: string)
         return authTableNotes(planned, live);
     } catch {
         return [];
+    }
+}
+
+/** What Atlas's scratch database has to be given to plan from `sql`: see `schema/scratch-types.ts`. */
+export async function readScratchTypes(databaseUrl: string, sql: string): Promise<ScratchType[]> {
+    const { LIVE_EXPRESSIONS_SQL, SCRATCH_TYPES_SQL, neededScratchTypes } = await import("./schema/scratch-types");
+    return withAppClient(databaseUrl, async client => {
+        const path = await client.query<{ schemas: string[] }>("SELECT current_schemas(false)::text[] AS schemas");
+        await client.query("BEGIN");
+        try {
+            await client.query("SET LOCAL search_path TO ''");
+            const { rows } = await client.query<Omit<ScratchType, "names" | "usedBy"> & { names: string[] | null; usedBy: string[] | null }>(
+                SCRATCH_TYPES_SQL, [path.rows[0]?.schemas ?? []]
+            );
+            const live = await client.query<{ table: string; sql: string }>(LIVE_EXPRESSIONS_SQL);
+            return neededScratchTypes(rows.map(row => ({ ...row, names: row.names ?? [], usedBy: row.usedBy ?? [] })), sql, live.rows);
+        } finally {
+            await client.query("ROLLBACK");
+        }
+    });
+}
+
+/**
+ * Give the scratch database `types`, and say which it cannot have. On a
+ * connection of its own, closed again: Atlas needs the database to itself.
+ */
+export async function giveScratchTypes(devDatabaseUrl: string, types: readonly ScratchType[], everyEnum: boolean): Promise<{ given: ScratchType[]; refused: RefusedScratchType[] }> {
+    const { scratchTypesSetupSql } = await import("./schema/scratch-types");
+    const { Client } = await import("pg");
+    const client = new Client({ connectionString: devDatabaseUrl });
+    const label = (type: ScratchType): string => `${type.kind} ${type.name}`;
+    const reasonOf = (err: unknown): string => err instanceof Error ? err.message : String(err);
+    const given: ScratchType[] = [];
+    const refused: RefusedScratchType[] = [];
+    try {
+        await client.connect();
+        // Tried once and undone, for the reason: from inside the trigger it
+        // would reach nobody.
+        await client.query("BEGIN");
+        for (const type of types) {
+            await client.query("SAVEPOINT one");
+            try {
+                await client.query(`CREATE SCHEMA IF NOT EXISTS "${type.schema.replace(/"/g, "\"\"")}"`);
+                const there = await client.query<{ there: boolean }>(`SELECT ${type.present} AS there`);
+                if (!there.rows[0]?.there) await client.query(type.create);
+                given.push(type);
+            } catch (err) {
+                refused.push({ label: label(type), reason: reasonOf(err) });
+                await client.query("ROLLBACK TO SAVEPOINT one");
+            }
+        }
+        await client.query("ROLLBACK");
+        if (given.length > 0) await client.query(scratchTypesSetupSql(given, everyEnum));
+        return { given, refused };
+    } catch (err) {
+        return { given: [], refused: types.map(type => ({ label: label(type), reason: reasonOf(err) })) };
+    } finally {
+        await client.end().catch(() => undefined);
+    }
+}
+
+/** Undo {@link giveScratchTypes}. A scratch database that is gone or refuses has nothing left to undo that matters. */
+export async function takeScratchTypesBack(devDatabaseUrl: string): Promise<void> {
+    const { SCRATCH_TYPES_TEARDOWN_SQL } = await import("./schema/scratch-types");
+    const { Client } = await import("pg");
+    const client = new Client({ connectionString: devDatabaseUrl });
+    try {
+        await client.connect();
+        await client.query(SCRATCH_TYPES_TEARDOWN_SQL);
+    } catch {
+        // Left behind, it is replaced by the next run.
+    } finally {
+        await client.end().catch(() => undefined);
     }
 }
 

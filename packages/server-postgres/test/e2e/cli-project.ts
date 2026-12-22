@@ -68,7 +68,7 @@ export class CliProjects {
             client, dir, url, tryCora,
             schema: source => fs.writeFileSync(
                 path.join(dir, "schema", "index.ts"),
-                `import { col, defineTable, defineView, rel } from "@corabase/types";\nvoid defineView; void rel;\n${source}\n`
+                `import { col, defineTable, defineView, rel, sql } from "@corabase/types";\nvoid defineView; void rel; void sql;\n${source}\n`
             ),
             cora: async (...args) => {
                 const { exitCode, output } = await tryCora(...args);

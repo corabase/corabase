@@ -34,8 +34,15 @@ it("says nothing of a change that removes none", () => {
 
 it("reads the settings from the catalogue", async () => {
     const db = new PGlite();
-    await db.exec(`CREATE TABLE public.orders (id int, note text COLLATE "C" DEFAULT 'a', plain text, name name)`);
+    await db.exec(`CREATE DOMAIN public.email AS text CHECK (value LIKE '%@%'); CREATE TABLE public.orders (id int, mail public.email, note text COLLATE "C" DEFAULT 'a', plain text, name name)`);
     const { rows } = await db.query<LiveColumnSetting>(COLUMN_SETTINGS_SQL);
     await db.close();
-    expect(rows).toEqual([{ schema: "public", table: "orders", column: "note", default: "'a'::text", collation: "\"C\"" }]);
+    const orders = { schema: "public", table: "orders" };
+    expect(rows.sort((a, b) => a.column.localeCompare(b.column))).toEqual([
+        { ...orders, column: "mail", default: null, collation: null, domain: "email" },
+        { ...orders, column: "note", default: "'a'::text", collation: "\"C\"", domain: null }
+    ]);
+    const plan = (type: string) => `ALTER TABLE "public"."orders" ALTER COLUMN "mail" TYPE ${type};`;
+    expect(describePlanRemovals(plan("text"), rows).join()).toContain("stops being of the domain email");
+    expect(describePlanRemovals(plan(`"public"."email"`), rows)).toEqual([]);
 });

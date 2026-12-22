@@ -174,3 +174,88 @@ describe("a push that cannot finish", () => {
         expect(failed.output.replace(/\s+/g, " ")).toContain(`What it had already applied stays: the index public.${name}`);
     });
 });
+
+describe("what Atlas has no model of", () => {
+    const TYPES = `
+        CREATE EXTENSION citext; CREATE SCHEMA ext; CREATE EXTENSION "uuid-ossp" SCHEMA ext; CREATE EXTENSION hstore SCHEMA ext;
+        CREATE SCHEMA other; CREATE TYPE other.level AS ENUM ('lo', 'hi'); CREATE TYPE other.unused AS ENUM ('x'); CREATE TABLE other.theirs (id int);
+        CREATE DOMAIN email AS citext CHECK (value LIKE '%@%'); CREATE TYPE span AS RANGE (subtype = int4);`;
+    const column = (type: string) => `col.custom({ dataType: "${type}" })`;
+    const people = (more = "") => items(`${ID}, name: ${column("citext")}, mail: ${column("public.email")}, attrs: ${column("ext.hstore")},
+        level: ${column("other.level")}, span: ${column("span")}, token: col.uuid().default(sql\`ext.uuid_generate_v4()\`)${more}`, `"admin-only"`);
+
+    it.each(DOORS)("plans tables with extensions, domains and types of other schemas, through db %s", async (door, apply) => {
+        const project = await projects.create(`foreign_types_${door}`);
+        const { client } = project;
+        await client.query(TYPES);
+        project.schema(people());
+        await apply(project, "init");
+        await client.query("INSERT INTO items (id, name, mail, level) VALUES (1, 'Ana', 'a@b', 'hi')");
+        await expect(client.query("INSERT INTO items (id, mail) VALUES (2, 'no')")).rejects.toThrow(/email_check/);
+
+        project.schema(people(", note: col.text()"));
+        await apply(project, "more");
+        // Dropped with its only use in the file: the live table still has it.
+        project.schema(items(`${ID}, name: ${column("citext")}, note: col.text()`, `"admin-only"`));
+        await apply(project, "fewer");
+        expect((await client.query("SELECT id FROM items WHERE name = 'ANA'")).rows).toEqual([{ id: 1 }]);
+        expect(await project.cora("db", "push", "--dry-run")).toContain("No changes");
+        const { rows } = await client.query("SELECT to_regclass('other.theirs') IS NOT NULL AND to_regtype('other.level') IS NOT NULL AND to_regtype('ext.hstore') IS NOT NULL AND to_regtype('email') IS NOT NULL AS kept");
+        expect(rows).toEqual([{ kept: true }]);
+    });
+
+    it("pushes what introspect wrote, and both say what the domain loses", async () => {
+        const project = await projects.create("domain_introspected");
+        await project.client.query("CREATE DOMAIN email AS text CHECK (value LIKE '%@%'); CREATE TABLE people (id int PRIMARY KEY, mail email)");
+        expect(await project.cora("schema", "introspect", "--no-data-inference")).toContain("of the domain email");
+        const refused = await project.tryCora("db", "push");
+        expect(refused.exitCode).toBe(1);
+        expect(refused.output).toContain("public.people.mail stops being of the domain email");
+        const file = path.join(project.dir, "schema", "people.ts");
+        fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace("mail: col.text()", `mail: ${column("email")}`));
+        await project.cora("db", "push");
+        expect(await project.cora("db", "push", "--dry-run")).toContain("No changes");
+    });
+
+    it("leaves a partitioned table alone, says so, and changes the one beside it", async () => {
+        const project = await projects.create("partitioned");
+        const { client } = project;
+        await client.query(`
+            CREATE TABLE events (id bigint, at date NOT NULL, v text, PRIMARY KEY (id, at)) PARTITION BY RANGE (at);
+            CREATE TABLE events_2020 PARTITION OF events FOR VALUES FROM ('2020-01-01') TO ('2021-01-01');
+            CREATE INDEX events_by_v ON events (v); CREATE TABLE plain (id int PRIMARY KEY)`);
+        const output = await project.cora("schema", "introspect", "--no-data-inference");
+        expect(output).toContain("PARTITION BY RANGE (at)");
+        const file = path.join(project.dir, "schema", "plain.ts");
+        fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace("columns: {", "columns: { note: col.text(),"));
+        expect(await project.cora("db", "push", "--dry-run")).toContain("public.events is partitioned");
+        expect(await project.cora("db", "push")).toContain("public.events is partitioned");
+        const { rows } = await client.query(`
+            SELECT (SELECT relkind = 'p' AND relrowsecurity FROM pg_class WHERE oid = 'events'::regclass) AS events,
+                   to_regclass('events_by_v') IS NOT NULL AS index,
+                   EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'plain'::regclass AND attname = 'note') AS plain`);
+        expect(rows).toEqual([{ events: true, index: true, plain: true }]);
+    });
+
+    it("says which type the scratch database could not be given", async () => {
+        const host = await projects.create("types_refused_host");
+        // An extension the scratch database's own role may not create.
+        await host.client.query("CREATE ROLE planner LOGIN PASSWORD 'planner'");
+        await host.client.query("CREATE DATABASE planner OWNER planner");
+        const dev = new URL(host.url);
+        dev.username = dev.password = dev.pathname = "planner";
+        const saved = process.env.CORABASE_ATLAS_DEV_URL;
+        process.env.CORABASE_ATLAS_DEV_URL = dev.toString();
+        try {
+            const project = await projects.create("types_refused");
+            await project.client.query("CREATE EXTENSION citext");
+            project.schema(items(`${ID}, name: ${column("citext")}`, `"admin-only"`));
+            const failed = await project.tryCora("db", "push");
+            expect(failed.exitCode).toBe(1);
+            expect(failed.output).toMatch(/could not be given[\s\S]*extension citext: /);
+        } finally {
+            if (saved === undefined) delete process.env.CORABASE_ATLAS_DEV_URL;
+            else process.env.CORABASE_ATLAS_DEV_URL = saved;
+        }
+    });
+});

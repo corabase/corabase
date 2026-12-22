@@ -44,6 +44,11 @@ import {
     readColumnDependents,
     readChangedSearchColumns,
     readPlanRemovals,
+    readScratchTypes,
+    giveScratchTypes,
+    querySchemaObjects,
+    readPartitionedTables,
+    takeScratchTypesBack,
     releaseProvisioningLock,
     takeProvisioningLock,
     queryColumnTypes,
@@ -116,6 +121,7 @@ import type { TableLockResult } from "./schema/ensure-policies";
 import type { PolicyRef } from "./security/policy-drift";
 import type { DeferredIndexBuild } from "./schema/plan/diff-plan";
 import type { ChangedSearchColumn } from "./schema/search-column";
+import type { ScratchType } from "./schema/scratch-types";
 
 import { ACTIVE_BRANCH_DATABASE_ENV, planIsEmpty, planPrune, parseOlderThan } from "./branch-prune";
 
@@ -900,6 +906,11 @@ async function dbSchemaCommand(
                     /CREATE SCHEMA (?!IF NOT EXISTS)("[^"]+");/g,
                     "CREATE SCHEMA IF NOT EXISTS $1;"
                 );
+                if (scratchTypesGiven.length > 0) {
+                    const { withoutScratchEnums } = await import("./schema/scratch-types");
+                    migrationContent = withoutScratchEnums(migrationContent, scratchTypesGiven);
+                    out(chalk.gray(`  The tables use what no migration creates, so a new database needs it first: ${scratchTypesGiven.map(type => `${type.kind} ${type.name}`).join(", ")}`));
+                }
                 // And the users table, which auth may have created already.
                 migrationContent = makeAuthTableCreateIdempotent(migrationContent);
                 // What Atlas planned cannot run while a policy or a view reads a
@@ -1221,6 +1232,11 @@ async function dbSchemaCommand(
             // exists), so the push would succeed and the database go on
             // accepting the value. Not a refusal — boot does the same — but said.
             if (databaseUrl) await reportKeptEnumLabels(databaseUrl, schemaDir);
+
+            for (const table of databaseUrl ? await readPartitionedTables(databaseUrl, schemaDir) : []) {
+                outWarn(chalk.yellow(`  ⚠️  ${table} is partitioned: this push leaves its columns, indexes and constraints as they are, and applies its policies.`));
+                outWarn(chalk.gray("     Change them with SQL of your own, in backend/sql or by hand."));
+            }
 
             // What the push does to row-level security, which Atlas's plan
             // cannot show: it has no model for a policy. Read once, here, for
@@ -1744,6 +1760,9 @@ async function adoptIdenticalIndexes(databaseUrl: string, schemaDir: string, dry
         // Not knowing builds the declared indexes as before, beside any twin.
         return;
     }
+    // A partitioned table's indexes are left alone with the rest of it.
+    const partitioned = adoptions.length > 0 ? await readPartitionedTables(databaseUrl, schemaDir) : [];
+    adoptions = adoptions.filter(adoption => !partitioned.includes(`${adoption.schema}.${adoption.table}`));
     if (adoptions.length === 0) return;
     out(chalk.gray(dryRun
         ? `  ${adoptions.length} existing index(es) match a declared index; a push renames each to the declared name instead of`
@@ -1793,6 +1812,8 @@ async function prebuildForeignKeyIndexes(databaseUrl: string, schemaDir: string,
         // Not knowing changes nothing that matters: Atlas plans whatever is missing.
         return [];
     }
+    const partitioned = missing.length > 0 ? await readPartitionedTables(databaseUrl, schemaDir) : [];
+    missing = missing.filter(index => !partitioned.includes(`${index.schema}.${index.table}`));
     const names = missing.map(index => `${index.schema}.${index.indexName}`);
     if (missing.length === 0 || dryRun) return names;
 
@@ -3000,6 +3021,9 @@ function roleIn(url: string): string | undefined {
     }
 }
 
+/** What the last Atlas run's scratch database was given: see `schema/scratch-types.ts`. */
+let scratchTypesGiven: readonly ScratchType[] = [];
+
 async function runAtlas(
     domain: "schema" | "migrate",
     args: string[],
@@ -3168,7 +3192,9 @@ async function runAtlas(
     // declaring a `search` block; the diff keeps the same objects out of the
     // migration afterwards instead, with `stripCarvedOutStatements`. See
     // `acceptsExcludeFlag`.
-    const excludes: string[] = [];
+    let excludes: string[] = [];
+    const desiredSqlFile = path.join(generatedSqlDir(), "schema.sql");
+    const desiredSql = fs.existsSync(desiredSqlFile) ? fs.readFileSync(desiredSqlFile, "utf-8") : "";
     if (schemaDir && acceptsExcludeFlag(domain, args)) {
         // Search and vector objects are Corabase's, not Atlas's: the desired state
         // does not carry them, so an apply left to itself would drop them.
@@ -3215,8 +3241,6 @@ async function runAtlas(
         // declare: left out of the plan, Atlas drops every one of them in the
         // first push after `schema introspect`. Same fail-closed contract.
         try {
-            const desiredSqlFile = path.join(generatedSqlDir(), "schema.sql");
-            const desiredSql = fs.existsSync(desiredSqlFile) ? fs.readFileSync(desiredSqlFile, "utf-8") : "";
             excludes.push(...await getUndeclaredConstraintExcludes(databaseUrl, desiredSql));
         } catch (err) {
             if (err instanceof ExcludeIntrospectionError) {
@@ -3228,6 +3252,25 @@ async function runAtlas(
                 throw new CommandStopped("Could not determine which constraints to protect.");
             }
             throw err;
+        }
+    }
+
+    // The types a column may be of that Atlas leaves out of its scratch
+    // database, given to it. See `schema/scratch-types.ts`.
+    let scratchTypes: Awaited<ReturnType<typeof giveScratchTypes>> = { given: [], refused: [] };
+    if (takesDevUrl(domain, args)) {
+        const replayed = domain === "migrate"
+            ? listMigrationFiles().map(name => fs.readFileSync(path.resolve(process.cwd(), migrationsDir(), name), "utf-8")).join("\n")
+            : "";
+        const needed = await readScratchTypes(databaseUrl, `${desiredSql}\n${replayed}`);
+        if (needed.length > 0) {
+            scratchTypes = await giveScratchTypes(devDatabaseUrl, needed, domain === "schema");
+            scratchTypesGiven = scratchTypes.given;
+            const { excludesBesideScratchTypes } = await import("./schema/scratch-types");
+            excludes = await excludesBesideScratchTypes(excludes, scratchTypes.given, async schema => {
+                const objects = await querySchemaObjects(databaseUrl, schema);
+                return [...objects.relations, ...objects.types.map(type => type.name)];
+            });
         }
     }
 
@@ -3280,13 +3323,22 @@ async function runAtlas(
         process.stderr.write(redactConnectionPasswords(text));
     });
     try {
-        await subprocess;
+        try {
+            await subprocess;
+        } finally {
+            if (scratchTypes.given.length > 0) await takeScratchTypesBack(devDatabaseUrl);
+        }
     } catch {
         // What Atlas was planning against is the one thing worth reading after
         // its own failure, so the scratch database outlives this command —
         // unless Atlas never got as far as planning, when it holds nothing.
         await scratchDatabase.afterAtlasFailure(stderrText);
         outError(chalk.red(`\n✗ atlas ${domain} ${args.join(" ")} failed.\n`));
+        if (scratchTypes.refused.length > 0) {
+            const { describeRefusedScratchTypes } = await import("./schema/scratch-types");
+            const why = describeRefusedScratchTypes(stderrText, scratchTypes.refused);
+            if (why) outError(chalk.yellow(why));
+        }
         // Surface actionable recovery guidance for recognized failures. The
         // Atlas-shaped ones first: they read the invocation as well as the
         // text, so they can tell `migrate apply` hitting an already-provisioned
