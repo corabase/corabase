@@ -70,6 +70,8 @@ export interface DbTableInfo {
     rlsForced: boolean;
     exposed: boolean;
     served: boolean;
+    /** Declared in the project's code, which alone decides its settings. */
+    declared: boolean;
     comment: string | null;
     rowEstimate: number | null;
     columns: DbColumnInfo[];
@@ -216,6 +218,7 @@ function parseTable(raw: unknown): DbTableInfo | null {
         rlsForced: asBoolean(raw.rlsForced, false),
         exposed: asBoolean(raw.exposed, true),
         served: asBoolean(raw.served, false),
+        declared: asBoolean(raw.declared, false),
         comment: asNullableString(raw.comment),
         rowEstimate: typeof estimate === "number" ? estimate : null,
         columns: listOf(raw.columns, parseColumn),

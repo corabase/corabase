@@ -1592,6 +1592,7 @@ export const en: CorabaseTranslations = {
     studio_tables_soft_delete_label: "Soft delete (deleted_at)",
     studio_tables_history_label: "Track row history",
     studio_tables_save_settings: "Save Settings",
+    studio_tables_settings_declared: "This table is declared in code, and its declaration decides these settings. Change them in the table's file in backend/schema.",
     studio_tables_danger_zone: "Danger Zone",
     studio_tables_drop_description: "Permanently drop table {{name}} and all of its rows.",
     studio_tables_drop_table: "Drop Table",

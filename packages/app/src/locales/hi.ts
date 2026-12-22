@@ -1584,6 +1584,7 @@ export const hi: CorabaseTranslations = {
     studio_tables_soft_delete_label: "सॉफ़्ट डिलीट (deleted_at)",
     studio_tables_history_label: "पंक्ति इतिहास ट्रैक करें",
     studio_tables_save_settings: "सेटिंग्स सहेजें",
+    studio_tables_settings_declared: "यह टेबल कोड में घोषित है, और इसकी घोषणा ही ये सेटिंग्स तय करती है। इन्हें backend/schema में टेबल की फ़ाइल में बदलें।",
     studio_tables_danger_zone: "खतरे का क्षेत्र",
     studio_tables_drop_description: "टेबल {{name}} और उसकी सभी पंक्तियाँ स्थायी रूप से हटाएँ।",
     studio_tables_drop_table: "टेबल हटाएँ",

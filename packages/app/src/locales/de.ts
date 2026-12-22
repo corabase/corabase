@@ -1584,6 +1584,7 @@ export const de: CorabaseTranslations = {
     studio_tables_soft_delete_label: "Vorläufiges Löschen (deleted_at)",
     studio_tables_history_label: "Zeilenverlauf aufzeichnen",
     studio_tables_save_settings: "Einstellungen speichern",
+    studio_tables_settings_declared: "Diese Tabelle ist im Code deklariert, und ihre Deklaration bestimmt diese Einstellungen. Ändern Sie sie in der Datei der Tabelle in backend/schema.",
     studio_tables_danger_zone: "Gefahrenzone",
     studio_tables_drop_description: "Tabelle {{name}} und alle ihre Zeilen dauerhaft löschen.",
     studio_tables_drop_table: "Tabelle löschen",

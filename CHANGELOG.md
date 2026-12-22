@@ -84,6 +84,13 @@
   form now stays, in the CMS's edit view and in `RecordForm`, under a warning
   with the error, until a read succeeds. A record that never loaded still
   shows only the error.
+- **Studio shows the settings of a table declared in code as the declaration
+  has them.** The table's Settings tab read them from the database's own
+  settings row, which a declared table does not use: a table with
+  `history: true` was shown as keeping no history, and turning "Expose" off
+  said it was saved while the table stayed on the API. The tab now shows the
+  declared values, read-only, and says to change them in `backend/schema`.
+  History itself was never affected.
 
 ### Security
 

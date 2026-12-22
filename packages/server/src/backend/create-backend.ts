@@ -121,7 +121,6 @@ import {
     createRolesAdminRoutes,
     createCronJobsStore,
     createCronJobsAdminRoutes,
-    createDbAdminRoutes,
     createDbCatalogRoutes,
     createDbInsightsRoutes,
     type DbSqlSource,
@@ -130,6 +129,7 @@ import {
     type RolesStore,
     type CronJobsStore
 } from "../baas";
+import { dbAdminRoutes } from "../baas/db-admin-routes";
 import { LEGACY_WEBHOOK_DELIVERY_TASK, WebhookDispatcher, WEBHOOK_DELIVERY_TASK, type QueuedWebhookDelivery } from "../services/webhook-service";
 import { loadOpenApiGenerator, mountOpenApiDocs, type OpenApiDocsAudience, type OpenApiGenerator } from "../init/docs";
 import { createHealthCheck } from "../init/health";
@@ -3517,11 +3517,11 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
         if (defaultSqlAdmin && baasCatalogReady) {
             const dbRouter = new Hono<HonoEnv>();
             applyAdminGate(dbRouter, "Database DDL admin", { read: "database:read", write: "database:write" });
-            dbRouter.route("/", createDbAdminRoutes({
+            dbRouter.route("/", dbAdminRoutes({
                 admin: defaultSqlAdmin,
                 getServedTables: () => tableRegistry.list(),
                 reloadSchema
-            }));
+            }, { tablesDeclared: !introspectCollections }));
             // The Database view's health, advice and catalog, under the same
             // gate, for the default database and every declared SQL one
             // (`database("analytics")`), keyed as `corabase.sql({ database })` keys them.
