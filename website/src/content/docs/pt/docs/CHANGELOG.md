@@ -82,6 +82,7 @@ A tradução está pendente. O conteúdo abaixo está em inglês.
   - **Renamed:** `useComponentOverride` → `useSlotComponent`; `OverridableComponentName`, `AppComponentName` and `CollectionComponentName` → `PartSlotName`; `ComponentOverrideMap` → `AnySlotContribution[]`; `CollectionComponentOverrideMap` → `AnyCollectionSlotContribution[]`.
   - **Removed:** `GlobalComponentOverrideProvider`; pass the contributions to `<Corabase slots>`.
 - **`FieldProps` is one type.** `@corabase/cms` and the plugin types share the declaration in `@corabase/cms-types`. The headless form's own `FieldProps` in `@corabase/forms`, the attributes of its `<Field>`, is now `FieldAttributes`. `cora upgrade` renames it. See upgrade section 193.
+- **`DatabaseOf<typeof schema>` names a derived foreign key as the server does.** A relation `author_two` was typed `author_twoId` where the server serves `authorTwoId`. A name the server changes in a way a type cannot follow (`children`, `media`, `data`, `people`, `campus`, `URLRef`) has no typed key any more, instead of one the server refuses, so code that spells it stops compiling: give the relation a `localKey`, or declare the column.
 
 ### Added
 
@@ -143,11 +144,12 @@ A tradução está pendente. O conteúdo abaixo está em inglês.
 - **An exclusion constraint a write breaks (`23P01`) answers 409,** like a duplicate key, instead of 400. A trigger that raises that code keeps its own message.
 - **A push that drops a column says what to do if it was renamed.** A rename is planned as a drop and an add, and the drop takes the values. The refusal now prints the `UPDATE` that copies them first.
 - **Introspection lists the views it did not carry over,** and says that a CHECK stays enforced in the database it read, which it does.
-- **The panel offers what the caller may use.** Studio leaves out of its navigation the tools whose first request the server refuses the signed-in user (a user without admin scopes keeps JavaScript, API and Storage), Reset Password is offered with `users:write`, and Import to whoever may create a row in that table. The server refused all of them already. A hidden tool keeps its address, and a custom auth controller that does not report `heldScopes` still sees everything.
+- **The panel offers what the caller may use.** Studio leaves out of its navigation the tools whose first request the server refuses the signed-in user (a user without admin scopes keeps JavaScript, API and Storage), Reset Password is disabled without `users:write`, and Import is offered to whoever may create a row in that table. The server refused all of them already. A hidden tool keeps its address, and a custom auth controller that does not report `heldScopes` still sees everything.
 - **The home page's search box says "Search tables",** like the heading above it.
 
 ### Fixed
 
+- **A hook that refuses one row of a bulk or `_batch` write answers with its own status, not 500.** The error naming the row kept the hook's message and code and lost its status, so a rule saying no read as the server failing.
 - **`validate({ trim, lowercase, uppercase })` apply to every write, not only the CMS form's.** The rules are documented as changing the value before it is stored, but only the panel applied them: a row written over REST, the SDK, the realtime socket, MCP or `corabase.data` was stored as typed, and a `matches` written for the normalized value refused what the form accepted. The server now applies them first, to array items, JSON fields, `_pivot` columns and what `$push` and `$merge` add as well, so the other rules, the hooks and an upsert's conflict target all see the value that is stored. What a hook or a `.transform()` returns is stored as returned, a primary key is left alone on an update, and rows already stored are not rewritten.
 - **Two projects under `cora dev` no longer sign each other out.** A browser shares cookies between all ports of `localhost`, and every project named its refresh cookie `__rb_refresh`, so signing in to one replaced the other's session and its next reload showed the sign-in screen. Under `cora dev` the default name now carries a hash of the project's path. Deployments, and an app that sets `cookieName`, keep their name. Development asks for one more sign-in after the upgrade.
 - **A form field's error goes when the field is edited.** After a refused save, "Required" stayed under a field that had just been filled in until the next save.
@@ -166,6 +168,73 @@ A tradução está pendente. O conteúdo abaixo está em inglês.
 - **The server singleton's raw SQL is always a function.** `CorabaseServerClient` declares `sql` as always present, but on a data source that is not a SQL database it was left off the object, so `corabase.sql(...)` failed with "is not a function". It is now there on every backend and, where the source cannot run SQL, rejects with a message naming the source and pointing to `corabase.dataAsAdmin`, the way `email`, `push` and `bucket` already refuse.
 - **A date property's default value survives the collection editor.** Saved and read back, it came back as an ISO string where the property expects a `Date`; it is a `Date` again.
 - **Array previews and fields read a value that is not a list as empty.** A single string on an array-of-images property previewed its first character as a broken image, a repeat field holding a non-list split it into characters on the next add, and the array previews could fail on a non-list value. All of them now treat it as an empty list.
+- **A sign-out, a profile update or an email change that answers late no longer touches the account that signed in meanwhile.** A slow `signOut()` or `revokeAllSessions()` ended the session that had just started, and `updateUser()` or `changeEmail()` wrote the first account's user onto the second one's session. A late password change, guest link or email verification replaced the second account's session, and one that landed during a sign-out cancelled it.
+- **A sign-in that is refused says as much as a refused read.** Errors from the auth calls now carry `retryAfterSeconds`, `requestId` and, when a proxy answered without one, the `code` for the status. A `200` that holds no session, such as an app's `index.html`, is a `CorabaseApiError` with `INVALID_JSON_RESPONSE` instead of a `TypeError`.
+- **A response cut off while it was being read is a `NETWORK_ERROR`.** It was taken for an empty body, so `create()` resolved to `{}` and the offline client treated the write as done.
+- **The first `listen()` after a sign-out works.** `signOut()` left the realtime client believing it was still connected, so a visitor's next subscription was written to a socket that was still opening, failed with "Failed to send message", and was never sent again.
+- **A realtime request does not outlive the account that made it.** One waiting to be sent when its account signed out was sent as whoever signed in next. It is now rejected with `CONNECTION_LOST`, and so is one already sent, at once instead of after 30 seconds.
+- **An offline edit is kept when the server refuses the token rather than the edit.** If the access token had expired and its refresh was rate-limited, or the server was restarting, the queued write was rolled back and dropped with `TOKEN_EXPIRED`. It now stays queued and replays once there is a token.
+- **An `updateMany`, `upsert` or `deleteMany` whose answer was lost is applied once.** The offline client queued it under a new idempotency key, so the server ran it again. A batch holding a field operation (`{ $inc: 1 }`) is no longer queued at all: as with `update()`, it rejects, with the key to retry under when it may already have been applied.
+- **`offline.keepLastUser` survives a rate limit on reconnect.** A `429` on the check of who is signed in counted as "nobody", and the device's offline data disappeared until the next sign-in.
+- **The generated SDK's types agree with what the server accepts and serves.** A create of a row whose foreign key is also its primary key, or carries a `.describe()` or `.access()`, had to give both the key and the relation's name; either is enough now. A primary key that is also a foreign key is off `Update`. A column nobody may read (`access({ read: [] })`) is off `Row` unless it has a `mask`, one nobody may write is off `Insert` and `Update`, and a relation joined on a column nobody may read is no longer offered in `include`. Run `cora generate-sdk` to pick the types up.
+- **A second `.validate({ matches })` does not keep the first pattern's flags.** `col.text().validate({ matches: /^a$/i }).validate({ matches: /^b$/ })` accepted `"B"`.
+- **With `offline` on, a page the server answered is returned as the server answered it.** A table whose key is not `id` read as empty; `meta.nextCursor` was dropped, so continuing from it read page one again; a query with `count: "none"` reported an invented `total`; `orderBy` with nulls placed `"first"` or `"last"` was re-sorted without them; and ties were re-sorted by the browser's collation.
+- **With `offline` on, a page read from a cursor no longer repeats a row created offline, and is refused offline if the server never answered it.** It was answered with the first page.
+- **Leaving a realtime channel releases its `onError` handlers, and `join()` after one that could not be sent asks again.**
+- **The panel shows a `time` column's value.** Every one read as empty, and duplicating a record lost it.
+- **The panel's date fields show dates inside lists.** A date in an array column, in a map inside a list or in a list's typed blocks reached its field as text and was blank. Saving such a document sends the dates nobody changed as they were stored.
+- **An update with `ifMatch` through the panel's data layer is refused when its data source cannot check it.** The version was ignored and the write saved. `search(term, { explain: true })` keeps `explain` there, and in server functions, too.
+- **The migration from collections keeps the custom "required" message on references and on booleans, geopoints and maps inside a document.** It was dropped without a note.
+- **A picker keeps the values it could not read.** Opening the picker of a relation, reference or filter that held records not loaded yet, deleted or not visible to you, and picking another one, dropped them. They stay until you remove them. `useSelectionDialog` and `ReferenceWidget` report such a row with its key columns only. A second pick made before the caller hands the first one back is kept.
+- **A relation selector keeps what it holds while its records load, and says when its list fails to load.** A pick made before the held records were read replaced them, and a failed load looked like an empty list. After a failed search or next page the message is above the options already loaded.
+- **A `CollectionPanel` given another collection starts afresh.** It kept the rows ticked in the previous one, so a bulk delete removed those, and its filter.
+- **The History tab shows a failed load.** Retry asks for the page that failed. Record ids with special characters are encoded in history requests.
+- **A table shows no total while the next query is counted.** After a filter or search changed, the previous query's total stayed until the new count arrived.
+- **Initializing a kanban board's order does not repeat keys in use, and says when it fails.** New cards got keys other cards already held, so nothing could be dropped between them, and a refused save was only logged.
+- **A kanban card goes back when its drag is cancelled.** After Escape or a drop outside the board, it stayed in the column it had been dragged over.
+- **Switching a filter preset off takes back only what it set.** It removed filters another active preset shares, and cleared a sort the preset never stated.
+- **The command palette's arrow keys follow the order on screen.**
+- **A text column's filter is still text after a reload.** `1.10` came back as the number 1.1, `1e3` as 1000, and the text `null` as "no value". The same holds for a list of strings and for a text field inside a map.
+- **A label or width saved in the panel survives a field's `dynamicProps`.** The form showed the one from the code.
+- **Saving a board's order field no longer hides or disables a column the code shows.**
+- **A saved `display` preference keeps the slots it does not name.** Saving a title dropped the image and subtitle declared in code.
+- **The view of an external collection is remembered.** The server stores preferences only for tables it serves and refused the others, so view mode, widths and order were lost on reload. They are kept in the browser.
+- **A view change made just before the panel closes is saved.**
+- **Saving in the collection editor keeps what `ui-config.json` holds and this version cannot read.** Any save deleted entries with an unknown key, and every key beside `tables`. They are kept and logged, and saving over an invalid entry is refused (`409 UI_CONFIG_FILE_INVALID`) with the keys to fix.
+- **Linking a row with a composite key changes that row only.** A `hasMany`, `hasOne` or to-one `via` write matched on the key's first column and re-pointed other parents' rows. A to-many `via` stores the columns its steps join on.
+- **`updateWhere`, `deleteWhere` and an upsert's `where` are a compare-and-set on tables with hooks or history too.** Two callers could both be told they had saved the same revision.
+- **Paging by cursor over a large `numeric` or `bigint`, or over a column `afterRead` changes, serves each row once.** Pages repeated or lost rows. If such a cursor's row has been deleted, the answer is `INVALID_CURSOR`.
+- **An upsert finds its row however the key is spelled.** With an upper-case uuid or a timestamp ending in `Z`, a bulk upsert wrote each row twice, or answered that it had written none, and a single one told `beforeSave` and history it was a create.
+- **Linking a to-one `via` to a missing or trashed row is a 404 and keeps the current link.** It removed the current link and answered 200.
+- **An in-process `listen()` serves what `find()` serves.** A `where` in bare or wire form was ignored, so every row was delivered, and `include`, `fields` and `distinct` were dropped. `after` is refused with `CURSOR_NOT_LIVE`.
+- **`sum` and `avg` over a JSON path skip a value like `"1-5"`.** It failed the whole query.
+- **An array operator on a column that is not an array, or a bare value compared with an array column, is a 400.** Both answered 500.
+- **An in-process `find({ limit: 0 })` is refused, with the error HTTP gives.** It read the whole table: leave `limit` out for that.
+- **History records what a column holds, whoever wrote the row.** When the writer is served a column masked (`.access({ mask })`), the entry held the mask, and a revert to it wrote the mask over the value. Entries are still narrowed for whoever reads them. An entry recorded before this keeps its mask: check it before you revert to it.
+- **A live list filtered on a masked column follows every writer's change.** It missed the change when the writer is served that column masked.
+- **`createMany` no longer answers an error for rows it stored.** When a trigger skipped a row, the rest were already committed, and a retry stored them twice. A batch is now two round trips instead of one.
+- **A filter value of the wrong type is the caller's error over the socket and MCP too.** The socket answers `INVALID_FILTER_VALUE`, and MCP names the value and the type. Both reported a server fault.
+- **A table whose tenant comes from a token claim has its rows over MCP.** It read as empty.
+- **The socket's `FETCH_COLLECTION` honours `page` and refuses an invalid `page` or `offset`,** as REST does.
+- **The OpenAPI document describes filtered bulk updates and deletes,** and types `date`, `time` and JSON with no declared shape as they are served.
+- **A record form keeps what was typed when a live read of the record fails.**
+  A read refused or failed after the record was open — a grant or a policy
+  changed, the server answered an error — replaced the form with the error
+  page, and the next good read opened a fresh form on the stored values. The
+  form now stays, in the CMS's edit view and in `RecordForm`, under a warning
+  with the error, until a read succeeds. A record that never loaded still
+  shows only the error.
+- **Studio shows the settings of a table declared in code as the declaration
+  has them.** The table's Settings tab read them from the database's own
+  settings row, which a declared table does not use: a table with
+  `history: true` was shown as keeping no history, and turning "Expose" off
+  said it was saved while the table stayed on the API. The tab now shows the
+  declared values, read-only, and says to change them in `backend/schema`.
+  History itself was never affected.
+- **A checkbox that only shows a value is no longer a button.** `Checkbox`
+  with no `onCheckedChange`, as a record preview draws a boolean, was a tab
+  stop that did nothing, and a button inside a button in the relation picker.
+  It is still announced as a checkbox with its state.
 - **`cora doctor --database` no longer advises inheriting Corabase's admin role.** The policies written for admin requests were reported as never applying, with `rls.inheritRoles = ["cora_admin_request"]` as the fix, which would have given every caller an admin's rows.
 - **Changing a key's type no longer breaks boot.** An integer identity redeclared as `col.uuid().defaultRandom()` made boot run `SET DEFAULT gen_random_uuid()` on the integer column and stop with a raw Postgres error. Boot now reports the type drift like any other, and `cora db push` explains the refusal. Both name `cora db reset` for development data.
 - **A create on a `tenant` table can leave the tenant out, as documented.** The API refused it with "'orgId' is required" before the tenant was filled in, so `TENANT_REQUIRED` was never reached either. A caller with a bypass role, who has no one tenant to fill in, gets `TENANT_REQUIRED` too.
@@ -180,7 +249,6 @@ A tradução está pendente. O conteúdo abaixo está em inglês.
 - **A filter on a field called `search` or `q` points to `searchString`,** and the warning that file storage is off in production names `FORCE_LOCAL_STORAGE`.
 - **A scaffolded `.env` says it was generated,** not that it is a reference to leave alone, and the scaffold's comments name the CLI `cora`.
 - **`cora dev` reports a schema problem briefly, and once.** Saving a table file before exporting it from `index.ts` printed the generator's whole command line and the same problem twice.
-- **`trim`, `lowercase` and `uppercase` are documented as what they are:** applied by the admin panel, not by the API. The docs, the agent skill and the types said the value was normalized before it is stored; for a rule that must always hold, use a `beforeSave` transform.
 - **The record form's error notice no longer touches the first field.**
 
 ### Security
@@ -190,6 +258,14 @@ A tradução está pendente. O conteúdo abaixo está em inglês.
 - **Declaring a many-to-many junction as a table of its own removes the policies derived for it.** Before the junction is declared, Corabase derives permissive rules from its two ends. They stayed in the database after the table declared its own `rls`, and kept admitting links the declared rules refuse. Boot and `cora db push` now drop them, also where a long table name made Postgres cut the policy's name short.
 - **`GET /api/schema/tables` serves table-level check rules, generated-column expressions and rollup filters to administrators and `schema:read` holders only.** Every caller served a table received them, anonymous callers included under `schemaTables: { public: true }`: a `policy.raw` check as its SQL text, and a check or a `.generatedAlwaysAs()` expression that read a `.private()` column named it. Other callers are still told that a column is generated (with an empty `expression`) and what a rollup aggregates, which is all the panel reads.
 - **Dependencies are raised to their newest release in the same major, which clears the published advisories that reach shipped code.** `@corabase/server` and `@corabase/server-postgres` take `ws` 8.23.2: a peer that flooded pings while not reading made the server buffer pongs until it ran out of memory, and realtime sockets answer pings before they authenticate. `@corabase/firebase` takes `react-router` 8.5.4 (polynomial route matching on a crafted path) and accepts `firebase` 13. `@corabase/mcp` takes `@modelcontextprotocol/server` 2.5.0, which resolves `zod` 4.6.7 (memory exhaustion on oversized collections). `execa` now resolves `cross-spawn` 7.1.2 (command injection on Windows). New scaffolds start from `ws` ^8.23.2, `zod` ^4.6.7, `react-router` ^8.5.4, `react` ^19.3.1, `vite` ^8.4.2 and `@ariga/atlas` ^1.4.4, and the Windows guide and `cora doctor` point at the Atlas 1.4.4 Windows binary.
+- **A schema edit cannot run code on the server while it is only being planned.** The schema editor prints an edit into a table's file and loads that file to check it. A column's `precision`, `scale` and array item type, and an adopted table's relation `kind`, were printed as they arrived, so a string sent in their place was executed by `POST …/schema/plan`, which accepts an API key and a `schema:read` holder, both refused by `/apply`. Every member of a column type and every relation kind is now checked when the edit is parsed, at any depth, and the printer refuses to print anything but a number where a number belongs.
+- **UI preferences stay with the user who made them.** On a shared browser, a view change still waiting to be sent when the user changed was saved into the next user's preferences, and the next user was shown the previous one's when their own failed to load.
+- **A filter, count or sort through a relation no longer reaches rows the caller cannot see.** `?order.code=like.SECRET%`, a filter on a relation's id, an aggregate's `where` and `orderBy=max(order.amount)` ignored the related table's `beforeQuery`, so hidden values could be read one condition at a time. They now reach the rows `include` serves. Rows in the trash no longer match or count either.
+- **A page cursor no longer holds a value `afterRead` replaced.** The cursor is readable, and it carried what the hook had served in the value's place.
+- **A `beforeQuery` filter that states no condition refuses the read.** `{ filter: { tenant: "t1" } }`, from a hook in plain JavaScript, was ignored and the whole table was served. The error names the table, the field and the tuple to write. A null, an empty list and an empty `or` group are refused too.
+- **A restricted column whose name starts with `_` cannot be sorted on.** `?orderBy=_rank` served the order of a column the caller may not read.
+- **In-process `findById` and `aggregate` check every column they name.** An `include`'s `where` in `findById`, and the `where` of a single aggregate, could filter by a column the caller may not read.
+- **A socket save with an id must say what it is.** A `SAVE` frame with an id and no status, or an unknown one, skipped the update checks: it could take over a row through its owner column, trash it past a `beforeDelete` that refuses, or edit a row in the trash. Row-level security still applied, and the SDK always sends a status. With none it is an update; an unknown one is a 400.
 
 ## [0.42.0] - 2026-12-10
 
