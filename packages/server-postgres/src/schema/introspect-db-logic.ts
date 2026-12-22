@@ -601,6 +601,8 @@ export interface SchemaGenerationInput {
     from?: "supabase";
     /** Where the builders are imported from. `@corabase/server/schema` when omitted. */
     specifier?: string;
+    /** The last word on a table's descriptor before it is printed (`cora migrate supabase` sets its rules, checks and links here). */
+    adjust?: (descriptor: TableDescriptor) => TableDescriptor;
 }
 
 /**
@@ -847,7 +849,8 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
             if (!validate && !rows && text && column.foreignKeyOf === undefined && /_(url|uri|link)$/.test(name)) validate = { url: true };
             return validate ? { ...column, validate: { ...column.validate, ...validate } } : column;
         });
-        const table: TableDescriptor = { ...descriptor, columns };
+        const read: TableDescriptor = { ...descriptor, columns };
+        const table = input.adjust ? input.adjust(read) : read;
 
         let schemaModule: string;
         try {
@@ -865,7 +868,7 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
                 : []),
             ...(notes.length > 0 ? ["⚠ Not reproduced exactly by `cora db push` — read before pushing:", ...notes.map(note => `  - ${note}`)] : []),
             ...(remarks.length > 0 ? ["Introspection notes:", ...remarks.map(remark => `  - ${remark}`)] : []),
-            ...rlsOffComment(row)
+            ...(input.adjust ? [] : rlsOffComment(row))
         ];
         if (header.length > 0) {
             const split = schemaModule.indexOf("\n\nexport const ");

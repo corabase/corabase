@@ -1,5 +1,5 @@
 ---
-sourceHash: 829431fd577df0f1
+sourceHash: fdb252b0fb50fda4
 title: Eine laufende App
 sidebar_label: Eine laufende App
 description: CLI-Befehle, die über ihre API auf eine laufende Corabase-App zugreifen – Zeilen, Benutzer, Cron, Protokolle, Funktionen, Dateien, der RLS-Simulator – auf cora dev, einem Server Ihrer Wahl oder einem Corabase-Cloud-Projekt.
@@ -117,10 +117,12 @@ Aus Supabase:
 
 ```bash
 SUPABASE_DB_URL="postgresql://postgres:<password>@db.<project-ref>.supabase.co:5432/postgres"
-psql "$SUPABASE_DB_URL" -c "\copy (select id, email, created_at, email_confirmed_at is not null as email_verified, encrypted_password from auth.users) to users.csv csv header"
+psql "$SUPABASE_DB_URL" -c "\copy (select id, email, created_at, email_confirmed_at is not null as email_verified, encrypted_password from auth.users where deleted_at is null and (banned_until is null or banned_until < now()) and coalesce(email, '') <> '') to users.csv csv header"
 cora users import users.csv --password-hashes bcrypt --dry-run
 cora users import users.csv --password-hashes bcrypt --project my-app
 ```
+
+Der Export lässt gesperrte und gelöschte Konten, Gastkonten und Konten ohne E-Mail-Adresse aus, damit sich niemand, der gesperrt war, wieder anmelden kann. Das [Migrationsrezept](/docs/recipes/migrate-from-supabase/) legt sie deaktiviert an, für die Zeilen, die auf sie verweisen.
 
 `users.csv` enthält dann den Passwort-Hash jedes Accounts: Löschen Sie die Datei, sobald der Import abgeschlossen ist.
 

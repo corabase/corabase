@@ -120,6 +120,7 @@ export const CLI_ERROR_CODES = [
     "deploy_not_rollbackable",
     "device_login_unavailable",
     "direct_link",
+    "directory_not_empty",
     "dirty_tree",
     "domain_is_primary",
     "domain_not_verified",
@@ -129,6 +130,7 @@ export const CLI_ERROR_CODES = [
     "exists",
     "expired_token",
     "file_unreadable",
+    "files_exist",
     "forbidden",
     "frontend_exists",
     "import_failed",
@@ -156,6 +158,7 @@ export const CLI_ERROR_CODES = [
     "mfa_required",
     "missing_allow",
     "missing_param",
+    "missing_source",
     "network_error",
     "no_account",
     "no_backend_app",
@@ -210,6 +213,7 @@ export const CLI_ERROR_CODES = [
     "runtime_token_unavailable",
     "runtime_too_old",
     "runtime_unreachable",
+    "scaffold_failed",
     "schema_dir_not_found",
     "schema_load_failed",
     "secret_write_only",
@@ -217,6 +221,7 @@ export const CLI_ERROR_CODES = [
     "session_expired",
     "session_invalid",
     "session_required",
+    "source_unreadable",
     "status_unreadable",
     "studio_disabled",
     "subdomain_taken",
@@ -230,10 +235,11 @@ export const CLI_ERROR_CODES = [
     "unknown_app_kind",
     "unknown_command",
     "unknown_control_plane",
+    "unknown_schema",
     "unreachable",
     "usage",
     "workspace_unreadable",
-    "write_failed",
+    "write_failed"
 ] as const;
 
 export type CliErrorCode = typeof CLI_ERROR_CODES[number];

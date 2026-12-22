@@ -1,5 +1,5 @@
 ---
-sourceHash: c4f6a3df4e60932a
+sourceHash: 79d61e902653a79f
 title: "Receta: Migración desde Supabase"
 sidebar_label: Migración desde Supabase
 description: "Mueve un proyecto de Supabase a Corabase: introspecciona el esquema, aplica los objetos SQL que no son tablas, copia los datos manteniendo los ID de usuario, migra las edge functions y despliega, todo desde la CLI."
@@ -79,7 +79,7 @@ Conserva los ID de usuario de Supabase para que cada `owner_id` continúe apunta
 
 ```bash
 SUPABASE_DB_URL="postgresql://postgres:<password>@db.<project-ref>.supabase.co:5432/postgres"
-psql "$SUPABASE_DB_URL" -c "\copy (select id, email, created_at, email_confirmed_at is not null as email_verified, encrypted_password from auth.users) to users.csv csv header"
+psql "$SUPABASE_DB_URL" -c "\copy (select id, email, created_at, email_confirmed_at is not null as email_verified, encrypted_password from auth.users where deleted_at is null and (banned_until is null or banned_until < now()) and coalesce(email, '') <> '') to users.csv csv header"
 cora users import users.csv --password-hashes bcrypt --dry-run
 cora users import users.csv --password-hashes bcrypt
 rm users.csv
@@ -89,11 +89,15 @@ Informa de cada cuenta como creada, omitida o fallida junto con la causa, y sale
 
 Luego, traslada las tablas de la aplicación utilizando `pg_dump` contra el origen y el destino. `TARGET_URL` es la cadena de conexión de la nueva base de datos: tu `DATABASE_URL` o, en Corabase Cloud, el `connectionString` que `cora cloud db connect --reveal` imprime durante su ejecución.
 
+La exportación omite las cuentas bloqueadas, eliminadas, de invitado o sin correo: si se importara, una cuenta bloqueada podría volver a iniciar sesión. Los dos primeros comandos de abajo las añaden desactivadas, para que se carguen las filas que apuntan a ellas. Una cuenta sin correo recibe una dirección provisional. `cora users update <id> --enable` activa una cuenta.
+
 ```bash
 SUPABASE_DB_URL="postgresql://postgres:<password>@db.<project-ref>.supabase.co:5432/postgres"
 TARGET_URL="postgresql://…"   # the new database: your DATABASE_URL, or the tunnel's URL on Corabase Cloud
-pg_dump "$SUPABASE_DB_URL" --data-only --schema=public --no-owner > data.sql
-psql "$TARGET_URL" -f data.sql
+psql "$SUPABASE_DB_URL" -Atc "select format('insert into cora.users (id, email, created_at, email_verified, disabled_at) values (%L, %L, %L, %L, now());', id, coalesce(nullif(email, ''), id || '@anonymous.local'), coalesce(created_at, now()), email_confirmed_at is not null) from auth.users where not (deleted_at is null and (banned_until is null or banned_until < now()) and coalesce(email, '') <> '')" > left-out.sql
+psql "$TARGET_URL" -v ON_ERROR_STOP=1 --single-transaction -f left-out.sql
+pg_dump "$SUPABASE_DB_URL" --data-only --rows-per-insert=500 --schema=public --no-owner > data.sql
+psql "$TARGET_URL" -v ON_ERROR_STOP=1 --single-transaction -f data.sql -c "reset all"
 ```
 
 Las contraseñas se transfieren como sus hashes. Supabase almacena bcrypt en `auth.users.encrypted_password`, por lo que cada usuario inicia sesión con la contraseña que ya tiene, bajo el mismo ID de antes, y su primer inicio de sesión reemplaza el hash por el propio de Corabase. Una cuenta que no tenía contraseña (magic link, un proveedor) tendrá un `encrypted_password` vacío e iniciará sesión de la misma forma que lo hacía. Omite la columna y el flag para importar sin contraseñas: esos usuarios iniciarán sesión con un enlace mágico, un código por correo o un restablecimiento de contraseña.

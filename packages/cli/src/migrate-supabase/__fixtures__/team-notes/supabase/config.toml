@@ -1,0 +1,13 @@
+project_id = "team-notes"
+
+[api]
+enabled = true
+# The schemas requests reach.
+schemas = [
+    "public", # the app
+    "graphql_public",
+]
+
+[storage.buckets.attachments]
+public = false
+allowed_mime_types = ["image/png", "image/jpeg"]

@@ -12,7 +12,7 @@ import type { RelationItem } from "../../src/components/RelationSelector";
  * when it could not read the list to pick from.
  */
 
-const company = (id: string): Entity => ({ id, path: "companies", values: { name: `company ${id}` } });
+const company = (id: string): AdminRow => ({ id, path: "companies", values: { name: `company ${id}` } });
 const option = (id: string): RelationItem => ({ id, label: `option ${id}`, data: company(id), relation: new RowRelation(id, "companies") });
 
 const list: { items: RelationItem[], error?: Error } = { items: [] };

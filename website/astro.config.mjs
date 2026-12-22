@@ -406,6 +406,7 @@ export default defineConfig({
                         { label: "Database Commands", slug: "docs/cli/database" },
                         { label: "cora cloud", slug: "docs/cli/cloud" },
                         { label: "Schema Generation", slug: "docs/cli/schema" },
+                        { label: "Migrate from Supabase", slug: "docs/cli/migrate-supabase" },
                         { label: "rls-check (RLS audit)", slug: "docs/rls-check" }
                     ]
                 },

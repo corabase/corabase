@@ -136,6 +136,7 @@ cora mcp url
 cora migrate
 cora migrate collections-to-tables
 cora migrate sdk-calls
+cora migrate supabase
 cora normalize-imports
 cora resources
 cora rls
@@ -951,6 +952,10 @@ cora migrate collections-to-tables --skip-sdk-calls Boolean
 cora migrate sdk-calls --dry-run Boolean
 cora migrate sdk-calls --force Boolean
 cora migrate sdk-calls --json Boolean
+cora migrate supabase --dry-run Boolean
+cora migrate supabase --expose-schema [String]
+cora migrate supabase --force Boolean
+cora migrate supabase --json Boolean
 cora normalize-imports --check Boolean
 cora resources --check Boolean
 cora resources --json Boolean

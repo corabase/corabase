@@ -14,11 +14,11 @@ half are in corabase/corabase#88.
 
 Still open, and why:
 
-- **Item 2, the rest:** applying `backend/sql` at boot and at preview creation (the bundle has to carry the files).
+- **Item 2, the rest:** done at boot. `cora db migrate` still does not run `backend/sql`.
 - **C5:** release a runtime image with every framework release; until then a bundle using `defineRpc` or `timeoutMs` on an older runtime fails to boot or ignores the option.
 - **C7, `cloud db import`:** a control-plane job.
 - **Control plane:** invitations by email for people with no account (saas `sweep/2026-10-24` has the `invites` function), a certificate state on domain rows (the CLI does a TLS handshake meanwhile), an email when a rollout rebuilds an app, and static-app redirects and `cleanUrls` for a static app deployed on its own (the front door in `saas/backend/src/static/`).
-- **`cora migrate supabase`:** its pieces now exist; the command that runs them in order does not.
+- **`cora migrate supabase`:** built 2026-12-22 (`packages/cli/src/migrate-supabase`, `packages/server-postgres/src/schema/supabase`). It converts the schema and prints the steps for the accounts, rows and files; it does not copy those itself.
 
 What is left from the feedback written during the Triptelier migration
 (Supabase + Vercel → Corabase Cloud, 2026-11-18). The bugs found there are fixed

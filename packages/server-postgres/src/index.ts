@@ -188,3 +188,21 @@ export { renderSchemaOutputs, type RenderSchemaOutputsOptions } from "./schema/r
  */
 export { ensureAppRole, detectConnectionPosture, readRecordedRequestRoles, CORABASE_USER_ROLE, type EnsureAppRoleOptions, type ManagedTable } from "./security/rls-enforcement";
 export { cliRlsSettings, type GrantsMode, type IdentityMode, type PolicyTargetMode, type PostgresRlsConfig, type ProvisionRoleMode, type RequestIdentity, type RequestRoleMap, type RlsSettings, type SharedRoleMode } from "./security/rls-settings";
+/** @internal What `cora migrate supabase` runs. */
+export {
+    mergeIndexModule,
+    planSupabaseMigration,
+    prepareSupabaseMigration,
+    readSupabaseCatalogue,
+    supabaseBaseSql,
+    SUPABASE_SESSION_SQL
+} from "./schema/supabase";
+/** @internal What `cora migrate supabase` runs. */
+export type {
+    MigrationItem,
+    MigrationOutcome,
+    PreparedMigration,
+    SupabaseCatalogue,
+    SupabaseMigration,
+    SupabaseMigrationOptions
+} from "./schema/supabase";

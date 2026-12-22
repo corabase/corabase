@@ -1,5 +1,5 @@
 ---
-sourceHash: c4f6a3df4e60932a
+sourceHash: 79d61e902653a79f
 title: "Rezept: Migration von Supabase"
 sidebar_label: Migration von Supabase
 description: "Ein Supabase-Projekt zu Corabase migrieren: Schema introspektieren, SQL-Objekte anwenden, die keine Tabellen sind, Daten unter Beibehaltung der Benutzer-IDs kopieren, Edge Functions portieren und deployen – alles über das CLI."
@@ -110,7 +110,7 @@ sodass der Befehl wiederholt ausgeführt werden kann. Er erreicht Corabase Cloud
 
 ```bash
 SUPABASE_DB_URL="postgresql://postgres:<password>@db.<project-ref>.supabase.co:5432/postgres"
-psql "$SUPABASE_DB_URL" -c "\copy (select id, email, created_at, email_confirmed_at is not null as email_verified, encrypted_password from auth.users) to users.csv csv header"
+psql "$SUPABASE_DB_URL" -c "\copy (select id, email, created_at, email_confirmed_at is not null as email_verified, encrypted_password from auth.users where deleted_at is null and (banned_until is null or banned_until < now()) and coalesce(email, '') <> '') to users.csv csv header"
 cora users import users.csv --password-hashes bcrypt --dry-run
 cora users import users.csv --password-hashes bcrypt
 rm users.csv
@@ -125,11 +125,19 @@ Ziel. `TARGET_URL` ist der Verbindungsstring der neuen Datenbank: Ihre
 `DATABASE_URL` oder auf Corabase Cloud der `connectionString`, den
 `cora cloud db connect --reveal` während der Ausführung ausgibt.
 
+Der Export lässt Konten aus, die gesperrt oder gelöscht sind, Gastkonten und Konten ohne
+E-Mail-Adresse: Nach einem Import könnte sich ein gesperrtes Konto wieder anmelden. Die ersten
+beiden Befehle unten legen diese Konten deaktiviert an, damit die Zeilen, die auf sie verweisen,
+geladen werden. Ein Konto ohne E-Mail-Adresse erhält eine Platzhalteradresse.
+`cora users update <id> --enable` aktiviert ein Konto.
+
 ```bash
 SUPABASE_DB_URL="postgresql://postgres:<password>@db.<project-ref>.supabase.co:5432/postgres"
 TARGET_URL="postgresql://…"   # the new database: your DATABASE_URL, or the tunnel's URL on Corabase Cloud
-pg_dump "$SUPABASE_DB_URL" --data-only --schema=public --no-owner > data.sql
-psql "$TARGET_URL" -f data.sql
+psql "$SUPABASE_DB_URL" -Atc "select format('insert into cora.users (id, email, created_at, email_verified, disabled_at) values (%L, %L, %L, %L, now());', id, coalesce(nullif(email, ''), id || '@anonymous.local'), coalesce(created_at, now()), email_confirmed_at is not null) from auth.users where not (deleted_at is null and (banned_until is null or banned_until < now()) and coalesce(email, '') <> '')" > left-out.sql
+psql "$TARGET_URL" -v ON_ERROR_STOP=1 --single-transaction -f left-out.sql
+pg_dump "$SUPABASE_DB_URL" --data-only --rows-per-insert=500 --schema=public --no-owner > data.sql
+psql "$TARGET_URL" -v ON_ERROR_STOP=1 --single-transaction -f data.sql -c "reset all"
 ```
 
 Passwörter werden als Hashes übertragen. Supabase speichert bcrypt in
