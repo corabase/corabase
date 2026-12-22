@@ -34,7 +34,7 @@ function page(protocol = "https:") {
         Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
     }
     return {
-        toss: (value: string, path = "/app") => put({ name: "session", value, domain: "example.test", path }, false),
+        toss: (value: string, path = "/app", name = "session") => put({ name, value, domain: "example.test", path }, false),
         /** As an SDK of before this one wrote it. */
         before: (value: string) => put({ name: "session", value, domain: undefined, path: "/" }, false),
         names: () => jar.filter(k => !k.domain).map(k => k.name).sort()
@@ -57,6 +57,15 @@ describe("a session cookie set by a sibling host", () => {
         storage.removeItem("session");
         expect(storage.getItem("session")).toBeNull();
         expect(browser.names()).toEqual([]);
+    });
+
+    it.each(["\u00a0", "\u2000", "\ufeff"])("is not read as the page's own under a space that is none, %j", space => {
+        const browser = page();
+        const storage = createCookieStorage();
+        browser.toss("theirs", "/app", `${space}__Host-session`);
+        expect(storage.getItem("session")).toBeNull();
+        storage.setItem("session", "mine");
+        expect(storage.getItem("session")).toBe("mine");
     });
 
     it("does not hide the session an earlier SDK stored", () => {

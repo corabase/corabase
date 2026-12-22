@@ -2453,8 +2453,12 @@ export function createCookieStorage(options: CookieStorageOptions = {}): AuthSto
             ...(sameSite ? [`samesite=${sameSite}`] : [])
         ].join("; ");
     };
-    /** The values the page holds under a name, as they were written. */
-    const values = (name: string): string[] => document.cookie.split(";").map(part => part.trimStart())
+    /**
+     * The values the page holds under a name, as they were written. Only spaces
+     * are taken off: `trimStart()` takes others off too, and any host may set a
+     * cookie named one of those and then `__Host-…`.
+     */
+    const values = (name: string): string[] => document.cookie.split(";").map(part => part.replace(/^ +/, ""))
         .filter(part => part.startsWith(`${name}=`)).map(part => part.slice(name.length + 1));
     /** The name only this host can set, or undefined where a browser would refuse it. */
     const hostName = (name: string): string | undefined => {
