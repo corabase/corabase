@@ -2,6 +2,7 @@ import chalk from "chalk";
 import { outWarn, outError } from "./cli-output";
 import { extractCauseMessage } from "./utils/error-cause";
 import { redactConnectionPasswords } from "./utils/connection-string";
+import { explainRefusedView } from "./schema/server-version";
 import { detectProjectPackageManager, withAppClient, type ProjectPackageManager } from "./cli-helpers";
 
 /**
@@ -1293,6 +1294,9 @@ export async function diagnoseAtlasFailure(context: {
     const { domain, args, stderr, databaseUrl } = context;
 
     if (parseConnectionEof(stderr)) return formatConnectionEofBanner(context.managedDatabase === true);
+
+    const refusedView = explainRefusedView(stderr);
+    if (refusedView) return refusedView;
 
     if (domain === "migrate" && isBlockedByReader(stderr) && /\bDROP\s+(?:COLUMN|TABLE)\b|\sTYPE\s/i.test((parseFailedStatement(stderr) ?? "").replace(/^DROP TYPE\b/i, ""))) {
         const version = parseFailedMigrationVersion(stderr);

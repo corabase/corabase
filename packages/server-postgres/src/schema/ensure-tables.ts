@@ -34,6 +34,7 @@ import { planJunctionTables, quoteSqlLiteral } from "./generate-postgres-ddl-log
 import { quoteRelation } from "./introspect-db-queries";
 import { planSchema, viewLegacyReferenceWarnings } from "./plan/plan-schema";
 import { renderViewsDdl } from "./plan/render-ddl";
+import { assertViewsSupported } from "./server-version";
 import { readRollupCatalogue } from "./plan/rollup-trigger";
 import type { SchemaPlan } from "./plan/types";
 import {
@@ -607,6 +608,8 @@ export async function ensureTables(
     const schema = planSchema(tables, {
         databaseExtensions: options.databaseExtensions ?? declaredDatabaseExtensions()
     });
+
+    await assertViewsSupported(client, schema.views);
 
     // Junctions live alongside the collections that declare them, so their
     // schema has to be read too — otherwise an existing junction reads as

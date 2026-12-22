@@ -1572,7 +1572,6 @@ export async function giveScratchTypes(devDatabaseUrl: string, types: readonly S
         // Tried once and undone, for the reason: from inside the trigger it
         // would reach nobody.
         await client.query("BEGIN");
-    client.on("error", () => undefined);
         for (const type of types) {
             await client.query("SAVEPOINT one");
             try {

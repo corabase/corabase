@@ -32,8 +32,8 @@ export class CliProjects {
 
     private constructor(private readonly container: PgContainer, private readonly base: string) {}
 
-    static async start(): Promise<CliProjects> {
-        return new CliProjects(await startPgContainer(), fs.mkdtempSync(path.join(os.tmpdir(), "corabase-cli-project-")));
+    static async start(options?: { image: string }): Promise<CliProjects> {
+        return new CliProjects(await startPgContainer(options), fs.mkdtempSync(path.join(os.tmpdir(), "corabase-cli-project-")));
     }
 
     async stop(): Promise<void> {

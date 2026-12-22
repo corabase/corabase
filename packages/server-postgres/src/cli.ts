@@ -48,6 +48,7 @@ import {
     giveScratchTypes,
     querySchemaObjects,
     readPartitionedTables,
+    refuseUnsupportedViews,
     takeScratchTypesBack,
     releaseProvisioningLock,
     takeProvisioningLock,
@@ -1114,6 +1115,7 @@ async function dbSchemaCommand(
             committedByPush.length = 0;
             if (!dryRun) reportCommittedOnFailure();
             if (databaseUrl) await noteMigratedDatabase(databaseUrl);
+            if (databaseUrl) await refuseUnsupportedViews(databaseUrl, schemaDir);
             // From the first write to the last, no other push, migrate or boot
             // provisions this database. A dry run writes nothing.
             if (databaseUrl && !dryRun && !managedDatabase()) await takeProvisioningLock(databaseUrl, "db push");
