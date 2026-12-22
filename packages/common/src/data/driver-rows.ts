@@ -1,5 +1,6 @@
 import { toDriverAggregate, toDriverAggregateGroup } from "@corabase/types";
 import {
+    CorabaseClientError,
     DataDriver,
     DEFAULT_VECTOR_LIST_LIMIT,
     FindParams,
@@ -89,6 +90,23 @@ export interface DriverTableRowsOptions {
      * they live. Absent: the slug.
      */
     storedPath?: () => string;
+}
+
+/**
+ * Why a subscription cannot be opened for these parameters, or `undefined`
+ * when it can. Handed to `onError`, where the refusals of a subscription
+ * arrive, as the browser client's are.
+ */
+function listenRefusal(params: FindParams | undefined): Error | undefined {
+    if (params?.after) {
+        return new CorabaseClientError(
+            "listen() cannot continue from a cursor: a subscription re-runs its query on every write, and "
+            + "`after` names a place in one run of it. Use `offset` or `page` for a live window, or "
+            + "`find({ after })` to read the page once.",
+            { code: "CURSOR_NOT_LIVE" }
+        );
+    }
+    return undefined;
 }
 
 /** A driver row, typed as the rows of the table it was read from. */
@@ -428,13 +446,24 @@ export function createDriverTableRows<M extends Record<string, unknown> = Record
 
         listen: driver.listenCollection
             ? (params, onUpdate, onError) => {
+                const refusal = listenRefusal(params);
+                if (refusal) {
+                    let active = true;
+                    queueMicrotask(() => {
+                        if (active) onError?.(refusal);
+                    });
+                    return () => { active = false; };
+                }
                 const { limit, offset, driverOffset } = resolveFindWindow(params);
                 return driver.listenCollection!<M>({
                     path: storedPath(),
                     limit,
                     offset: driverOffset,
-                    filter: params?.where,
+                    filter: params?.where ? deserializeFilter(params.where as Record<string, unknown>) : undefined,
                     logical: params?.logical,
+                    include: params?.include,
+                    fields: params?.fields,
+                    distinct: params?.distinct,
                     orderBy: normalizeOrderBy(params?.orderBy),
                     searchString: params?.searchString,
                     searchExplain: params?.searchExplain,
