@@ -738,7 +738,7 @@ describe("DrizzleConditionBuilder - Filter Operators", () => {
     describe("buildFilterConditions - integration with array operators", () => {
         it("should build filter with array-contains operator", () => {
             const conditions = DrizzleConditionBuilder.buildFilterConditions(
-                { name: ["array-contains", "featured"] },
+                { tags: ["array-contains", "featured"] },
                 mockUsersTable,
                 "users"
             );
@@ -747,7 +747,7 @@ describe("DrizzleConditionBuilder - Filter Operators", () => {
 
         it("should build filter with array-contains-any operator", () => {
             const conditions = DrizzleConditionBuilder.buildFilterConditions(
-                { name: ["array-contains-any", ["featured", "popular"]] },
+                { tags: ["array-contains-any", ["featured", "popular"]] },
                 mockUsersTable,
                 "users"
             );

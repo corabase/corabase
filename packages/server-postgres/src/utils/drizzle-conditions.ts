@@ -270,6 +270,43 @@ const patternOperand = (column: AnyPgColumn, operand: SQL | AnyPgColumn): SQL | 
     return undefined;
 };
 
+/** Whether a column holds a native Postgres array. */
+const isNativeArrayColumn = (column: AnyPgColumn): boolean => {
+    const meta = getColumnMeta(column);
+    return meta.dataType === "array" || meta.columnType === "PgArray";
+};
+
+/**
+ * Refuse an operator, or a value, the column's type has no answer for.
+ *
+ * Postgres defines `@>` and its kin on arrays and `jsonb`, and compares an
+ * array with an array. Anything else is an error of the statement, which
+ * reaches the caller as a 500 on a request that only named the wrong column.
+ */
+function assertOperandFits(column: AnyPgColumn, op: WhereFilterOp, value: unknown, field: string): void {
+    const isArray = isNativeArrayColumn(column);
+    const sqlType = typeof column?.getSQLType === "function" ? column.getSQLType().toLowerCase() : undefined;
+    // An overlap with an empty list is FALSE on any type; no operator is sent.
+    const empty = op === "array-contains-any" && Array.isArray(value) && value.length === 0;
+    if (op.startsWith("array-") && !empty && !isArray && sqlType !== undefined && sqlType !== "jsonb") {
+        throw ApiError.badRequest(
+            `Operator '${op}' cannot be applied to '${field}': it is ${sqlType}, and the array operators are only ` +
+            "defined on an array or a jsonb column.",
+            "INVALID_FILTER_OPERATOR",
+            { column: field, operator: op }
+        );
+    }
+    if (!isArray || value === null || value === undefined) return;
+    const whole = op === "==" || op === "!=" ? [value] : op === "in" || op === "not-in" ? toMembershipList(value) : [];
+    if (whole.every(Array.isArray)) return;
+    throw ApiError.badRequest(
+        `'${field}' is ${sqlType ?? "an array"}, so '${op}' compares it with ${op.endsWith("in") ? "a list of whole arrays" : "a whole array"}. ` +
+        "Use `array-contains` or `array-contains-any` to ask for an element.",
+        "INVALID_FILTER_VALUE",
+        { column: field, operator: op }
+    );
+}
+
 /**
  * Process-wide default, set once when the driver is constructed.
  *
@@ -1173,6 +1210,7 @@ export class DrizzleConditionBuilder {
     ): SQL | null {
         assertFilterValuePresent(op, value, field);
         if (target.kind === "column") {
+            assertOperandFits(target.column, op, value, field);
             return this.buildSingleFilterCondition(target.column, op, value);
         }
         if (target.kind === "json") {
@@ -1182,6 +1220,7 @@ export class DrizzleConditionBuilder {
             return this.buildTextCondition(target.expression, op, value, field);
         }
         if (target.kind === "relation-field") {
+            assertOperandFits(target.targetColumn, op, value, field);
             return this.buildRelationFieldCondition(target, op, value, field, collectionPath);
         }
         return this.buildRelationFilterCondition(
@@ -1656,8 +1695,10 @@ export class DrizzleConditionBuilder {
         collectionPath: string
     ): { predicate?: SQL; negate: boolean } {
         const isNullish = value === null || value === undefined;
+        // Interpolated, an array is a list of its elements; bound, one array.
+        const bound = (v: unknown) => isNativeArrayColumn(column) ? sql.param(v, column) : v;
 
-        const equals = () => sql`${ref} = ${value}`;
+        const equals = () => sql`${ref} = ${bound(value)}`;
         const inList = (): SQL => {
             const values = toMembershipList(value);
             // An empty list matches nothing, and `NOT EXISTS (… AND FALSE)`
@@ -1665,7 +1706,7 @@ export class DrizzleConditionBuilder {
             // the condition instead would match everything.
             return values.length === 0
                 ? sql`FALSE`
-                : sql`${ref} IN (${sql.join(values.map(v => sql`${v}`), sql`, `)})`;
+                : sql`${ref} IN (${sql.join(values.map(v => sql`${bound(v)}`), sql`, `)})`;
         };
         const isNull = () => sql`${ref} IS NULL`;
         const contains = (): SQL => {
@@ -2025,7 +2066,8 @@ export class DrizzleConditionBuilder {
                 }
                 const values = toMembershipList(value);
                 if (values.length === 0) return sql`TRUE`;
-                return sql`${column} NOT IN (${sql.join(values.map(v => sql`${v}`), sql`, `)})`;
+                const bound = (v: unknown) => isNativeArrayColumn(column) ? sql.param(v, column) : v;
+                return sql`${column} NOT IN (${sql.join(values.map(v => sql`${bound(v)}`), sql`, `)})`;
             }
             case "like":
             case "ilike":
