@@ -253,7 +253,7 @@ export async function findServedTableProtection(
     const superseded: SupersededPolicies[] = [];
     // With the admin companions, whether or not this server would write them:
     // one it finds is a boot's, not a leftover.
-    const made = new Map(planTablePolicies(served, { ...options, adminRequestRoleAvailable: true })
+    const made = new Map(planTablePolicies(schema, { ...policyOptions, adminRequestRoleAvailable: true })
         .map(plan => [plan.qualified, new Set(plan.policies.map(policy => toPostgresIdentifier(policy.name)))]));
     for (const row of rows) {
         const qualified = `${String(row.schema)}.${String(row.name)}`;
