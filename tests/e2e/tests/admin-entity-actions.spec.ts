@@ -40,7 +40,7 @@ test.afterEach(() => rows.cleanUp());
  * count of the rows matching the search, which the toolbar does not show
  * while one is applied.
  */
-const loadedCount = (page: Page) => page.getByRole("main").getByText(/^All \d+ entr(y|ies) loaded$/);
+const loadedCount = (page: Page) => page.getByRole("main").getByText(/^(1 entry|All \d+ entries) loaded$/);
 
 /** Opens orders as a table filtered to the one order numbered `orderNumber`. */
 async function findOrderRow(page: Page, orderNumber: string) {
@@ -128,7 +128,7 @@ test.describe("entity actions", () => {
 
         await expect(itemFor(page, doomed.id)).toHaveCount(0, { timeout: 15_000 });
         await expect(itemFor(page, kept.id)).toBeVisible();
-        await expect(loadedCount(page)).toHaveText(/^All 1 entr(y|ies) loaded$/);
+        await expect(loadedCount(page)).toHaveText("1 entry loaded");
     });
 
     test("an order's Mark as shipped, on its table row, ships it", async ({ page, request }) => {
