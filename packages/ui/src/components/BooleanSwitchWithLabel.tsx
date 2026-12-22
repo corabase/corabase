@@ -57,7 +57,9 @@ export const BooleanSwitchWithLabel = function BooleanSwitchWithLabel({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const focus = document.activeElement === refInput?.current || document.activeElement === ref?.current
+    // Nothing has the focus on a server, where there is no document to ask.
+    const activeElement = typeof document === "undefined" ? undefined : document.activeElement;
+    const focus = activeElement !== undefined && (activeElement === refInput.current || activeElement === ref.current);
 
     return (
         // The row is a click target only. It used to be a second

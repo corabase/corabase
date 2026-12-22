@@ -269,7 +269,6 @@ position });
         // reads: a page scrolling around a table re-rendered all of it on
         // every frame, and its own scroll read its box on every event.
         const [measureRef, bounds] = useMeasure({
-            polyfill: ResizeObserver,
             // This is important for handling zooming in react-flow
             offsetSize: true
         });
