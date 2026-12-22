@@ -124,7 +124,7 @@ export function numericAggregateAliases(
  * Its callers answer it as a relation the table does not declare before they
  * get here, so reaching this with one is a missed door — refused all the same.
  */
-function assertRelationReadable(
+export function assertRelationReadable(
     runtime: RuntimeTable,
     key: string,
     relation: RelationDescriptor,

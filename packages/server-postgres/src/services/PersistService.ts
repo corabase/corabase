@@ -21,7 +21,7 @@ import { RelationService } from "./RelationService";
 import { beforeQueryCondition, type ReadCallContextProvider } from "./read-scope";
 import { RelationWriteService } from "./RelationWriteService";
 import { columnKeyOf, joinsOnNaturalKey, pointsBack } from "./relation-tables";
-import { FetchService } from "./FetchService";
+import { assertRelationReadable, FetchService } from "./FetchService";
 import { DrizzleClient } from "../interfaces";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
@@ -210,6 +210,10 @@ export class PersistService {
             );
         }
         assertWritableThrough(hop, collectionPath);
+
+        // Before anything is looked up: "linked" and "not linked" are the
+        // relation's value, which a caller may be able to write and not read.
+        assertRelationReadable(hop.parent, hop.relationKey, hop.relation, "a nested path", this.registry.relatedTables());
 
         // Membership first, for the same reason `delete` establishes it: the
         // update below matches on both keys, so "no such link" and "a policy
