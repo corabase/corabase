@@ -64,10 +64,11 @@ export async function isAccessTokenRevoked(
         return false;
     }
 
-    // `iat` is whole seconds; the watermark is a millisecond timestamp. Compare
-    // in seconds and floor the watermark, so a token issued in the same second
-    // as the revocation is treated as revoked rather than surviving on a
-    // rounding artefact.
+    // `iat` is whole seconds and the watermark is a millisecond timestamp, so
+    // within the watermark's own second the two cannot be ordered. Such a token
+    // is let through: it may be the one a password change just handed back, or
+    // a sign-in right after it. One issued just before is still refused where
+    // it names its session ({@link judgeAccessToken}), whose row is gone.
     return issuedBefore(payload, validAfter);
 }
 
