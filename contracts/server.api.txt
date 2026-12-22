@@ -380,7 +380,7 @@ interface VerifiedCredential { kind, roles, scopes, uid }
 interface ViewConfig { columns, database, description, hooks, indexes, materialized, metadata, query, relations, roles, schema, slug, table }
 interface ViewDef { brand, config, name }
 interface WebhookConfig { enabled, events, headers, id, secret, table, url }
-interface WebhookDeliveryResult { attemptNumber, event, payload, responseBody, statusCode, success, webhookId }
+interface WebhookDeliveryResult { attemptNumber, event, givenUp, payload, responseBody, statusCode, success, webhookId }
 interface WebhookDispatcherOptions { allowPrivateNetworks, jobQueue, lookup, onDelivery, timeoutMs }
 module z
 type ApiKeyKind
