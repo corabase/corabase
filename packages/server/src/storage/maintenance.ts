@@ -120,6 +120,25 @@ function forEachString(value: unknown, visit: (text: string) => void, depth = 0)
     }
 }
 
+/** How long a scan reads rows before it lets the server answer what came in meanwhile. */
+const SCAN_SLICE_MS = 10;
+
+/**
+ * Visit every string of a page's rows, giving way to the event loop between
+ * rows: a page of long texts takes a noticeable part of a second to read, and
+ * the scan shares its process with the requests.
+ */
+async function visitRows(rows: readonly unknown[], visit: (text: string) => void): Promise<void> {
+    let sliceStarted = performance.now();
+    for (const row of rows) {
+        if (performance.now() - sliceStarted >= SCAN_SLICE_MS) {
+            await new Promise<void>(resolve => { setImmediate(resolve); });
+            sliceStarted = performance.now();
+        }
+        forEachString(row, visit);
+    }
+}
+
 /** A collection whose rows could not be read, and why. */
 export interface UnscannedCollection {
     collection: string;
@@ -188,8 +207,8 @@ export async function removeReferencedKeys(
     const unscanned: UnscannedCollection[] = [];
     const progress = options.progress;
     const visit = namedKeyRemover(keys);
-    const pageRead = (rows: readonly unknown[]) => {
-        for (const row of rows) forEachString(row, visit);
+    const pageRead = async (rows: readonly unknown[]) => {
+        await visitRows(rows, visit);
         if (progress) progress.rowsScanned += rows.length;
         options.onProgress?.();
         options.signal?.throwIfAborted();
@@ -213,7 +232,7 @@ export async function removeReferencedKeys(
             try {
                 if (driver.scanStoredRows) {
                     for await (const rows of driver.scanStoredRows({ path: slug, pageSize })) {
-                        pageRead(rows);
+                        await pageRead(rows);
                     }
                 } else if (hasReadHooks(table, options.globalHooks)) {
                     notRead({
@@ -230,7 +249,7 @@ export async function removeReferencedKeys(
                             withDeleted: true,
                             ...(after ? { startAfter: after } : {})
                         });
-                        pageRead(rows);
+                        await pageRead(rows);
                         if (rows.length < pageSize) break;
                         after = rows[rows.length - 1];
                     }
@@ -274,7 +293,7 @@ async function removeKeysInHistory(
     try {
         for await (const values of history.scanStoredValues()) {
             if (keys.size === 0) return undefined;
-            forEachString(values, visit);
+            await visitRows(values, visit);
             if (options.progress) options.progress.historyEntriesScanned += values.length;
             options.onProgress?.();
             options.signal?.throwIfAborted();

@@ -21,7 +21,8 @@ function startsName(text: string, at: number): boolean {
 
 const unescapeJson = (text: string): string => text
     .replace(/\\+u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-    .replace(/\\+([^\\])/g, (_, char: string) => "bfnrt".includes(char) ? " " : char);
+    .replace(/\\+[bfnrt]/g, " ")
+    .replace(/\\+([^\\])/g, "$1");
 
 const ENTITIES: Readonly<Record<string, string>> = {
     "&amp;": "&", "&quot;": "\"", "&#34;": "\"", "&#39;": "'", "&#x27;": "'", "&apos;": "'"
@@ -38,13 +39,24 @@ const decodePercent = (text: string): string => text.replace(/(?:%[0-9a-fA-F]{2}
     }
 });
 
+/** Which spellings are worth undoing for a set of keys: see {@link readingsOf}. */
+interface KeyCharacters {
+    /** Some key has a character that HTML writes as an entity. */
+    entities: boolean;
+    /** Some key has a space, which a query string writes as `+`. */
+    spaces: boolean;
+}
+
 /**
  * The text as it is, and as it reads once what it may be written in is undone:
  * JSON kept in a text column, HTML, a URL, and a URL inside another's query
  * (which encodes it twice). Each is read, since a key may hold a `%` or a `\`
  * of its own.
+ *
+ * An entity and a `+` are undone only for keys that hold what they stand for:
+ * for any other they are punctuation around the name either way.
  */
-function readingsOf(text: string): Set<string> {
+function readingsOf(text: string, keysHave: KeyCharacters): Set<string> {
     const readings = new Set([text]);
     let latest = text;
     const undo = (mark: string, decode: (text: string) => string) => {
@@ -53,11 +65,48 @@ function readingsOf(text: string): Set<string> {
         readings.add(latest);
     };
     undo("\\", unescapeJson);
-    undo("&", decodeEntities);
+    if (keysHave.entities) undo("&", decodeEntities);
     undo("%", decodePercent);
     undo("%", decodePercent);
-    undo("+", value => value.replace(/\+/g, " "));
+    if (keysHave.spaces) undo("+", value => value.replace(/\+/g, " "));
     return readings;
+}
+
+/** Slots of the tables below. Two characters share a slot at worst, which costs a look and misses nothing. */
+const TABLE_SIZE = 1 << 16;
+const pairSlot = (first: number, last: number): number => ((first << 8) ^ last) & (TABLE_SIZE - 1);
+
+/**
+ * A function that calls `visit` with every position of a text where the last
+ * characters are those of some key, and with some positions where they are not.
+ * It never leaves one out.
+ *
+ * Nearly every position of nearly every text ends no key, so most are not
+ * looked at (Wu-Manber): the two characters at a position say how far on the
+ * next key could end, which is past the keys' last characters altogether when
+ * no key has that pair among them.
+ *
+ * @param keys of two characters or more.
+ */
+function tailFinder(keys: readonly string[]): (text: string, visit: (end: number) => void) => void {
+    if (keys.length === 0) return () => undefined;
+    const window = keys.reduce((shortest, key) => Math.min(shortest, key.length), TAIL_LENGTH);
+    const skip = new Uint8Array(TABLE_SIZE).fill(window - 1);
+    for (const key of keys) {
+        for (let left = 0; left < window - 1; left++) {
+            const last = key.length - 1 - left;
+            const slot = pairSlot(key.charCodeAt(last - 1), key.charCodeAt(last));
+            if (skip[slot] > left) skip[slot] = left;
+        }
+    }
+    return (text, visit) => {
+        let last = window - 1;
+        while (last < text.length) {
+            const step = skip[pairSlot(text.charCodeAt(last - 1), text.charCodeAt(last))];
+            if (step === 0) visit(last + 1);
+            last += step || 1;
+        }
+    };
 }
 
 /**
@@ -73,19 +122,29 @@ export function namedKeyRemover(keys: Set<string>): (text: string) => void {
     const lengthsByTail = new Map<string, Set<number>>();
     /** Every tail's length: {@link TAIL_LENGTH}, and those of the keys shorter than it. */
     const tailLengths = new Set<number>();
+    let shortest = Infinity;
     for (const key of keys) {
         const tail = key.slice(-TAIL_LENGTH);
         tailLengths.add(tail.length);
         const lengths = lengthsByTail.get(tail);
         if (lengths) lengths.add(key.length);
         else lengthsByTail.set(tail, new Set([key.length]));
+        shortest = Math.min(shortest, key.length);
     }
+    const all = [...keys];
+    const findTails = tailFinder(all.filter(key => key.length > 1));
+    const keysHave: KeyCharacters = {
+        entities: all.some(key => /[&"']/.test(key)),
+        spaces: all.some(key => key.includes(" "))
+    };
+    const single = all.filter(key => key.length === 1);
 
     return (text) => {
-        if (keys.size === 0) return;
-        for (const reading of readingsOf(text)) {
-            for (let end = 1; end <= reading.length; end++) {
-                if (end < reading.length && isWordCode(reading.charCodeAt(end)) && isWordCode(reading.charCodeAt(end - 1))) continue;
+        // No reading is longer than the text itself.
+        if (keys.size === 0 || text.length < shortest) return;
+        for (const reading of readingsOf(text, keysHave)) {
+            const removeEndingAt = (end: number) => {
+                if (end < reading.length && isWordCode(reading.charCodeAt(end)) && isWordCode(reading.charCodeAt(end - 1))) return;
                 for (const tailLength of tailLengths) {
                     if (tailLength > end) continue;
                     const lengths = lengthsByTail.get(reading.slice(end - tailLength, end));
@@ -94,6 +153,10 @@ export function namedKeyRemover(keys: Set<string>): (text: string) => void {
                         if (length <= end && startsName(reading, end - length)) keys.delete(reading.slice(end - length, end));
                     }
                 }
+            };
+            findTails(reading, removeEndingAt);
+            for (const key of single) {
+                for (let at = reading.indexOf(key); keys.has(key) && at !== -1; at = reading.indexOf(key, at + 1)) removeEndingAt(at + 1);
             }
         }
     };
