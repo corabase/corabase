@@ -110,6 +110,27 @@ describe("a queued delivery to a receiver that is down", () => {
     });
 });
 
+describe("an onDelivery that throws", () => {
+    it("does not have a delivery that arrived sent again", async () => {
+        const error = jest.spyOn(logger, "error").mockImplementation(() => undefined);
+        answer = () => new Response("ok");
+        const store = fakeStore();
+        const queue = createJobQueue(store);
+        const dispatcher = new WebhookDispatcher({
+            jobQueue: queue, allowPrivateNetworks: true, onDelivery: () => { throw new Error("metrics are down"); }
+        });
+        dispatcher.setWebhooks([WEBHOOK]);
+        queue.register(WEBHOOK_DELIVERY_TASK, (ctx: JobContext<QueuedWebhookDelivery>) => dispatcher.deliverQueuedJob(ctx.payload, ctx));
+        dispatcher.enqueueEntityChange("orders", "INSERT", "1", { id: "1" });
+        await jest.advanceTimersByTimeAsync(0);
+        await queue.runOnce();
+
+        expect(store.jobs[0].status).toBe("succeeded");
+        expect(sent).toHaveLength(1);
+        expect(error.mock.calls.map(call => JSON.stringify(call)).join()).toContain("onDelivery threw");
+    });
+});
+
 describe("another task on the same queue", () => {
     it("keeps the queue's own attempts and backoff", async () => {
         const { store, queue } = await outage();

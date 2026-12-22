@@ -109,7 +109,8 @@ export interface WebhookDispatcherOptions {
      * Called with the final result of every delivery, including the ones
      * started by {@link WebhookDispatcher.enqueueEntityChange} — which return
      * nothing to their caller, so this is the only place their failures
-     * surface.
+     * surface. A delivery queued on a {@link jobQueue} is reported after each
+     * attempt that was sent; `givenUp` marks the last one.
      */
     onDelivery?: (result: WebhookDeliveryResult) => void;
     /**
@@ -573,7 +574,12 @@ export class WebhookDispatcher {
             this.hanging.delete(webhook.id);
         }
         if (!result.success && (terminal || spent)) result.givenUp = true;
-        this.options.onDelivery?.(result);
+        try {
+            this.options.onDelivery?.(result);
+        } catch (error) {
+            // Not the delivery's failure: thrown on, one that arrived would be sent again.
+            logger.error("[webhooks] onDelivery threw while reporting a delivery", { error });
+        }
 
         if (result.success) return;
 
