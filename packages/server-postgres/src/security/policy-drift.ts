@@ -18,6 +18,7 @@ import { ADMIN_REQUEST_POLICY_SUFFIX, toPostgresIdentifier } from "@corabase/uti
 
 import { generatePostgresPoliciesDdl, planTablePolicies } from "../schema/generate-postgres-ddl-logic";
 import { planSchema } from "../schema/plan/plan-schema";
+import { readSql } from "../utils/sql-lexer";
 
 export interface PolicyRef {
     schema: string;
@@ -104,30 +105,34 @@ const CREATE_POLICY = /CREATE POLICY "([^"]+)" ON "([^"]+)"\."([^"]+)"\s+AS (\w+
 const WITH_CHECK_NEXT = /^\s+WITH CHECK\s*\(/i;
 
 /**
- * Index just past the `)` closing a clause whose `(` ends at `open`.
+ * `ddl` with every string, comment and quoted name blanked out, each character
+ * in its place: what is left is syntax, so a parenthesis is a parenthesis.
  *
- * Needed because a policy expression nests parens and can contain a quoted
- * literal holding either character, so "find the next `)`" would stop early and
- * miss the `WITH CHECK` that follows.
+ * A rule whose own SQL never ends a string or a comment would take the
+ * statements after it along. Postgres refuses that rule, not the others, so
+ * text that cannot be read whole is read one statement at a time.
  */
-function clauseEnd(ddl: string, open: number): number {
+function syntaxOf(ddl: string, starts: readonly number[]): string {
+    const blank = (text: string): { syntax: string; whole: boolean } => {
+        const { spans, doubt } = readSql(text);
+        const syntax = spans.map(({ kind, start, end }) => kind === "code" || kind === "parameter"
+            ? text.slice(start, end)
+            : " ".repeat(end - start)).join("");
+        return { syntax, whole: doubt === undefined };
+    };
+    const { syntax, whole } = blank(ddl);
+    if (whole) return syntax;
+    return [0, ...starts].map((start, at) => blank(ddl.slice(start, starts[at] ?? ddl.length)).syntax).join("");
+}
+
+/** Index just past the `)` closing a clause whose `(` ends at `open`, in {@link syntaxOf} a text. */
+function clauseEnd(syntax: string, open: number): number {
     let depth = 1;
-    let inQuote = false;
-    for (let i = open; i < ddl.length; i++) {
-        const c = ddl[i];
-        if (inQuote) {
-            // '' is an escaped quote inside a string, not a close.
-            if (c === "'") {
-                if (ddl[i + 1] === "'") i++;
-                else inQuote = false;
-            }
-            continue;
-        }
-        if (c === "'") inQuote = true;
-        else if (c === "(") depth++;
-        else if (c === ")" && --depth === 0) return i + 1;
+    for (let i = open; i < syntax.length; i++) {
+        if (syntax[i] === "(") depth++;
+        else if (syntax[i] === ")" && --depth === 0) return i + 1;
     }
-    return ddl.length;
+    return syntax.length;
 }
 
 /**
@@ -159,7 +164,11 @@ function normalizeMode(raw: unknown): "PERMISSIVE" | "RESTRICTIVE" | undefined {
  */
 export function parseExpectedPolicies(ddl: string): PolicyRef[] {
     const found: PolicyRef[] = [];
-    for (const m of ddl.matchAll(CREATE_POLICY)) {
+    const statements = [...ddl.matchAll(CREATE_POLICY)];
+    const syntax = syntaxOf(ddl, statements.map(statement => statement.index));
+    for (const m of statements) {
+        // Written inside a rule's string or comment: no statement.
+        if (syntax[m.index] === " ") continue;
         const [, name, schema, table, modeRaw, command, rolesRaw, clause] = m;
         const roles = rolesRaw
             .split(",")
@@ -170,7 +179,7 @@ export function parseExpectedPolicies(ddl: string): PolicyRef[] {
         // list settles USING; WITH CHECK is then whatever follows that clause.
         const hasUsing = /USING/i.test(clause);
         const hasWithCheck = hasUsing
-            ? WITH_CHECK_NEXT.test(ddl.slice(clauseEnd(ddl, m.index + m[0].length)))
+            ? WITH_CHECK_NEXT.test(syntax.slice(clauseEnd(syntax, m.index + m[0].length)))
             : /WITH CHECK/i.test(clause);
 
         found.push({
@@ -238,7 +247,7 @@ async function readTablesWithRlsOff(
                 c.relforcerowsecurity
            FROM pg_class c
            JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE c.relkind = 'r'
+          WHERE c.relkind IN ('r', 'p')
             AND (n.nspname || '.' || c.relname) = ANY($1)`,
         [tables.map((t) => `${t.schema}.${t.table}`)]
     );
