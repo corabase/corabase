@@ -70,3 +70,14 @@ describe("a sort by a column whose name starts with an underscore", () => {
         expect(JSON.stringify(hidden.body).replaceAll("_internal", "_nothing")).toBe(JSON.stringify(typo.body));
     });
 });
+
+describe("a limit that is not a number of rows", () => {
+    it.each([0, -1, 1.5, Number.NaN])("%s is refused, as over HTTP", async (limit) => {
+        const table = (await stand.sdk()).table("acc_staff");
+        await expect(table.find({ limit })).rejects.toMatchObject({ status: 400, code: "INVALID_LIMIT" });
+        const refusal = await new Promise<Error>((resolve, reject) => {
+            table.listen?.({ limit }, () => reject(new Error("It served a page.")), resolve);
+        });
+        expect(refusal).toMatchObject({ code: "INVALID_LIMIT" });
+    });
+});

@@ -4,6 +4,8 @@ import {
     DataDriver,
     DEFAULT_VECTOR_LIST_LIMIT,
     FindParams,
+    ListLimitError,
+    MAX_LIST_LIMIT,
     PaginationMeta,
     type AggregateGroup,
     type AggregateMeta,
@@ -93,6 +95,17 @@ export interface DriverTableRowsOptions {
 }
 
 /**
+ * Why a read cannot take this `limit`, or `undefined` when it can. It has to
+ * be a number of rows, as over HTTP: a driver reads `0` as "no limit". The
+ * ceiling HTTP adds is not applied — code on the server may read as many rows
+ * as it asks for.
+ */
+function limitRefusal(limit: number | undefined): ListLimitError | undefined {
+    if (limit === undefined || limit === null || (Number.isInteger(limit) && limit >= 1)) return undefined;
+    return new ListLimitError(`Invalid \`limit\`: ${String(limit)}. Expected a whole number of at least 1.`, MAX_LIST_LIMIT);
+}
+
+/**
  * Why a subscription cannot be opened for these parameters, or `undefined`
  * when it can. Handed to `onError`, where the refusals of a subscription
  * arrive, as the browser client's are.
@@ -106,7 +119,7 @@ function listenRefusal(params: FindParams | undefined): Error | undefined {
             { code: "CURSOR_NOT_LIVE" }
         );
     }
-    return undefined;
+    return limitRefusal(params?.limit);
 }
 
 /** A driver row, typed as the rows of the table it was read from. */
@@ -136,6 +149,8 @@ export function createDriverTableRows<M extends Record<string, unknown> = Record
     async function findRows(params?: FindParams<M>, withDeleted?: "only"): Promise<DriverRowPage<M>> {
         // Ensure filters are in canonical [op, value] format even if passed as PostgREST strings
         const filter = params?.where ? deserializeFilter(params.where as Record<string, unknown>) : undefined;
+        const refusal = limitRefusal(params?.limit);
+        if (refusal) throw refusal;
         const window = resolveFindWindow(params);
         const { offset, driverOffset } = window;
         // A vector search nobody bounded reads the nearest
