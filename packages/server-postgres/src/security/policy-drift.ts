@@ -388,7 +388,7 @@ export function expectedPolicies(compiledTables: readonly CompiledTable[], admin
     const expected = parseExpectedPolicies(generatePostgresPoliciesDdl(compiledTables));
     if (adminRoleAvailable) return expected;
     const moved = new Set(planTablePolicies(compiledTables).flatMap(plan =>
-        plan.policies.filter(policy => policy.adminTarget).map(policy => `${plan.schema}.${plan.table}.${policy.name}`)));
+        plan.policies.filter(policy => policy.adminTarget).map(policy => `${plan.schema}.${plan.table}.${toPostgresIdentifier(policy.name)}`)));
     return expected.map(p => moved.has(keyOf(p)) ? { ...p, roles: ["public"] } : p);
 }
 /**
