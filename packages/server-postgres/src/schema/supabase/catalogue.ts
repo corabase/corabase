@@ -109,6 +109,8 @@ export interface SourceBucket {
     public: boolean;
     fileSizeLimit: number | null;
     allowedMimeTypes: string[] | null;
+    /** How many of its files have a key under `public/`. `null` when they could not be read. */
+    publicKeys: number | null;
 }
 
 /** Everything read from the source. */
@@ -381,6 +383,13 @@ async function readStorage(client: QueryableClient): Promise<{ buckets: SourceBu
     if (!(await relationExists(client, "storage.buckets"))) return { buckets: [], policies: [] };
     // Read as JSON: the columns differ between Supabase releases.
     const buckets = await client.query<{ row: unknown }>("SELECT to_jsonb(b) AS row FROM storage.buckets b ORDER BY b.id");
+    // Row-level security would make this a count of the rows it shows.
+    const { rows: [access] } = await client.query<{ readable: boolean }>(
+        "SELECT to_regclass('storage.objects') IS NOT NULL AND has_table_privilege(to_regclass('storage.objects'), 'SELECT') AND NOT row_security_active(to_regclass('storage.objects')) AS readable");
+    const publicKeys = access?.readable === true
+        ? new Map((await client.query<{ bucket: string; count: string }>(
+            "SELECT bucket_id::text AS bucket, count(*)::text AS count FROM storage.objects WHERE name LIKE 'public/%' GROUP BY 1")).rows.map(row => [row.bucket, Number(row.count)]))
+        : null;
     const policies = await client.query<{ name: string; table: string; permissive: string; roles: unknown; cmd: string; qual: string | null; with_check: string | null }>(`
         SELECT policyname::text AS name, tablename::text AS table, permissive, roles::text[] AS roles, cmd, qual, with_check
         FROM pg_policies WHERE schemaname = 'storage' ORDER BY tablename, policyname`);
@@ -394,7 +403,8 @@ async function readStorage(client: QueryableClient): Promise<{ buckets: SourceBu
                 name: String(read("name") ?? read("id")),
                 public: read("public") === true,
                 fileSizeLimit: typeof limit === "number" ? limit : null,
-                allowedMimeTypes: Array.isArray(mimes) ? mimes.map(String) : null
+                allowedMimeTypes: Array.isArray(mimes) ? mimes.map(String) : null,
+                publicKeys: publicKeys ? publicKeys.get(String(read("id"))) ?? 0 : null
             };
         }),
         policies: policies.rows.map(row => ({

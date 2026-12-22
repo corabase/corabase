@@ -6,7 +6,8 @@
  * then its expression decides the row. Corabase has the last gate only: every
  * request runs as `cora_user`, which holds every privilege. So the first two
  * become a condition on who is calling, and a rule never admits a caller one
- * of them kept out.
+ * of them kept out. A clause the policy leaves out is read as Postgres reads
+ * it, which is not as `true`.
  *
  * A policy that cannot be written down exactly closes its whole table.
  */
@@ -54,17 +55,19 @@ export function policySql(schema: string, row: PolicyRow): string {
 }
 
 const TRUE = "true";
+const FALSE = "false";
 const CALLER_ID = String.raw`(?:\( select auth \. uid \( \)(?: as uid)? \)|auth \. uid \( \))`;
 const CALLER_ROLE = String.raw`(?:\( select auth \. role \( \)(?: as role)? \)|auth \. role \( \))`;
 const SIGNED_IN = new RegExp(`^(?:${CALLER_ID} is not null|${CALLER_ROLE} = 'authenticated'(?: : : text)?)$`);
 const OWNER = new RegExp(`^(?:${CALLER_ID} = ("?[^\\s.()"]+"?)|("?[^\\s.()"]+"?) = ${CALLER_ID})$`);
 
 /** What a clause says when it is one of the shapes a rule has a name for. */
-type Shape = { kind: "true" } | { kind: "signed-in" } | { kind: "owner"; column: string } | { kind: "sql" };
+type Shape = { kind: "true" } | { kind: "false" } | { kind: "signed-in" } | { kind: "owner"; column: string } | { kind: "sql" };
 
 function shapeOf(clause: string): Shape {
     const text = normalizeSql(stripParens(clause));
     if (text === TRUE) return { kind: "true" };
+    if (text === FALSE) return { kind: "false" };
     if (SIGNED_IN.test(text)) return { kind: "signed-in" };
     const owner = OWNER.exec(text);
     const column = owner?.[1] ?? owner?.[2];
@@ -82,6 +85,8 @@ export interface PolicyContext {
     roleMembers: ReadonlyMap<string, ApiRole[]>;
     /** The row key of a uuid column, for `ownerField`; `undefined` for any other column. */
     uuidKey: (column: string) => string | undefined;
+    /** Whether another permissive policy shows a row to UPDATE. */
+    updatable: boolean;
 }
 
 /** Translate one policy. */
@@ -166,22 +171,46 @@ export function translatePolicy(row: PolicyRow, context: PolicyContext): Transla
     const expression = (clause: string): PolicyExpression => {
         const shape = shapeOf(clause);
         if (shape.kind === "true") return expr.true();
+        if (shape.kind === "false") return expr.false();
         if (shape.kind === "signed-in") return expr.authenticated();
         const key = ownerKey(shape);
         if (key !== undefined) return expr.compare(expr.field(key), "eq", expr.authUid());
         return expr.raw(usingHelpers(clause));
     };
 
+    // A clause left out is not a clause that is true. Without a USING, a
+    // permissive policy shows no row to SELECT, UPDATE or DELETE and a
+    // restrictive one hides none; without either clause it says nothing at all.
+    const parts: { callers: Callers; covered: Command[]; main: string; second?: string }[] = [];
     for (const [callers, covered] of live) {
+        if (using !== null) {
+            const second = check !== null && normalizeSql(using) !== normalizeSql(check) ? check : undefined;
+            parts.push({ callers, covered, main: using, ...(second !== undefined ? { second } : {}) });
+            continue;
+        }
+        if (check === null) continue;
+        if (covered.includes("insert")) parts.push({ callers, covered: ["insert"], main: check });
+        // The new row of an UPDATE is still checked: a restrictive policy binds
+        // it, and a permissive one widens what another policy's rows may become.
+        if (covered.includes("update") && (restrictive || context.updatable)) {
+            parts.push({ callers, covered: ["update"], main: restrictive ? TRUE : FALSE, second: check });
+        }
+    }
+    if (parts.length === 0) {
+        out.callers = [];
+        out.note = check === null
+            ? `${restrictive ? "restricted nothing" : "admitted no row"}: it has neither a USING nor a WITH CHECK clause`
+            : `${restrictive ? "restricted nothing" : "admitted no row"}: it has no USING clause`;
+        return out;
+    }
+
+    for (const { callers, covered, main, second } of parts) {
         const operations: SecurityOperation[] = covered.length === COMMANDS.length ? ["all"] : [...covered];
         const base: SecurityRuleBase = {
-            name: live.length > 1 ? `${row.policy_name} (${covered.join(", ")})` : row.policy_name,
+            name: parts.length > 1 ? `${row.policy_name} (${covered.join(", ")})` : row.policy_name,
             ...(operations.length === 1 ? { operation: operations[0] } : { operations }),
             ...(restrictive ? { mode: "restrictive" } : {})
         };
-        // INSERT has only a check; the others only a USING, or both.
-        const main = using ?? check ?? TRUE;
-        const second = using !== null && check !== null && normalizeSql(using) !== normalizeSql(check) ? check : undefined;
         const mainShape = shapeOf(main);
         const plain = second === undefined || sameShape(mainShape, shapeOf(second));
 
@@ -194,7 +223,7 @@ export function translatePolicy(row: PolicyRow, context: PolicyContext): Transla
                 ...(callers === "signed-in" ? [expr.not(expr.authenticated())] : callers === "signed-out" ? [expr.authenticated()] : []),
                 expression(clause)
             );
-            out.rules.push({ ...base, condition: bound(main), ...(second !== undefined ? { check: bound(second) } : {}) });
+            out.rules.push({ ...base, condition: main === TRUE ? expr.true() : bound(main), ...(second !== undefined ? { check: bound(second) } : {}) });
             continue;
         }
         if (callers === "signed-out") {

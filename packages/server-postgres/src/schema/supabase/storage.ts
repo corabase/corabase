@@ -95,6 +95,15 @@ const widest = (a: StorageGrant | undefined, b: StorageGrant): StorageGrant => a
 const both = (a: StorageGrant | undefined, b: StorageGrant | undefined): StorageGrant | undefined =>
     a === undefined || b === undefined ? undefined : a === "own-folder" || b === "own-folder" ? "own-folder" : "signed-in";
 
+/** The server opens `public/` in every bucket, before it asks the hook. */
+function publicKeysWarning({ publicKeys }: SourceBucket): string {
+    const rule = "a file whose key starts with public/ is served to anyone here, signed in or not, whatever its bucket";
+    const files = publicKeys === 1 ? "1 file has such a key" : `${publicKeys} files have such keys`;
+    return `it was private, and ${rule}. ` + (publicKeys === null ? "Check its files for such keys before copying them, and copy those to another folder"
+        : publicKeys > 0 ? `${files} in this bucket: copy ${publicKeys === 1 ? "it" : "them"} to another folder, or ${publicKeys === 1 ? "it becomes" : "they become"} public`
+            : "None of its files has such a key today; check again before copying them") + ". The hook refuses new uploads there";
+}
+
 /** Plan the buckets and what the hook grants on each. */
 export function planStorage(catalogue: SupabaseCatalogue): StoragePlan {
     const keys = new Set<string>();
@@ -122,6 +131,10 @@ export function planStorage(catalogue: SupabaseCatalogue): StoragePlan {
             leave(`it is on storage.${row.table}, and only files have rules here`);
             continue;
         }
+        if (row.qual === null && row.withCheck === null) {
+            leave(`it has neither a USING nor a WITH CHECK clause, so it ${row.permissive ? "admitted nobody" : "restricted nothing"}`);
+            continue;
+        }
         if (!row.permissive) {
             restricted = true;
             leave("it is restrictive, so no rule on a file can be stated without it");
@@ -143,10 +156,15 @@ export function planStorage(catalogue: SupabaseCatalogue): StoragePlan {
             leave(`it names the bucket "${first.bucket}", which does not exist in the source`);
             continue;
         }
-        // An UPDATE's two clauses both have to hold.
         const grant: StorageGrant = clauses.some(clause => clause?.grant === "own-folder") ? "own-folder" : "signed-in";
         const cmd = row.cmd.toLowerCase();
-        for (const command of OBJECT_COMMANDS) if (cmd === "all" || cmd === command) grants[command] = widest(grants[command], grant);
+        // Without a USING it shows no file to read, replace or delete.
+        const covered = OBJECT_COMMANDS.filter(command => (cmd === "all" || cmd === command) && (command === "insert" || row.qual !== null));
+        if (covered.length === 0) {
+            leave("it has no USING clause, so it admitted nobody");
+            continue;
+        }
+        for (const command of covered) grants[command] = widest(grants[command], grant);
         if (reached.includes("anon") && grant === "signed-in" && !clauses.every(clause => clause?.signedInOnly)) {
             plan.notes.push(`"${row.name}" also let signed-out visitors in; only keys that start with public/ are open to them here`);
         }
@@ -155,6 +173,7 @@ export function planStorage(catalogue: SupabaseCatalogue): StoragePlan {
 
     for (const [id, plan] of plans) {
         const grants = granted.get(id) ?? {};
+        if (!plan.bucket.public) plan.notes.push(publicKeysWarning(plan.bucket));
         if (restricted) {
             plan.notes.push("a restrictive policy on storage.objects was not translated, so only an administrator reaches this bucket");
             continue;
@@ -227,6 +246,8 @@ export function printStorageAuthorize(plan: StoragePlan): string {
         "    const rules = storageId !== undefined && Object.hasOwn(BUCKETS, storageId) ? BUCKETS[storageId] : undefined;",
         "    // A public bucket: signed-out visitors read the keys under public/.",
         "    if (operation === \"read\" && rules?.public && key.startsWith(\"public/\")) return true;",
+        "    // The server serves public/ to everyone, so a private bucket takes no file there.",
+        "    if (operation === \"write\" && rules && !rules.public && key.startsWith(\"public/\")) return false;",
         "    if (!user) return false;",
         "    if (user.roles?.includes(\"admin\")) return true;",
         "    const grant = rules?.[operation];",

@@ -12,6 +12,8 @@ import os from "node:os";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import type { StorageAuthorize } from "@corabase/types";
+import ts from "typescript";
 import { uuid_ossp } from "@electric-sql/pglite/contrib/uuid_ossp";
 
 import { generatePostgresDdl, generatePostgresPoliciesDdl } from "../src/schema/generate-postgres-ddl-logic";
@@ -94,6 +96,24 @@ describe("the report", () => {
         expect(item("policy", "\"listen\" on realtime.messages").outcome).toBe("not-carried");
         expect(item("scheduled job", "nightly")).toMatchObject({ outcome: "needs-a-person", sql: "DELETE FROM public.contact_messages" });
         expect(item("view", "public.published_notes").outcome).toBe("needs-a-person");
+    });
+
+    it("warns, for every private bucket, that the server opens keys under public/", () => {
+        for (const bucket of ["private-files", "drops"]) {
+            expect(migration.items.filter(({ kind, name }) => kind === "bucket" && name === bucket).map(({ detail }) => detail).join(" ")).toContain("public/");
+        }
+    });
+
+    it("counts the files a live source already has there", async () => {
+        const db = await supabase(FIXTURE);
+        await db.exec("INSERT INTO storage.objects (bucket_id, name) VALUES ('private-files', 'public/invoice.pdf'), ('private-files', 'other/public/x.pdf'), ('avatars', 'public/a.png')");
+        const found = (await plan(db)).items.filter(({ kind, name }) => kind === "bucket" && name === "private-files");
+        expect(found.map(({ detail }) => detail).join(" ")).toMatch(/\b1 file\b/);
+        await db.close();
+    });
+
+    it("names a policy with neither clause, which admitted no row", () => {
+        for (const name of ["blank read", "blank all", "blank insert"]) expect(item("policy", `"${name}" on public.blank_rules`).detail).toContain("neither");
     });
 
     it("carries no key into a file or the report", () => {
@@ -194,9 +214,20 @@ async function pushed(): Promise<PGlite> {
     }
 }
 
+/** The generated `storageAuthorize`, running. */
+function storageHook(): StorageAuthorize {
+    const { outputText } = ts.transpileModule(file("backend/storage.ts"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    const exported: { storageAuthorize?: StorageAuthorize } = {};
+    new Function("exports", outputText)(exported);
+    if (!exported.storageAuthorize) throw new Error("backend/storage.ts exports no storageAuthorize");
+    return exported.storageAuthorize;
+}
+
 const A = "aaaaaaaa-0000-4000-8000-000000000000";
 const B = "bbbbbbbb-0000-4000-8000-000000000000";
 const C = "cccccccc-0000-4000-8000-000000000000";
+
+const OWNED = [{ id: A, owner: A }, { id: B, owner: B }];
 
 /** Rows for both databases, in an order their foreign keys allow. */
 const ROWS: readonly (readonly [string, readonly Record<string, unknown>[]])[] = [
@@ -217,6 +248,13 @@ const ROWS: readonly (readonly [string, readonly Record<string, unknown>[]])[] =
     ["public.receipts", [{ id: A, owner: A }, { id: B, owner: B }]],
     ["public.beta_features", [{ id: A, name: "x" }]],
     ["public.documents", [{ id: A, owner: A, locked: false }, { id: B, owner: B, locked: false }]],
+    ["public.drop_box", OWNED],
+    ["public.open_box", OWNED],
+    ["public.blank_rules", OWNED],
+    ["public.handovers", OWNED],
+    ["public.bounded", OWNED],
+    ["public.ledger", OWNED],
+    ["public.invites", [{ id: A, email: "a@example.com" }, { id: B, email: "b@example.com" }, { id: C, email: "c@example.com" }]],
     ["private.audit", [{ id: A, body: "x" }]]
 ];
 
@@ -231,7 +269,7 @@ const CALLERS: readonly Caller[] = [
 const literal = (text: string): string => `'${text.replace(/'/g, "''")}'`;
 const settings = (values: Record<string, string>): string => `SELECT ${Object.entries(values).map(([name, value]) => `set_config(${literal(name)}, ${literal(value)}, true)`).join(", ")};`;
 const asSupabase = ({ id, guest }: Caller): string => settings({
-    "request.jwt.claims": JSON.stringify(id ? { sub: id, role: "authenticated", is_anonymous: guest } : { role: "anon" })
+    "request.jwt.claims": JSON.stringify(id ? { sub: id, role: "authenticated", is_anonymous: guest, ...(guest ? {} : { email: `${id[0]}@example.com` }) } : { role: "anon" })
 }) + `SET LOCAL ROLE ${id ? "authenticated" : "anon"};`;
 const asCorabase = ({ id, guest }: Caller): string => {
     const uid = id ?? "anonymous";
@@ -244,7 +282,10 @@ describe("the same questions asked of both databases", () => {
         target = await pushed();
         for (const db of [source, target]) {
             await db.exec("SET session_replication_role = replica");
-            for (const id of [A, B, C]) await db.query(`INSERT INTO ${db === source ? "auth.users" : "cora.auth_users"} (id, email) VALUES ($1, $2)`, [id, `${id[0]}@example.com`]);
+            for (const id of [A, B, C]) {
+                if (db === source) await db.query("INSERT INTO auth.users (id, email) VALUES ($1, $2)", [id, `${id[0]}@example.com`]);
+                else await db.query("INSERT INTO cora.auth_users (id, email, email_verified, is_anonymous) VALUES ($1, $2, true, $3)", [id, `${id[0]}@example.com`, id === C]);
+            }
             for (const [name, rows] of ROWS) {
                 for (const row of rows) await db.query(`INSERT INTO ${name} SELECT * FROM json_populate_record(NULL::${name}, $1::json)`, [JSON.stringify(row)]);
             }
@@ -294,12 +335,53 @@ describe("the same questions asked of both databases", () => {
             }
         }
         // A comparison in which nobody was ever allowed anything proves nothing.
-        if (!["public.invoices", "public.beta_features"].includes(name)) expect(allowed).toBeGreaterThan(0);
+        if (!["public.invoices", "public.beta_features", "public.blank_rules"].includes(name)) expect(allowed).toBeGreaterThan(0);
     }, 60_000);
 
     it("fills the owner of a new row, and refuses somebody else's", async () => {
         const [a] = CALLERS.slice(1);
         expect(await reach(target, a, "", "INSERT INTO public.teams (name) VALUES ('mine')")).toEqual(["done"]);
         expect(await reach(target, a, "", `INSERT INTO public.teams (name, created_by) VALUES ('theirs', '${B}')`)).toEqual([]);
+    });
+
+    it("knows a caller by an email only once it is verified", async () => {
+        const [, , b] = CALLERS;
+        const mine = "SELECT id FROM public.invites";
+        expect(await reach(target, b, "", mine)).toHaveLength(1);
+        expect(await reach(target, b, `UPDATE cora.auth_users SET email_verified = false WHERE id = '${B}';`, mine)).toEqual([]);
+    });
+
+    it("lets nobody but an administrator at a file the storage policies kept from them", async () => {
+        const hook = storageHook();
+        const keys = [`${A}/one.txt`, `${B}/two.txt`, "loose.txt", `${A}`];
+        await source.exec("SET session_replication_role = replica");
+        for (const bucket of ["avatars", "private-files", "drops"]) {
+            for (const name of keys) await source.query("INSERT INTO storage.objects (bucket_id, name) VALUES ($1, $2)", [bucket, name]);
+        }
+        await source.exec("SET session_replication_role = origin");
+        let allowed = 0;
+        for (const caller of CALLERS) {
+            const user = caller.id === null ? null : { uid: caller.id, roles: [] };
+            for (const bucket of ["avatars", "private-files", "drops"]) {
+                for (const key of keys) {
+                    const at = `bucket_id = ${literal(bucket)} AND name = ${literal(key)}`;
+                    const can = async (sql: string, before = ""): Promise<boolean> => (await reach(source, caller, before, sql)).length > 0;
+                    const was = {
+                        read: bucket === "avatars" || await can(`SELECT id FROM storage.objects WHERE ${at}`),
+                        list: await can(`SELECT id FROM storage.objects WHERE ${at}`),
+                        write: await can(`INSERT INTO storage.objects (bucket_id, name) VALUES (${literal(bucket)}, ${literal(key)})`, "DELETE FROM storage.objects;"),
+                        delete: await can(`DELETE FROM storage.objects WHERE ${at}`)
+                    };
+                    for (const operation of ["read", "list", "write", "delete"] as const) {
+                        const is = await hook({ key, bucket: "local", user, operation, storageId: bucket });
+                        if (is) allowed++;
+                        if (is) expect({ caller: caller.name, bucket, key, operation, was: was[operation] }).toMatchObject({ was: true });
+                    }
+                }
+            }
+        }
+        expect(allowed).toBeGreaterThan(0);
+        expect(await hook({ key: "x", bucket: "local", user: null, operation: "read", storageId: "avatars" })).toBe(false);
+        expect(await hook({ key: "x", bucket: "local", user: { uid: A, roles: ["admin"] }, operation: "delete", storageId: "drops" })).toBe(true);
     });
 });

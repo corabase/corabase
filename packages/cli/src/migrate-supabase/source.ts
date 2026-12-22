@@ -163,8 +163,8 @@ async function readFolder(given: string): Promise<SupabaseSource> {
         });
         const functionsDir = path.join(root, "functions");
         return {
-            // An empty auth.users is this copy's, not the project's.
-            catalogue: { ...catalogue, users: null, extensions: [...catalogue.extensions, ...missing.map(name => ({ name, schema: "extensions" }))] },
+            // An empty auth.users or storage.objects is this copy's, not the project's.
+            catalogue: { ...catalogue, users: null, buckets: catalogue.buckets.map(bucket => ({ ...bucket, publicKeys: null })), extensions: [...catalogue.extensions, ...missing.map(name => ({ name, schema: "extensions" }))] },
             label: path.relative(process.cwd(), migrations) || ".",
             kind: "migrations",
             ...(config.exposedSchemas ? { exposedSchemas: config.exposedSchemas } : {}),

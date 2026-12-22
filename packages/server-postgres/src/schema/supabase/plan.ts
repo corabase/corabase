@@ -253,7 +253,8 @@ export function planSupabaseMigration(catalogue: SupabaseCatalogue, options: Sup
             analyser,
             grants: grants.get(table.id),
             roleMembers: catalogue.roleMembers,
-            uuidKey
+            uuidKey,
+            updatable: rows.some(other => other !== row && other.permissive.toUpperCase() !== "RESTRICTIVE" && other.qual !== null && ["ALL", "UPDATE"].includes(other.cmd.toUpperCase()))
         }));
     }
     closeTables([...tables.values()], code, grants);

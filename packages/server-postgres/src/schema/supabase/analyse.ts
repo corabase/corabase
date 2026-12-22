@@ -218,7 +218,8 @@ export class SqlAnalyser {
  * `auth.role()` and `auth.email()` with the results Supabase gives, over
  * Corabase's caller. `uid()` is `NULL` for a signed-out caller, as it is
  * there — `cora.uid()` is `'anonymous'` — so `IS NOT NULL` keeps meaning
- * "signed in".
+ * "signed in". `email()` answers a verified address only: anybody can register
+ * with an address that is not theirs.
  */
 export function helperSql(used: ReadonlySet<Helper>, accountsTable: string): string {
     const needed = new Set<Helper>(used);
@@ -244,9 +245,10 @@ export function helperSql(used: ReadonlySet<Helper>, accountsTable: string): str
     }
     if (needed.has("email")) {
         parts.push([
-            "-- The caller's own email. SECURITY DEFINER: a caller may not read the accounts table.",
+            "-- The caller's own email, once they have proved it is theirs; NULL before, and for a guest.",
+            "-- SECURITY DEFINER: a caller may not read the accounts table.",
             `CREATE OR REPLACE FUNCTION ${HELPER_SCHEMA}.email() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$`,
-            `    SELECT u.email FROM ${accountsTable} u WHERE u.id = ${HELPER_SCHEMA}.uid()`,
+            `    SELECT u.email FROM ${accountsTable} u WHERE u.id = ${HELPER_SCHEMA}.uid() AND u.email_verified AND NOT u.is_anonymous`,
             "$$;"
         ].join("\n"));
     }

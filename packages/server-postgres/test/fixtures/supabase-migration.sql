@@ -102,6 +102,42 @@ BEGIN
 END $$;
 CREATE TRIGGER guard_documents BEFORE UPDATE ON public.documents FOR EACH ROW EXECUTE FUNCTION public.guard_documents();
 
+-- Policies with a clause left out. Postgres takes them: a permissive one with
+-- no USING shows no row, and a restrictive one without a clause binds nothing.
+CREATE TABLE public.drop_box (id uuid PRIMARY KEY, owner uuid);
+ALTER TABLE public.drop_box ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "drop" ON public.drop_box FOR ALL TO authenticated WITH CHECK (true);
+CREATE TABLE public.open_box (id uuid PRIMARY KEY, owner uuid);
+ALTER TABLE public.open_box ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "open drop" ON public.open_box WITH CHECK (true);
+CREATE TABLE public.blank_rules (id uuid PRIMARY KEY, owner uuid);
+ALTER TABLE public.blank_rules ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "blank read" ON public.blank_rules FOR SELECT;
+CREATE POLICY "blank all" ON public.blank_rules FOR ALL TO authenticated;
+CREATE POLICY "blank insert" ON public.blank_rules FOR INSERT TO anon;
+CREATE POLICY "check-only update" ON public.blank_rules FOR UPDATE WITH CHECK (true);
+-- The second policy shows no row, yet lets the first's rows become anybody's.
+CREATE TABLE public.handovers (id uuid PRIMARY KEY, owner uuid);
+ALTER TABLE public.handovers ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "own" ON public.handovers FOR ALL TO authenticated USING (owner = auth.uid());
+CREATE POLICY "to anybody" ON public.handovers FOR UPDATE TO authenticated WITH CHECK (true);
+CREATE TABLE public.bounded (id uuid PRIMARY KEY, owner uuid);
+ALTER TABLE public.bounded ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "open" ON public.bounded USING (true);
+CREATE POLICY "keep it yours" ON public.bounded AS RESTRICTIVE FOR ALL TO authenticated WITH CHECK (owner = auth.uid());
+CREATE POLICY "binds nothing" ON public.bounded AS RESTRICTIVE FOR ALL;
+
+-- Rows addressed to an email, and to a caller with a role of the project's own.
+CREATE TABLE public.invites (id uuid PRIMARY KEY, email text);
+ALTER TABLE public.invites ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "to me" ON public.invites FOR SELECT USING (email = auth.email());
+CREATE POLICY "claim to me" ON public.invites FOR DELETE USING (email = (auth.jwt() ->> 'email'));
+CREATE ROLE auditor NOLOGIN;
+CREATE TABLE public.ledger (id uuid PRIMARY KEY, owner uuid);
+ALTER TABLE public.ledger ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "auditors" ON public.ledger TO auditor USING (true);
+CREATE POLICY "own entries" ON public.ledger FOR SELECT TO authenticated USING (owner = auth.uid());
+
 CREATE SCHEMA private;
 CREATE TABLE private.audit (id uuid PRIMARY KEY, body text);
 ALTER TABLE private.audit ENABLE ROW LEVEL SECURITY;
@@ -126,8 +162,10 @@ CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXEC
 CREATE POLICY "listen" ON realtime.messages FOR SELECT TO authenticated USING (true);
 SELECT cron.schedule('nightly', '0 3 * * *', 'DELETE FROM public.contact_messages');
 
-INSERT INTO storage.buckets (id, name, public) VALUES ('avatars', 'avatars', true), ('private-files', 'private-files', false);
+INSERT INTO storage.buckets (id, name, public) VALUES ('avatars', 'avatars', true), ('private-files', 'private-files', false), ('drops', 'drops', false);
 CREATE POLICY "own folder" ON storage.objects FOR ALL TO authenticated
     USING (bucket_id = 'private-files' AND (storage.foldername(name))[1] = auth.uid()::text)
     WITH CHECK (bucket_id = 'private-files' AND (storage.foldername(name))[1] = auth.uid()::text);
 CREATE POLICY "odd rule" ON storage.objects FOR SELECT USING (bucket_id = 'private-files' AND storage.extension(name) = 'txt');
+CREATE POLICY "drop files" ON storage.objects FOR ALL TO authenticated WITH CHECK (bucket_id = 'drops');
+CREATE POLICY "blank files" ON storage.objects FOR SELECT;
