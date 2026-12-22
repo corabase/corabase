@@ -527,8 +527,8 @@ function onDefaultDatabase(table: CompiledTable): boolean {
  * Write the changed tables' policies through `applyPolicies` (call site of
  * the boot policy applier for a live apply), or say why they were not.
  *
- * `unenforced` names the tables whose own policies the database still holds
- * as they were. A table whose junction alone is missing its policies is not
+ * `unenforced` names the tables whose own policies the database does not hold
+ * as declared. A table whose junction alone is missing its policies is not
  * among them: its own are in force, and the driver withholds it.
  */
 async function applyChangedPolicies(
@@ -576,8 +576,16 @@ async function applyChangedPolicies(
     if (errors.length === 0) return { outcome: { status: "deferred", tables, message: POLICIES_DEFERRED_MESSAGE }, unenforced };
     const error = errors.join("; ");
     logger.warn("[schema-edit] Some of the applied change's RLS policies could not be written.", { tables, error });
-    return { outcome: { status: "failed", tables, message: POLICIES_DEFERRED_MESSAGE, error }, unenforced };
+    return { outcome: { status: "failed", tables, message: POLICIES_REFUSED_MESSAGE, error }, unenforced };
 }
+
+/**
+ * What an apply says when the database took only some of its rules. Not
+ * {@link POLICIES_DEFERRED_MESSAGE}: the applier drops the grants a table no
+ * longer declares whether or not the new ones could be made.
+ */
+const POLICIES_REFUSED_MESSAGE = "Rules saved to source; not all of them are in force, and the next deploy applies them again. " +
+    "Until then the rows only a missing rule allows are refused, and a table another session was holding keeps its previous rules.";
 
 /** What the receipt says about serving the change: live now, or from the next start. */
 function servingSummary(serving: SchemaEditServing): string {

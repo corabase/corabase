@@ -2843,7 +2843,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             log?: (message: string) => void
         ): Promise<{ applied: number; notApplied?: { table: string; error: string }[] }> {
             await prepareSchemaOn(driverResult);
-            const { ensureTablePolicies, describeRulesDropped, describeRlsEnabled } = await import("./schema/ensure-policies");
+            const { ensureTablePolicies, describePolicyFailure, describeRulesDropped, describeRlsEnabled } = await import("./schema/ensure-policies");
             const queryable = provisioningQueryable(driverResult);
             // The order this depends on is set by the caller, and a caller that
             // gets it wrong fails silently-but-permanently: `CREATE POLICY`
@@ -2882,11 +2882,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             for (const skip of outcome.skipped) {
                 logger.warn(`🔐 [rls] Policies not applied to "${skip.table}": ${skip.reason}`);
             }
-            for (const failure of outcome.failures) {
-                logger.warn(
-                    `🔐 [rls] Could not fully apply policies to "${failure.table}" — RLS is on, so it denies until this is resolved: ${failure.error}`
-                );
-            }
+            for (const failure of outcome.failures) logger.warn(describePolicyFailure(failure));
             // Applied — the declaration wins, and the table is left admin-only
             // rather than open — but never in silence: it changes who reads
             // the table on every server sharing this database.
@@ -2910,18 +2906,19 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                 }
             }
 
-            // RLS could not be turned on at all. The schema-wide grant to the
-            // user role has already run by this point, so without the revoke
-            // below the table is readable and writable by every authenticated
-            // request with no row filtering — the one state this boot path must
-            // never leave behind, and the one it used to describe as "locked".
+            // RLS could not be turned on at all, or a policy grants what the
+            // table does not declare and could not be removed. The schema-wide
+            // grant to the user role has already run by this point, so without
+            // the revoke below the table answers requests with rows it should
+            // not — the one state this boot path must never leave behind, and
+            // the one it used to describe as "locked".
             const unrevoked = outcome.unsecured.filter(u => !u.grantWithdrawn);
             for (const u of outcome.unsecured.filter(u => u.grantWithdrawn)) {
                 logger.error(
-                    `🔐 [rls] Could not enable row-level security on "${u.table}": ${u.error}. ` +
+                    `🔐 [rls] Could not ${u.rlsOn ? "secure" : "enable row-level security on"} "${u.table}": ${u.error}. ` +
                     "Its privileges have been revoked from the request role, so the table is " +
                     "unreachable rather than unprotected. Reads and writes to that table will " +
-                    "fail until RLS can be enabled."
+                    `fail until ${u.rlsOn ? "a boot can put its declared policies in place" : "RLS can be enabled"}.`
                 );
             }
             if (unrevoked.length > 0) {
@@ -2930,10 +2927,10 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                 // boot fails instead — this is the one failure that is not
                 // survivable per-table.
                 throw new Error(
-                    "Refusing to start: row-level security could not be enabled on " +
+                    "Refusing to start: row-level security could not be put in place on " +
                     unrevoked.map(u => `"${u.table}" (${u.error})`).join(", ") +
                     ", and the privileges granted to the request role could not be revoked either. " +
-                    "The table would be served with no row filtering. Fix the database permissions " +
+                    "The table would be served with rows its rules do not allow. Fix the database permissions " +
                     "(the connection role must own these tables, or be able to ALTER them) and boot again."
                 );
             }

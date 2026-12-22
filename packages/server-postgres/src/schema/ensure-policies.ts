@@ -65,6 +65,7 @@ import { ADMIN_REQUEST_POLICY_SUFFIX, toPostgresIdentifier } from "@corabase/uti
 import { planTablePolicies, type TablePolicyPlan } from "./generate-postgres-ddl-logic";
 import { isDerivedJunctionPolicyName, isGeneratedPolicyName } from "../security/policy-drift";
 import { describeDriverError, type Queryable } from "./ensure-tables";
+import { extractPgError } from "../utils/pg-error-utils";
 import { assertSafeIdentifier } from "./plan/diff-plan";
 import { quoteSqlLiteral } from "./generate-postgres-ddl-logic";
 import { revokeUserRoleSql } from "../security/rls-enforcement";
@@ -92,10 +93,10 @@ export interface PolicyEnsureResult {
     /** Declared tables absent from the database — left to a real migration. */
     skipped: { table: string; reason: string }[];
     /**
-     * Tables that have RLS on but did not get every policy. They deny — RLS
-     * with no matching policy is deny-all — so they are safe but not servable.
+     * Tables that have RLS on but did not get every policy. Each says what is
+     * in force meanwhile: never a grant the table no longer declares.
      */
-    failures: { table: string; error: string }[];
+    failures: PolicyFailure[];
     /**
      * Tables RLS could not be enabled on, whose DML grant was withdrawn instead.
      *
@@ -106,8 +107,11 @@ export interface PolicyEnsureResult {
      * failing leaves RLS *off*, and the schema-wide grant to the user role has
      * already been made by `ensureRlsEnforcement`, so the table is readable and
      * writable by every authenticated request with no row filtering at all.
+     *
+     * `rlsOn` marks a table closed for another reason: RLS is on, and a policy
+     * on it grants what the table does not declare and could not be removed.
      */
-    unsecured: { table: string; error: string; grantWithdrawn: boolean }[];
+    unsecured: { table: string; error: string; grantWithdrawn: boolean; rlsOn?: true }[];
     /**
      * Generated policies removed because no current rule produces them.
      *
@@ -152,6 +156,19 @@ export interface PolicyEnsureResult {
      * whose every row was reachable until now, so the boot names them.
      */
     rlsEnabled: string[];
+}
+
+/** A table with RLS on that did not get every declared policy. See {@link describePolicyFailure}. */
+export interface PolicyFailure {
+    table: string;
+    /** Each policy that failed, with Postgres's own answer. */
+    error: string;
+    /** Declared policies the table is without: the rows only they allow are refused. */
+    missing: string[];
+    /** Policies of a declared rule left as the database had them. */
+    kept: string[];
+    /** Declared restrictive policies with a stand-in that passes no row. */
+    denying: string[];
 }
 
 const isCreatePolicy = (statement: string): boolean => /^\s*CREATE POLICY/i.test(statement);
@@ -286,6 +303,8 @@ interface LivePolicy {
     stamp: string | null;
     /** Hex SHA-256 of {@link liveDefinitionSql}. */
     live: string;
+    /** ANDed over the grants, so dropping it opens the table. */
+    restrictive: boolean;
 }
 
 /**
@@ -298,10 +317,11 @@ async function readLivePolicies(client: Queryable, schemas: string[]): Promise<M
     if (schemas.length === 0) return policies;
     const inList = schemas.map(schema => `'${assertSafeIdentifier(schema, "schema name")}'`).join(", ");
     const { rows } = await client.query<{
-        schemaname: string; tablename: string; policyname: string; stamp?: string | null; live?: string | null;
+        schemaname: string; tablename: string; policyname: string; stamp?: string | null; live?: string | null; restrictive?: boolean;
     }>(
         `SELECT n.nspname AS schemaname, c.relname AS tablename, p.polname AS policyname,
-                obj_description(p.oid, 'pg_policy') AS stamp, ${sha256Sql(liveDefinitionSql("p"))} AS live
+                obj_description(p.oid, 'pg_policy') AS stamp, ${sha256Sql(liveDefinitionSql("p"))} AS live,
+                NOT p.polpermissive AS restrictive
          FROM pg_policy p
          JOIN pg_class c ON c.oid = p.polrelid
          JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -310,7 +330,9 @@ async function readLivePolicies(client: Queryable, schemas: string[]): Promise<M
     for (const row of rows) {
         const key = `${row.schemaname}.${row.tablename}`;
         if (!policies.has(key)) policies.set(key, new Map());
-        policies.get(key)!.set(row.policyname, { stamp: row.stamp ?? null, live: row.live ?? "" });
+        policies.get(key)!.set(row.policyname, {
+            stamp: row.stamp ?? null, live: row.live ?? "", restrictive: row.restrictive === true
+        });
     }
     return policies;
 }
@@ -319,12 +341,17 @@ async function readLivePolicies(client: Queryable, schemas: string[]): Promise<M
  * Whether every policy the plan declares is on the table, stamped for exactly
  * the statement the plan would run and exactly the definition it holds now.
  */
-const policiesAreCurrent = (plan: TablePolicyPlan, present: Map<string, LivePolicy>): boolean => {
+const policiesAreCurrent = (plan: TablePolicyPlan, present: ReadonlyMap<string, LivePolicy>): boolean =>
+    currentPolicies(plan, present).size === renderedHashes(plan).size;
+
+/** The names of the declared policies {@link policiesAreCurrent} holds of, each on its own. */
+const currentPolicies = (plan: TablePolicyPlan, present: ReadonlyMap<string, LivePolicy>): Set<string> => {
+    const current = new Set<string>();
     for (const [name, renderedHash] of renderedHashes(plan)) {
         const policy = present.get(name);
-        if (!policy || policy.stamp !== stampOf(renderedHash, policy.live)) return false;
+        if (policy && policy.stamp === stampOf(renderedHash, policy.live)) current.add(name);
     }
-    return true;
+    return current;
 };
 
 /**
@@ -610,6 +637,8 @@ async function declaredTablesPresent(
 interface TableWork {
     plan: TablePolicyPlan;
     rlsOn: boolean;
+    /** The policies the table had, by name, before anything was applied. */
+    live: ReadonlyMap<string, LivePolicy>;
     orphans: string[];
     /** Whether the policy names on the table differ from the plan's. */
     rulesChanged: boolean;
@@ -650,7 +679,11 @@ type AtomicOutcome =
  * partial state rather than rolling back to the old, possibly looser,
  * policies. Deny-leaning holds for restrictive rules too: they are applied
  * first, and one that cannot be created is replaced by a restrictive policy
- * that passes nothing, never left out from under the grants.
+ * that passes nothing, never left out from under the grants. Then every grant
+ * the table no longer declares goes, whatever becomes of the ones that replace
+ * it; a table one cannot be removed from has the user role's privileges taken
+ * back. Policies already as declared are not touched, so a rule that did not
+ * change keeps serving through another's failure.
  *
  * ## Lock budget
  *
@@ -741,7 +774,7 @@ export async function ensureTablePolicies(
         const presentSet = new Set(present);
         const rulesChanged = orphans.length > 0 || [...plannedPolicyNames(plan)].some(name => !presentSet.has(name));
         const declaresNoRule = ![...plannedPolicyNames(plan)].some(name => isGeneratedPolicyName(name, plan.table));
-        work.push({ plan, rlsOn: table.rls, orphans, rulesChanged, declaresNoRule });
+        work.push({ plan, rlsOn: table.rls, live, orphans, rulesChanged, declaresNoRule });
     }
     if (result.unchanged > 0) {
         log?.(`${result.unchanged} table(s) already have exactly the declared policies; left as they are`);
@@ -907,63 +940,107 @@ async function applyEachStatement(
     result.tablesSecured++;
     if (!table.rlsOn) result.rlsEnabled.push(plan.qualified);
 
+    const close = async (error: string): Promise<void> => {
+        result.tablesSecured--;
+        const closed = await withdrawGrant(client, plan, error);
+        if (!closed.locked) {
+            result.unsecured.push({ table: plan.qualified, error: closed.error, grantWithdrawn: closed.grantWithdrawn, rlsOn: true });
+        }
+    };
+    const current = currentPolicies(plan, table.live);
+    const errors: string[] = [];
+    const failure: PolicyFailure = { table: plan.qualified, error: "", missing: [], kept: [], denying: [] };
+    const created = new Set<string>();
+    const pending = plan.policies.filter(policy => !current.has(toPostgresIdentifier(policy.name)));
+
     // The restrictive gates go in before any grant, and a gate that cannot be
     // created is replaced by one that passes nothing. A restrictive policy is
     // ANDed over the permissive ones, so a missing gate is not a denial: the
     // grants made beside it would answer alone, and a tenancy or admin-write
     // gate that failed to apply let every grant through it.
-    let created = 0;
-    let gateError: string | undefined;
-    for (const policy of plan.policies.filter(p => p.restrictive)) {
+    for (const policy of pending.filter(p => p.restrictive)) {
         try {
             for (const statement of policy.statements) await run(statement);
-            result.policiesApplied++;
-            created++;
+            created.add(toPostgresIdentifier(policy.name));
         } catch (err) {
-            gateError ??= `${policy.name}: ${describeDriverError(err)}`;
+            const gateError = `restrictive policy ${policy.name}: ${describeDriverError(err)}`;
             try {
                 for (const statement of policy.denying ?? []) await run(statement);
             } catch (denyErr) {
                 // Neither the gate nor its stand-in is in place, so the grants
                 // already on the table answer alone: closed the way a table RLS
                 // cannot be enabled on is.
-                result.tablesSecured--;
-                const closed = await withdrawGrant(client, plan,
-                    `restrictive policy ${gateError}; its denying stand-in failed too: ${describeDriverError(denyErr)}`);
-                if (!closed.locked) {
-                    result.unsecured.push({ table: plan.qualified, error: closed.error, grantWithdrawn: closed.grantWithdrawn });
-                }
+                await close(`${gateError}; its denying stand-in failed too: ${describeDriverError(denyErr)}`);
                 return;
             }
+            errors.push(gateError);
+            failure.denying.push(policy.name);
         }
     }
 
-    try {
-        for (const policy of plan.policies.filter(p => !p.restrictive)) {
-            for (const statement of policy.statements) await run(statement);
-            result.policiesApplied++;
-            created++;
-        }
-        if (gateError) throw new Error(`restrictive policy ${gateError}; it denies every row until it can be created`);
-        for (const name of table.orphans) {
-            await run(dropPolicySql(plan, name));
+    // The grants the table no longer declares, before the ones it does: what
+    // follows may fail, and an old grant left beside a missing new one goes on
+    // admitting everyone the edit was to keep out.
+    const retiredGrants = table.orphans.filter(name => !table.live.get(name)?.restrictive);
+    for (const name of retiredGrants) {
+        try {
+            await dropRetrying(() => run(dropPolicySql(plan, name)), lock);
             result.orphansDropped++;
+        } catch (err) {
+            await close(`policy ${name}, which the table no longer declares, could not be dropped: ${describeDriverError(err)}`);
+            return;
         }
-        recordRulesDropped(result, table);
-        log?.(`${plan.qualified}: RLS enabled, ${created} policy(ies) applied` +
-            (table.orphans.length > 0 ? `, ${table.orphans.length} orphan(s) dropped` : ""));
-    } catch (err) {
-        result.failures.push({
-            table: plan.qualified,
-            error: describeDriverError(err)
-        });
-        return;
     }
 
-    // Only once every policy is in. A stamp that cannot be written costs the
-    // next boot a re-apply of this table — what every boot did before stamps —
-    // so it is reported, not failed.
-    const stamp = policyStampSql(plan);
+    // One policy's failure is its own: the rest still land, the
+    // administrators' among them.
+    for (const policy of pending.filter(p => !p.restrictive)) {
+        const name = toPostgresIdentifier(policy.name);
+        let ran = 0;
+        try {
+            for (const statement of policy.statements) {
+                await run(statement);
+                ran++;
+            }
+            created.add(name);
+        } catch (err) {
+            errors.push(`policy ${policy.name}: ${describeDriverError(err)}`);
+            // Refused at its DROP, the policy is as it was; refused at its
+            // CREATE, it is gone, unless another server has just made it.
+            const refusedAtDrop = ran < policy.statements.findIndex(isCreatePolicy);
+            const stands = (refusedAtDrop && table.live.has(name)) || extractPgError(err)?.code === DUPLICATE_OBJECT;
+            (stands ? failure.kept : failure.missing).push(policy.name);
+        }
+    }
+    result.policiesApplied += created.size;
+
+    // A gate the table no longer declares narrows whatever is granted, so it
+    // goes last, and only from a table that got everything it declares.
+    if (errors.length === 0) {
+        for (const name of table.orphans.filter(orphan => !retiredGrants.includes(orphan))) {
+            try {
+                await run(dropPolicySql(plan, name));
+                result.orphansDropped++;
+            } catch (err) {
+                errors.push(`policy ${name}, which the table no longer declares, could not be dropped: ${describeDriverError(err)}`);
+                failure.kept.push(name);
+            }
+        }
+        if (errors.length === 0) recordRulesDropped(result, table);
+    }
+
+    if (errors.length > 0) {
+        result.failures.push({ ...failure, error: errors.join("; ") });
+    } else {
+        log?.(`${plan.qualified}: RLS enabled, ${created.size} policy(ies) applied` +
+            (table.orphans.length > 0 ? `, ${table.orphans.length} orphan(s) dropped` : ""));
+    }
+
+    // Each policy made here, so the next boot leaves it alone and only the
+    // failed ones are tried again. A stamp that cannot be written costs that
+    // boot a re-apply — what every boot did before stamps — so it is
+    // reported, not failed.
+    const stamp = policyStampSql(plan, created);
     if (!stamp) return;
     try {
         await run(stamp);
@@ -971,6 +1048,38 @@ async function applyEachStatement(
         log?.(`${plan.qualified}: policies applied, but not stamped (${describeDriverError(err)}); ` +
             "the next boot applies them again");
     }
+}
+
+/** `CREATE POLICY` of a name the table has: another server made it since our DROP. */
+const DUPLICATE_OBJECT = "42710";
+
+/** Run a drop that must happen, waiting out another session's lock as the whole table's transaction does. */
+async function dropRetrying(drop: () => Promise<unknown>, lock: ResolvedBootLockOptions | undefined): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            await drop();
+            return;
+        } catch (err) {
+            if (!lock || !isLockTimeout(err) || attempt >= lock.attempts) throw err;
+            await sleep(lock.backoffMs(attempt));
+        }
+    }
+}
+
+/**
+ * The warning a boot gives for one entry of {@link PolicyEnsureResult.failures}:
+ * what is in force on the table until its policies can be applied.
+ */
+export function describePolicyFailure(failure: PolicyFailure): string {
+    const list = (names: readonly string[]) => names.map(name => `"${name}"`).join(", ");
+    const effects = [
+        ...(failure.denying.length > 0
+            ? [`${list(failure.denying)} is replaced by a policy that passes no row, so every request it covers is refused`] : []),
+        ...(failure.missing.length > 0 ? [`the rows only ${list(failure.missing)} would allow are refused`] : []),
+        ...(failure.kept.length > 0 ? [`${list(failure.kept)} stays as the database had it`] : [])
+    ];
+    return `🔐 [rls] Could not apply every policy of "${failure.table}": ${failure.error}. ` +
+        `RLS is on, and until a boot applies them ${effects.join("; ")}. Its other policies are in force.`;
 }
 
 /**

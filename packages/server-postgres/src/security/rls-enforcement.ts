@@ -164,6 +164,11 @@ const USER_TABLE_PRIVILEGES = "SELECT, INSERT, UPDATE, DELETE";
  * Every request role, as this database recorded them (`rls.requestRole`), and
  * each only if it exists: one statement, for the boot's policies step and its
  * final posture check alike, without either being handed the roles.
+ *
+ * Raises when a request role can still reach the table: a REVOKE by a role
+ * that made none of the grants is a warning and takes nothing back, and a
+ * grant to PUBLIC is not the request role's to lose. The callers report a
+ * table as closed on the strength of this statement.
  */
 export const revokeUserRoleSql = (schema: string, table: string): string => `
     DO $cora_withhold$
@@ -175,6 +180,9 @@ export const revokeUserRoleSql = (schema: string, table: string): string => `
         FOREACH request_role IN ARRAY request_roles LOOP
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = request_role) THEN
                 EXECUTE format('REVOKE ALL PRIVILEGES ON %I.%I FROM %I', ${sqlLiteral(schema)}, ${sqlLiteral(table)}, request_role);
+                IF has_table_privilege(request_role, format('%I.%I', ${sqlLiteral(schema)}, ${sqlLiteral(table)}), '${USER_TABLE_PRIVILEGES}') THEN
+                    RAISE EXCEPTION '% still holds privileges on %.% that this connection cannot revoke', request_role, ${sqlLiteral(schema)}, ${sqlLiteral(table)};
+                END IF;
             END IF;
         END LOOP;
     END
