@@ -14,6 +14,7 @@ import { Server } from "http";
 import { PGlite } from "@electric-sql/pglite";
 import { col, defineTable, type DataDriver, type TableAfterCommitProps } from "@corabase/types";
 import { buildSdkData, compileSchema } from "@corabase/common";
+import { WebhookDispatcher } from "@corabase/server";
 
 let mockWssInstance: { on: jest.Mock } | null = null;
 
@@ -116,6 +117,10 @@ const queryable = (pglite: PGlite) => ({
 
 let base: PostgresBackendDriver;
 let user: DataDriver;
+/** Every webhook delivery queued, with webhooks wired to writes as `create-backend` wires them. */
+let deliveries: unknown[];
+/** `path:id` of every realtime event. */
+let events: string[];
 
 beforeEach(async () => {
     log = [];
@@ -131,8 +136,28 @@ beforeEach(async () => {
     const registry = new PostgresTableRegistry();
     registry.registerTables(compiled);
     for (const [name, table] of Object.entries(catalogue.tables)) registry.registerPgTable(table, name);
+    deliveries = [];
+    const webhooks = new WebhookDispatcher({
+        jobQueue: {
+            enqueue: async (_task: string, payload: unknown) => {
+                deliveries.push(payload);
+                return "job";
+            }
+        }
+    });
+    webhooks.setWebhooks(["items", "notes"].map(table =>
+        ({ id: table, table, events: ["INSERT"], url: "https://hooks.example/x", enabled: true })));
+    registry.addMutationListener({
+        watches: slug => webhooks.watchesTable(slug),
+        afterSave: async ({ table, id, values }) => {
+            webhooks.enqueueEntityChange(table.slug, "INSERT", String(id), values);
+        }
+    });
     const orm = pgliteNodePg(db, { schema: catalogue.tables });
-    base = new PostgresBackendDriver(orm, new RealtimeService(orm, registry), registry);
+    const realtime = new RealtimeService(orm, registry);
+    events = [];
+    jest.spyOn(realtime, "notifyUpdate").mockImplementation(async (path, id) => { events.push(`${path}:${id}`); });
+    base = new PostgresBackendDriver(orm, realtime, registry);
     user = await base.withAuth(testUser("u1", ["editor"]));
 });
 
@@ -216,6 +241,26 @@ describe("afterCommit on a request's write", () => {
         expect(log).toEqual(["afterSave:c", "caught", "afterCommit:create:c"]);
         expect(await rowCount("notes")).toBe(0);
         expect(await rowCount("items")).toBe(1);
+    });
+
+    it("sends no webhook and no realtime event for the rows of a nested batch that rolled back", async () => {
+        await user.save({ path: "items", values: { id: "c", title: "swallow" }, status: "new" });
+
+        expect(log).toContain("caught");
+        expect(await rowCount("notes")).toBe(0);
+        expect(deliveries).toMatchObject([{ webhookId: "items", payload: { record: { id: "c" } } }]);
+        expect(events).toEqual(["items:c"]);
+    });
+
+    it("sends both for a nested write that stayed", async () => {
+        await user.save({ path: "items", values: { id: "s", title: "spawn" }, status: "new" });
+
+        expect(deliveries).toHaveLength(2);
+        expect(deliveries).toEqual(expect.arrayContaining([
+            expect.objectContaining({ webhookId: "items" }),
+            expect.objectContaining({ webhookId: "notes" })
+        ]));
+        expect([...events].sort()).toEqual(["items:s", "notes:n-s"]);
     });
 
     it("stops an afterCommit that writes its own table forever at the write-depth limit", async () => {

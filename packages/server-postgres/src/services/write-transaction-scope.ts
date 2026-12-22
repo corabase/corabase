@@ -84,6 +84,23 @@ export class WriteTransactionScope implements AmbientTransaction {
     }
 
     /**
+     * What waits for the commit so far, taken as a savepoint opens. Calling the
+     * result drops everything queued since: the savepoint rolled back, so the
+     * webhooks and job wake-ups of its rows are about rows that never existed,
+     * though the transaction around it may still commit. What waits for the
+     * transaction to be *over* ({@link afterSettled}) is kept: a failure hook
+     * runs whichever way it went.
+     */
+    markCommitHooks(): () => void {
+        const commit = this.commitHooks.length;
+        const committed = this.committedHooks.length;
+        return () => {
+            this.commitHooks.length = Math.min(this.commitHooks.length, commit);
+            this.committedHooks.length = Math.min(this.committedHooks.length, committed);
+        };
+    }
+
+    /**
      * Wait for every tracked statement, then close to new ones — called as the
      * last thing inside the transaction, before its commit. A statement that
      * arrives after this cannot be part of the write, so it runs on its own

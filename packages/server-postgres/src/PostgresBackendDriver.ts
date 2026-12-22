@@ -2016,13 +2016,26 @@ export class PostgresBackendDriver implements DataDriver {
         // its rows' hooks with it, and one that is released hands them to
         // the transaction around it.
         const afterCommit = new AfterCommitQueue();
-        const result = await this.db.transaction(async (tx) => {
-            const txDriver = this.bindToTransaction(tx);
-            txDriver._deferNotifications = true;
-            txDriver._pendingNotifications = pending;
-            txDriver._afterCommit = afterCommit;
-            return run(txDriver);
-        });
+        // The lists the batch shares with the transaction around it — realtime
+        // events, and the webhooks and job wake-ups on its write scope — go
+        // back to where they were when the batch rolls back, for the same
+        // reason: a caller that catches the failure still commits.
+        const announced = pending.length;
+        const dropCommitHooks = currentWriteScope()?.markCommitHooks();
+        let result: T;
+        try {
+            result = await this.db.transaction(async (tx) => {
+                const txDriver = this.bindToTransaction(tx);
+                txDriver._deferNotifications = true;
+                txDriver._pendingNotifications = pending;
+                txDriver._afterCommit = afterCommit;
+                return run(txDriver);
+            });
+        } catch (error) {
+            pending.length = Math.min(pending.length, announced);
+            dropCommitHooks?.();
+            throw error;
+        }
         const runNow = afterCommit.drain()
             .map(task => deferAfterCommit(task, this._afterCommit, "rollback" in this.db))
             .filter(task => task !== undefined);
