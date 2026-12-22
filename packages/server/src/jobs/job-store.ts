@@ -511,7 +511,10 @@ export function createJobStore(
             if (sqlRows(rows).length === 0) warnStaleOutcome(id, claim, "success");
         },
 
-        async fail(id: string, error: string, retryAt: Date | null, claim: JobClaim): Promise<void> {
+        async fail(id: string, reason: string, retryAt: Date | null, claim: JobClaim): Promise<void> {
+            // Postgres has no NUL in a text, and a message can quote one: a
+            // receiver's binary answer. Refused, the outcome is never recorded.
+            const error = reason.replaceAll("\u0000", "\uFFFD");
             const rows = retryAt
                 ? await exec(
                     `UPDATE ${TABLE} SET status = 'pending', run_at = $4, locked_at = NULL,

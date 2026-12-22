@@ -1,10 +1,11 @@
 /**
- * What a claim costs, asked of a real Postgres (PGlite).
+ * What a claim costs, and what an outcome may hold, asked of a real Postgres
+ * (PGlite): both are the database's answer.
  */
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
 import type { DataDriver } from "@corabase/types";
-import { createJobStore, type JobStore } from "../../server/src/jobs";
+import { createJobQueue, createJobStore, type JobStore } from "../../server/src/jobs";
 
 let db: PGlite;
 let store: JobStore;
@@ -49,5 +50,19 @@ describe("a claim for the tasks that still have a slot", () => {
         const { rows } = await db.query<{ "QUERY PLAN": string }>(`EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ${sql}`, params);
         const passedOver = rows.flatMap(row => [...row["QUERY PLAN"].matchAll(/Rows Removed by Filter: (\d+)/g)].map(match => Number(match[1])));
         expect(Math.max(0, ...passedOver)).toBeLessThan(1_000);
+    });
+});
+
+describe("a failure with a character the database cannot store", () => {
+    it("is recorded as the failure it was, and tried again", async () => {
+        // A receiver that answers an error with a binary body puts this in the message.
+        const queue = createJobQueue(store, { tasks: { deliver: () => { throw new Error("responded 500: \u0000\u0001gzip"); } } });
+        const id = await queue.enqueue("deliver");
+        await Promise.race([queue.runOnce(), new Promise(resolve => setTimeout(resolve, 3_000))]);
+
+        const job = await store.fetch(id ?? "");
+        expect(job).toMatchObject({ status: "pending", attempts: 1 });
+        expect(job?.lastError).toContain("responded 500: ");
+        expect(job?.lastError).toContain("gzip");
     });
 });
