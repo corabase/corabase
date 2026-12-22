@@ -214,6 +214,8 @@ const NAME = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
 export function shippedSourceFiles(root = DEFAULT_ROOT) {
     return [...new Set(GLOBS.flatMap(g => globSync(g, { cwd: root })))]
         .filter(f => !/\.test\.tsx?$|(^|\/)test\//.test(f))
+        // `cora upgrade`'s table of removed exports: names of constants (`ENV_PREFIX`), read from nothing.
+        .filter(f => !f.endsWith("codemod/removed-exports.generated.ts"))
         .sort();
 }
 
