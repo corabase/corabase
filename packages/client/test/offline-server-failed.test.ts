@@ -55,17 +55,17 @@ describe("a queued write the server fails over", () => {
 
     it("does not hold up the ones that have nothing to do with it, and holds the ones that do", async () => {
         const { world, told, offline, failFor, waiting } = await queued(async (table) => {
-            await table("authors").create({ name: "bad" }, "ann");
+            await table("authors").create({ name: "boom" }, "ann");
             await table("posts").update("p1", { title: "new" });
             await table("posts").create({ title: "hers", author_id: "ann" }, "p3");
             await table("posts").update("p3", { note: "on hers" });
             await table("posts").delete("p2");
         }, {}, { references: { posts: { author_id: "authors" } } });
-        failFor((request) => request.includes("bad"));
+        failFor((request) => request.includes("boom"));
         await offline.sync();
         expect(world.rows("posts").get("p1")).toMatchObject({ title: "new" });
         expect(world.rows("posts").has("p2")).toBe(false);
-        expect(await waiting()).toEqual([{ id: "ann", name: "bad" }, { id: "p3", title: "hers", author_id: "ann", note: "on hers" }]);
+        expect(await waiting()).toEqual([{ id: "ann", name: "boom" }, { id: "p3", title: "hers", author_id: "ann", note: "on hers" }]);
 
         failFor(() => false);
         await offline.sync();
@@ -76,10 +76,10 @@ describe("a queued write the server fails over", () => {
 
     it("keeps a delete behind a write that names the row", async () => {
         const { world, offline, failFor, waiting } = await queued(async (table) => {
-            await table("notes").create({ text: "bad", post_id: "p1" }, "n1");
+            await table("notes").create({ text: "boom", post_id: "p1" }, "n1");
             await table("posts").delete("p1");
         });
-        failFor((request) => request.includes("bad"));
+        failFor((request) => request.includes("boom"));
         await offline.sync();
         expect(world.rows("posts").has("p1")).toBe(true);
         expect(await waiting()).toHaveLength(2);
@@ -116,7 +116,7 @@ describe("a queued write the server fails over", () => {
 
     it("a refusal that may be over what it would have changed is not a refusal until it is gone", async () => {
         const { world, told, offline, failFor, waiting } = await queued(async (table) => {
-            await table("teams").create({ name: "bad" });
+            await table("teams").create({ name: "boom" });
             await table("posts").update("p1", { title: "needs the team" });
             await table("posts").update("p2", { title: "bad value" });
         });
@@ -129,7 +129,7 @@ describe("a queued write the server fails over", () => {
         await offline.sync();
         // The value nobody will take is refused all the same.
         expect(told.map(([, data]) => data)).toEqual([{ title: "bad value" }]);
-        expect(await waiting()).toEqual([expect.objectContaining({ name: "bad" }), { title: "needs the team" }]);
+        expect(await waiting()).toEqual([expect.objectContaining({ name: "boom" }), { title: "needs the team" }]);
 
         world.state.fault = ({ id }) => id === "p1" && world.rows("teams").size === 0 ? forbidden() : undefined;
         await offline.sync();
@@ -138,33 +138,79 @@ describe("a queued write the server fails over", () => {
         offline.dispose();
     });
 
-    it("costs two requests a time when the server fails over everything, and one attempt", async () => {
-        const { world, offline, failFor } = await queued(async (table) => {
+    it("counts nothing while the server fails over everything, and saves it all afterwards", async () => {
+        const { world, told, offline } = await queued(async (table) => {
+            for (let i = 0; i < 6; i++) await table("posts").create({ title: `t${i}` });
+            await table("notes").create({ text: "n" });
+        }, { maxRetries: 2 });
+        world.state.fault = () => crashed();
+        for (let round = 0; round < 12; round++) {
+            world.requests.length = 0;
+            await offline.sync();
+            // One write to each table, and a read of each.
+            expect(world.requests.map(({ op, table }) => `${op} ${table}`)).toEqual(["create posts", "create notes", "find posts", "find notes"]);
+        }
+        expect((await offline.api.pending()).map(({ attempts }) => attempts)).toEqual(Array(7).fill(undefined));
+        expect(told).toEqual([]);
+
+        world.state.fault = undefined;
+        expect(await offline.sync()).toEqual({ flushed: 7, remaining: 0 });
+        offline.dispose();
+    });
+
+    it("counts it when another queued write goes through, without a read to find out", async () => {
+        const { world, told, offline, failFor } = await queued(async (table) => {
+            await table("posts").create({ title: "boom" });
+            await table("notes").create({ text: "fine" });
+            await table("posts").create({ title: "good" });
+        }, { maxRetries: 1 });
+        failFor((request) => request.includes("boom"));
+        await offline.sync();
+        expect(told).toHaveLength(1);
+        expect(world.requests.map(({ op, table }) => `${op} ${table}`)).toEqual(["create posts", "create notes", "create posts"]);
+        offline.dispose();
+    });
+
+    it("two that fail in one table do not keep a good one behind them for ever", async () => {
+        const { world, told, offline, failFor } = await queued(async (table) => {
+            for (const title of ["boom 1", "boom 2", "good"]) await table("posts").create({ title });
+        }, { maxRetries: 2 });
+        failFor((request) => request.includes("boom"));
+        for (let i = 0; i < 4; i++) await offline.sync();
+        expect(told).toHaveLength(2);
+        expect([...world.rows("posts").values()].map((row) => row.title)).toContain("good");
+        offline.dispose();
+    });
+
+    it("is given up on one at a time at most when reads are answered and no write is", async () => {
+        const { world, told, offline, failFor } = await queued(async (table) => {
             for (let i = 0; i < 6; i++) await table("posts").create({ title: `t${i}` });
         });
         failFor(() => true);
         await offline.sync();
-        expect(world.requests).toHaveLength(2);
-        expect((await offline.api.pending()).map(({ attempts }) => attempts)).toEqual([1, undefined, undefined, undefined, undefined, undefined]);
+        expect(world.requests.map(({ op }) => op)).toEqual(["create", "find", "create"]);
+        for (let i = 0; i < 4; i++) await offline.sync();
+        expect(told).toHaveLength(1);
+        expect((await offline.api.pending()).map(({ attempts }) => attempts)).toEqual(Array(5).fill(undefined));
         offline.dispose();
     });
 
     it("waits whole behind it when the server then turns out to be unavailable", async () => {
         const { world, offline, waiting } = await queued(async (table) => {
-            for (const title of ["bad", "b", "c"]) await table("posts").create({ title });
+            for (const title of ["boom", "b", "c"]) await table("posts").create({ title });
         });
-        world.state.fault = ({ op, data }) => op !== "create" ? undefined : JSON.stringify(data).includes("bad") ? crashed() : busy(503);
+        world.state.fault = ({ op, data }) => op !== "create" ? undefined : JSON.stringify(data).includes("boom") ? crashed() : busy(503);
         await offline.sync();
-        expect(world.requests).toHaveLength(2);
+        expect(world.requests.map(({ op }) => op)).toEqual(["create", "find", "create"]);
         expect(await waiting()).toHaveLength(3);
         offline.dispose();
     });
 
     it("in a batch, is told apart from the ones that are fine", async () => {
         const { world, told, offline, failFor } = await queued(async (table) => {
-            for (const title of ["a", "bad", "c", "d"]) await table("posts").create({ title });
+            for (const title of ["a", "boom", "c", "d"]) await table("posts").create({ title });
         }, { replayBatchSize: 10, maxRetries: 2 });
-        failFor((request) => request.includes("bad"));
+        failFor((request) => request.includes("boom"));
         await offline.sync();
         await offline.sync();
         const titles = [...world.rows("posts").values()].map((row) => row.title);

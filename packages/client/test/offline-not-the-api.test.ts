@@ -81,7 +81,9 @@ describe("a queued write answered by something that is not the API", () => {
         await posts.find();
         answers(down);
         await posts.update("p1", { title: "very long" });
-        answers(() => new Response("<html><h1>413</h1></html>", { status: 413, headers: { "Content-Type": "text/html" } }));
+        answers((request) => request.method === "GET"
+            ? list(request)
+            : new Response("<html><h1>413</h1></html>", { status: 413, headers: { "Content-Type": "text/html" } }));
         for (let i = 0; i < 5; i++) await client.offline!.sync();
         expect(told).toHaveLength(1);
         client.close();

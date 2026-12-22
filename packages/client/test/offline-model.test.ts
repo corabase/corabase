@@ -82,6 +82,8 @@ interface PlayOptions {
     people?: boolean;
     /** Now and then every tab is closed for a day, and the server forgets its keys. */
     days?: boolean;
+    /** For a while the server fails over everything: a bad deploy. Nothing else gets a 500 then. */
+    deploys?: boolean;
 }
 
 /** A closed tab: whatever it was doing, it does no more of it. */
@@ -148,7 +150,7 @@ const marksIn = (value: unknown): number[] =>
     [...JSON.stringify(value ?? null).matchAll(/"w(\d+)"/g)].map((match) => Number(match[1]));
 
 async function play(seed: number, opened: OfflineManager[], options: PlayOptions = {}): Promise<void> {
-    const { tabCount = 2, proxies = false, people = false, days = false } = options;
+    const { tabCount = 2, proxies = false, people = false, days = false, deploys = false } = options;
     const random = generator(seed);
     const below = (n: number) => Math.floor(random() * n);
     const pick = <T>(from: readonly T[]): T => from[below(from.length)];
@@ -170,6 +172,7 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
     world.state.gate = () => wait(below(40));
     world.state.answerGate = () => wait(below(40));
     let trouble = 0;
+    let badDeploy = false;
     /** The session the browser holds, which its tabs share. */
     let session: Person = people ? pick(PEOPLE) : undefined;
     /** Who the request going out now is sent as. */
@@ -194,6 +197,7 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
         if ((days || people) && !fromQueue) {
             for (const row of [request.data].flat() as (Row | undefined)[]) if (isTemporary(row?.parent)) heldTooLong.add(row?.uid);
         }
+        if (badDeploy) return crashed();
         if (lockedOut.has(asking)) return signInNeeded();
         if (JSON.stringify(request.data ?? null).includes("\"bad\"")) return refused();
         if (!chance(trouble)) return undefined;
@@ -202,7 +206,7 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
         const given = proxies && request.key !== undefined && queued.has(request.key)
             ? [{ applied: busy(502) }, { applied: busy(504) }]
             : [];
-        return pick([busy(429), busy(503), networkError(), "lost" as const, ...given, ...(people ? [crashed(), crashed()] : [])]);
+        return pick([busy(429), busy(503), networkError(), "lost" as const, ...given, ...(people && !deploys ? [crashed(), crashed()] : [])]);
     };
 
     /** The keys of every write that was ever in the queue. */
@@ -240,7 +244,8 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
             store: new SlowStore(disk, life, pause),
             crossTab: true,
             replayBatchSize,
-            maxRetries: 10_000,
+            // As apps have it where giving up over a 500 is always wrong.
+            ...(deploys ? {} : { maxRetries: 10_000 }),
             onSyncError: (error, mutation) => { if (life.open) reportRefused(error, mutation, index, user); }
         });
         opened.push(offline);
@@ -412,6 +417,10 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
 
     // ── The run ──
     for (let step = 0; step < STEPS; step++) {
+        if (deploys && chance(0.08)) {
+            badDeploy = !badDeploy;
+            continue;
+        }
         if (people && chance(0.12)) {
             if (chance(0.3)) lockedOut.add(session);
             else await signIn(pick(PEOPLE));
@@ -452,6 +461,8 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
 
     // ── The server is well again, and nobody asks for a sync ──
     world.state.online = true;
+    if (badDeploy) await jest.advanceTimersByTimeAsync(30 * 60_000);
+    badDeploy = false;
     trouble = 0;
     const waiting = async () => writes.some((write) => !write.settled) || (await disk.listQueue("")).length > 0;
     for (const person of people ? PEOPLE : [undefined]) {
@@ -484,7 +495,7 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
             const { code } = write.refusal as { code?: string };
             const fair = write.alongside || targets.some((key) => unsure.has(key))
                 || write.rows.some(({ data }) => data?.parent !== undefined && unsure.has(keyOf(data.parent as Id)))
-                || (people && [401, 500].includes(Number((write.refusal as { status?: number }).status))) || write.rows.some((row) => row.data?.bad)
+                || ((people || deploys) && [401, 500].includes(Number((write.refusal as { status?: number }).status))) || write.rows.some((row) => row.data?.bad)
                 || code === "OFFLINE_UPSERT_UNSUPPORTED"
                 || targets.some((key) => broken.has(key))
                 || write.rows.some(({ data }) => data?.parent !== undefined && neverMade.has(keyOf(data.parent as Id)))
@@ -565,6 +576,10 @@ describe("two tabs writing through a bad connection", () => {
 
     it("nor do people who sign in and out, with tokens refused and a server that fails (40 runs)", async () => {
         for (let seed = 1; seed <= 40; seed++) await run(seed, { people: true });
+    }, 60_000);
+
+    it("nor does a server that fails over everything for a while (40 runs)", async () => {
+        for (let seed = 1; seed <= 40; seed++) await run(seed, { people: seed % 2 === 0, deploys: true });
     }, 60_000);
 
     it("nor do tabs closed for longer than the server keeps its keys (40 runs)", async () => {

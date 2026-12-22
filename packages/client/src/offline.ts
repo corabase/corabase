@@ -104,7 +104,9 @@ export interface OfflineConfig {
     crossTab?: boolean;
     /**
      * How many times a mutation the server *fails* over (a 500) is replayed
-     * before it is given up on, rolled back and reported. Only an answer about
+     * before it is given up on, rolled back and reported. A failure counts only
+     * when the server answered something else properly right after it: while it
+     * fails over everything, it is unavailable. Only an answer about
      * the mutation counts: no answer, a server that is busy or unavailable
      * (429, 502, 503, 504), a page from something other than the API, and a
      * 401 do not, however often they come. Defaults to 5.
@@ -3600,9 +3602,10 @@ data: u.data as AnyRow })),
 
     /**
      * The first queued write that can be sent, and the ones ahead of it that
-     * wait. `failed` are those that failed in this drain.
+     * wait. `failed` are those that failed in this drain, and `failing` the
+     * tables where nothing says yet whether the write or the server is to blame.
      */
-    private nextToSend(failed?: ReadonlySet<string>): { index: number; waiting: WaitingWrites } | undefined {
+    private nextToSend(failed?: ReadonlySet<string>, failing?: ReadonlySet<string>): { index: number; waiting: WaitingWrites } | undefined {
         if (this.signInNeeded.has(EVERY_TABLE)) return undefined;
         const waiting = new WaitingWrites();
         const queued = this.outOfOrder.size > 0 ? new Set(this.queue.map((op) => op.mutationId)) : undefined;
@@ -3610,6 +3613,7 @@ data: u.data as AnyRow })),
             const op = this.queue[index];
             const targets = this.idsOf(op);
             if (!failed?.has(op.mutationId)
+                && !failing?.has(op.collection)
                 && !this.signInNeeded.has(op.collection)
                 && !this.outOfOrder.get(op.mutationId)?.some((id) => queued?.has(id))
                 && !waiting.hold(op, targets)) return { index, waiting };
@@ -3648,16 +3652,29 @@ data: u.data as AnyRow })),
         // Creates a folded replay was refused or deferred for: from then on,
         // in this drain, they go one at a time — see `replayBatchSize`.
         const unbatched = new Set<string>();
-        // Writes the server failed over in this drain. What does not depend on
-        // them goes on; a second failure with nothing accepted in between says
-        // more about the server than about either.
+        // Writes the server failed over in this drain, and those of them that
+        // may not be to blame: it may be failing over everything. Another write
+        // going through tells, or a read when none does. A read says less, so
+        // after one a second failure ends the drain.
         const failed = new Set<string>();
-        let failing = false;
+        const doubted = new Map<PendingMutation, Error>();
+        let readTold = false;
+        const serverAnswered = async (): Promise<void> => {
+            const failures = [...doubted];
+            doubted.clear();
+            for (const [op, error] of failures) await this.countFailure(op, error, ticket);
+        };
         try {
             // Stops at a change of user: the queue in memory is theirs now.
             while (!this.disposed && this.isCurrent(ticket)) {
-                const next = this.nextToSend(failed);
-                if (!next) break;
+                const failing = new Set([...doubted.keys()].map((op) => op.collection));
+                const next = this.nextToSend(failed, failing);
+                if (!next) {
+                    if (readTold || failing.size === 0 || !await this.answersReads(failing, ticket)) break;
+                    readTold = true;
+                    await serverAnswered();
+                    continue;
+                }
                 const { waiting } = next;
                 const head = this.queue[next.index];
                 // Written by a newer version of the SDK, in a layout this one
@@ -3685,6 +3702,8 @@ data: u.data as AnyRow })),
                         continue;
                     }
                     flushed += run.length;
+                    readTold = false;
+                    await serverAnswered();
                     continue;
                 }
                 // Held across `drop` as well as `replay`: between the ACK and
@@ -3732,20 +3751,12 @@ data: u.data as AnyRow })),
                             continue;
                         }
                         if (verdict !== "refused") {
-                            const again = failing;
-                            failing = true;
                             failed.add(op.mutationId);
-                            if (verdict === "failing" && !again) op.attempts = (op.attempts ?? 0) + 1;
-                            if (again || verdict === "stopped" || (op.attempts ?? 0) < this.maxRetries) {
-                                await this.postpone(op, error, ticket);
-                                if (again) break;
-                                continue;
-                            }
-                            op.lastError = messageOf(error);
-                            await this.rejectMutation(op, error as Error, ticket);
+                            await this.postpone(op, error, ticket);
+                            if (readTold) break;
+                            doubted.set(op, error as Error);
                             continue;
                         }
-                        failing = false;
                         op.lastError = messageOf(error);
                         if (waiting.ids.length > 0 && mayBeOutOfOrder(error)) {
                             await this.saveOutcome(op, ticket);
@@ -3764,11 +3775,12 @@ data: u.data as AnyRow })),
                         continue;
                     }
                     this.connectivity.markSuccess();
-                    failing = false;
                     // Acknowledged, so it leaves the queue of the user who
                     // made it — even if that is no longer the signed-in one.
                     await this.drop(op, ticket);
                     flushed++;
+                    readTold = false;
+                    await serverAnswered();
                 } finally {
                     this.inFlight.delete(head.mutationId);
                 }
@@ -4202,6 +4214,28 @@ data: u.data as AnyRow })),
         // whose token is refused has nothing any table would take.
         this.signInNeeded.add(ticket.scope === SIGNED_OUT_SCOPE ? op.collection : EVERY_TABLE);
         this.patchStatus({ lastError: op.lastError });
+    }
+
+    /** The server is well, so it is this write it fails over. That does not go on for ever. */
+    private async countFailure(op: PendingMutation, error: Error, ticket: ScopeTicket): Promise<void> {
+        if (verdictOn(error, ticket.scope === SIGNED_OUT_SCOPE) !== "failing") return;
+        op.attempts = (op.attempts ?? 0) + 1;
+        if (op.attempts < this.maxRetries) await this.saveOutcome(op, ticket);
+        else await this.rejectMutation(op, error, ticket);
+    }
+
+    /** Whether the server has a proper answer, a refusal too, to a read of one of these tables. */
+    private async answersReads(tables: ReadonlySet<string>, ticket: ScopeTicket): Promise<boolean> {
+        for (const slug of tables) {
+            if (!this.isCurrent(ticket)) return false;
+            try {
+                await this.innerFor(slug).find({ limit: 1, count: "none" });
+                return true;
+            } catch (error) {
+                if (verdictOn(error, ticket.scope === SIGNED_OUT_SCOPE) === "refused" && !isNetworkError(error)) return true;
+            }
+        }
+        return false;
     }
 
     /** Keep a write as it is and come back after a backoff, or when the server said to. */
