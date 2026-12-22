@@ -688,6 +688,7 @@ export const fr: CorabaseTranslations = {
 
     /** Editor image-bubble */
     alt_text: "Texte alternatif",
+    markdown_source_only: "L'éditeur visuel ne peut pas afficher tout ce texte, il est donc modifié en Markdown.",
     title: "Title",
 
     /** MapFieldBinding */

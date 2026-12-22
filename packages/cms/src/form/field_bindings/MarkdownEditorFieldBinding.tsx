@@ -58,12 +58,16 @@ function normalizeMarkdown(md: string | null | undefined): string {
  * the exact output the editor will produce for a given input,
  * so we can compare against it to avoid false dirty states.
  *
+ * A text the visual editor cannot hold in full is edited as its source, so
+ * its own text is what the editor produces.
+ *
  * Falls back to normalizeMarkdown if the ProseMirror module hasn't loaded yet.
  */
 function canonicalizeMarkdown(md: string | null | undefined): string {
     if (!md) return "";
     if (!_markdownUtils) return normalizeMarkdown(md);
     try {
+        if (!_markdownUtils.visualEditorKeeps(md)) return normalizeMarkdown(md);
         const doc = _markdownUtils.parser.parse(md);
         if (!doc) return normalizeMarkdown(md);
         return normalizeMarkdown(_markdownUtils.serializer.serialize(doc));

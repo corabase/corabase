@@ -688,6 +688,7 @@ export const hi: CorabaseTranslations = {
 
     /** Editor image-bubble */
     alt_text: "वैकल्पिक पाठ",
+    markdown_source_only: "विज़ुअल एडिटर यह पूरा टेक्स्ट नहीं दिखा सकता, इसलिए इसे Markdown के रूप में संपादित किया जाता है।",
     title: "Title",
 
     /** MapFieldBinding */

@@ -852,6 +852,7 @@ export interface CorabaseTranslations {
 
     /** Editor image-bubble */
     alt_text: string;
+    markdown_source_only?: string;
     title: string;
 
     /** MapFieldBinding */

@@ -4,7 +4,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { DOMParser, DOMSerializer } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
-import { markdownParser, markdownSerializer } from "../../src/editor/markdown";
+import { markdownParser, markdownSerializer, visualEditorKeeps } from "../../src/editor/markdown";
 import { parseSanitizedHtml } from "../../src/editor/sanitize-html";
 import { schema } from "../../src/editor/schema";
 
@@ -175,5 +175,25 @@ describe("the image node uploads and stored documents use", () => {
         });
         const next = state.apply(state.tr.replaceWith(end, end, image));
         expect(markdownSerializer.serialize(next.doc)).toContain("| text<br>![](https://x.co/a.png)");
+    });
+});
+
+describe("whether the visual editor can hold a text", () => {
+    it.each([
+        ["prose", "# Title\n\nSome *formatted* text, foo**bar**, `code`, &copy; and caf&eacute; <kbd>K</kbd>.\nA second line.\n\n<!-- more -->"],
+        ["lists", "1. one\n1. two\n   - [x] three\n\n3) four"],
+        ["images and links", "[![a *b*](https://x.co/%C3%A9.png \"T\")](https://x.co/caf\u00e9) [ref][Some Name] <https://x.co>\n\n[some name]: https://x.co/ref \"Ref\""],
+        ["code and tables", "```ts title=x\nconst a = \"&eacute;\";\n```\n\n| A \\| B | C |\n|:--|--:|\n| 1 |\n| `a \\| b` | c |"],
+        ["nothing", ""]
+    ])("yes, for %s", (_what, markdown) => {
+        expect(visualEditorKeeps(markdown)).toBe(true);
+    });
+
+    it.each([
+        ["cells past the end of a table's header", "| A |\n|---|\n| kept | dropped |"],
+        ["a link definition nothing uses", "Text\n\n[note]: https://x.co/unused"],
+        ["a link with no text", "See [](https://x.co/empty) here"]
+    ])("no, for %s", (_what, markdown) => {
+        expect(visualEditorKeeps(markdown)).toBe(false);
     });
 });

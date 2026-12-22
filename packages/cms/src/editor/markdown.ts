@@ -14,7 +14,7 @@ import markdownItIns from "markdown-it-ins";
 
 import type { Node } from "prosemirror-model";
 
-import { schema } from "./schema";
+import { isImageNode, schema } from "./schema";
 
 /**
  * ProseMirror's MarkdownSerializerState exposes an `out` string property
@@ -220,6 +220,86 @@ md.core.ruler.after("github-task-lists", "task-lists-to-nodes", (state) => {
 
 export const markdownParser = new MarkdownParser(schema, md, parserTokens);
 
+
+/** Letters and digits, which is what a text says; the rest is how it is marked up. */
+const WORDS = /[\p{L}\p{N}]+/gu;
+
+/** What a parsed text says: its text, and the URL of every image and link. */
+interface MarkdownContent {
+    text: string;
+    images: string[];
+    links: string[];
+}
+
+function contentOfTokens(tokens: Token[]): MarkdownContent {
+    const content: MarkdownContent = { text: "",
+images: [],
+links: [] };
+    const walk = (toks: Token[]) => {
+        for (const tok of toks) {
+            if (tok.type === "image" || tok.type === "inline_image") content.images.push(tok.attrGet("src") ?? "");
+            else if (tok.type === "link_open") content.links.push(tok.attrGet("href") ?? "");
+            else if (tok.children) walk(tok.children);
+            else content.text += tok.content;
+        }
+    };
+    walk(tokens);
+    return content;
+}
+
+function contentOfDoc(doc: Node): MarkdownContent {
+    const content: MarkdownContent = { text: "",
+images: [],
+links: [] };
+    doc.descendants(node => {
+        if (node.isText) content.text += node.text;
+        if (isImageNode(node)) content.images.push(node.attrs.src ?? "");
+        for (const mark of node.marks) {
+            if (mark.type === schema.marks.link) content.links.push(mark.attrs.href);
+        }
+    });
+    return content;
+}
+
+/**
+ * Whether the visual editor can hold everything a text says.
+ *
+ * It writes back only what it parsed, so opening a text it cannot hold and
+ * editing one word deletes the rest. Such a text is edited as Markdown.
+ *
+ * Two comparisons. What the tokenizer read against the document made of it:
+ * the same text, every image and every link. And each word of the source
+ * against that document, for what the tokenizer itself leaves out: the cells
+ * of a row longer than its table's header, a link definition nothing uses.
+ */
+export function visualEditorKeeps(source: string): boolean {
+    const env: { references?: Record<string, unknown> } = {};
+    const parsed = contentOfTokens(md.parse(source, env));
+    const doc = markdownParser.parse(source);
+    const kept = contentOfDoc(doc);
+
+    const withoutSpace = (text: string) => text.replace(/\s+/g, "");
+    if (withoutSpace(parsed.text) !== withoutSpace(kept.text)) return false;
+    if (parsed.images.join("\n") !== kept.images.join("\n")) return false;
+    const keptLinks = new Set(kept.links);
+    if (parsed.links.some(href => !keptLinks.has(href))) return false;
+
+    // As it is written back, and as it reads: `&copy;` is written `©`, and a
+    // `%C3%A9` in a URL may have been typed as `é`. A reference's name is
+    // markup; the link it stands for is in the document.
+    const written = markdownSerializer.serialize(doc);
+    const haystack = [
+        written,
+        md.utils.unescapeAll(written),
+        md.utils.lib.mdurl.decode(written, ""),
+        ...Object.keys(env.references ?? {})
+    ].join("\n").toLowerCase();
+    const keptWords = new Set(haystack.match(WORDS));
+    // A list renumbers its items.
+    const words = md.utils.unescapeAll(source.replace(/^[ \t>]*\d+[.)][ \t]/gm, "")).toLowerCase().match(WORDS) ?? [];
+    // `includes` for a word that markup splits: `foo**bar**` reads `foobar`.
+    return [...new Set(words)].every(word => keptWords.has(word) || haystack.includes(word));
+}
 
 function imageMarkdown(state: MarkdownSerializerState, node: Node): string {
     const rawSrc: string = node.attrs.src || "";
