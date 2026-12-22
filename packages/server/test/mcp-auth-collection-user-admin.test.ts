@@ -77,6 +77,7 @@ function harness(options: {
     // What an account given another address leaves behind.
     repo.deleteAllPasswordResetTokensForUser.mockImplementation(async (uid: string) => { order.push(`mailed-links:${uid}`); });
     repo.setEmailVerified.mockImplementation(async () => undefined);
+    repo.getUserIdentities.mockImplementation(async () => []);
     const authAdapter = createBuiltinAuthAdapter({ authRepository: repo, authHooks: options.hooks?.(order), authTableHooks: options.authTableHooks });
 
     // `withAuth` is the RLS scoping a Postgres driver adds to the interface.
