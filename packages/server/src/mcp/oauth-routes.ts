@@ -896,10 +896,12 @@ export function redirectUriProblem(uri: string): string | null {
     // in whatever context follows it.
     if (url.protocol === "https:") return null;
     if (url.protocol === "http:") {
-        // Plaintext is permitted only for the loopback address a native client
-        // has to use (RFC 8252 §7.3). Anywhere else it puts the authorization
-        // code on the wire in the clear.
-        return (url.hostname === "127.0.0.1" || url.hostname === "[::1]" || url.hostname === "::1")
+        // Plaintext is permitted only for this computer, where a native client
+        // listens (RFC 8252 §7.3). Anywhere else it puts the authorization code
+        // on the wire in the clear. `localhost` by name as well as by address:
+        // §8.3 advises against it, and it is what Claude Code, Cursor and Gemini
+        // CLI register. Matching stays exact for it (`redirectUriAllowed`).
+        return (url.hostname === "127.0.0.1" || url.hostname === "[::1]" || url.hostname === "::1" || url.hostname === "localhost")
             ? null
             : "http is only allowed for loopback redirects";
     }
@@ -907,6 +909,11 @@ export function redirectUriProblem(uri: string): string | null {
     // receives a redirect, and RFC 8252 §7.1 endorses it. It must be a reverse
     // domain name, which excludes `javascript:` and `data:`.
     if (/^[a-z][a-z0-9+.-]*:$/.test(url.protocol) && url.protocol.includes(".")) return null;
+    // Cursor's scheme is no reverse domain name, and Cursor registers it in one
+    // list with its other callbacks, so refusing it refused Cursor. Named here,
+    // to its MCP handler alone: the same scheme opens Cursor's install links,
+    // which no redirect of ours may reach.
+    if (url.protocol === "cursor:" && url.host === "anysphere.cursor-mcp") return null;
     return `scheme ${url.protocol} is not allowed`;
 }
 

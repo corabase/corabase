@@ -326,6 +326,8 @@ export async function authorize(
         scope?: string; uid?: string; roles?: string[]; clientId?: string; verifier?: string;
         /** Consent with this session instead of a fresh one for `uid`/`roles`. */
         sessionToken?: string;
+        /** Where the code is sent. The harness client's own redirect when absent. */
+        redirectUri?: string;
     } = {}
 ) {
     let clientId = opts.clientId;
@@ -337,7 +339,7 @@ export async function authorize(
     const query = new URLSearchParams({
         response_type: "code",
         client_id: clientId,
-        redirect_uri: REDIRECT,
+        redirect_uri: opts.redirectUri ?? REDIRECT,
         code_challenge: challenge,
         code_challenge_method: "S256",
         resource: RESOURCE,

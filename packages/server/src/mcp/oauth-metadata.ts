@@ -268,9 +268,11 @@ export function base64UrlEncode(bytes: Uint8Array): string {
  *
  * The one concession is loopback: RFC 8252 §7.3 requires the port to be ignored
  * for `http://127.0.0.1` and `http://[::1]`, because a native client binds an
- * ephemeral port it cannot know at registration time. `localhost` is
- * deliberately NOT included — RFC 8252 §8.3 recommends against it, since it
- * resolves through a name service an attacker may influence.
+ * ephemeral port it cannot know at registration time. `localhost` may be
+ * registered, and is deliberately NOT included here — RFC 8252 §8.3 recommends
+ * against it, since it resolves through a name service an attacker may
+ * influence. No client needs it: Claude Code registers the port it listens on,
+ * asks for that one again next time, and registers anew when it is taken.
  */
 export function redirectUriAllowed(candidate: string, registered: string[]): boolean {
     if (registered.includes(candidate)) return true;
