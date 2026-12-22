@@ -2217,7 +2217,7 @@ export class PostgresBackendDriver implements DataDriver {
 
         const ownNotifications = !this._deferNotifications;
         const pending: PendingNotifications = ownNotifications ? [] : this._pendingNotifications;
-        const scope = new WriteTransactionScope();
+        const scope = new WriteTransactionScope(this);
         scope.setSettledContext(this.buildCallContext());
         return announcingCommit(scope, ownNotifications ? pending : [], this.realtimeService, () =>
             runInWriteScope(scope, () => inTransaction(this.db, async (tx) => {
@@ -4392,7 +4392,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
         // a read has nothing to roll back, and inside one the scope is
         // cleared, so a read nested in a write's callback is not taken for it.
         // See `write-transaction-scope.ts`.
-        const writeScope = options?.accessMode === "read only" ? undefined : new WriteTransactionScope();
+        const writeScope = options?.accessMode === "read only" ? undefined : new WriteTransactionScope(this.delegate);
         // What a hook deferred to the end of this write (`afterSaveError`) is
         // handed: this caller, on this driver, where every call is a
         // transaction of its own — the write's is over by then.

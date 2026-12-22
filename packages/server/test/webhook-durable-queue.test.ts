@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { WebhookDispatcher, WEBHOOK_DELIVERY_TASK } from "../src/services/webhook-service";
-import { createJobQueue } from "../src/jobs";
+import type { DataDriver } from "@corabase/types";
+import { createJobQueue, createJobStore } from "../src/jobs";
 import type { JobContext, JobQueueClient, JobRecord, JobStore } from "../src/jobs";
 import { setAmbientTransactionResolver } from "../src/db/ambient-transaction";
+import { fakeDataDriver } from "./helpers/server-a-fakes";
 
 /**
  * Webhook deliveries as rows rather than as an array in one process's heap.
@@ -314,6 +316,57 @@ describe("a change reported from inside a write", () => {
         write.commit();
         await dispatcher.flush();
         expect(queue.enqueued).toHaveLength(1);
+    });
+
+    it("queues with the write, when the queue says a job joins it", async () => {
+        const queue = Object.assign(fakeQueue(), { joinsWrite: () => true });
+        const dispatcher = new WebhookDispatcher({ jobQueue: queue });
+        dispatcher.setWebhooks([WEBHOOK]);
+        const write = insideAWrite();
+
+        await dispatcher.recordEntityChange("orders", "INSERT", "1", { id: "1" });
+        expect(queue.enqueued).toHaveLength(1);
+        write.commit();
+        await dispatcher.flush();
+        expect(queue.enqueued).toHaveLength(1);
+    });
+
+    it("fails the write with the database's own failure, and sends nothing for it", async () => {
+        const failure = Object.assign(new Error("could not extend file"), { code: "53100" });
+        const dispatcher = new WebhookDispatcher({ jobQueue: { joinsWrite: () => true, enqueue: async () => { throw failure; } } });
+        dispatcher.setWebhooks([WEBHOOK]);
+        const write = insideAWrite();
+        const fetchSpy = jest.spyOn(globalThis, "fetch");
+        try {
+            await expect(dispatcher.recordEntityChange("orders", "INSERT", "1", { id: "1" })).rejects.toBe(failure);
+            dispatcher.enqueueEntityChange("orders", "INSERT", "1", { id: "1" });
+            write.commit();
+            await dispatcher.flush();
+            expect(fetchSpy).not.toHaveBeenCalled();
+        } finally {
+            fetchSpy.mockRestore();
+        }
+    });
+
+    it("a job joins a write on the queue's own database, and no other", async () => {
+        const executeSql = async () => [{ present: true }];
+        const mine = fakeDataDriver({ admin: { executeSql } });
+        const other = fakeDataDriver({ admin: { executeSql } });
+        const store = createJobStore(mine)!;
+        const queue = createJobQueue(store);
+        const inside = (driver?: DataDriver) => setAmbientTransactionResolver(() => ({ driver, exec: async () => [], afterCommit: () => undefined }));
+
+        inside(mine);
+        expect(queue.joinsWrite?.()).toBe(false);
+        await store.ensureTable();
+        expect(queue.joinsWrite?.()).toBe(true);
+        inside(other);
+        expect(queue.joinsWrite?.()).toBe(false);
+        // A driver that does not say which database it is.
+        inside();
+        expect(queue.joinsWrite?.()).toBe(false);
+        setAmbientTransactionResolver(undefined);
+        expect(queue.joinsWrite?.()).toBe(false);
     });
 
     it("queues nothing at all when the write rolls back", async () => {

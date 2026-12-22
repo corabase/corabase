@@ -872,7 +872,7 @@ async function buildCorabaseBackend(
         afterSave: async (props: Parameters<NonNullable<TableHooks["afterSave"]>>[0]) => {
             if (!activeWebhookDispatcher) return;
             const event = props.status === "existing" ? "UPDATE" : "INSERT";
-            activeWebhookDispatcher.enqueueEntityChange(
+            await activeWebhookDispatcher.recordEntityChange(
                 props.table.slug,
                 event,
                 String(props.id),
@@ -883,7 +883,7 @@ async function buildCorabaseBackend(
         },
         afterDelete: async (props: Parameters<NonNullable<TableHooks["afterDelete"]>>[0]) => {
             if (!activeWebhookDispatcher) return;
-            activeWebhookDispatcher.enqueueEntityChange(
+            await activeWebhookDispatcher.recordEntityChange(
                 props.table.slug,
                 "DELETE",
                 String(props.id),

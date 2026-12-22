@@ -161,4 +161,13 @@ export interface JobQueueClient {
      * care which, and the ones that do can tell.
      */
     enqueue<P = unknown>(task: string, payload?: P, options?: EnqueueOptions): Promise<string | null>;
+    /**
+     * Whether a job enqueued now, here, commits with the write the caller is
+     * inside. `false` outside a write, in one on another database than the
+     * queue's, and where the database refused the function it goes through:
+     * such a job commits on its own. A queue without this does not say.
+     *
+     * @internal
+     */
+    joinsWrite?(): boolean;
 }

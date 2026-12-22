@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sql } from "drizzle-orm";
 import { ApiError, logger, type AmbientTransaction } from "@corabase/server";
-import type { CorabaseCallContext } from "@corabase/types";
+import type { CorabaseCallContext, DataDriver } from "@corabase/types";
 import type { DrizzleClient } from "../interfaces";
 import { extractPgError } from "../utils/pg-error-utils";
 import { currentWriteFrame, type WriteFrame } from "./write-depth";
@@ -38,6 +38,11 @@ export class WriteTransactionScope implements AmbientTransaction {
     /** Whether application code (a hook) has run on this transaction. See {@link noteApplicationCode}. */
     private applicationCodeRan = false;
     private settledContext?: CorabaseCallContext;
+
+    constructor(
+        /** The driver this is a transaction of, by which `@corabase/server` knows which database it is on. */
+        readonly driver?: DataDriver
+    ) {}
 
     /** The transaction handle, for statements in this package that are already written against drizzle. */
     tx?: DrizzleClient;
