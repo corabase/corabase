@@ -99,7 +99,8 @@ The policies on a table are more than its own rules:
 - **Tenancy.** A table with [`tenant`](/docs/collections/tenancy/) gets a
   restrictive policy that confines every operation to the caller's tenant.
 - **Junction tables.** The junction of a [`manyToMany`](/docs/collections/relations/#manytomany--through-a-junction)
-  relation gets policies of its own.
+  relation gets policies of its own. They follow the update rules of the table that declares
+  the relation, `pgRoles` and `check` included: whoever may update the row may change its links.
 
 `defaultPolicies: false` on a table removes the permissive admin baseline and
 keeps the restrictive gates, so the table has exactly the rules you wrote. It
@@ -108,6 +109,9 @@ the pair would leave a table no caller can reach, admins included.
 
 The generated DDL marks every injected policy, and `cora db push` restores one
 dropped by hand.
+
+A rule you remove, rename or edit takes its old policy with it at the next push, migrate
+or start.
 
 ## Rule forms
 

@@ -281,9 +281,10 @@ nothing. The directory carries its own `.gitignore` and is never committed.
 | `triggers.sql` | `cora.set_updated_at()` and the `BEFORE UPDATE` triggers behind `.onUpdateNow()` |
 
 Atlas manages the first and nothing else, so `db push` and the boot-time schema
-ensure apply the other four themselves. A **migration-only** deployment — one
-that runs `db migrate` and never `db push` — has to fold those four into a
-migration by hand; `db generate` says so when a change is invisible to Atlas.
+ensure apply the other four themselves. `db migrate` applies the policies too, once
+the last migration has run. A **migration-only** deployment — one that runs
+`db migrate` and never `db push` — folds the other three into a migration by hand;
+`db generate` says so when a change is invisible to Atlas.
 
 A project that committed these files to `drizzle/` under an earlier release has
 those copies deleted on its first run, and the command names each one so you can
@@ -295,11 +296,11 @@ A rule without an explicit `name` compiles to `<table>_<op>_<hash>`, where the h
 
 That used to matter a great deal: Postgres ORs `PERMISSIVE` policies together, so a superseded `USING (cora.uid() IS NOT NULL)` kept granting everything no matter how tight its replacement was. Tightening a rule had no effect, and push reported success.
 
-`db push` now reconciles this: it drops generated policies that no longer match any rule, and reports — without dropping — any custom-named policy your tables don't describe, since those are indistinguishable from SQL someone wrote deliberately.
+`db push`, `db migrate` and a start now reconcile this: they drop every policy Corabase wrote that no longer matches a rule, also one a rule gave its own `name`. A policy written by hand is reported, not dropped. When an old policy cannot be dropped, `db push` applies none and exits 1.
 
 To audit a database that was pushed before this landed, run `cora doctor --policies`. It works as a CI gate: it exits non-zero on drift, and also when it could not run the check at all — no `DATABASE_URL`, a `--schema-dir` path that does not resolve, a `pg_policies` read the CI role is not granted. A gate that could not look has not passed.
 
-`doctor` and `db push` tell the two kinds of orphan apart. A policy with a generated name was superseded, and the next push drops it. Any other name was written by hand or by another tool and is still in force: describe it in its table's `rls` to keep it (Studio's RLS view imports it), or drop it with `cora db push --prune-policies` if it is stale.
+`doctor` and `db push` tell the two kinds of orphan apart. A policy with a generated name, or with Corabase's mark in its comment, was superseded, and the next push drops it. Any other was written by hand or by another tool and is still in force: describe it in its table's `rls` to keep it (Studio's RLS view imports it), or drop it with `cora db push --prune-policies` if it is stale.
 :::
 
 :::caution

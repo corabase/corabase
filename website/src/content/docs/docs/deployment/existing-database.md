@@ -121,6 +121,16 @@ generate` writes, and the CLI cannot read the driver's code, so set those on
 the declaration or in the environment. A boot that finds them only in the driver's code refuses
 to start.
 
+Under `grants: "schema"` the request role can also reach the tables you did not
+declare, partitions included, and Corabase writes no row-level security on those.
+No API route serves them, but SQL run as the caller (`getSql`) reads them. Enable
+row-level security on them yourself, or use `grants: "managed"`.
+
+If two backends share a database and declare the same table with different rules,
+the last one to start decides. To keep a policy that Corabase wrote and is no
+longer in your rules, take its mark off with `COMMENT ON POLICY <policy> ON <table> IS NULL`:
+from then on it is yours, and Corabase does not touch it.
+
 At boot, the line that reports how requests are isolated lists every setting
 that is not at its default. A setting that hands a job to you, such as
 `grants: "none"`, says once which job that is.

@@ -76,7 +76,7 @@ const rule = "─".repeat(88);
       <span class="text-tone-max">Fix</span>
           <span class="text-emerald-400">-- Replace the constant with the scoping you intended, e.g.:</span>
           <span class="text-emerald-400">ALTER POLICY "documents_read" ON "public"."documents"</span>
-          <span class="text-emerald-400">    USING (user_id = auth.uid());</span>
+          <span class="text-emerald-400">    USING ("user_id" = auth.uid());</span>
           <span class="text-emerald-400">-- or, if unconditional access really is intended, drop the policy and say so</span>
           <span class="text-emerald-400">-- with an explicit grant instead:</span>
           <span class="text-emerald-400">-- DROP POLICY "documents_read" ON "public"."documents";</span>
@@ -96,7 +96,7 @@ const rule = "─".repeat(88);
           <span class="text-emerald-400">-- Enabling RLS with no policies denies every row to everyone but the owner,</span>
           <span class="text-emerald-400">-- so add the policy you intend in the same migration, for example:</span>
           <span class="text-emerald-400">-- CREATE POLICY "invoices_owner_select" ON "public"."invoices"</span>
-          <span class="text-emerald-400">--     FOR SELECT TO "app_reader" USING (user_id = auth.uid());</span>
+          <span class="text-emerald-400">--     FOR SELECT TO "app_reader" USING ("user_id" = auth.uid());</span>
       <span class="text-tone-600">Docs    https://corabase.dev/docs/rls-check#rls-disabled</span>
 
 <span class="text-tone-700">{rule}</span>

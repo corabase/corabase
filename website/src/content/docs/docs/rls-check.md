@@ -282,9 +282,9 @@ outage. See [rls-enabled-no-policies](#rls-enabled-no-policies).
 
 **Policy grants unconditional access.** Critical.
 
-A permissive policy whose `USING` or `WITH CHECK` expression is a constant truth: `true`,
-`(true)`, `1 = 1`, `1 > 0`, `NOT false`, `true OR <anything>`, or a constant compared with
-itself through a cast. Permissive policies are ORed together, so a single one of these satisfies
+A permissive policy whose `USING` or `WITH CHECK` expression is always true, however it is
+written: `true`, `1 = 1`, `NOT false`, `true OR <anything>`, `COALESCE(true, false)`, or a
+constant compared with itself through a cast. Permissive policies are ORed together, so a single one of these satisfies
 the table's row filter no matter how strict every other policy is.
 
 Like every check, it reports an exposure only when a role it applies to can reach the table:
@@ -302,8 +302,8 @@ same check also admits any `INSERT`, so that stays critical.
 If `RESTRICTIVE` policies on the same command (`ALL` for a permissive `ALL`) apply to every
 exposed role the permissive policy reaches, this is downgraded to medium and reported as
 something to verify rather than a certainty, because restrictive policies AND after the
-permissive ones OR. A restrictive policy that gates other roles or another command does not
-count: it leaves the permissive one open to everyone it misses.
+permissive ones OR. A restrictive policy that gates other roles or another command, or that
+is itself always true, does not count: it leaves the permissive one open.
 
 ```sql
 ALTER POLICY "your_policy" ON "public"."your_table"
@@ -326,14 +326,13 @@ The severity is platform-dependent, and this distinction matters:
 
 - **On Supabase**, `auth.uid()` returns `NULL` for anonymous callers, so this is a working
   authenticated-only check. Reported as **low** — a data-scoping gap between signed-in
-  users, not an anonymous-access hole. That holds for `auth.uid()` (and the `sub` claim it
-  reads) only: a signed-out request still carries the project's anon key, so `auth.role()`
+  users, not an anonymous-access hole. That holds for `auth.uid()` only: a signed-out request still carries the project's anon key, so `auth.role()`
   is `'anon'` and `auth.jwt()` is that key's claims. The same shape built on either of them
   is *true for signed-out callers*, and is reported as **critical**.
 - **On Corabase or PostgREST**, where a blank caller id is coerced to an `'anonymous'`
   sentinel, the expression is *true for signed-out callers too*. Reported as **critical**.
-- **On an unrecognised platform**, reported as **medium**, since whether it is a hole
-  depends on whether your stack uses such a sentinel.
+  `cora.uid()` is judged this way on any database, Supabase included.
+- **On an unrecognised platform**, reported as **medium**: it depends on your stack.
 
 A database counts as Corabase when it has the `cora` schema (`rebase` before 0.40, where a fix spells `rebase.uid()`). The `cora_user` role
 does not decide it, because roles belong to the whole server, and a server that hosts a

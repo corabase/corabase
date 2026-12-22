@@ -78,7 +78,8 @@ nothing was written.
 Ids stay `uuid`, and accounts keep the ids they had. Where a policy or a
 function calls `auth.uid()`, it calls `supabase.uid()` instead: a function the
 project owns, in `backend/sql/00-supabase.sql`, that returns `NULL` for a
-signed-out caller as Supabase's does.
+signed-out caller as Supabase's does. The `supabase` schema and its functions are
+yours: keep them, rename them, or drop them once no policy uses them.
 
 ## Access rules
 
