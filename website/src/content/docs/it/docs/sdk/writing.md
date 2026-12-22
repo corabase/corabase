@@ -1,5 +1,5 @@
 ---
-sourceHash: 65959180f8c61f18
+sourceHash: 7b8d135a2052885d
 title: Scrittura dei dati
 sidebar_label: Scrittura dei dati
 description: create, upsert, update e delete con l'SDK — operazioni sui campi, scritture condizionali, chiavi di idempotenza, scritture batch e scrittura tra tabelle in un'unica transazione.
@@ -223,6 +223,10 @@ e solo con gli ID per un batch. Il metodo quindi restituisce `undefined` (o `[]`
 evitando che si possa usare accidentalmente una riga che il server non ha mai inviato. È utile per importazioni
 e scritture di tipo fire-and-forget — il comportamento predefinito restituisce la riga perché contiene ciò che il
 *server* ha stabilito.
+
+È anche il modo per aggiungere una riga che il chiamante non può leggere, come un messaggio da un
+modulo di contatto: se la riga viene richiesta, quella `create()` viene rifiutata con `WRITE_DENIED`.
+Vedi [Tabelle a cui un chiamante può aggiungere ma che non può leggere](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read).
 
 ## Scritture batch
 

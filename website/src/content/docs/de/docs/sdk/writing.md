@@ -1,5 +1,5 @@
 ---
-sourceHash: 65959180f8c61f18
+sourceHash: 7b8d135a2052885d
 title: Daten schreiben
 sidebar_label: Daten schreiben
 description: create, upsert, update und delete mit dem SDK — Feldoperationen, bedingte Schreibvorgänge, Idempotenzschlüssel, Batch-Schreibvorgänge und tabellenübergreifendes Schreiben in einer einzigen Transaktion.
@@ -225,6 +225,10 @@ und bei einem Batch nur mit den IDs. Die Methode löst sich dann zu `undefined` 
 sodass Sie nicht versehentlich eine Zeile verwenden können, die der Server gar nicht gesendet hat. Lohnenswert
 bei Importen und Fire-and-Forget-Schreibvorgängen — der Standardwert ist die Zeile, da sie enthält, was der
 *Server* festgelegt hat.
+
+So fügen Sie auch eine Zeile hinzu, die der Aufrufer nicht lesen darf, etwa eine Nachricht aus einem
+Kontaktformular: Wird die Zeile angefordert, wird dieses `create()` mit `WRITE_DENIED` abgelehnt.
+Siehe [Tabellen, zu denen ein Aufrufer hinzufügen, die er aber nicht lesen darf](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read).
 
 ## Batch-Schreibvorgänge
 

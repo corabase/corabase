@@ -1,5 +1,5 @@
 ---
-sourceHash: aa92c8b1a6201a61
+sourceHash: 805038b41829e7a9
 title: Écriture via REST
 sidebar_label: Écriture via REST
 description: Clés d'idempotence, écritures conditionnelles avec ETag et If-Match, opérations de champ, upserts sur clé naturelle, return=minimal et lots multi-tables.
@@ -133,6 +133,23 @@ curl -X POST /api/data/events \
 ```
 
 Une écriture simple renvoie `204`. Une écriture `/bulk` ou `/_batch` renvoie `200` en transmettant les **identifiants** plutôt que les lignes — lors d'une création, l'identifiant est la seule chose que l'appelant ne peut pas calculer, de sorte que l'ignorer obligerait à relire la table à partir d'une clé naturelle pour savoir ce qui vient d'être écrit. Une clé sur une seule colonne est retournée sous forme de scalaire ; une clé composite sous forme d'objet regroupant ses colonnes.
+
+#### Tables auxquelles un appelant peut ajouter sans pouvoir lire
+
+Un formulaire de contact ou une boîte à commentaires permet d'ajouter des lignes, mais pas de les lire :
+
+```typescript
+rls: [{ operation: "insert", ownerField: "userId" }]
+```
+
+Répondre avec une nouvelle ligne suppose de la lire, et Postgres le refuse à un appelant dont les règles la masquent. La forme par défaut de l'insertion est donc un `403` (`WRITE_DENIED`) qui n'ajoute rien. Envoyez `Prefer: return=minimal` (`returning: false` dans le SDK) et la ligne est ajoutée. Cela fonctionne pour une création simple, pour `/bulk` et pour les créations d'un `/_batch`. La règle d'insertion s'applique toujours : une ligne au nom de quelqu'un d'autre est refusée sous les deux formes.
+
+L'appelant ne reçoit jamais une telle ligne. Une création simple répond `204`, une création en masse les nouvelles clés, et la lecture de la table reste vide. Côté serveur :
+
+- **Les hooks et l'historique reçoivent la ligne telle qu'elle a été insérée** : les valeurs envoyées, complétées par les valeurs par défaut et la clé. Une colonne générée en est absente, et une modification effectuée par un trigger de la base de données n'apparaît pas, car rien ne relit la ligne enregistrée. `afterRead` ne s'exécute pas.
+- **Les abonnés temps réel sont prévenus comme d'habitude.** Chacun relit la table selon ses propres règles, si bien que la liste ouverte d'un administrateur affiche la nouvelle ligne.
+
+Un upsert (`?on_conflict=`, `upsert: true`) doit lire la ligne qu'il pourrait remplacer ; il reste donc refusé sous les deux formes.
 
 ## Lots multi-tables
 

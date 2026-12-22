@@ -1,5 +1,5 @@
 ---
-sourceHash: aa92c8b1a6201a61
+sourceHash: 805038b41829e7a9
 title: Escrita via REST
 sidebar_label: Escrita via REST
 description: Chaves de idempotência, escritas condicionais com ETag e If-Match, operações de campo, upserts em chave natural, return=minimal e lotes entre tabelas.
@@ -265,6 +265,34 @@ contendo os **ids** em vez das linhas — em uma criação, o id é a única coi
 que o chamador não pode calcular, portanto descartá-lo significaria reler a tabela por
 meio de alguma chave natural para descobrir o que acabou de ser gravado. Uma chave de coluna única vem
 de volta como um escalar; uma chave composta, como um objeto de suas colunas.
+
+#### Tabelas às quais um chamador pode adicionar, mas não ler
+
+Um formulário de contato ou uma caixa de feedback permite adicionar linhas, mas não lê-las:
+
+```typescript
+rls: [{ operation: "insert", ownerField: "userId" }]
+```
+
+Responder com uma nova linha significa lê-la, e o Postgres recusa isso a um chamador
+cujas regras a ocultam. Por isso, a forma padrão da inserção é um `403`
+(`WRITE_DENIED`) que não adiciona nada. Envie `Prefer: return=minimal`
+(`returning: false` no SDK) e a linha é adicionada. Funciona para uma criação
+única, para `/bulk` e para as criações de um `/_batch`. A regra de inserção continua valendo: uma
+linha em nome de outra pessoa é recusada nas duas formas.
+
+O chamador nunca recebe essa linha. Uma criação única responde `204`, uma em massa, as
+novas chaves, e a leitura da tabela continua vazia. No servidor:
+
+- **Os hooks e o histórico recebem a linha como foi inserida**: os valores enviados, com
+  os valores padrão e a chave preenchidos. Uma coluna gerada não aparece nela, e
+  uma alteração feita por um trigger do banco de dados não é mostrada, porque nada lê de volta a
+  linha armazenada. `afterRead` não é executado.
+- **Os assinantes de realtime são avisados normalmente.** Cada um relê a tabela sob
+  suas próprias regras, então a lista aberta de um administrador mostra a nova linha.
+
+Um upsert (`?on_conflict=`, `upsert: true`) precisa ler a linha que pode substituir,
+portanto continua recusado nas duas formas.
 
 ## Lotes entre tabelas
 

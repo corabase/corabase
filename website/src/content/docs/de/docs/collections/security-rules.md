@@ -1,5 +1,5 @@
 ---
-sourceHash: f375f9814bc2c40a
+sourceHash: 8dbfc15be2db0b60
 title: Row-Level-Security
 sidebar_label: Row-Level-Security
 description: "Jede Tabelle deklariert ihre RLS-Grundhaltung – admin-only, inherit oder eine Liste von Regeln – und Corabase kompiliert sie zu Postgres-Row-Level-Security-Policies. Regelformen, Kurzschreibweisen für Bedingungen, defaultRls und was fail-closed ist."
@@ -313,6 +313,8 @@ export const contactMessages = defineTable("contact_messages", {
     ],
 });
 ```
+
+Der Absender kann die Nachricht nicht zurücklesen, daher muss das Formular darum bitten, keine Zeile zurückzugeben: `create(message, undefined, { returning: false })` oder `Prefer: return=minimal` über HTTP. Ohne diese Angabe wird der Insert abgelehnt. Siehe [Tabellen, zu denen ein Aufrufer hinzufügen, die er aber nicht lesen darf](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read).
 
 ## Zeilen hier, Spalten nebenan
 

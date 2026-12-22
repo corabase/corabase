@@ -1,5 +1,5 @@
 ---
-sourceHash: f375f9814bc2c40a
+sourceHash: 8dbfc15be2db0b60
 title: Row-level security
 sidebar_label: Row-level security
 description: "Ogni tabella dichiara la propria postura rls — admin-only, inherit o un elenco di regole — e Corabase la compila in policy di row-level security di Postgres. Formati delle regole, condizioni sintetiche, defaultRls e cosa fallisce in sicurezza."
@@ -313,6 +313,8 @@ export const contactMessages = defineTable("contact_messages", {
     ],
 });
 ```
+
+Il mittente non può rileggere il messaggio, quindi il modulo deve chiedere che non venga restituita alcuna riga: `create(message, undefined, { returning: false })`, oppure `Prefer: return=minimal` via HTTP. Senza, l'inserimento viene rifiutato. Vedi [Tabelle a cui un chiamante può aggiungere ma che non può leggere](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read).
 
 ## Righe qui, colonne accanto
 

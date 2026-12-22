@@ -1350,6 +1350,10 @@ export interface WriteOptions {
      * needs none of that is paying for a full row serialisation and, on
      * Postgres, a read-back per written row.
      *
+     * It is also what lets a caller add a row their row-level security lets
+     * them insert and not read, such as a contact form message: asked for the
+     * row, that create is refused with `WRITE_DENIED`.
+     *
      * Reach for it on imports and fire-and-forget writes. The method resolves
      * to `undefined` (or `[]`) when it is set, so a caller cannot accidentally
      * use a row the server never sent — and `create`, `update` and `upsert`

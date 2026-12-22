@@ -1,5 +1,5 @@
 ---
-sourceHash: aa92c8b1a6201a61
+sourceHash: 805038b41829e7a9
 title: Scrittura tramite REST
 sidebar_label: Scrittura tramite REST
 description: Chiavi di idempotenza, scritture condizionali con ETag e If-Match, operazioni sui campi, upsert su chiave naturale, return=minimal e batch cross-tabella.
@@ -265,6 +265,34 @@ restituendo gli **id** invece delle righe — in una creazione l'id è l'unica c
 che il chiamante non può calcolare, quindi scartarlo significherebbe dover rileggere la tabella in base
 a una chiave naturale per scoprire cosa è stato appena scritto. Una chiave a colonna singola viene restituita
 come scalare; una chiave composita come oggetto delle sue colonne.
+
+#### Tabelle a cui un chiamante può aggiungere ma che non può leggere
+
+Un modulo di contatto o una casella per i feedback permette di aggiungere righe, ma non di leggerle:
+
+```typescript
+rls: [{ operation: "insert", ownerField: "userId" }]
+```
+
+Rispondere con una nuova riga significa leggerla, e Postgres lo nega a un chiamante
+le cui regole la nascondono. La forma predefinita dell'inserimento è quindi un `403`
+(`WRITE_DENIED`) che non aggiunge nulla. Invia `Prefer: return=minimal`
+(`returning: false` nell'SDK) e la riga viene aggiunta. Funziona per una singola
+creazione, per `/bulk` e per le creazioni di un `/_batch`. La regola di inserimento si applica comunque: una
+riga a nome di qualcun altro viene rifiutata in entrambe le forme.
+
+Il chiamante non riceve mai una riga di questo tipo. Una singola creazione risponde con `204`, una in blocco con le
+nuove chiavi, e la lettura della tabella resta vuota. Sul server:
+
+- **Gli hook e la cronologia ricevono la riga così come è stata inserita**: i valori inviati, con
+  i valori predefiniti e la chiave già compilati. Una colonna generata non è presente, e
+  una modifica fatta da un trigger del database non compare, perché nulla rilegge la
+  riga salvata. `afterRead` non viene eseguito.
+- **I sottoscrittori realtime vengono avvisati come al solito.** Ognuno rilegge la tabella secondo
+  le proprie regole, quindi l'elenco aperto di un amministratore mostra la nuova riga.
+
+Un upsert (`?on_conflict=`, `upsert: true`) deve leggere la riga che potrebbe sostituire,
+quindi resta rifiutato in entrambe le forme.
 
 ## Batch cross-tabella
 

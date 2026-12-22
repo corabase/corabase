@@ -1,5 +1,5 @@
 ---
-sourceHash: f375f9814bc2c40a
+sourceHash: 8dbfc15be2db0b60
 title: Seguridad a nivel de fila
 sidebar_label: Seguridad a nivel de fila
 description: "Cada tabla declara su postura de rls — admin-only, inherit o una lista de reglas — y Corabase la compila en políticas de seguridad a nivel de fila de Postgres. Formas de reglas, condiciones abreviadas, defaultRls y qué falla de forma cerrada."
@@ -423,6 +423,11 @@ export const contactMessages = defineTable("contact_messages", {
     ],
 });
 ```
+
+El remitente no puede volver a leer el mensaje, así que el formulario debe pedir que no se
+devuelva ninguna fila: `create(message, undefined, { returning: false })`, o
+`Prefer: return=minimal` por HTTP. Sin ello, la inserción se rechaza. Consulte
+[Tablas en las que un llamador puede añadir pero no leer](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read).
 
 ## Filas aquí, columnas al lado
 

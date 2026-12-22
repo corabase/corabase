@@ -38,6 +38,7 @@ import { brokenFieldOpBounds, compileFieldOpBounds, compileFieldOps, fieldOpBoun
 import { extractPgError, extractCauseMessage, pgErrorToFriendlyMessage, isRowLevelSecurityDenial } from "../utils/pg-error-utils";
 import { declaredCheckViolation } from "../utils/check-violation";
 import { explainZeroRowWrite } from "./write-denial";
+import { planUnreadableInsert } from "./unreadable-insert";
 import { currentWriteDepth } from "./write-depth";
 import { currentWriteScope } from "./write-transaction-scope";
 import { canonicalValue } from "./realtime-prefilter";
@@ -73,6 +74,15 @@ export interface PersistSaveOptions {
      * write after it).
      */
     commitsTransaction?: boolean;
+    /**
+     * `false`: the caller does not want the row back, so a plain insert the
+     * caller's policies let them make and not read is made without reading it
+     * (see `unreadable-insert.ts`). The answer is then the row as written, for
+     * the server alone, and `onUnreadable` is called to say so.
+     */
+    returning?: boolean;
+    /** Called when the row answered is one the caller may not be shown. */
+    onUnreadable?: () => void;
 }
 
 /**
@@ -598,6 +608,10 @@ export class PersistService {
         let savedId: string | number;
         /** The row a plain INSERT handed back, already rendered as the read-back would render it. */
         let returnedRow: Record<string, unknown> | undefined;
+        /** Set when the caller may not read the row written: what was stored, for the server. */
+        let unreadableRow: Record<string, unknown> | undefined;
+        const creating = !id || options?.upsert === true;
+        const returnsRow = options?.returning !== false || options.upsert === true;
         try {
             // Transform relations to IDs, then sanitize
             const serializedResult = serializeDataToServer(otherValues as M, runtime);
@@ -849,10 +863,24 @@ export class PersistService {
                         // The whole row, when it can stand in for the read
                         // back below — see `FetchService.insertReturning`.
                         const returning = rowIsWrittenLast ? this.fetchService.insertReturning(runtime.slug) : undefined;
-                        const statement = insertQuery.returning(returning?.columns ?? returningKeys);
-                        lastStatement();
-                        result = await statement;
-                        if (returning && result[0]) returnedRow = returning.render(result[0]);
+                        const columns = returning?.columns ?? returningKeys;
+                        if (returnsRow) {
+                            const statement = insertQuery.returning(columns);
+                            lastStatement();
+                            result = await statement;
+                        } else {
+                            // In a savepoint, so a row the caller may add and
+                            // not read can still be added below.
+                            try {
+                                result = await tx.transaction(async attempt => attempt.insert(table).values(dataForInsert).returning(columns));
+                            } catch (error) {
+                                if (!isRowLevelSecurityDenial(error)) throw error;
+                                const [written] = await this.insertUnreadable(tx, runtime.slug, table, [dataForInsert], lastStatement);
+                                unreadableRow = written.rendered;
+                                result = [written.row];
+                            }
+                        }
+                        if (returning && result[0] && !unreadableRow) returnedRow = returning.render(result[0]);
                     }
 
                     // DO NOTHING returns no row when it skipped, and an upsert whose
@@ -902,7 +930,14 @@ export class PersistService {
             if (kept === undefined) return undefined;
             savedId = kept;
         } catch (error: unknown) {
-            throw this.toUserFriendlyError(error, runtime.slug, runtime);
+            throw this.toUserFriendlyError(
+                error, runtime.slug, runtime, "save",
+                creating && returnsRow ? (options?.upsert ? "upsert" : "insert") : undefined
+            );
+        }
+        if (unreadableRow) {
+            options?.onUnreadable?.();
+            return unreadableRow;
         }
 
         // Fetch the saved row back through the same walk `GET /:id` serves, so a
@@ -936,6 +971,28 @@ export class PersistService {
     }
 
     /**
+     * Insert rows the caller may add and not read, with no `RETURNING`: each
+     * as it was stored (see `unreadable-insert.ts`), and rendered as a read
+     * renders it. A row the insert policies refuse is still refused.
+     */
+    private async insertUnreadable(
+        tx: DrizzleClient,
+        slug: string,
+        table: PgTable,
+        data: readonly Record<string, unknown>[],
+        beforeInsert?: () => void
+    ): Promise<{ row: Record<string, unknown>; rendered: Record<string, unknown> }[]> {
+        const shape = this.fetchService.writtenRowShape(slug);
+        if (!shape) throw new Error(`The columns of "${slug}" are not known, so a row its caller may not read cannot be written.`);
+        const plan = await planUnreadableInsert(tx, table, shape.columns, data);
+        const insert = tx.insert(table);
+        const statement = (plan.overridesIdentity ? insert.overridingSystemValue() : insert).values(plan.values);
+        beforeInsert?.();
+        await statement;
+        return plan.rows.map(row => ({ row, rendered: shape.render(row) }));
+    }
+
+    /**
      * Write a batch of new rows — inserted, or upserted with `options.upsert` —
      * as multi-row statements, and return each row as {@link save} returns it.
      *
@@ -966,7 +1023,12 @@ export class PersistService {
     async saveRows(
         collectionPath: string,
         rows: readonly PersistBatchRow[],
-        options?: { upsert?: boolean; onConflict?: readonly string[] } & ConflictRule
+        options?: {
+            upsert?: boolean;
+            onConflict?: readonly string[];
+            /** Insert without reading the rows back: the caller may not read them. Not for an upsert. */
+            unreadable?: boolean;
+        } & ConflictRule
     ): Promise<(Record<string, unknown> | undefined)[] | undefined> {
         if (isNestedPath(collectionPath)) return undefined;
         const runtime = requireTableAt(collectionPath, this.registry);
@@ -1064,6 +1126,11 @@ export class PersistService {
         const written: (Record<string, unknown> | undefined)[] = new Array(prepared.length);
         for (const run of runs) {
             const slice = prepared.slice(run.start, run.end);
+            if (options?.unreadable && !upsert) {
+                const inserted = await this.insertUnreadable(this.db, runtime.slug, table, slice.map(row => row.data));
+                inserted.forEach(({ rendered }, i) => { written[run.start + i] = rendered; });
+                continue;
+            }
             const insertQuery = this.db.insert(table).values(slice.map(row => row.data));
             if (!upsert) {
                 const result = await insertQuery.returning(returning.columns);
@@ -1414,7 +1481,9 @@ export class PersistService {
         error: unknown,
         collectionSlug: string,
         runtime?: RuntimeTable,
-        operation: "save" | "delete" = "save"
+        operation: "save" | "delete" = "save",
+        /** Set for a write that adds a row and returns it, which the caller has to be able to read. */
+        returnsNewRow?: "insert" | "upsert"
     ): Error {
         // Deliberate API errors already carry their own status, code and wording.
         // Re-wrapping one flattens it into a generic Error, and the status is lost
@@ -1478,6 +1547,18 @@ export class PersistService {
             // stays-at-warn column, and the status code is the defect here. The
             // log level is a separate decision that already has an answer.
             if (isRowLevelSecurityDenial(error)) {
+                // Postgres refuses a new row the caller may not read back with
+                // the words it uses for one they may not add, so both are named.
+                if (returnsNewRow) {
+                    return ApiError.forbidden(
+                        `Not permitted to add this row to "${collectionSlug}": either a row-level security policy refuses the row, ` +
+                        "or the caller may not read it back, which " + (returnsNewRow === "insert"
+                            ? "returning it needs. To add a row the caller may not read, ask not to get it back: " +
+                              "`Prefer: return=minimal`, or `returning: false` in the SDK."
+                            : "an upsert needs. A caller who may add rows and not read them has to use a plain insert."),
+                        "WRITE_DENIED"
+                    );
+                }
                 return ApiError.forbidden(message, "WRITE_DENIED");
             }
             // `{ cause }` is load-bearing, not tidiness. The API error handler

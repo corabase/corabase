@@ -1,5 +1,5 @@
 ---
-sourceHash: 65959180f8c61f18
+sourceHash: 7b8d135a2052885d
 title: Écriture de données
 sidebar_label: Écriture de données
 description: create, upsert, update et delete avec le SDK — opérations sur les champs, écritures conditionnelles, clés d'idempotence, écritures par lot et écriture sur plusieurs tables en une seule transaction.
@@ -225,6 +225,10 @@ et renvoie uniquement les identifiants pour un lot. La méthode se résout alors
 ce qui vous évite d'utiliser accidentellement une ligne que le serveur n'a jamais renvoyée. Utile pour les imports
 et les écritures sans attente de confirmation (*fire-and-forget*) — le comportement par défaut renvoie la ligne car elle contient ce que le
 *serveur* a déterminé.
+
+C'est aussi la façon d'ajouter une ligne que l'appelant n'a pas le droit de lire, comme un message de
+formulaire de contact : si la ligne est demandée, ce `create()` est refusé avec `WRITE_DENIED`.
+Voir [Tables auxquelles un appelant peut ajouter sans pouvoir lire](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read).
 
 ## Écritures par lot
 

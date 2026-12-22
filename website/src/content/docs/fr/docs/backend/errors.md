@@ -1,5 +1,5 @@
 ---
-sourceHash: 184c25664831207d
+sourceHash: b3e15b183f434910
 title: Codes d'erreur
 sidebar_label: Codes d'erreur
 description: Chaque code d'erreur qu'un backend Corabase peut renvoyer, avec son statut HTTP, sa signification et la marche à suivre — ainsi que l'enveloppe de réponse, X-Request-ID et les règles applicables aux détails.
@@ -317,7 +317,7 @@ Envoyer votre propre identifiant permet à une trace de traverser un saut de ré
 | `VALIDATION_INVALID_VALUE` | 400 | Une valeur ne correspond pas au type de sa colonne. | Consultez le message d'erreur ; il indique la colonne en cause. |
 | `VALIDATION_UNKNOWN_FIELDS` | 400 | Le corps contient un champ inexistant dans la table — y compris un argument `id` sur une table dont la clé primaire repose sur autre chose. | Vérifiez l'orthographe ; le message ("Table 'x' has no column 'f'. Known columns: …") énumère les colonnes existantes. |
 | `VECTOR_CURSOR_UNSUPPORTED` | 400 | Un curseur (`after` / `startAfter`) a été combiné avec une recherche vectorielle. Les lignes sont triées selon une distance calculée à chaque requête, incompatible avec le fonctionnement d'un curseur ; un listing vectoriel ne renvoie donc pas de `nextCursor`. | Paginez les résultats les plus proches à l'aide de `limit`/`offset`. |
-| `WRITE_DENIED` | 403 | Une règle de sécurité ou une politique RLS a refusé l'écriture. | Vérifiez la configuration `rls` de la table. Lors d'une création, une règle `select` doit elle aussi autoriser la nouvelle ligne : le serveur la relit au moment où il l'insère. |
+| `WRITE_DENIED` | 403 | Une règle de sécurité ou une politique RLS a refusé l'écriture, ou une insertion devrait renvoyer une ligne que l'appelant n'a pas le droit de lire. | Vérifiez la configuration `rls` de la table. Là où les appelants peuvent ajouter des lignes sans pouvoir les lire, envoyez [`Prefer: return=minimal`](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read). |
 
 ## `PG_<SQLSTATE>` — une contrainte refusée par la base de données
 

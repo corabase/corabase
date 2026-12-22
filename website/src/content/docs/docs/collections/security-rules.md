@@ -434,6 +434,11 @@ export const contactMessages = defineTable("contact_messages", {
 });
 ```
 
+The sender cannot read the message back, so the form has to ask for no row in
+return: `create(message, undefined, { returning: false })`, or
+`Prefer: return=minimal` over HTTP. Without it the insert is refused. See
+[Tables a caller may add to and not read](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read).
+
 ## Rows here, columns next door
 
 `rls` decides which rows a caller reaches. It has nothing to say about the

@@ -442,6 +442,7 @@ description: "Whether more records exist beyond this page" },
         description:
             "`return=minimal` asks the server not to send the written row back. Single writes then " +
             "answer `204 No Content`; bulk and batch writes answer `200` carrying the ids only. " +
+            "An insert the caller may make and not read back needs it. " +
             "The response repeats it in `Preference-Applied` when it was honoured."
     };
 

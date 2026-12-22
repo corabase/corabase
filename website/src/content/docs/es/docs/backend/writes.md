@@ -1,5 +1,5 @@
 ---
-sourceHash: aa92c8b1a6201a61
+sourceHash: 805038b41829e7a9
 title: Escritura a través de REST
 sidebar_label: Escritura a través de REST
 description: Claves de idempotencia, escrituras condicionales con ETag e If-Match, operaciones de campo, upserts sobre una clave natural, return=minimal y lotes entre tablas.
@@ -263,6 +263,34 @@ devolviendo los **ids** en lugar de las filas completas — en una creación, el
 que el emisor no puede calcular, por lo que descartarlo implicaría volver a leer la tabla mediante
 alguna clave natural para saber qué se acaba de escribir. Una clave de una sola columna se
 devuelve como un escalar; una clave compuesta como un objeto con sus columnas.
+
+#### Tablas en las que un llamador puede añadir pero no leer
+
+Un formulario de contacto o un buzón de sugerencias permite añadir filas, pero no leerlas:
+
+```typescript
+rls: [{ operation: "insert", ownerField: "userId" }]
+```
+
+Responder con una fila nueva implica leerla, y Postgres se lo niega a un llamador
+cuyas reglas la ocultan. Por eso la forma predeterminada de la inserción es un `403`
+(`WRITE_DENIED`) que no añade nada. Envíe `Prefer: return=minimal`
+(`returning: false` en el SDK) y la fila se añade. Funciona para una creación
+individual, para `/bulk` y para las creaciones de un `/_batch`. La regla de inserción sigue aplicándose: una
+fila a nombre de otra persona se rechaza en ambas formas.
+
+El llamador nunca recibe esa fila. Una creación individual responde `204`, una masiva las
+claves nuevas, y la lectura de la tabla sigue vacía. En el servidor:
+
+- **Los hooks y el historial reciben la fila tal como se insertó**: los valores enviados, con
+  los valores predeterminados y la clave ya completados. No incluye las columnas generadas, y
+  un cambio hecho por un trigger de la base de datos no aparece, porque nada vuelve a leer la
+  fila almacenada. `afterRead` no se ejecuta.
+- **Los suscriptores de realtime reciben el aviso habitual.** Cada uno vuelve a leer la tabla con
+  sus propias reglas, así que la lista abierta de un administrador muestra la fila nueva.
+
+Un upsert (`?on_conflict=`, `upsert: true`) tiene que leer la fila que podría reemplazar,
+por lo que sigue rechazándose en ambas formas.
 
 ## Lotes entre tablas
 

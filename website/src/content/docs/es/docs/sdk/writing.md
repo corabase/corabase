@@ -1,5 +1,5 @@
 ---
-sourceHash: 65959180f8c61f18
+sourceHash: 7b8d135a2052885d
 title: Escritura de datos
 sidebar_label: Escritura de datos
 description: create, upsert, update y delete con el SDK — operaciones de campo, escrituras condicionales, claves de idempotencia, escrituras por lotes y escritura entre tablas en una sola transacción.
@@ -229,6 +229,10 @@ y únicamente con los IDs en el caso de un lote. El método se resuelve entonces
 (o `[]`), lo que evita que utilice accidentalmente una fila que el servidor nunca envió.
 Resulta muy útil en importaciones y escrituras de tipo "disparar y olvidar" (fire-and-forget);
 el valor predeterminado es devolver la fila porque contiene lo que el *servidor* resolvió.
+
+También es la forma de añadir una fila que el llamador no puede leer, como un mensaje de un
+formulario de contacto: si se pide la fila, ese `create()` se rechaza con `WRITE_DENIED`.
+Consulte [Tablas en las que un llamador puede añadir pero no leer](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read).
 
 ## Escrituras por lotes
 
