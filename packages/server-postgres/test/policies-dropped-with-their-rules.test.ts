@@ -117,6 +117,28 @@ describe("provisioning a collection that lost its rules", () => {
         expect(isDerivedJunctionPolicyName(`${table}_mine`, table)).toBe(false);
     });
 
+    // `<table>_select_<hash>` passes 63 bytes on a table name over 48, so the
+    // stored name ends inside the hash, or before it.
+    it.each([47, 49, 52, 55, 58, 61])("replaces the grant of an edited rule on a table of %d characters", async length => {
+        const { db, queryable } = await database();
+        const table = "p".repeat(length);
+        const collection = (rule: SecurityRule): LegacyCollectionConfig => ({ ...posts([rule]), slug: table, table });
+        const grants = async () => (await db.query<{ policyname: string; qual: string }>(
+            `SELECT policyname, qual FROM pg_policies WHERE tablename = '${table}' AND qual = 'true' AND 'public' = ANY(roles)`)).rows;
+        try {
+            await db.exec(`CREATE TABLE "public"."${table}" ("id" TEXT PRIMARY KEY, "author_id" TEXT);
+                CREATE POLICY "${table.slice(0, 40)}_by_hand" ON "public"."${table}" FOR SELECT TO postgres USING (true);`);
+            await ensureTablePolicies(queryable, compileSet([collection({ operation: "select", access: "public" })]));
+            expect(await grants()).toHaveLength(1);
+            await ensureTablePolicies(queryable, compileSet([collection({ operation: "all", ownerField: "author_id" })]));
+            expect(await grants()).toEqual([]);
+            const { rows } = await db.query(`SELECT 1 FROM pg_policies WHERE policyname LIKE '%_by_hand'`);
+            expect(rows).toHaveLength(1);
+        } finally {
+            await db.close();
+        }
+    }, 60_000);
+
     it("says nothing on a boot that changes nothing", async () => {
         const { db, queryable } = await database();
         try {

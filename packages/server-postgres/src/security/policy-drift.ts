@@ -505,8 +505,14 @@ export async function checkPolicyDrift(
  * custom name is indistinguishable from one someone wrote in SQL on purpose.
  */
 export function isGeneratedPolicyName(name: string, table: string): boolean {
-    return new RegExp(`^${table.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}_(select|insert|update|delete|all)_[0-9a-f]{7}(_\\d+)?$`)
-        .test(name);
+    if (!name.startsWith(`${table}_`)) return false;
+    const tail = name.slice(table.length + 1);
+    if (/^(select|insert|update|delete|all)_[0-9a-f]{7}(_\d+)?$/.test(tail)) return true;
+    // Postgres keeps 63 bytes, so on a long table name the stored name ends
+    // inside the hash, or before it. Only a name of that length was cut.
+    return Buffer.byteLength(name) === 63 && tail !== "" && ["select", "insert", "update", "delete", "all"].some(operation =>
+        `${operation}_`.startsWith(tail)
+        || (tail.startsWith(`${operation}_`) && /^[0-9a-f]{0,7}_?$/.test(tail.slice(operation.length + 1))));
 }
 
 /**

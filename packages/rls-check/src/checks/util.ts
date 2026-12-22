@@ -376,8 +376,15 @@ const CORABASE_HELPER_CALL = /\b(?:cora|rebase)\.(uid|roles|jwt|is_anonymous)\s*
  * there: a name that merely looks similar is not ours to reason about.
  */
 function hasGeneratedPolicyName(policy: DbPolicy): boolean {
-    const table = policy.table.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`^${table}_(select|insert|update|delete|all)_[0-9a-f]{7}(_\\d+)?$`).test(policy.name);
+    const { name, table } = policy;
+    if (!name.startsWith(`${table}_`)) return false;
+    const tail = name.slice(table.length + 1);
+    if (/^(select|insert|update|delete|all)_[0-9a-f]{7}(_\d+)?$/.test(tail)) return true;
+    // Postgres keeps 63 bytes, so on a long table name the stored name ends
+    // inside the hash, or before it. Only a name of that length was cut.
+    return Buffer.byteLength(name) === 63 && tail !== "" && ["select", "insert", "update", "delete", "all"].some(operation =>
+        `${operation}_`.startsWith(tail)
+        || (tail.startsWith(`${operation}_`) && /^[0-9a-f]{0,7}_?$/.test(tail.slice(operation.length + 1))));
 }
 
 /**
