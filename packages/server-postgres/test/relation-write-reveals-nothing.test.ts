@@ -4,6 +4,9 @@
  * - A link's own columns, edited through a relation the caller may write and
  *   not read, answered 200 for a linked row and 404 for one that was not: the
  *   link list they may not read, one id at a time.
+ * - A to-many `via` that joins on a column of the target took a target the
+ *   caller cannot see, and read that column off it, where the to-one `via` and
+ *   the `hasMany` answer that there is no such row.
  */
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import { col, defineTable, rel, type AnyTableDef } from "@corabase/types";
@@ -72,5 +75,26 @@ describe("a link edited through a relation the caller may not read", () => {
         expect(await edit(1, ADMIN)).toBe("edited");
         await s.driver.updateRelationPivot({ path: "teams/1/members", targetId: 1, pivot: { role: "server" } });
         expect(await s.rows("SELECT role FROM team_members")).toEqual([{ role: "server" }]);
+    });
+});
+
+describe("a to-many via set to a target the caller cannot see", () => {
+    const set = (id: number, user = PLAIN) => s.rest(user, "teams/1", "PATCH", { badges: [1, id] });
+    const badges = () => s.rows("SELECT badge FROM team_badges ORDER BY badge");
+
+    it.each([2, 3, 4])("answers person %i as a person who is not there", async id => {
+        const [hidden, missing] = [await set(id), await set(99)];
+        expect(missing.status).toBe(404);
+        expect(JSON.stringify(hidden).replaceAll(`'${id}'`, "'99'")).toBe(JSON.stringify(missing));
+        expect(await badges()).toEqual([{ badge: "B1" }, { badge: "B2" }]);
+    });
+
+    it("links one they can, and keeps the link they were never shown", async () => {
+        expect((await set(5)).status).toBe(200);
+        expect(await badges()).toEqual([{ badge: "B1" }, { badge: "B2" }, { badge: "B5" }]);
+    });
+
+    it("is open to a caller nothing is hidden from", async () => {
+        expect((await set(2, ADMIN)).status).toBe(200);
     });
 });

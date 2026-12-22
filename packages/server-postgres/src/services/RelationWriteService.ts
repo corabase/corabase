@@ -247,7 +247,8 @@ export class RelationWriteService {
         );
         const [parentValue] = await this.joinedValues(tx, owner, binding.parentJoinColumn, [id], label);
         const targetValues = await this.joinedValues(
-            tx, target, binding.targetJoinColumn, elements.map(element => element.id), label
+            tx, target, binding.targetJoinColumn, elements.map(element => element.id), label,
+            await this.reads.visibleTargetCondition(owner, relation, id)
         );
         const links = this.parsedLinks(target, elements, [], label)
             .map((link, i) => ({ ...link, id: targetValues[i] }));
@@ -257,13 +258,18 @@ export class RelationWriteService {
         );
     }
 
-    /** The value of `column` in each row of `table` that `ids` name: read off the id when it is a key column. */
+    /**
+     * The value of `column` in each row of `table` that `ids` name: read off
+     * the id when it is a key column. A row outside `visible` is one that is
+     * not there.
+     */
     private async joinedValues(
         tx: DrizzleClient,
         table: RuntimeTable,
         column: string,
         ids: (string | number)[],
-        label: string
+        label: string,
+        visible?: SQL
     ): Promise<unknown[]> {
         const field = columnKeyOf(table, column);
         const pks = keysOfTable(this.registry, table);
@@ -275,7 +281,7 @@ export class RelationWriteService {
             const [row]: Record<string, unknown>[] = await tx
                 .select()
                 .from(pgTable)
-                .where(rowIdentityCondition(pgTable, pks, id, table.slug))
+                .where(and(rowIdentityCondition(pgTable, pks, id, table.slug), visible))
                 .limit(1);
             if (!row) throw ApiError.notFound(`No '${table.slug}' row '${id}' to link as '${label}'.`);
             const value = row[field];
