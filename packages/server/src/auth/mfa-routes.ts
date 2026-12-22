@@ -82,6 +82,8 @@ interface StepUpPrincipal {
     pending: boolean;
     /** When the presented credential was issued, for the revocation check. */
     iat?: number;
+    /** The sign-in it belongs to, so that ending that one sign-in reaches it. A pending token has none yet. */
+    sid?: string;
 }
 
 /**
@@ -137,7 +139,8 @@ async function resolveStepUpPrincipal(c: Context<HonoEnv>, jwt: JwtService): Pro
         return { uid: existing.uid,
 aal: existing.aal === "aal2" ? "aal2" : "aal1",
 pending: false,
-iat: existing.iat };
+iat: existing.iat,
+sid: existing.sid };
     }
 
     const token = extractBearerToken(c.req.header("authorization"));
@@ -148,7 +151,8 @@ iat: existing.iat };
         return { uid: session.uid,
 aal: session.aal === "aal2" ? "aal2" : "aal1",
 pending: false,
-iat: session.iat };
+iat: session.iat,
+sid: session.sid };
     }
 
     const pending = await jwt.verifyMfaPendingToken(token);

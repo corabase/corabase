@@ -31,7 +31,7 @@ import { createRateLimiter } from "../auth/rate-limiter.js";
 import { randomHex, constantTimeEqual, sha256Hex } from "../utils/portable-crypto.js";
 import { processJwtService, type AccessTokenPayload, type JwtService } from "../auth/jwt.js";
 import type { AuthRepository } from "../auth/interfaces.js";
-import { isAccessTokenRevoked } from "../auth/token-revocation.js";
+import { isAccessTokenRevoked, judgeAccessToken } from "../auth/token-revocation.js";
 import type { OAuthStore } from "./oauth-store.js";
 import { AUTHORIZATION_CODE_TTL_MS } from "./oauth-store.js";
 import {
@@ -112,8 +112,11 @@ export interface OAuthRoutesConfig {
 export interface McpGrantIdentity {
     /** The account's roles as they are now, or null when it no longer exists. */
     currentRoles(uid: string): Promise<string[] | null>;
-    /** Where "sign out everywhere" and every password change leave their mark. */
-    revocation?: Pick<AuthRepository, "getTokensValidAfter">;
+    /**
+     * Where "sign out everywhere" and every password change leave their mark,
+     * and which of the account's sign-ins are still live.
+     */
+    revocation?: Pick<AuthRepository, "getTokensValidAfter" | "getAccountAccessState">;
 }
 
 /**
@@ -124,7 +127,7 @@ export interface McpGrantIdentity {
  * watermark from, so a grant is held to what a session is held to.
  */
 export function grantIdentityFromRepository(
-    repo: Partial<Pick<AuthRepository, "getUserById" | "getUserRoleIds" | "getTokensValidAfter">> | undefined
+    repo: Partial<Pick<AuthRepository, "getUserById" | "getUserRoleIds" | "getTokensValidAfter" | "getAccountAccessState">> | undefined
 ): McpGrantIdentity | undefined {
     const getUser = repo?.getUserById?.bind(repo);
     const getRoles = repo?.getUserRoleIds?.bind(repo);
@@ -785,15 +788,16 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
 
     /**
      * An ordinary session token, verified as `/api/data` verifies one: the
-     * signature and expiry, then the account's revocation watermark. Without
-     * the second, a token "sign out everywhere" voided still consented here —
-     * minting a grant that outlives the session it was stolen from.
+     * signature and expiry, then what has happened to the account and to this
+     * sign-in since. Without the second, a token that signing out had voided
+     * still consented here — minting a grant that outlives the session it was
+     * stolen from.
      */
     async function verifiedSession(token: string): Promise<AccessTokenPayload | null> {
         const session = await jwt.verifyAccessToken(token);
         if (!session) return null;
         const revocation = config.identity?.revocation;
-        if (revocation && await isAccessTokenRevoked(revocation, session)) return null;
+        if (revocation && !(await judgeAccessToken(revocation, session)).live) return null;
         // And the account itself: a deleted one's watermark went with its row,
         // so the check above reads "nothing set" for it. Refresh already treats
         // a missing account as revoked; consent is the door that mints the grant.
