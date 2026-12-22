@@ -45,6 +45,7 @@ import { RESERVED_QUERY_KEYS } from "../../packages/common/src/data/filter-diale
 import * as types from "../../packages/types/src/index";
 import { REST_TO_CANONICAL } from "../../packages/types/src/types/filter-operators";
 import { extractSurface, staleDistMessage, staleTargets } from "./api-surface.mjs";
+import { classify } from "./check-api-surface.mjs";
 import { collectRoutes } from "./docs-verify/check-endpoint-index.mjs";
 import { collectErrorCodes } from "./docs-verify/check-error-codes.mjs";
 import { ENV_REGISTRY, FOREIGN_ENV_NAMES } from "./env-registry.mjs";
@@ -488,6 +489,15 @@ stops it from booting.`
 
 // ── run ─────────────────────────────────────────────────────────────────────
 
+/**
+ * {@link compareSurface} for a surface written `kind Name { members }`: a member
+ * gained is an addition, not the loss of the line it was on.
+ */
+function compareMembers(baseline: string | null, text: string): { removed: string[]; added: string[] } {
+    const { removed, changed, added } = classify(baseline ?? "", text);
+    return { removed: [...removed, ...changed], added };
+}
+
 const args = process.argv.slice(2);
 const write = args.includes("--write");
 const strict = args.includes("--strict");
@@ -543,7 +553,7 @@ sections });
         console.log(`✗ ${surface.name}: ${rel(file)} does not exist, so nothing holds this surface. Restore it, or bank a new one with \`pnpm write:surfaces\`.`);
         continue;
     }
-    const diff = compareSurface(baseline, text);
+    const diff = surface.name === "exports" ? compareMembers(baseline, text) : compareSurface(baseline, text);
     const verdict = decide(diff, { enforced: surface.enforced,
 ci,
 write,

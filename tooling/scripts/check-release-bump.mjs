@@ -93,6 +93,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 export const SURFACE = "contracts/server.api.txt";
 export const DERIVED_NAMES = "contracts/derived-names.txt";
 export const CLI_SURFACE = "contracts/surfaces/cli.txt";
+export const EXPORTS_SURFACE = "contracts/surfaces/exports.txt";
 /**
  * The other generated surfaces: the file, who holds the names in it, and — for
  * one that was first recorded after this check was written — the release it was
@@ -104,7 +105,7 @@ export const OTHER_SURFACES = [
     ["contracts/surfaces/wire.txt", "Deployed clients, proxies and databases hold these."],
     ["contracts/surfaces/env.txt", "Deployments set these."],
     ["contracts/surfaces/config.txt", "Every project's corabase.json holds these."],
-    ["contracts/surfaces/exports.txt", "Projects import these."],
+    [EXPORTS_SURFACE, "Projects import these."],
     ["contracts/surfaces/runtime-exports.txt", "Deployed bundles import these from the runtime image."],
     ["contracts/surfaces/responses.txt", "Deployed clients read these keys.", "0.44.0"],
     ["contracts/surfaces/cli-json.txt", "Scripts and CI jobs parse these.", "0.44.0"],
@@ -320,7 +321,10 @@ export function checkReleaseBump({
     // A baseline banked before 0.39 names the packages `@rebasepro/*`. The
     // rename kept them reachable (the runtime links the old scope onto the new
     // one), so compare like with like rather than report every export removed.
-    const surfaceBefore = readAtTag(SURFACE)?.replace(/@rebasepro\//g, "@corabase/") ?? null;
+    // Only such a baseline: a later one names the old scope on purpose (the
+    // modules a saved app may import), and rewriting those reads as a loss.
+    const recorded = readAtTag(SURFACE);
+    const surfaceBefore = isOlder(previous, "0.39.0") ? recorded?.replace(/@rebasepro\//g, "@corabase/") ?? null : recorded;
     if (surfaceBefore === null) {
         unguarded.push(SURFACE);
     } else {
@@ -372,6 +376,14 @@ export function checkReleaseBump({
             } else {
                 unguarded.push(file);
             }
+            continue;
+        }
+        if (file === EXPORTS_SURFACE) {
+            // `kind Name { members }`, like SURFACE: a member gained is not the
+            // interface lost, which comparing whole lines would say.
+            const { removed, changed } = classify(before, readNow(file) ?? "");
+            for (const line of removed) breaks.push(`${file}: REMOVED ${line}. ${holders}`);
+            for (const line of changed) breaks.push(`${file}: ${line}. ${holders}`);
             continue;
         }
         for (const line of removedCliLines(before, readNow(file))) breaks.push(`${file}: REMOVED ${line}. ${holders}`);
