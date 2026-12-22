@@ -130,6 +130,15 @@ describe("a refresh cookie tossed by a sibling host", () => {
         });
     });
 
+    it.each(["\u00a0", "\u3000"])("is not taken for the `__Host-` one by a space that is none, %j", async space => {
+        const w = await world();
+        const browser = w.browser();
+        browser.toss(Buffer.from(`${space}__Host-corabase_refresh`, space < "\u0100" ? "latin1" : "utf8").toString("latin1"), await w.fresh(), "/auth");
+        expect(await browser.load()).toMatchObject(NOBODY);
+        await w.signIn(browser);
+        expect(await browser.load()).toMatchObject(VICTIM);
+    });
+
     it("is not taken for the visitor's own under a respelling, twice over", async () => {
         const w = await world();
         const browser = w.browser();
