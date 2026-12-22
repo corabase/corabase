@@ -247,7 +247,8 @@ staticApps: []
 # Seconds the pod keeps answering after Kubernetes decides to remove it, before
 # SIGTERM. Kubelet signals the pod and removes it from its Service at the same
 # time, so this is what gives the ingress time to stop routing to a process that
-# is about to stop accepting. Zero disables it and reintroduces the race.
+# is about to stop accepting. Zero disables it and reintroduces the race. The
+# pod's termination grace period grows with it, so the drain after it has room.
 preStopDrainSeconds: 5
 
 # ─── Schema ────────────────────────────────────────────────────────────────

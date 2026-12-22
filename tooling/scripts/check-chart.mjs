@@ -538,6 +538,25 @@ checkDrain("unsplit", single);
 checkDrain("split", split);
 checkDrain("static", withStatic);
 
+/** However long the preStop sleep, the drain after it has to fit before the SIGKILL. */
+{
+    const preStop = 60;
+    const drainSeconds = 15;
+    const slow = render([
+        "--set", `preStopDrainSeconds=${preStop}`,
+        "--set-json", 'staticApps=[{"name":"admin","path":"/admin","image":{"repository":"example/admin","tag":"1.4.0"}}]'
+    ]);
+    check("contract", slow.ok, `preStopDrainSeconds=${preStop} does not render:\n${slow.out}`);
+    for (const name of deploymentNames(slow.out)) {
+        const doc = slow.out.split(/^---$/m).find(d =>
+            /^kind:\s*Deployment\s*$/m.test(d) && new RegExp(`name:\\s*${name}\\s*$`, "m").test(d)) ?? "";
+        const grace = Number(doc.match(/terminationGracePeriodSeconds:\s*(\d+)/)?.[1] ?? 30);
+        check("contract", grace >= preStop + drainSeconds,
+            `${name} is killed ${grace}s after it is told to stop, but preStopDrainSeconds=${preStop} plus the ` +
+            `runtime's ${drainSeconds}s drain need ${preStop + drainSeconds}s: in-flight responses are truncated.`);
+    }
+}
+
 if (split.ok) {
     // Every unit, not just the api: a worker that restart-loops on a database
     // blip is the same bug in a process nobody is watching.

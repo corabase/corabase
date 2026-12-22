@@ -201,6 +201,9 @@ services:
   api:
     image: corabase/server:${CORABASE_VERSION:-${REBASE_VERSION:-latest}}
     restart: unless-stopped
+    # The runtime takes up to 15 s to finish what is in flight when it is
+    # stopped. Compose kills a container after 10 s unless told otherwise.
+    stop_grace_period: 20s
     depends_on:
       db:
         condition: service_healthy
@@ -313,6 +316,7 @@ services:
   # functions:
   #   image: corabase/server:${CORABASE_VERSION:-${REBASE_VERSION:-latest}}
   #   restart: unless-stopped
+  #   stop_grace_period: 20s
   #   depends_on:
   #     db:
   #       condition: service_healthy
@@ -347,6 +351,7 @@ services:
   # worker:
   #   image: corabase/server:${CORABASE_VERSION:-${REBASE_VERSION:-latest}}
   #   restart: unless-stopped
+  #   stop_grace_period: 20s
   #   depends_on:
   #     db:
   #       condition: service_healthy

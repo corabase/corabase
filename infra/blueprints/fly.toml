@@ -17,6 +17,9 @@
 
 app = "rebase"
 primary_region = "cdg"
+# Seconds. The runtime takes up to 15 to finish what is in flight when it is
+# stopped; Fly kills a machine after 5 unless told otherwise.
+kill_timeout = 20
 
 [build]
   builder = "paketobuildpacks/builder:base"

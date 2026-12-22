@@ -66,6 +66,10 @@ spec:
       {{/* Nothing here talks to the Kubernetes API. A mounted token is a
            credential sitting in a pod that runs a customer's own code. */}}
       automountServiceAccountToken: false
+      {{/* The preStop sleep and the runtime's own drain (15 s) both run inside
+           this, and Kubernetes' default is 30: a longer preStopDrainSeconds
+           would have the pod killed before it finished what is in flight. */}}
+      terminationGracePeriodSeconds: {{ max 30 (add (int $root.Values.preStopDrainSeconds) 15) }}
       {{- with $root.Values.image.pullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
