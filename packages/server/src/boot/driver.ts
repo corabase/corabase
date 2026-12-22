@@ -1,12 +1,15 @@
 import fs from "fs";
 import path from "path";
 import { pathToFileURL } from "url";
-import type {
-    BackendBootstrapper,
-    DatabaseAdapter,
-    DatabaseAdapterInitConfig,
-    InitializedDriver
+import {
+    isSQLAdmin,
+    type BackendBootstrapper,
+    type DatabaseAdapter,
+    type DatabaseAdapterInitConfig,
+    type DatabaseAdmin,
+    type InitializedDriver
 } from "@corabase/types";
+import { DATABASE_PROBE_TIMEOUT_MS } from "../init/health";
 import { logger } from "../utils/logger";
 import { BundleError } from "./bundle";
 import type { ResolvedDataSourceConfig } from "./sources";
@@ -72,17 +75,27 @@ export interface DriverConnection {
 /**
  * Run a trivial query against a source, to see whether it answers.
  *
+ * Asked through `admin.probe` when the source's driver has one: that is a
+ * connection of its own, where the pool's `SELECT 1` waits behind every slow
+ * request, and a busy pool is load, not a database that is down.
+ *
  * Returns `undefined` when the driver exposes no way to ask — a driver that
  * cannot be probed must not be reported as unhealthy, only as unknown.
  */
 export async function probeDataSource(
-    source: InitializedDataSource
+    source: InitializedDataSource,
+    admin: DatabaseAdmin | undefined
 ): Promise<{ healthy: boolean; error?: string } | undefined> {
-    const query = source.connection.query ?? source.connection.pool?.query;
-    if (typeof query !== "function") return undefined;
+    const pooled = source.connection.query ?? source.connection.pool?.query;
+    const ask = isSQLAdmin(admin) && admin.probe
+        ? () => admin.probe?.(DATABASE_PROBE_TIMEOUT_MS)
+        : typeof pooled === "function"
+            ? () => pooled.call(source.connection.pool ?? source.connection, "SELECT 1")
+            : undefined;
+    if (!ask) return undefined;
 
     try {
-        await query.call(source.connection.pool ?? source.connection, "SELECT 1");
+        await ask();
         return { healthy: true };
     } catch (err) {
         return {

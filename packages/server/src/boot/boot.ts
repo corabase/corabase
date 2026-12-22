@@ -616,7 +616,7 @@ export async function bootFromBundle(options: BootOptions = {}): Promise<BootedR
                 .filter(source => source.key !== DEFAULT_DATA_SOURCE_KEY)
                 .map(async source => ({
                     key: source.key,
-                    result: await probeDataSource(source)
+                    result: await probeDataSource(source, backend.driverRegistry.get(source.key)?.admin)
                 }))
         );
 
