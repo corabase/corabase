@@ -30,7 +30,7 @@ import {
     type HelpAction
 } from "../utils/project-command";
 import { note } from "./cloud/context";
-import { buildApiPlan, sendApiPlan } from "./api";
+import { buildApiPlan, printFieldSpellingNotes, sendApiPlan } from "./api";
 
 /** Everything the switch below dispatches, for the did-you-mean. */
 export const FUNCTIONS_SUBCOMMANDS = ["list", "invoke"] as const;
@@ -83,9 +83,9 @@ export const FUNCTIONS_INVOKE_FLAGS = {
     "--method": String,
     "-X": "--method",
     "--field": [String],
-    "-f": "--field",
+    "-F": "--field",
     "--raw-field": [String],
-    "-F": "--raw-field",
+    "-f": "--raw-field",
     "--input": String,
     "--header": [String],
     "-H": "--header",
@@ -118,6 +118,7 @@ async function invokeFunction(rawArgs: string[]): Promise<void> {
             })
         };
     });
+    printFieldSpellingNotes(rawArgs, plan.method);
     const target = await projectTarget(flags, { command: "functions invoke" });
     await sendApiPlan(target, plan, { include: flags["--include"] === true });
 }
@@ -130,8 +131,8 @@ const FUNCTIONS_ACTIONS: HelpAction[] = [
         description: "Call one: /api/functions/<name>/<path>, the answer printed as it came",
         flags: [
             ["--method, -X <method>", "The HTTP method (else GET; POST with --input — a field alone never writes)"],
-            ["--field, -f <key=value>", "A string field: query string on GET/HEAD/DELETE, JSON body otherwise"],
-            ["--raw-field, -F <key=value>", "A typed field: true/false/null, numbers, JSON, @file"],
+            ["--raw-field, -f <key=value>", "A string field: query string on GET/HEAD/DELETE, JSON body otherwise"],
+            ["--field, -F <key=value>", "A typed field: true/false/null, numbers, JSON, @file"],
             ["--input <file|->", "The whole request body"],
             ["--header, -H <\"Name: value\">", "An extra request header"],
             ["--include, -i", "Print the status line and response headers first"]
