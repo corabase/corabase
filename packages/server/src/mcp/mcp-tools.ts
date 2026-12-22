@@ -1288,12 +1288,13 @@ const TOOLS: McpToolDefinition[] = [
             const app = await withApps(ctx, store => store.get(id, appViewerOf(ctx)));
             if (!app) throw new McpToolError(`No saved app with id "${id}" that you may open.`);
             const block = await appBlock({ tables: app.collections, code: app.code }, ctx);
+            const readAt = Date.now();
             const seeds = await appSeeds(block.resolved, ctx);
             return {
                 app: { id: app.id, title: app.title },
                 title: app.title,
                 ...block.summary,
-                view: { ...await viewPayload(block, ctx, app.title), ...(seeds.length > 0 && { seeds }) }
+                view: { ...await viewPayload(block, ctx, app.title, seeds.length > 0 ? readAt : undefined), ...(seeds.length > 0 && { seeds }) }
             };
         }
     },

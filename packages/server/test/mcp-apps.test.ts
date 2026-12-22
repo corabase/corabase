@@ -622,6 +622,26 @@ describe("save_app and delete_app", () => {
     });
 });
 
+describe("open_app", () => {
+    it("says when it read the rows it sends ahead, as show_app does: a stored result is not shown as fresh", async () => {
+        const id = "0b6f3c1e-8a52-4d1f-9a0e-2f4b7c9d1e3a";
+        const stub = stubDriver();
+        stub.driver.admin = {
+            executeSql: async sql => sql.includes("FROM cora.saved_apps WHERE id") ? [{
+                id, title: "Desk", code: "export default () => null;", collections: ["candidates"], visibility: "team", roles: [], owner_id: "user-2",
+                created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z"
+            }] : []
+        };
+        const { app } = buildApp({ apps: withViews, driver: stub.driver, appCompiler: async () => source => ({ ok: true, code: source }), ...SCHEMA });
+        const before = Date.now();
+        const { result } = await call(app, await token("data:read"), "tools/call", { name: "open_app", arguments: { id } });
+        const { view } = result?.structuredContent as { view: ViewPayload & { seeds?: unknown[] } };
+        expect(view.seeds).toHaveLength(1);
+        expect(view.readAt).toBeGreaterThanOrEqual(before);
+        expect(view.readAt).toBeLessThanOrEqual(Date.now());
+    });
+});
+
 describe("@corabase/mcp-apps", () => {
     it("declares the view the show_* tools name", () => {
         // A renamed URI on either side would leave the tools pointing at
