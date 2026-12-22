@@ -79,8 +79,11 @@ export type ResolveUploadPathConstraints = (storageId: string, key: string) => U
 interface UploadPathRule {
     storageId: string;
     pattern: RegExp;
-    constraints: UploadConstraints;
+    /** Absent for a column that declares no limits: whatever lands in its path is accepted. */
+    constraints?: UploadConstraints;
 }
+
+const escapePattern = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * A storage `path` template as a pattern over the keys the panel writes under
@@ -90,8 +93,13 @@ interface UploadPathRule {
  * The placeholders the panel fills in (`resolveStoragePathString`) are
  * wildcards: one segment each, except `{path}` — a table path, which a nested
  * one has several of — and `{file.type}`, which has a `/` in it.
+ *
+ * `ownTable` reads those two narrowly, as this table's column fills them in: a
+ * path ending in its slug, and a type's two halves. For a column with no limits,
+ * whose claim on a key lifts the other columns' — a bare `{path}` would
+ * otherwise lift every column's, everywhere.
  */
-function storagePathPattern(template: string, isPublic: boolean): RegExp {
+function storagePathPattern(template: string, isPublic: boolean, ownTable?: string): RegExp {
     const trimmed = template.replace(/\/{2,}/g, "/").replace(/^\/+|\/+$/g, "");
     const prefixed = isPublic && !trimmed.startsWith(PUBLIC_STORAGE_PREFIX) && trimmed !== PUBLIC_STORAGE_PREFIX.slice(0, -1)
         ? `${PUBLIC_STORAGE_PREFIX}${trimmed}`.replace(/\/+$/, "")
@@ -99,9 +107,10 @@ function storagePathPattern(template: string, isPublic: boolean): RegExp {
     const body = prefixed
         .split(/(\{[^}]*\})/)
         .map(part => {
-            if (part === "{path}" || part === "{file.type}") return ".+";
+            if (part === "{path}") return ownTable === undefined ? ".+" : `(?:.+/)?${escapePattern(ownTable)}`;
+            if (part === "{file.type}") return ownTable === undefined ? ".+" : "[^/]+/[^/]+";
             if (/^\{(propertyKey|rand|file|file\.name|file\.ext|id|entityId)\}$/.test(part)) return "[^/]+";
-            return part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            return escapePattern(part);
         })
         .join("");
     return new RegExp(`^${body ? `${body}/` : ""}[^/]+$`);
@@ -118,7 +127,8 @@ const pathRuleCache = new WeakMap<readonly TableDescriptor[], UploadPathRule[]>(
  * nobody. A column's storage `path` is where its files go, so it is also where
  * its limits hold: every upload into that path, through any door, meets them.
  *
- * A position that declares no limits has no rule.
+ * Columns may share a path. One that declares no limits takes any file, so a
+ * key it claims meets no column's limits — unless the upload names a column.
  */
 export function createUploadPathResolver(tables: readonly TableDescriptor[]): ResolveUploadPathConstraints {
     let rules = pathRuleCache.get(tables);
@@ -126,12 +136,12 @@ export function createUploadPathResolver(tables: readonly TableDescriptor[]): Re
         rules = [];
         for (const table of tables) {
             for (const { column, path, storage } of storagePositions(table)) {
-                if (storage.maxBytes === undefined && !storage.accept?.length) continue;
+                const limitless = storage.maxBytes === undefined && !storage.accept?.length;
                 const inside = formatJsonPath(path.filter(step => !("items" in step)));
                 rules.push({
                     storageId: canonicalStorageId(storage.source),
-                    pattern: storagePathPattern(storage.path, storage.public === true),
-                    constraints: {
+                    pattern: storagePathPattern(storage.path, storage.public === true, limitless ? table.slug : undefined),
+                    constraints: limitless ? undefined : {
                         maxSize: storage.maxBytes,
                         acceptedFiles: storage.accept,
                         source: `${table.slug}.${column.key}${inside ? `.${inside}` : ""}`
@@ -142,9 +152,13 @@ export function createUploadPathResolver(tables: readonly TableDescriptor[]): Re
         pathRuleCache.set(tables, rules);
     }
     const compiled = rules;
-    return (storageId, key) => compiled
-        .filter(rule => rule.storageId === storageId && rule.pattern.test(key))
-        .map(rule => rule.constraints);
+    return (storageId, key) => {
+        const claims = compiled
+            .filter(rule => rule.storageId === storageId && rule.pattern.test(key))
+            .map(rule => rule.constraints);
+        const limits = claims.filter(constraints => constraints !== undefined);
+        return limits.length === claims.length ? limits : [];
+    };
 }
 
 /**

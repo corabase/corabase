@@ -39,7 +39,11 @@ const postsDef = defineTable("posts", {
         logo: col.storage({ path: "logos", public: true, accept: ["image/*"] }),
         clip: col.storage({ path: "clips", source: "media", accept: ["video/*"] }),
         nested: col.jsonb(json.object({ scan: json.storage({ path: "{path}/scans", accept: [".pdf"] }) })),
-        loose: col.storage({ path: "loose" })
+        loose: col.storage({ path: "loose" }),
+        photo: col.storage({ path: "mixed", accept: ["image/*"], maxBytes: 1024 }),
+        anything: col.storage({ path: "mixed" }),
+        // Limitless too, and its path could be read as any folder at all.
+        document: col.storage({ path: "{path}" })
     },
     rls: "admin-only"
 });
@@ -84,6 +88,12 @@ describe("createUploadPathResolver", () => {
 
     it("has no rule for a column with no limits", () => {
         expect(sources("(default)", "loose/a.exe")).toEqual([]);
+    });
+
+    it("has no rule for a path a column with no limits shares", () => {
+        expect(sources("(default)", "mixed/a.exe")).toEqual([]);
+        // On its own source only.
+        expect(sources("media", "mixed/a.exe")).toEqual([]);
     });
 });
 
@@ -140,6 +150,14 @@ describe("every upload door holds a file to the rule of the path it lands in", (
         expect((await upload("shared/a.pdf", new Blob(["%PDF"], { type: "application/pdf" }))).status).toBe(201);
         expect((await upload("shared/a.png", png())).status).toBe(201);
         expect((await upload("shared/a.exe", exe())).status).toBe(400);
+    });
+
+    it("accepts any file where a column with no limits puts its own", async () => {
+        const pdf = () => new Blob(["%PDF".repeat(1024)], { type: "application/pdf" });
+        expect((await upload("mixed/a.pdf", pdf(), { collection: "posts", property: "anything" })).status).toBe(201);
+        expect((await upload("mixed/b.pdf", pdf())).status).toBe(201);
+        // An upload that says it is for the column with limits is held to them.
+        expect((await upload("mixed/c.pdf", pdf(), { collection: "posts", property: "photo" })).status).toBe(413);
     });
 
     it("is not widened by naming a looser property", async () => {
