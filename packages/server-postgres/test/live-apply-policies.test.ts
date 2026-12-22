@@ -168,14 +168,13 @@ describe("a live apply writes every policy the edit changes, as a restart would"
         expect(titles(live.answers.noOrg)).not.toContain("b");
     }, TIMEOUT);
 
-    it("names a policy that stays in force when its named rule is removed", async () => {
+    it("drops the policy of a named rule that is removed", async () => {
         const p = await project(schemaFiles({ rls: "[{ name: \"members_read\", operation: \"select\", access: \"authenticated\" }]" }));
         await p.seed();
         const applied = await p.apply({ op: "setRls", table: "posts", rls: "admin-only" });
         const live = await p.observe();
-        expect(policyNames(live, "posts")).toContain("members_read");
-        expect(applied.classified.changes.map(change => change.detail).join("\n"))
-            .toContain("\"members_read\" stays in the database and keeps deciding who reaches the rows, until `cora db push --prune-policies` drops it.");
+        expect(policyNames(live, "posts")).not.toContain("members_read");
+        expect(applied.classified.changes.map(change => change.detail).join("\n")).toContain("1 removed");
         await p.restart();
         expect(await p.observe()).toEqual(live);
     }, TIMEOUT);

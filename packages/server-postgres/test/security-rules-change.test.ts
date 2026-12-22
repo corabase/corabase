@@ -45,15 +45,15 @@ describe("a security-rules edit", () => {
         expect(classified.changes[0].detail).toContain("Applying the change writes its row-level security policies");
     });
 
-    it("counts as removed only the policies an apply drops, and names the ones that stay", () => {
+    it("counts as removed the policies an apply drops, of named rules too", () => {
         const unnamed: SecurityRule[] = [{ operation: "select", access: "public" }];
         const generated = classifyEditedTables([posts(unnamed)], [posts([])]).changes[0].detail;
         expect(generated).toContain("(1 removed)");
         expect(generated).not.toContain("in the database");
 
         const named = classifyEditedTables([posts(PUBLIC)], [posts([])]).changes[0].detail;
-        expect(named).not.toContain("removed");
-        expect(named).toContain("\"read\" stays in the database and keeps deciding who reaches the rows, until `cora db push --prune-policies` drops it.");
+        expect(named).toContain("(1 removed)");
+        expect(named).not.toContain("in the database");
     });
 
     it("is committed under a subject that names it", async () => {

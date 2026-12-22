@@ -54,7 +54,42 @@ export interface PolicyRef {
      */
     qual?: string | null;
     withCheck?: string | null;
+    /**
+     * Whether the policy's comment is a stamp of Corabase's ({@link isPolicyStamp}).
+     * Read for orphans only: it says who wrote a policy no rule makes.
+     */
+    stamped?: boolean;
 }
+
+/**
+ * What every policy stamp starts with. See `policyStampSql`.
+ *
+ * Frozen, though it predates the rename to Corabase: every database carries
+ * it on every policy, and an instance of the previous release reads a stamp it
+ * does not recognise as a policy to replace, so both versions replacing each
+ * other's stamps would churn every policy on every boot of a rolling deploy.
+ */
+export const POLICY_STAMP_PREFIX = "rebase:";
+
+const POLICY_STAMP = new RegExp(`^${POLICY_STAMP_PREFIX}[0-9a-f]{64}$`);
+
+/** Whether a policy's comment is a stamp, and not something a person wrote there. */
+export const isPolicyStamp = (comment: string | null | undefined): boolean => typeof comment === "string" && POLICY_STAMP.test(comment);
+
+/**
+ * Whether Corabase wrote this policy, so that it goes when no rule makes it any
+ * more: it carries a stamp, or a name only a rule compiles to.
+ *
+ * The stamp is what tells the policy of a rule with a `name` from one a person
+ * wrote in SQL. Either way it says only that Corabase wrote the policy, not
+ * which server: of two servers that declare one table differently, the last to
+ * apply its rules decides, for named rules as for the rest.
+ */
+export const isWrittenByCorabase = (policy: { name: string; table: string; stamped?: boolean }): boolean =>
+    policy.stamped === true
+    || isGeneratedPolicyName(policy.name, policy.table)
+    || isDerivedJunctionPolicyName(policy.name, policy.table)
+    || ADMIN_REQUEST_POLICY_SUFFIX.test(policy.name);
 
 export interface PolicyDrift {
     /** Described by the tables, absent from the database. */
@@ -220,6 +255,22 @@ async function readLivePolicies(client: Queryable, schemas: string[]): Promise<P
         qual: r.qual,
         withCheck: r.with_check
     }));
+}
+
+/** `policies` of the live database, each with whether it is {@link PolicyRef.stamped}. */
+async function withStamps(client: Queryable, policies: readonly PolicyRef[]): Promise<PolicyRef[]> {
+    if (policies.length === 0) return [];
+    const { rows } = await client.query<{ schemaname: string; tablename: string; policyname: string; comment: string | null }>(
+        `SELECT n.nspname AS schemaname, c.relname AS tablename, p.polname AS policyname,
+                obj_description(p.oid, 'pg_policy') AS comment
+           FROM pg_policy p
+           JOIN pg_class c ON c.oid = p.polrelid
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = ANY($1)`,
+        [[...new Set(policies.map(p => p.schema))]]
+    );
+    const stamped = new Set(rows.filter(r => isPolicyStamp(r.comment)).map(r => `${r.schemaname}.${r.tablename}.${r.policyname}`));
+    return policies.map(p => ({ ...p, stamped: stamped.has(keyOf(p)) }));
 }
 
 /**
@@ -494,6 +545,7 @@ export async function checkPolicyDrift(
             && got.mode === "PERMISSIVE" && companion.hasUsing === got.hasUsing && companion.hasWithCheck === got.hasWithCheck) continue;
         drift.orphaned.push(got);
     }
+    drift.orphaned = await withStamps(client, drift.orphaned);
 
     return drift;
 }
@@ -510,8 +562,8 @@ export async function checkPolicyDrift(
  *
  * Matching the shape is what makes dropping them safe. A hand-written policy
  * would have to collide with a 7-hex digest to be mistaken for generated one;
- * a policy named anything else is left alone and merely reported, because a
- * custom name is indistinguishable from one someone wrote in SQL on purpose.
+ * a policy named anything else is told from one someone wrote in SQL on purpose
+ * by its stamp alone ({@link isWrittenByCorabase}).
  */
 export function isGeneratedPolicyName(name: string, table: string): boolean {
     if (!name.startsWith(`${table}_`)) return false;
@@ -545,9 +597,9 @@ const DERIVED_JUNCTION_SUFFIXES = ["read", "write", "select", "insert", "update"
     .flatMap(suffix => suffix === "read" || suffix === "write" ? [suffix] : [`read_${suffix}`, `write_${suffix}`]);
 
 export interface OrphanCleanup {
-    /** Superseded generated policies that were dropped. */
+    /** Policies Corabase wrote for a rule since edited or removed. */
     dropped: PolicyRef[];
-    /** Orphans left in place because their names are not generator-shaped. */
+    /** Orphans left in place because nothing says Corabase wrote them. */
     kept: PolicyRef[];
 }
 
@@ -586,8 +638,7 @@ export function partitionOrphans(drift: PolicyDrift, compiledTables: readonly Co
         // rule earns (`checkPolicyDrift` leaves out the ones that do): its rule
         // was removed, renamed or narrowed, and it would go on admitting every
         // admin to every row. Dropped like a superseded generated policy.
-        const droppable = isGeneratedPolicyName(p.name, p.table) || isDerivedJunctionPolicyName(p.name, p.table) || ADMIN_REQUEST_POLICY_SUFFIX.test(p.name);
-        if (managed.has(`${p.schema}.${p.table}`) && droppable) cleanup.dropped.push(p);
+        if (managed.has(`${p.schema}.${p.table}`) && isWrittenByCorabase(p)) cleanup.dropped.push(p);
         else cleanup.kept.push(p);
     }
     return cleanup;
@@ -642,18 +693,17 @@ export function formatPolicyDrift(drift: PolicyDrift): string {
     }
     if (drift.orphaned.length > 0) {
         // Two different things share this list, and they want opposite
-        // advice. A name of the shape an unnamed rule compiles to is a rule
-        // edited since: the next push drops it. Any other name was written by
-        // hand or by another tool, and may be the table's whole access model —
-        // "left behind by an earlier push" was false of it, and telling its
-        // author to drop it would take that access away.
-        const isOurs = (p: PolicyRef): boolean => isGeneratedPolicyName(p.name, p.table) || isDerivedJunctionPolicyName(p.name, p.table);
-        const superseded = drift.orphaned.filter(isOurs);
-        const unowned = drift.orphaned.filter((p) => !isOurs(p));
+        // advice. One Corabase wrote is of a rule edited or removed since: the
+        // next push drops it. Any other was written by hand or by another tool,
+        // and may be the table's whole access model — "left behind by an
+        // earlier push" was false of it, and telling its author to drop it
+        // would take that access away.
+        const superseded = drift.orphaned.filter(isWrittenByCorabase);
+        const unowned = drift.orphaned.filter((p) => !isWrittenByCorabase(p));
         lines.push("  Orphaned — in the database, described by no table:");
         for (const p of drift.orphaned) lines.push(`    • ${p.schema}.${p.table} → "${p.name}" (${p.command} TO ${p.roles.join(", ")})`);
         if (superseded.length > 0) {
-            lines.push(`    ${superseded.map((p) => `"${p.name}"`).join(", ")}: left behind by an earlier push, when its rule changed. The next \`cora db push\` drops it.`);
+            lines.push(`    ${superseded.map((p) => `"${p.name}"`).join(", ")}: left behind when its rule was changed or removed. The next \`cora db push\` drops it.`);
         }
         if (unowned.length > 0) {
             lines.push(`    ${unowned.map((p) => `"${p.name}"`).join(", ")}: written by hand or by another tool, and still in force.`);

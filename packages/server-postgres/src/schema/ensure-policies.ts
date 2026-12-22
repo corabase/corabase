@@ -21,9 +21,8 @@
  * and still queues for an ACCESS EXCLUSIVE lock), and each policy is a `DROP
  * POLICY IF EXISTS` immediately followed by a `CREATE POLICY`, so re-applying
  * asserts exactly the declared state. It adds
- * and replaces; it never drops data. (It does not *reconcile* — a policy a
- * previous push left behind under an old name is not removed here; that stays a
- * `db push` / `db migrate` concern, alongside destructive schema changes.)
+ * and replaces; it never drops data. A policy Corabase wrote for a rule the
+ * table no longer has is dropped with it.
  *
  * ## A table whose policies are already the declared ones is left alone
  *
@@ -61,9 +60,9 @@
  */
 import { createHash } from "node:crypto";
 import { CORABASE_ADMIN_ROLE, type CompiledTable } from "@corabase/types";
-import { ADMIN_REQUEST_POLICY_SUFFIX, toPostgresIdentifier } from "@corabase/utils";
+import { toPostgresIdentifier } from "@corabase/utils";
 import { planTablePolicies, type TablePolicyPlan } from "./generate-postgres-ddl-logic";
-import { isDerivedJunctionPolicyName, isGeneratedPolicyName } from "../security/policy-drift";
+import { isGeneratedPolicyName, isPolicyStamp, isWrittenByCorabase, POLICY_STAMP_PREFIX } from "../security/policy-drift";
 import { describeDriverError, type Queryable } from "./ensure-tables";
 import { extractPgError } from "../utils/pg-error-utils";
 import { assertSafeIdentifier } from "./plan/diff-plan";
@@ -113,7 +112,7 @@ export interface PolicyEnsureResult {
      */
     unsecured: { table: string; error: string; grantWithdrawn: boolean; rlsOn?: true }[];
     /**
-     * Generated policies removed because no current rule produces them.
+     * Policies of Corabase's removed because no current rule produces them.
      *
      * A policy's name embeds a hash of the rule's semantics, so editing a rule
      * does not update a policy — it creates a new one and abandons the old.
@@ -150,6 +149,13 @@ export interface PolicyEnsureResult {
      * on every server sharing the database, so it is not done in silence.
      */
     rulesDropped: { table: string; policies: string[] }[];
+    /**
+     * The policies of rules with a `name` that no rule makes any more, dropped
+     * from a table that still has rules. A generated name says "a rule was
+     * edited" and nothing to anybody; a name somebody gave is one they will
+     * look for, on a table another server may declare differently.
+     */
+    namedDropped: { table: string; policies: { name: string; restrictive: boolean }[] }[];
     /**
      * Tables that had row-level security OFF and this run switched on —
      * schema-qualified. On an adopted database these are the user's own tables,
@@ -201,38 +207,34 @@ const plannedPolicyNames = (plan: TablePolicyPlan): Set<string> => {
 };
 
 /**
- * Generated policies on this table that the current plan does not produce.
+ * Policies Corabase wrote on this table that the current plan does not produce.
  *
  * Scoped hard, because dropping a policy is destructive: only this one table,
- * only names matching the generated `<table>_<op>_<sha1>` shape or a derived
- * junction rule's (`<table>_default_edge_…`), and only names absent from the plan. A hand-written policy, or one belonging to another
- * table, is never touched — `isGeneratedPolicyName` is the same predicate `db
- * push` uses to draw that line.
+ * only policies `isWrittenByCorabase` recognises — by the stamp, or by a name
+ * only a rule compiles to — and only names absent from the plan. A hand-written
+ * policy, or one belonging to another table, is never touched; `db push` draws
+ * the line with the same predicate.
  *
- * Computed from the names read before anything is applied. The plan only ever
- * drops and re-creates its own names, so "present before, not planned" is the
- * same set the old read-after-apply found.
+ * Computed from the policies read before anything is applied. The plan only
+ * ever drops and re-creates its own names, so "present before, not planned" is
+ * the same set the old read-after-apply found.
  */
-const orphansOf = (plan: TablePolicyPlan, present: readonly string[]): string[] => {
+const orphansOf = (plan: TablePolicyPlan, live: ReadonlyMap<string, LivePolicy>): string[] => {
     const expected = plannedPolicyNames(plan);
     // An admin-request companion not planned is dropped too: it is planned only
     // where the boot made its role safe, and must not outlive that check.
-    return present.filter(name => !expected.has(name)
-        && (isGeneratedPolicyName(name, plan.table) || isDerivedJunctionPolicyName(name, plan.table) || ADMIN_REQUEST_POLICY_SUFFIX.test(name)));
+    return [...live]
+        .filter(([name, policy]) => !expected.has(name)
+            && isWrittenByCorabase({ name, table: plan.table, stamped: isPolicyStamp(policy.stamp) }))
+        .map(([name]) => name);
 };
+
+/** The policies a table has without a rule of its own: the administrators', a self-read, a tenant's gate. */
+const isInjectedPolicyName = (name: string, table: string): boolean => name.startsWith(`${table}_`)
+    && /^(default_|require_admin_write_|tenant_scope)/.test(name.slice(table.length + 1));
 
 const dropPolicySql = (plan: TablePolicyPlan, name: string): string =>
     `DROP POLICY IF EXISTS "${name}" ON "${plan.schema}"."${plan.table}"`;
-
-/**
- * What every policy stamp starts with. See {@link policyStampSql}.
- *
- * Frozen, though it predates the rename to Corabase: every database carries
- * it on every policy, and an instance of the previous release reads a stamp it
- * does not recognise as a policy to replace, so both versions replacing each
- * other's stamps would churn every policy on every boot of a rolling deploy.
- */
-export const POLICY_STAMP_PREFIX = "rebase:";
 
 const sha256Hex = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
 
@@ -642,7 +644,7 @@ interface TableWork {
     orphans: string[];
     /** Whether the policy names on the table differ from the plan's. */
     rulesChanged: boolean;
-    /** Whether the plan holds no generated rule of its own, so the orphans are every rule the table had. */
+    /** Whether the plan holds no rule of the table's own, so the orphans are every rule the table had. */
     declaresNoRule: boolean;
 }
 
@@ -720,7 +722,7 @@ export async function ensureTablePolicies(
 ): Promise<PolicyEnsureResult> {
     const result: PolicyEnsureResult = {
         policiesApplied: 0, tablesSecured: 0, unchanged: 0, skipped: [], failures: [], unsecured: [],
-        orphansDropped: 0, deferred: [], rulesDropped: [], rlsEnabled: []
+        orphansDropped: 0, deferred: [], rulesDropped: [], namedDropped: [], rlsEnabled: []
     };
 
     let plans = planTablePolicies(compiledTables, { adminRequestRoleAvailable: options.adminRequestRoleAvailable });
@@ -764,7 +766,7 @@ export async function ensureTablePolicies(
         }
         const live = livePolicies.get(plan.qualified) ?? new Map<string, LivePolicy>();
         const present = [...live.keys()];
-        const orphans = orphansOf(plan, present);
+        const orphans = orphansOf(plan, live);
         // Already exactly what the plan would leave: nothing to run, no lock to take.
         if (table.rls && orphans.length === 0 && policiesAreCurrent(plan, live)) {
             result.tablesSecured++;
@@ -773,7 +775,7 @@ export async function ensureTablePolicies(
         }
         const presentSet = new Set(present);
         const rulesChanged = orphans.length > 0 || [...plannedPolicyNames(plan)].some(name => !presentSet.has(name));
-        const declaresNoRule = ![...plannedPolicyNames(plan)].some(name => isGeneratedPolicyName(name, plan.table));
+        const declaresNoRule = [...plannedPolicyNames(plan)].every(name => isInjectedPolicyName(name, plan.table));
         work.push({ plan, rlsOn: table.rls, live, orphans, rulesChanged, declaresNoRule });
     }
     if (result.unchanged > 0) {
@@ -876,6 +878,16 @@ export function describeRulesDropped(dropped: { table: string; policies: string[
         "If the rules were removed on purpose, this is that change.";
 }
 
+/** The warning a boot gives for one entry of {@link PolicyEnsureResult.namedDropped}. */
+export function describeNamedDropped(dropped: PolicyEnsureResult["namedDropped"][number]): string {
+    const names = (policies: readonly { name: string }[]): string => policies.map(({ name }) => `"${name}"`).join(", ");
+    const gates = dropped.policies.filter(({ restrictive }) => restrictive);
+    return `🔐 [rls] Dropped ${names(dropped.policies)} from "${dropped.table}": Corabase wrote ` +
+        `${dropped.policies.length === 1 ? "it" : "them"} for a rule this server's schema no longer has.` +
+        (gates.length > 0 ? ` ${names(gates)} ${gates.length === 1 ? "was" : "were"} restrictive, so rows ${gates.length === 1 ? "it" : "they"} kept out can be reached now.` : "") +
+        " If another server declares this table with that rule, give both the same schema: each start applies its own.";
+}
+
 /**
  * The warning a boot gives for {@link PolicyEnsureResult.rlsEnabled}: the
  * tables it switched row-level security on for, by name.
@@ -892,11 +904,18 @@ export function describeRlsEnabled(tables: readonly string[]): string {
         "The policies are the `rls` of each table in backend/schema. This happens once: RLS stays on.";
 }
 
-/** The orphans just dropped, when they were every rule the table had. See {@link PolicyEnsureResult.rulesDropped}. */
+/** The orphans just dropped, as {@link PolicyEnsureResult.rulesDropped} or {@link PolicyEnsureResult.namedDropped}. */
 function recordRulesDropped(result: PolicyEnsureResult, table: TableWork): void {
     if (table.declaresNoRule && table.orphans.length > 0) {
         result.rulesDropped.push({ table: table.plan.qualified, policies: [...table.orphans].sort() });
+        return;
     }
+    const named = table.orphans.filter(name => !isWrittenByCorabase({ name, table: table.plan.table }));
+    if (named.length === 0) return;
+    result.namedDropped.push({
+        table: table.plan.qualified,
+        policies: named.sort().map(name => ({ name, restrictive: table.live.get(name)?.restrictive === true }))
+    });
 }
 
 function record(result: PolicyEnsureResult, table: TableWork, log?: (message: string) => void): void {

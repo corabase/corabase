@@ -2868,7 +2868,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             log?: (message: string) => void
         ): Promise<{ applied: number; notApplied?: { table: string; error: string }[] }> {
             await prepareSchemaOn(driverResult);
-            const { ensureTablePolicies, describePolicyFailure, describeRulesDropped, describeRlsEnabled } = await import("./schema/ensure-policies");
+            const { ensureTablePolicies, describeNamedDropped, describePolicyFailure, describeRulesDropped, describeRlsEnabled } = await import("./schema/ensure-policies");
             const queryable = provisioningQueryable(driverResult);
             // The order this depends on is set by the caller, and a caller that
             // gets it wrong fails silently-but-permanently: `CREATE POLICY`
@@ -2912,6 +2912,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             // rather than open — but never in silence: it changes who reads
             // the table on every server sharing this database.
             for (const dropped of outcome.rulesDropped) logger.warn(describeRulesDropped(dropped));
+            for (const dropped of outcome.namedDropped) logger.warn(describeNamedDropped(dropped));
             const adoptedTablesSecured = outcome.rlsEnabled.filter(table => !tablesCreatedHere.has(table));
             if (adoptedTablesSecured.length > 0) logger.warn(describeRlsEnabled(adoptedTablesSecured));
             // Not a failure: the table's transaction rolled back, so it is

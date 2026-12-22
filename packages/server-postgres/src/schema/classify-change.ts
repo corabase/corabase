@@ -66,8 +66,7 @@ import type {
     ClassifiedSchemaChanges,
     TableDescriptor
 } from "@corabase/types";
-import { toPostgresIdentifier, toSnakeCase } from "@corabase/utils";
-import { isGeneratedPolicyName } from "../security/policy-drift";
+import { toSnakeCase } from "@corabase/utils";
 import { planSchema } from "./plan/plan-schema";
 import { plannedColumnEntries } from "./plan/column-order";
 import { renderPgType } from "./plan/render-ddl";
@@ -1215,9 +1214,9 @@ function classifyJunctions(
  * start does (`ensureTablePolicies`), and nothing about the table's data
  * changes. But it is a change, with an effect on who can read what.
  *
- * Writing them drops the policies a rule without a `name` had made. One the
- * author named is dropped by nothing but `db push --prune-policies`, and goes
- * on deciding who reaches the rows, so the change says which stay.
+ * Writing them drops the policies of the rules that are gone. A table that is
+ * no longer `managed` gets none written and none dropped, so its policies go on
+ * deciding who reaches the rows, and the change says which.
  *
  * Compared as compiled policies rather than as rules, so a rule spelled
  * differently into the same policy is not a change, and one whose meaning
@@ -1237,16 +1236,14 @@ function classifySecurityRules(before: SchemaPlan, after: SchemaPlan, changes: S
         const added = [...names(table)].filter(name => !names(was).has(name)).length;
         const gone = [...names(was)].filter(name => !names(table).has(name));
         const written = table.rlsMode === "managed";
-        const dropped = written ? gone.filter(name => isGeneratedPolicyName(toPostgresIdentifier(name), table.table)) : [];
-        const staying = gone.filter(name => !dropped.includes(name));
+        const staying = written ? [] : gone;
         const counts = [
             added > 0 ? `${added} ${added === 1 ? "policy" : "policies"} added` : "",
-            dropped.length > 0 ? `${dropped.length} removed` : ""
+            written && gone.length > 0 ? `${gone.length} removed` : ""
         ].filter(Boolean).join(", ");
         const stay = staying.length === 0 ? "" :
             ` ${staying.map(name => `"${name}"`).join(", ")} ${staying.length === 1 ? "stays" : "stay"} in the database and ` +
-            `${staying.length === 1 ? "keeps" : "keep"} deciding who reaches the rows, until ` +
-            (written ? "`cora db push --prune-policies` drops " : "you drop ") + (staying.length === 1 ? "it." : "them.");
+            `${staying.length === 1 ? "keeps" : "keep"} deciding who reaches the rows, until you drop ${staying.length === 1 ? "it" : "them"}.`;
         changes.push({
             kind: "change-security-rules",
             verdict: "safe",

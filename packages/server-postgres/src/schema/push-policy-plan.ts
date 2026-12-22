@@ -47,7 +47,7 @@ export interface PolicyPushPlan {
     create: PolicyRef[];
     /** Declared policies the database has under the same name, defined otherwise: the push replaces them. */
     replace: { policy: PolicyRef; why: string[] }[];
-    /** Policies an earlier push generated from a rule edited since: the push drops them. */
+    /** Policies Corabase wrote for a rule edited or removed since: the push drops them. */
     drop: PolicyRef[];
     /** Policies no table describes, which the push leaves in force. */
     keep: PolicyRef[];
@@ -139,7 +139,7 @@ export function formatPolicyPushPlan(plan: PolicyPushPlan): { changes: string[];
         for (const table of plan.enableRls) changes.push(`       switch RLS on   ${table}`);
         for (const p of plan.create) changes.push(`       create policy   ${describe(p)}`);
         for (const { policy, why } of plan.replace) changes.push(`       replace policy  ${describe(policy)}: ${why.join("; ")}`);
-        for (const p of plan.drop) changes.push(`       drop policy     ${describe(p)}, left by a rule edited since`);
+        for (const p of plan.drop) changes.push(`       drop policy     ${describe(p)}, left by a rule edited or removed since`);
         for (const p of plan.prune) changes.push(`       drop policy     ${describePrunedPolicy(p)}, which no table declares (--prune-policies)`);
         if (plan.prune.length > 0) {
             changes.push("  Dropping a policy changes who can read and write the table's rows: the push asks first,");
