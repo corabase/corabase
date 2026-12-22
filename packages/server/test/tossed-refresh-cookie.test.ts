@@ -168,6 +168,17 @@ describe("a refresh cookie tossed by a sibling host", () => {
         for (let i = 0; i < 3; i++) expect(await browser.load()).toMatchObject(NOBODY);
     });
 
+    it("does not make a sign-out look up as many tokens as fit in a request", async () => {
+        const w = await world();
+        const browser = w.browser();
+        await w.signIn(browser);
+        const cookie = [...browser.jar.map(k => `${k.name}=${k.value}`), ...Array.from({ length: 100 }, () => `${LEGACY}=${randomBytes(40).toString("hex")}`)].join("; ");
+        const look = jest.spyOn(w.repository, "findRefreshTokenByHash");
+        await w.app.request(`https://${HOST}/auth/logout`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: "{}" });
+        expect(look.mock.calls.length).toBeLessThan(10);
+        expect(w.store.refreshTokens.filter(row => row.uid === w.victim.user.uid && !row.revoked)).toHaveLength(1);
+    });
+
     it("is not taken for the visitor's own under a respelling, twice over", async () => {
         const w = await world();
         const browser = w.browser();

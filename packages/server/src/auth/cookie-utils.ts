@@ -254,7 +254,7 @@ export function readRefreshTokens(c: Context<HonoEnv>, body: { refreshToken?: st
     }
     const fromCookies = tokens.some(Boolean);
     if (!fromCookies && body.refreshToken && !(config && couldBeForged(c))) tokens.push(body.refreshToken);
-    return [...new Set(tokens.filter(Boolean))];
+    return [...new Set(tokens.filter(Boolean))].slice(0, MAX_LOOKUPS);
 }
 
 /**
