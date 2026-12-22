@@ -28,11 +28,12 @@
  */
 
 import type { Context, MiddlewareHandler } from "hono";
-import { hasAdminRole, IMPERSONATE_HEADER, type AuthenticatedUser, type DataDriver } from "@corabase/types";
+import { hasAdminRole, IMPERSONATE_HEADER, intersectScopes, scopesForRoles, type AccessModel, type AuthenticatedUser, type DataDriver } from "@corabase/types";
 import type { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
 import { scopeDataDriver } from "./rls-scope";
 import { logger } from "../utils/logger";
+import { accessOf } from "./access";
 import { carriesSimulation } from "./simulation";
 import { identityHeader } from "./identity-headers";
 
@@ -47,10 +48,12 @@ export interface ImpersonationRequest {
     requestedUid: string;
     /** What the caller presented. Only a `session` may impersonate. */
     credential: ImpersonationCredential;
-    /** The caller, as their credential verified. */
-    caller?: { uid: string; roles: readonly string[] };
+    /** The caller, as their credential verified. `scopes` when it narrows them. */
+    caller?: { uid: string; roles: readonly string[]; scopes?: readonly string[] };
     /** Absent when the auth in use has no `resolveUser`: then nobody may. */
     resolveUser?: ImpersonationUserResolver;
+    /** What roles hold here. Absent: the built-in scopes only. */
+    accessModel?: AccessModel;
     /**
      * Where the request came in, for the security audit line — or absent to
      * write none, for a decision that only re-confirms one already logged
@@ -63,6 +66,26 @@ export interface ImpersonationRequest {
 export type ImpersonationDecision =
     | { granted: AuthenticatedUser; impersonator: string }
     | { refused: ApiError };
+
+/**
+ * What a session may do while it runs as somebody else: what the caller and
+ * the other both may. `undefined` when neither is narrowed.
+ *
+ * An auth adapter can name less than a person's roles hold for either of them.
+ * Taking the other's alone would let a read-only administrator write as anyone;
+ * taking the caller's alone shows a write the other could never make.
+ */
+export function scopesOfBoth(
+    callerScopes: readonly string[] | undefined,
+    other: { roles: readonly string[]; scopes?: readonly string[] },
+    model?: AccessModel
+): string[] | undefined {
+    // Only an administrator gets here, and one who is not narrowed holds everything.
+    if (!callerScopes) return other.scopes ? [...other.scopes] : undefined;
+    const theirs = other.scopes ?? scopesForRoles(other.roles, model);
+    // Both ways round: either may name one target of a scope the other holds whole.
+    return [...new Set([...intersectScopes(theirs, callerScopes), ...intersectScopes(callerScopes, theirs)])];
+}
 
 /** Why a request asking to impersonate was turned away, for the audit line. */
 type Refusal = "malformed" | "api-key" | "service-key" | "anonymous" | "not-admin" | "unavailable" | "unknown-target";
@@ -157,7 +180,8 @@ export async function decideImpersonation(request: ImpersonationRequest): Promis
             ...audit
         });
     }
-    return { granted: target, impersonator: caller.uid };
+    const scopes = scopesOfBoth(caller.scopes, target, request.accessModel);
+    return { granted: { ...target, scopes }, impersonator: caller.uid };
 }
 
 export interface ImpersonationOptions {
@@ -170,7 +194,7 @@ export interface ImpersonationOptions {
 }
 
 /** The caller the auth middleware put on the context, narrowed. */
-function callerOf(c: Context<HonoEnv>): { uid: string; roles: string[] } | undefined {
+function callerOf(c: Context<HonoEnv>): { uid: string; roles: string[]; scopes?: string[] } | undefined {
     const user = c.get("user");
     if (typeof user !== "object" || user === null) return undefined;
     const uid = "uid" in user && typeof user.uid === "string" && user.uid !== "" ? user.uid : undefined;
@@ -178,7 +202,7 @@ function callerOf(c: Context<HonoEnv>): { uid: string; roles: string[] } | undef
     const roles = "roles" in user && Array.isArray(user.roles)
         ? user.roles.filter((role): role is string => typeof role === "string")
         : [];
-    return { uid, roles };
+    return { uid, roles, scopes: c.get("scopes") };
 }
 
 /**
@@ -186,8 +210,9 @@ function callerOf(c: Context<HonoEnv>): { uid: string; roles: string[] } | undef
  *
  * Called by the data-plane auth middlewares once the caller is on the context
  * and its driver is scoped. When the header names a user the caller may act
- * as, the context's `user` and `driver` are replaced with that user's and
- * `impersonator` names the caller.
+ * as, the context's `user` and `driver` are replaced with that user's,
+ * `scopes` with what both may do ({@link scopesOfBoth}), and `impersonator`
+ * names the caller.
  *
  * @returns The refusal to send, or `undefined` to carry on — as the caller
  *          when the header is absent, as the named user when it was granted.
@@ -207,6 +232,7 @@ export async function applyImpersonation(
             credential,
             caller,
             resolveUser,
+            accessModel: accessOf(c).model,
             audit: { door: "http", method: c.req.method, path: c.req.path, requestId: c.get("requestId") }
         });
     } catch (error: unknown) {
@@ -218,6 +244,7 @@ export async function applyImpersonation(
     const target = decision.granted;
     const isAnonymous = target.isAnonymous === true;
     c.set("user", { uid: target.uid, email: target.email, roles: target.roles, isAnonymous });
+    c.set("scopes", target.scopes);
     c.set("impersonator", { uid: decision.impersonator });
     try {
         c.set("driver", await scopeDataDriver(driver, {

@@ -60,7 +60,7 @@ import { apiHiddenKeys, restrictedKeys } from "@corabase/common";
 import type { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
 import { scopeDataDriver, type ScopeIdentity } from "./rls-scope";
-import type { ImpersonationCredential, ImpersonationUserResolver } from "./impersonation";
+import { scopesOfBoth, type ImpersonationCredential, type ImpersonationUserResolver } from "./impersonation";
 import type { ApiKeyStore } from "./api-keys/api-key-store";
 import { credentialOf, identityOfKey } from "./api-keys/api-key-middleware";
 import { accessOf, type AccessControl } from "./access";
@@ -83,7 +83,11 @@ export interface SimulatedIdentity {
     roles: string[];
     isAnonymous: boolean;
     claims?: Record<string, unknown>;
-    /** A key's scopes. Absent for a person, whose data plane is RLS's to decide. */
+    /**
+     * A key's scopes, or what an auth adapter narrows the caller or the
+     * simulated person to. Absent for a person nobody narrowed, whose data
+     * plane is RLS's to decide.
+     */
     scopes?: string[];
     apiKey?: ApiKeyMasked;
     /** What the response header names: the role (or roles) and the uid. */
@@ -109,7 +113,7 @@ export interface SimulationRequest {
     simulation: AccessSimulation;
     /** What the caller presented. Only a `session` may simulate. */
     credential: ImpersonationCredential;
-    caller?: { uid: string; roles: readonly string[] };
+    caller?: { uid: string; roles: readonly string[]; scopes?: readonly string[] };
     /** Re-reads the caller's roles, and finds a user named without a role. */
     resolveUser?: ImpersonationUserResolver;
     /** Finds a key named by id. Absent: a key simulation is refused. */
@@ -241,9 +245,11 @@ export async function decideSimulation(request: SimulationRequest): Promise<Simu
             roles: target.roles,
             isAnonymous: target.isAnonymous === true,
             ...(target.claims ? { claims: target.claims } : {}),
+            ...(target.scopes ? { scopes: target.scopes } : {}),
             role: target.roles.join(",")
         };
     }
+    identity.scopes = scopesOfBoth(caller.scopes, identity, request.access?.model);
 
     if (audit) {
         logger.info("[Security Audit] Ran a request with simulated access", {
@@ -267,7 +273,7 @@ export interface SimulationOptions {
 }
 
 /** The caller the auth middleware put on the context, narrowed. */
-export function callerOf(c: Context<HonoEnv>): { uid: string; roles: string[] } | undefined {
+export function callerOf(c: Context<HonoEnv>): { uid: string; roles: string[]; scopes?: string[] } | undefined {
     const user = c.get("user");
     if (typeof user !== "object" || user === null) return undefined;
     const uid = "uid" in user && typeof user.uid === "string" && user.uid !== "" ? user.uid : undefined;
@@ -275,7 +281,7 @@ export function callerOf(c: Context<HonoEnv>): { uid: string; roles: string[] } 
     const roles = "roles" in user && Array.isArray(user.roles)
         ? user.roles.filter((entry): entry is string => typeof entry === "string")
         : [];
-    return { uid, roles };
+    return { uid, roles, scopes: c.get("scopes") };
 }
 
 /**

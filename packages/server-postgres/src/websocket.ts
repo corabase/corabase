@@ -908,6 +908,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
             credential: caller.credential,
             caller: caller.user,
             resolveUser: authAdapter?.resolveUser ? authAdapter.resolveUser.bind(authAdapter) : undefined,
+            accessModel: accessModel(),
             audit
         });
         if ("refused" in decision) return { refused: decision.refused.message, code: decision.refused.code };
@@ -919,6 +920,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
                 isAdmin: hasAdminRole(target.roles),
                 isAnonymous: target.isAnonymous === true,
                 ...(target.claims ? { claims: target.claims } : {}),
+                ...(target.scopes ? { scopes: target.scopes } : {}),
                 impersonator: decision.impersonator
             }
         };
