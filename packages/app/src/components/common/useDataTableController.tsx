@@ -1,4 +1,5 @@
 
+import { getPropertyInPath } from "../../collections/property-path";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import { deepEqual } from "fast-equals";
@@ -761,7 +762,7 @@ function parseFilterAndSort<M>(search: string, properties: AdminCollection["prop
                 .slice(0, values.length)
                 .map((encodedOp, index) => {
                     const op = decodeURIComponent(encodedOp) as WhereFilterOp;
-                    return [op, properties?.[field]?.type === "string" ? decodeText(op, values[index]) : decodeString(values[index])];
+                    return [op, holdsText(properties, field, op) ? decodeText(op, values[index]) : decodeString(values[index])];
                 });
             if (conditions.length === 1) {
                 filterValues[field] = conditions[0];
@@ -832,6 +833,16 @@ function quotedText(val: string): string | undefined {
  */
 function encodeText(val: string): string {
     return val === "null" || quotedText(val) !== undefined ? JSON.stringify(val) : val;
+}
+
+/**
+ * Whether what `op` compares the field with is text: a string column, one
+ * inside a map (`address.zip`), or an item of a list of strings.
+ */
+function holdsText(properties: AdminCollection["properties"], field: string, op: WhereFilterOp): boolean {
+    const property = getPropertyInPath(properties, field);
+    if (property?.type !== "array") return property?.type === "string";
+    return op.startsWith("array-") && !Array.isArray(property.of) && property.of?.type === "string";
 }
 
 /**

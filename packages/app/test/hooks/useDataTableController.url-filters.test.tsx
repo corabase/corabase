@@ -53,7 +53,10 @@ const collection: AdminCollection = {
     properties: { id: { name: "ID",
 type: "string" },
 status: { name: "Status",
-type: "string" } }
+type: "string" },
+labels: { name: "Labels", type: "array", of: { name: "Label", type: "string" } },
+sizes: { name: "Sizes", type: "array", of: { name: "Size", type: "number" } },
+address: { name: "Address", type: "map", properties: { zip: { name: "Zip", type: "string" } } } }
 };
 
 const filtersFrom = (search: string) => {
@@ -258,6 +261,13 @@ describe("useDataTableController — a string column's filter across a reload", 
     it("keeps a list of texts, and no value, as they were", () => {
         expect(afterReload({ status: ["in", ["1.10", "null", "rel::a/b"]] })).toEqual({ status: ["in", ["1.10", "null", "rel::a/b"]] });
         expect(afterReload({ status: ["==", null] })).toEqual({ status: ["==", null] });
+    });
+
+    it("keeps the text a list of strings is asked for, and one inside a map", () => {
+        expect(afterReload({ labels: ["array-contains", "1.10"] })).toEqual({ labels: ["array-contains", "1.10"] });
+        expect(afterReload({ labels: ["array-contains-any", ["1.10", "2"]] })).toEqual({ labels: ["array-contains-any", ["1.10", "2"]] });
+        expect(afterReload({ "address.zip": ["==", "007e1"] })).toEqual({ "address.zip": ["==", "007e1"] });
+        expect(afterReload({ sizes: ["array-contains", 5] })).toEqual({ sizes: ["array-contains", 5] });
     });
 
     it("still reads a link's `null` as no value, and types a value of any other column", () => {
