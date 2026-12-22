@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 
-import { compare, countErrors, programConfig } from "../check-test-types.mjs";
+import { compare, countErrors, programConfig, syntaxErrors } from "../check-test-types.mjs";
 
 const ROOT = path.join(path.sep, "repo");
 
@@ -39,4 +39,13 @@ test("the program reads every package's tests", () => {
     for (const glob of ["packages/*/test", "packages/*/src/**/*.test.ts", "packages/*/src/**/*.test.tsx"]) {
         assert.ok(config.include.includes(path.join(ROOT, glob)), glob);
     }
+});
+
+test("a syntax error is told apart from a type error", () => {
+    // One stray bracket in a cms test made every package read as fixed: tsc
+    // reports syntax errors alone and checks no types.
+    const syntax = "packages/cms/test/a.test.ts(133,1): error TS1128: Declaration or statement expected.";
+    const type = "packages/server/test/b.test.ts(9,1): error TS2322: Type 'string' is not assignable to type 'number'.";
+    assert.deepEqual(syntaxErrors([syntax, type].join("\n")), [syntax]);
+    assert.deepEqual(syntaxErrors(type), []);
 });

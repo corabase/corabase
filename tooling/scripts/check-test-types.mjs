@@ -62,6 +62,14 @@ export function countErrors(output, root) {
     return Object.fromEntries(Object.keys(counts).sort().map((k) => [k, counts[k]]));
 }
 
+/**
+ * The syntax errors (TS1xxx) in tsc's output. With one anywhere in the program
+ * tsc reports only those and checks no types, so every package reads as fixed.
+ */
+export function syntaxErrors(output) {
+    return output.split("\n").filter((line) => /^.+?\(\d+,\d+\): error TS1\d{3}:/.test(line));
+}
+
 /** Packages whose count grew, and whose count shrank, against the baseline. */
 export function compare(found, baseline) {
     const grown = [];
@@ -93,6 +101,13 @@ function main() {
     // config or command-line error, null a crash) means the count is not real.
     if (run.status !== 0 && run.status !== 2) {
         console.error(`✗ tsc did not run (status ${run.status}):\n${output.slice(0, 4000)}`);
+        process.exit(1);
+    }
+    // One file that does not parse, and no type in the program was checked.
+    const unparsed = syntaxErrors(output);
+    if (unparsed.length > 0 && unparsed.length === Object.values(countErrors(output, ROOT)).reduce((a, b) => a + b, 0)) {
+        console.error(`✗ A test file does not parse, so tsc checked no types and the counts are not real:\n`);
+        for (const line of unparsed.slice(0, 20)) console.error(`    ${line}`);
         process.exit(1);
     }
     const found = countErrors(output, ROOT);

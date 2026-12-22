@@ -164,21 +164,28 @@ describe("converting a row is linear in its columns", () => {
     // Each column used to spread the whole row built so far into a new
     // object: 5,000 rows of 300 columns took 16 s on the main thread.
     test("eight times the columns costs well under eight squared times the time", () => {
-        const time = (columns: number) => {
+        const conversion = (columns: number) => {
             const keys = Array.from({ length: columns }, (_, i) => `c${i}`);
             const properties: Properties = Object.fromEntries(keys.map(key => [key, { type: "string" } as Property]));
             const mapping = Object.fromEntries(keys.map(key => [key, key]));
-            const rows = Array.from({ length: 100 }, () => Object.fromEntries(keys.map(key => [key, "x"])));
-            // The fastest of a few runs: the least disturbed by whatever else
-            // the machine is doing.
-            let fastest = Infinity;
-            for (let run = 0; run < 4; run++) {
+            const rows = Array.from({ length: 5 }, () => Object.fromEntries(keys.map(key => [key, "x"])));
+            return () => {
                 const start = performance.now();
                 convertImportData(auth, navigation, rows, undefined, mapping, properties, "TEMP_PATH", {});
-                fastest = Math.min(fastest, performance.now() - start);
-            }
-            return fastest;
+                return performance.now() - start;
+            };
         };
-        expect(time(800) / time(100)).toBeLessThan(25);
+        // Wide enough that the columns outweigh the fixed costs, and the two
+        // sizes take turns, so a busy machine slows both. The fastest run of
+        // each is the least disturbed one.
+        const narrow = conversion(400);
+        const wide = conversion(3200);
+        let fastestNarrow = Infinity;
+        let fastestWide = Infinity;
+        for (let run = 0; run < 5; run++) {
+            fastestNarrow = Math.min(fastestNarrow, narrow());
+            fastestWide = Math.min(fastestWide, wide());
+        }
+        expect(fastestWide / fastestNarrow).toBeLessThan(25);
     });
 });

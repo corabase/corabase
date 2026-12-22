@@ -155,7 +155,7 @@ describe("the guards on a plain Hono app, nothing in front", () => {
     });
 
     describe("the scopes readers", () => {
-        function read(request: Request, scopes?: string[]) {
+        async function read(request: Request, scopes?: string[]) {
             const app = new Hono<HonoEnv>();
             app.use("/*", async (c, next) => {
                 if (request === "resolved-admin") c.set("user", { uid: "u-admin", roles: ["admin"] });
@@ -170,7 +170,7 @@ describe("the guards on a plain Hono app, nothing in front", () => {
                 rootHas: rootHasScope(c, SCOPE),
                 fnHas: fnHasScope(c, SCOPE)
             }));
-            return app.request("/").then(res => res.json());
+            return (await app.request("/")).json();
         }
 
         // `callerScopes(c)` is gone: `getScopes(c) ?? []` is what it answered.

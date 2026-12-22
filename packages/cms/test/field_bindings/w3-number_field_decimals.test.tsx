@@ -14,7 +14,7 @@
 import React, { useState } from "react";
 import { describe, expect, it } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { NumberProperty } from "@corabase/cms-types";
+import type { NumberProperty, StringProperty } from "@corabase/cms-types";
 import { CorabaseI18nProvider } from "@corabase/app";
 import { TextFieldBinding } from "../../src/form/field_bindings/TextFieldBinding";
 import type { FieldProps } from "../../src/types/fields";
@@ -24,10 +24,11 @@ const property: NumberProperty = { type: "number", name: "Price" };
 
 function Harness({ onValue }: { onValue: (value: number | null) => void }) {
     const [value, setValue] = useState<number | null>(null);
-    const props = fakeFieldProps(property, {
+    const props = fakeFieldProps<NumberProperty | StringProperty>(property, {
         propertyKey: "price",
         value,
-        setValue: (next: number | null) => {
+        setValue: (next: string | number | null) => {
+            if (typeof next === "string") throw new Error(`A number field wrote the text "${next}"`);
             onValue(next);
             setValue(next);
         },

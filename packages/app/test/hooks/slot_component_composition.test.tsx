@@ -13,7 +13,7 @@
  */
 import React from "react";
 import { render } from "@testing-library/react";
-import type { AdminCollection, AnySlotContribution, CustomizationController, FilterFieldBindingProps, SlotComponentProps } from "@corabase/cms-types";
+import type { AdminCollection, AnyCollectionSlotContribution, AnySlotContribution, CustomizationController, FilterFieldBindingProps, SlotComponentProps } from "@corabase/cms-types";
 import { useSlotComponent } from "../../src/hooks/useSlotComponent";
 import { CustomizationControllerContext } from "../../src/contexts/CustomizationControllerContext";
 import { CollectionScopeProvider } from "../../src/contexts/CollectionScopeContext";
@@ -44,11 +44,11 @@ function customization(slots: AnySlotContribution[]): CustomizationController {
     return { plugins: [], resolvedSlots: slots, rowViews: [], collectionViews: [], rowActions: [], propertyConfigs: {} };
 }
 
-function collectionWith(slots: AnySlotContribution[]): AdminCollection {
+function collectionWith(slots: AnyCollectionSlotContribution[]): AdminCollection {
     return { slug: "posts", name: "Posts", properties: {}, slots };
 }
 
-function renderWith(app: AnySlotContribution[], collection: AnySlotContribution[]): string {
+function renderWith(app: AnySlotContribution[], collection: AnyCollectionSlotContribution[]): string {
     const { container } = render(
         <CustomizationControllerContext.Provider value={customization(app)}>
             <CollectionScopeProvider collection={collectionWith(collection)}>
@@ -59,7 +59,7 @@ function renderWith(app: AnySlotContribution[], collection: AnySlotContribution[
     return container.textContent ?? "";
 }
 
-const at = (Component: React.ComponentType<SlotComponentProps<"collection.filter-field">>, order?: number): AnySlotContribution =>
+const at = (Component: React.ComponentType<SlotComponentProps<"collection.filter-field">>, order?: number): AnyCollectionSlotContribution =>
     ({ slot: "collection.filter-field", Component, order });
 
 describe("the contributions to one part slot", () => {
