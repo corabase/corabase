@@ -219,12 +219,13 @@ export const PolicyEditor = ({
                         <Typography variant="caption" className="uppercase tracking-wider text-text-secondary">
                             {t("studio_policy_command")} <code className="text-xs bg-hairline text-text-secondary dark:text-text-secondary-dark px-1 py-0.5 rounded ml-1">FOR</code>
                         </Typography>
-                        <div className="flex flex-wrap gap-1.5">
+                        <div role="group" aria-label={t("studio_policy_command")} className="flex flex-wrap gap-1.5">
                             {COMMAND_OPTIONS.map(cmd => (
                                 <Button
                                     key={cmd}
                                     size="small"
                                     variant={command === cmd ? "filled" : "text"}
+                                    aria-pressed={command === cmd}
                                     color="neutral"
                                     onClick={() => setCommand(cmd)}
                                     className="min-w-[80px]"

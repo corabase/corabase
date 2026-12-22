@@ -216,6 +216,7 @@ allEndpoints: [] };
                                         variant="text"
                                         color="neutral"
                                         fullWidth
+                                        aria-current={isSelected ? "true" : undefined}
                                         onClick={() => {
                                             setSelectedEndpoint(ep);
                                             setTryItOpen(false);
@@ -279,6 +280,7 @@ allEndpoints: [] };
                             </div>
                             <Button
                                 variant={tryItOpen ? "filled" : "outlined"}
+                                aria-pressed={tryItOpen}
                                 size="small"
                                 onClick={() => setTryItOpen((v) => !v)}
                                 startIcon={<PlayIcon/>}

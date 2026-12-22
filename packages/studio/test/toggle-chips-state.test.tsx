@@ -19,7 +19,9 @@ jest.mock("@corabase/app", () => ({
     useAuthController: () => ({ getAuthToken: async () => "test-token" }),
     useSnackbarController: () => ({ open: () => undefined }),
     useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+    useModeController: () => ({ mode: "light" }),
     ConfirmationDialog: () => null,
+    UserSelectPopover: () => null,
     useTableDescriptors: () => ({ status: "ready", tables: [{ slug: "tasks" }] })
 }));
 jest.mock("@corabase/ui", () => {
@@ -35,6 +37,8 @@ jest.mock("@corabase/ui", () => {
 import { StoragePoliciesPanel } from "../src/components/StorageView/StoragePoliciesPanel";
 import { DbCronJobsPanel } from "../src/components/CronJobs/DbCronJobsPanel";
 import { WebhooksView } from "../src/components/Webhooks/WebhooksView";
+import { AuthSimulationSelector } from "../src/components/AuthSimulationSelector";
+import { PolicyEditor } from "../src/components/RLSEditor/PolicyEditor";
 import { CreateTableDialog } from "../src/components/TableEditor/CreateTableDialog";
 
 const originalFetch = globalThis.fetch;
@@ -98,5 +102,30 @@ describe("a chip that is switched on and off says which it is", () => {
         for (const name of ["studio_tables_column_name", "studio_tables_sql_type", "studio_tables_default_expr"]) {
             expect(screen.getAllByLabelText(name).length).toBeGreaterThan(0);
         }
+    });
+
+    it("a policy's command", () => {
+        render(<PolicyEditor schema="public" table="posts" onSave={() => undefined} onCancel={() => undefined}/>);
+        expect([isOn("ALL"), isOn("SELECT")]).toEqual(["true", "false"]);
+        press("SELECT");
+        expect([isOn("ALL"), isOn("SELECT")]).toEqual(["false", "true"]);
+        expect(screen.getByRole("group", { name: "studio_policy_command" })).toBeTruthy();
+    });
+
+    it("who a request runs as", () => {
+        const Field = () => {
+            const [authMode, setAuthMode] = React.useState<"jwt" | "none">("jwt");
+            return <AuthSimulationSelector
+                authMode={authMode}
+                setAuthMode={setAuthMode}
+                selectedUser={null}
+                setSelectedUser={() => undefined}
+                users={[]}
+                currentUser={null}/>;
+        };
+        render(<Field/>);
+        expect([isOn("studio_auth_jwt"), isOn("studio_auth_none")]).toEqual(["true", "false"]);
+        press("studio_auth_none");
+        expect([isOn("studio_auth_jwt"), isOn("studio_auth_none")]).toEqual(["false", "true"]);
     });
 });
