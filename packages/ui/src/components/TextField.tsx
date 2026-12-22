@@ -76,6 +76,7 @@ export const TextField = forwardRef<HTMLDivElement, TextFieldProps<string | numb
             inputClassName,
             inputStyle,
             inputRef: inputRefProp,
+            defaultValue,
             ...inputProps
         }: TextFieldProps<T>,
         ref: ForwardedRef<HTMLDivElement>
@@ -88,7 +89,19 @@ export const TextField = forwardRef<HTMLDivElement, TextFieldProps<string | numb
         const labelId = `${inputId}-label`;
 
         const [focused, setFocused] = React.useState(false);
-        const hasValue = value !== undefined && value !== null && value !== "";
+
+        // With a `defaultValue` and no `value` the input holds its own text, as
+        // a plain one does. The label still has to know whether there is any.
+        const uncontrolled = value === undefined && defaultValue !== undefined;
+        const [ownText, setOwnText] = React.useState(defaultValue === undefined ? "" : String(defaultValue));
+        const hasValue = uncontrolled ? ownText !== "" : value !== undefined && value !== null && value !== "";
+        const valueProps = uncontrolled
+            ? { defaultValue }
+            : { value: type === "number" && !multiline && Number.isNaN(value) ? "" : value ?? "" };
+        const handleChange = (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+            if (uncontrolled) setOwnText(event.target.value);
+            onChange?.(event);
+        };
 
         // The field tracks focus for its label, and the caller still hears about
         // it: `DebouncedTextField` flushes on blur, and a form marks a field
@@ -134,8 +147,8 @@ export const TextField = forwardRef<HTMLDivElement, TextFieldProps<string | numb
                 placeholder={focused || hasValue || !label ? placeholder : undefined}
                 autoFocus={autoFocus}
                 rows={typeof minRows === "string" ? parseInt(minRows) : (minRows ?? 3)}
-                value={value ?? ""}
-                onChange={onChange}
+                {...valueProps}
+                onChange={handleChange}
                 onFocus={handleFocus}
                 onBlur={handleBlur}
                 style={inputStyle}
@@ -204,8 +217,8 @@ export const TextField = forwardRef<HTMLDivElement, TextFieldProps<string | numb
                 onBlur={handleBlur}
                 onWheel={handleWheel}
                 type={type}
-                value={type === "number" && Number.isNaN(value) ? "" : value ?? ""}
-                onChange={onChange}
+                {...valueProps}
+                onChange={handleChange}
             />
         );
 
