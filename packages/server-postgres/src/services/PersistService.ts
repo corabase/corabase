@@ -953,7 +953,10 @@ export class PersistService {
      *
      * Run inside the caller's transaction, which a statement the database
      * refuses aborts: the caller undoes the batch and replays its rows one by
-     * one to say which row failed.
+     * one to say which row failed. So no statement here carries the `COMMIT`
+     * (`commitWithNextStatement`): a refusal the commit itself raises (a
+     * deferred constraint), or fewer rows back than were sent (a trigger that
+     * skips one), would leave no transaction to undo and replay in.
      *
      * Rows go out in order, in consecutive runs: a run ends where the next
      * row's conflict-update would set other columns, or where an upsert names
@@ -963,7 +966,7 @@ export class PersistService {
     async saveRows(
         collectionPath: string,
         rows: readonly PersistBatchRow[],
-        options?: { upsert?: boolean; onConflict?: readonly string[]; commitsTransaction?: boolean } & ConflictRule
+        options?: { upsert?: boolean; onConflict?: readonly string[] } & ConflictRule
     ): Promise<(Record<string, unknown> | undefined)[] | undefined> {
         if (isNestedPath(collectionPath)) return undefined;
         const runtime = requireTableAt(collectionPath, this.registry);
@@ -987,7 +990,6 @@ export class PersistService {
         };
         const keyOf = (row: Record<string, unknown>): string =>
             JSON.stringify(targetFields.map(field => canonical(field, row[field]) ?? String(row[field])));
-        let keysAreCanonical = true;
 
         // Each row as `save` would write it, or `undefined` for the batch.
         const prepared: { data: Record<string, unknown>; set: string[]; key: string }[] = [];
@@ -1012,7 +1014,6 @@ export class PersistService {
                 const excluded = new Set([...idInfoArray.map(info => info.fieldName), ...targetFields, ...createStamps, ...(row.insertOnlyKeys ?? [])]);
                 set = Object.keys(data).filter(field => !excluded.has(field)).sort();
                 key = keyOf(data);
-                keysAreCanonical &&= targetFields.every(field => canonical(field, data[field]) !== undefined);
             }
             prepared.push({ data, set, key });
         }
@@ -1036,14 +1037,6 @@ export class PersistService {
             ? await this.fetchService.buildFilterConditions(options.conflictWhere, table, collectionPath)
             : [];
         const setWhere = condition.length > 0 ? and(...(writable ? [writable] : []), ...condition) : writable;
-        // The last statement may carry the COMMIT unless a row it leaves out
-        // is then saved on its own below, which may write: an upsert onto a
-        // row out of the caller's scope or in the trash. Nor when a returned
-        // row may turn out to match no row sent, which undoes the batch.
-        const lastCommits = options?.commitsTransaction === true
-            && (!upsert || keysAreCanonical)
-            && (!upsert || options.ignoreDuplicates === true || (!scope && !trashColumn));
-
         // Consecutive runs, as the method comment says.
         const runs: { start: number; end: number }[] = [];
         let start = 0;
@@ -1072,11 +1065,8 @@ export class PersistService {
         for (const run of runs) {
             const slice = prepared.slice(run.start, run.end);
             const insertQuery = this.db.insert(table).values(slice.map(row => row.data));
-            const last = run === runs[runs.length - 1];
             if (!upsert) {
-                const statement = insertQuery.returning(returning.columns);
-                if (last && lastCommits) commitWithNextStatement();
-                const result = await statement;
+                const result = await insertQuery.returning(returning.columns);
                 if (result.length !== slice.length) {
                     throw new Error(`Inserted ${slice.length} rows into "${collectionPath}" and got ${result.length} back.`);
                 }
@@ -1092,7 +1082,6 @@ export class PersistService {
             const statement = setColumns.length > 0 && !options?.ignoreDuplicates
                 ? insertQuery.onConflictDoUpdate({ target, set, setWhere }).returning(returning.columns)
                 : insertQuery.onConflictDoNothing({ target }).returning(returning.columns);
-            if (last && lastCommits) commitWithNextStatement();
             const result = await statement;
             // Every row came back, in the order sent.
             if (result.length === slice.length) {
