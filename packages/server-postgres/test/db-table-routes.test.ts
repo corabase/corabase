@@ -307,7 +307,11 @@ describe("row values and row order (PGlite)", () => {
             INSERT INTO loose SELECT 1, 'l' || i FROM generate_series(1, 40) i;
             CREATE VIEW loose_view AS SELECT * FROM loose;
         `);
-        app = createDbAdminRoutes({ admin });
+        app = createDbAdminRoutes({
+            admin,
+            getServedTables: () => [],
+            reloadSchema: async () => ({ tables: 0, revision: 1, unprotectedTables: [] })
+        });
     });
     afterAll(() => db.close());
 
