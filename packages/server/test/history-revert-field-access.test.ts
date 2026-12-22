@@ -26,7 +26,8 @@ import { createHistoryRoutes, type HistoryService } from "../src/history/history
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 import type { HonoEnv } from "../src/api/types";
 import { fakeDataDriver } from "./helpers/server-a-fakes";
-import { tablesFromCollections } from "./helpers/tables";
+import { col, defineTable, rel, sql } from "@corabase/types";
+import { compileTables, tablesFromCollections } from "./helpers/tables";
 
 const customers: LegacyCollectionConfig = {
     name: "customers",
@@ -198,5 +199,90 @@ describe("POST /:slug/:id/history/:historyId/revert — field write rules", () =
 
         expect(status).toBe(200);
         expect(written).not.toHaveProperty("internalNote");
+    });
+});
+
+/**
+ * A column nobody may set is not one the caller was refused. Every version
+ * before the last edit holds an older `updated_at`, an older total, an older
+ * generated value: refusing over those made a table that has one impossible to
+ * revert, for an administrator too.
+ */
+describe("POST /:slug/:id/history/:historyId/revert — columns the database or the server fills", () => {
+    const lines = defineTable("lines", {
+        columns: { id: col.text().primaryKey(), orderId: col.text() },
+        rls: "admin-only"
+    });
+    const invoices = defineTable("invoices", {
+        columns: {
+            id: col.text().primaryKey(),
+            title: col.text(),
+            slugged: col.text().generatedAlwaysAs(sql`lower(title)`),
+            lineCount: col.integer().notNull().rollup("lines", { count: true }),
+            createdBy: col.text().onCreateUser(),
+            updatedAt: col.timestamp({ withTimezone: true }).onUpdateNow(),
+            touchedAt: col.timestamp({ withTimezone: true }).onUpdateNow().readOnly(),
+            paymentRef: col.text().readOnly(),
+            syncedAt: col.timestamp({ withTimezone: true }).readOnly(),
+            discount: col.integer().access({ write: ["admin"] })
+        },
+        relations: { lines: rel.hasMany(() => lines, { foreignKey: "order_id" }) },
+        rls: "admin-only",
+        history: true
+    });
+
+    const now = {
+        id: "i1", title: "New", slugged: "new", lineCount: 3, createdBy: "u-1",
+        updatedAt: "2026-12-02T00:00:00.000Z", touchedAt: "2026-12-02T00:00:00.000Z",
+        paymentRef: "pay_2", syncedAt: null, discount: 0
+    };
+    const old = {
+        ...now, title: "Old", slugged: "old", lineCount: 1, createdBy: "u-9",
+        updatedAt: "2026-12-01T00:00:00.000Z", touchedAt: "2026-12-01T00:00:00.000Z",
+        paymentRef: "pay_1"
+    };
+
+    async function revertInvoice(roles: string[], values: Record<string, unknown>) {
+        const save = jest.fn(async (props: { values: Record<string, unknown> }) => props.values);
+        const scoped = fakeDataDriver({ fetchOne: jest.fn(async () => now), save });
+        const app = new Hono<HonoEnv>();
+        app.use("/*", async (c, next) => {
+            c.set("driver", scoped);
+            c.set("user", { uid: "u-1", roles });
+            await next();
+        });
+        app.route("/api/data", createHistoryRoutes({
+            historyService: {
+                fetchHistory: jest.fn().mockResolvedValue({ data: [], total: 0 }),
+                fetchHistoryEntry: jest.fn().mockResolvedValue({ id: "h1", entity_id: "i1", table_name: "invoices", values })
+            },
+            tables: () => compileTables([invoices, lines]),
+            driver: fakeDataDriver()
+        }));
+        const res = await app.request("/api/data/invoices/i1/history/h1/revert", { method: "POST" });
+        const body = await res.json() as {
+            meta?: { dropped_fields?: string[] };
+            error?: { code?: string; details?: { fields?: string[] } };
+        };
+        return { status: res.status, body, written: save.mock.calls[0]?.[0].values };
+    }
+
+    it("reverts without them, and names the read-only column whose old value stays gone", async () => {
+        for (const roles of [["user"], ["admin"]]) {
+            const { status, body, written } = await revertInvoice(roles, old);
+            expect({ status, error: body.error }).toEqual({ status: 200, error: undefined });
+            expect(written).toEqual({ id: "i1", title: "Old", ...(roles.includes("admin") ? { discount: 0 } : {}) });
+            // Not `syncedAt`: the row holds what the version held. Nor a
+            // generated value, a rollup or a stamp: those follow the row.
+            expect(body.meta?.dropped_fields).toEqual(["paymentRef"]);
+        }
+    });
+
+    it("still refuses a column closed to the caller's roles", async () => {
+        const { status, body, written } = await revertInvoice(["user"], { ...old, discount: 50 });
+        expect(status).toBe(400);
+        expect(body.error?.code).toBe("FIELD_NOT_WRITABLE");
+        expect(body.error?.details?.fields).toEqual(["discount"]);
+        expect(written).toBeUndefined();
     });
 });

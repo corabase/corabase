@@ -129,9 +129,16 @@ async function servedHistoryEntries(
  * anyone without the role. The question is asked of what the revert would
  * actually change:
  *
- *  - a field closed to the caller whose stored value differs from the row's
- *    current one refuses the revert, with the error the PATCH would have got —
- *    never a silent partial revert that reports success;
+ *  - a field closed to the caller's roles whose stored value differs from the
+ *    row's current one refuses the revert, with the error the PATCH would have
+ *    got — never a silent partial revert that reports success;
+ *  - one the database or the server fills — a generated column, a rollup, a
+ *    stamp — is left out: it follows the row, and the next write sets it. An
+ *    older version always holds an older one, so refusing over it left such a
+ *    table with no version to revert to;
+ *  - one closed to everyone (`.readOnly()`) is left out too, and named in
+ *    `dropped` when its value differs: no caller could have restored it, and
+ *    this one is told;
  *  - one whose value is unchanged is left out of the write, which is the same
  *    row either way;
  *  - one the caller cannot read is left as it is, whether or not they may
@@ -147,23 +154,30 @@ function restorableValues(
     current: Record<string, unknown>,
     table: TableDescriptor,
     viewer: FieldViewer
-): Record<string, unknown> {
+): { values: Record<string, unknown>; dropped: string[] } {
     const closed = restrictedKeys(table, viewer, "write").refused;
+    // Asked for the trusted plane, which holds every role: what nobody writes.
+    const closedToAll = restrictedKeys(table, undefined, "write").refused;
     const unreadable = restrictedKeys(table, viewer, "read").refused;
-    if (closed.size === 0 && unreadable.size === 0) return stored;
+    const filled = new Set<string>();
+    for (const column of table.columns) {
+        if (column.generated || column.rollup || column.stamp) filled.add(column.key).add(column.column);
+    }
 
-    const restorable: Record<string, unknown> = {};
-    const changed: Record<string, unknown> = {};
+    const values: Record<string, unknown> = {};
+    const dropped: string[] = [];
+    const refused: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(stored)) {
-        if (unreadable.has(key)) continue;
+        if (unreadable.has(key) || filled.has(key)) continue;
         if (!closed.has(key)) {
-            restorable[key] = value;
+            values[key] = value;
         } else if (!sameStoredValue(value, current[key])) {
-            changed[key] = value;
+            if (closedToAll.has(key)) dropped.push(key);
+            else refused[key] = value;
         }
     }
-    assertNoClosedFields(changed, table, "Cannot revert to this version: ", viewer);
-    return restorable;
+    assertNoClosedFields(refused, table, "Cannot revert to this version: ", viewer);
+    return { values, dropped };
 }
 
 /**
@@ -501,10 +515,11 @@ export function createHistoryRoutes(params: {
         // not the columns.
         const restRow = Boolean(scoped.restFetchService);
         const storedVersion = wireOfStoredVersion(historyEntry.values, table);
-        const { values: columnValues, dropped } = restRow
+        const { values: columnValues, dropped: notColumns } = restRow
             ? columnValuesOf(storedVersion, current, table, viewer)
             : { values: storedVersion, dropped: [] };
-        const values = restorableValues(columnValues, current, table, viewer);
+        const { values, dropped: readOnly } = restorableValues(columnValues, current, table, viewer);
+        const dropped = [...notColumns, ...readOnly];
 
         // Revert by saving through the normal driver path — this will
         // itself create another history entry, giving a full audit trail.
@@ -530,8 +545,10 @@ export function createHistoryRoutes(params: {
             data: savedEntity,
             meta: {
                 reverted_from: historyId,
-                // Keys of the stored version the row has no column for, left
-                // out of the write. Only on an entry an older version recorded.
+                // What of the stored version was left out of the write: a
+                // read-only column whose value has changed since, and a key
+                // the row has no column for (only on an entry an older version
+                // recorded).
                 ...(dropped.length > 0 ? { dropped_fields: dropped } : {})
             }
         });
