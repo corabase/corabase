@@ -463,8 +463,18 @@ export function createCronJobsStore(admin: SQLAdmin): CronJobsStore {
                                 body: job.config.body ?? JSON.stringify({ job: job.name, timestamp: new Date().toISOString() }),
                                 signal: controller.signal
                             });
-                            if (response.status >= 400) {
-                                throw new Error(`HTTP cron "${job.name}" failed with status ${response.status}`);
+                            // Nothing reads the answer, and an unread body
+                            // keeps its connection open for good.
+                            await response.body?.cancel().catch(() => undefined);
+                            // Only a 2xx is a success. A redirect is not
+                            // followed — its target was never judged by the
+                            // destination guard — so the job did not happen.
+                            if (response.status < 200 || response.status >= 300) {
+                                const location = response.status >= 300 && response.status < 400 ? response.header("location") : null;
+                                throw new Error(
+                                    `HTTP cron "${job.name}" failed with status ${response.status}` +
+                                    (location ? ` (a redirect to ${location}, which is not followed)` : "")
+                                );
                             }
                         } finally {
                             clearTimeout(timeout);
