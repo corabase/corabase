@@ -6,6 +6,7 @@
  *   boot as after the first use.
  * - A backend that provisions nothing creates nothing on a review request, and
  *   serves the queue where the table is there.
+ *   Over MCP as over HTTP.
  * - An insert is written under the id it is shown with.
  * - A change is compared with its row on every field it sets: a masked column
  *   and a to-many relation too, and whatever an `afterRead` hook shows whom.
@@ -27,7 +28,7 @@ import { initializeCorabaseBackend, _resetCorabaseMock } from "../../../server/s
 import { generateAccessToken } from "../../../server/src/auth/jwt.js";
 import type { HonoEnv } from "../../../server/src/api/types.js";
 import type { AuthRepository } from "../../../server/src/auth/interfaces.js";
-import { createStagedChangeStore, reviewFunction, type ReviewConfig, type StagedChange, type StagedTableReview } from "../../src/server/index.js";
+import { createStagedChangeStore, reviewFunction, reviewTools, type ReviewConfig, type StagedChange, type StagedTableReview } from "../../src/server/index.js";
 
 const JWT_SECRET = "review-integrity-e2e-secret-long-enough-0123456789";
 const staged: StagedTableReview = { mode: "staged-table", agentRoles: ["agent"], reviewerRoles: ["ops", "finance"] };
@@ -112,6 +113,8 @@ describe("what a review rests on (E2E)", () => {
             tables: [tags, docs, priced, members, sites],
             database: createPostgresAdapter({ connection: connection.db, connectionString: container.connectionString }),
             auth: { jwtSecret: JWT_SECRET },
+            surfaces: { mcp: true },
+            mcp: { extraTools: reviewTools(review) },
             functions: { review: reviewFunction(review) }
         });
         stop = async () => {
@@ -154,6 +157,8 @@ describe("what a review rests on (E2E)", () => {
 
     beforeAll(async () => {
         process.env.NODE_ENV = "test";
+        // Without one, /mcp is not served.
+        process.env.CORABASE_PUBLIC_URL = "http://review.test";
         container = await startPgContainer();
         admin = new pg.Client({ connectionString: container.connectionString });
         await admin.connect();
@@ -192,6 +197,7 @@ describe("what a review rests on (E2E)", () => {
         await stop?.();
         process.env.NODE_ENV = savedEnv;
         delete process.env.CORABASE_PROVISION;
+        delete process.env.CORABASE_PUBLIC_URL;
         await admin?.end().catch(() => {});
         if (container) await stopPgContainer(container.containerName);
     }, 60_000);
@@ -230,6 +236,11 @@ describe("what a review rests on (E2E)", () => {
         const moved = await read();
         expect(moved.before_data).toEqual(before);
         expect([...moved.conflict?.fields ?? []].sort()).toEqual(["due", "price"]);
+    });
+
+    it("names who proposed a change by their id where their session carries no email", async () => {
+        const change = await propose({ collection: "docs", operation: "delete", recordId: DOC });
+        expect(change.actor_label).toBe(uid.agent);
     });
 
     describe("a field the snapshot used to miss", () => {
@@ -319,6 +330,18 @@ describe("what a review rests on (E2E)", () => {
                 .toMatchObject({ status: 403, code: "SCOPE_MISSING" });
         });
 
+        it("names the scope a proposal lacks on a linked table, which is never the one to write it", async () => {
+            const minted = await call("/api/admin/api-keys", token.admin, {
+                method: "POST",
+                body: { name: "no links", scopes: ["data:read:docs", "data:stage:docs"], roles: ["agent"] }
+            });
+            const { key } = minted.json.key as { key: string };
+            const answer = await proposal({ collection: "docs", operation: "update", recordId: DOC, data: { tags: [1] } }, key);
+            expect(answer).toMatchObject({ status: 403, code: "SCOPE_MISSING" });
+            expect(JSON.stringify(answer.json)).toContain("data:stage:tags");
+            expect(JSON.stringify(answer.json)).not.toContain("data:write");
+        });
+
         it("stops at a cap on what one proposer has waiting", async () => {
             await admin.query(`INSERT INTO cora.staged_changes (collection_slug, operation, target_record_id, actor_type, actor_id)
                                SELECT 'docs', 'delete', $1, 'user', $2 FROM generate_series(1, 200)`, [DOC, uid.agent]);
@@ -390,6 +413,37 @@ describe("what a review rests on (E2E)", () => {
             await boot(false);
             expect(await proposal({ collection: "docs", operation: "delete", recordId: DOC })).toMatchObject({ status: 503, code: "REVIEW_STORE_MISSING" });
             expect((await admin.query("SELECT to_regclass('cora.staged_changes') AS t")).rows[0].t).toBeNull();
+        });
+
+        it("answers an assistant over MCP the same way without provisioning", async () => {
+            const tool = async (name: string, args: Record<string, unknown>) => {
+                const { json } = await call("/mcp", docsKey, {
+                    method: "POST",
+                    body: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }
+                });
+                const { result } = json as { result?: { isError?: boolean; content?: { text: string }[] } };
+                if (!result) throw new Error(JSON.stringify(json));
+                return { failed: result.isError === true, text: result.content?.[0]?.text ?? "" };
+            };
+            const change = { table: "docs", operation: "delete", id: DOC, reason: "Expired" };
+
+            await admin.query("DROP TABLE IF EXISTS cora.staged_changes");
+            await boot(false);
+            for (const answer of [await tool("propose_change", change), await tool("list_proposed_changes", {})]) {
+                expect(answer.failed, answer.text).toBe(true);
+                expect(answer.text).toContain("provisioning is off");
+            }
+            expect((await admin.query("SELECT to_regclass('cora.staged_changes') AS t")).rows[0].t).toBeNull();
+
+            // Made by a backend that provisions, through MCP too, then served by one that does not.
+            await boot(true);
+            expect(await tool("list_proposed_changes", {})).toMatchObject({ failed: false });
+            expect(await privileges()).toEqual([]);
+            await boot(false);
+            const proposed = await tool("propose_change", change);
+            expect(proposed.failed, proposed.text).toBe(false);
+            expect((await tool("list_proposed_changes", {})).text).toContain("Expired");
+            expect(await listed(token.finance, "docs")).toHaveLength(1);
         });
     });
 });

@@ -39,7 +39,7 @@ export function useReviewPlugin(config: ReviewConfig): CorabasePlugin {
                 if (props.parentEntityIds.length > 0) return null;
                 const slug = props.collection.slug;
                 if (!config.collections[slug]) return null;
-                return <ReviewQueueButton config={config} slug={slug}/>;
+                return <ReviewQueueButton config={config} slug={slug} name={props.collection.name}/>;
             },
             order: 20
         }];

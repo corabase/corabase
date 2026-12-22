@@ -93,7 +93,7 @@ function callerOf(c: ReviewContext): ReviewCaller {
         claims: typeof claims === "object" && claims !== null ? Object.fromEntries(Object.entries(claims)) : {},
         actor: apiKey
             ? { type: "api_key", id: apiKey.id, label: `${apiKey.key_prefix}… · ${apiKey.name}` }
-            : { type: "user", id: user.uid, label: user.email ?? user.uid },
+            : { type: "user", id: user.uid, label: user.email || user.uid },
         ids: apiKey ? [user.uid, apiKey.id] : [user.uid],
         automated: apiKey !== undefined,
         driver: requireDriver(c),

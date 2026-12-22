@@ -115,11 +115,11 @@ export type ReviewRow = Record<string, unknown>;
 export interface ReviewApi {
     /** False until the panel knows where the API is. */
     ready: boolean;
-    listChanges(params: { collection: string; status?: StagedChangeStatus; limit?: number }): Promise<StagedChangeListResponse>;
+    listChanges(params: { collection: string; status?: StagedChangeStatus; limit?: number; offset?: number }): Promise<StagedChangeListResponse>;
     countChanges(params: { collection: string; status?: StagedChangeStatus }): Promise<number>;
     decide(action: "approve" | "reject", ids: string[], note?: string): Promise<StagedChange[]>;
     /** Rows of a state-field collection in one state. */
-    listRowsInState(params: { collection: string; field: string; value: string; limit?: number }): Promise<{ rows: ReviewRow[]; total: number }>;
+    listRowsInState(params: { collection: string; field: string; value: string; limit?: number; offset?: number }): Promise<{ rows: ReviewRow[]; total: number }>;
     /** Set one row's state field: the approval or rejection of a state-field review. */
     setRowState(params: { collection: string; id: string; field: string; value: string }): Promise<void>;
 }
@@ -163,10 +163,11 @@ export function useReviewApi(config: ReviewConfig): ReviewApi {
         const fn = `/functions/${encodeURIComponent(functionName)}`;
         return {
             ready: !!apiBase,
-            listChanges: async ({ collection, status, limit }) => {
+            listChanges: async ({ collection, status, limit, offset: from }) => {
                 const query = new URLSearchParams({ collection,
 ...(status ? { status } : {}),
-...(limit ? { limit: String(limit) } : {}) });
+...(limit ? { limit: String(limit) } : {}),
+...(from ? { offset: String(from) } : {}) });
                 const body = await request(`${fn}/changes?${query}`);
                 const data = dataArray(body, "the review queue").map(readStagedChange);
                 const meta = objectOf(body, "the review queue").meta;
@@ -196,9 +197,10 @@ action,
 ids } });
                 return dataArray(answer, "a decision").map(readStagedChange);
             },
-            listRowsInState: async ({ collection, field, value, limit }) => {
+            listRowsInState: async ({ collection, field, value, limit, offset }) => {
                 const query = new URLSearchParams({ [field]: `eq.${value}`,
-limit: String(limit ?? 50) });
+limit: String(limit ?? 50),
+...(offset ? { offset: String(offset) } : {}) });
                 const body = await request(`/data/${encodeURIComponent(collection)}?${query}`);
                 const rows = dataArray(body, `the "${collection}" listing`).map(row => objectOf(row, "a row"));
                 return { rows,

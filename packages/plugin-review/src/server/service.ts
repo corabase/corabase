@@ -28,6 +28,7 @@ import {
     assertFieldOpsValid,
     assertNoFieldOpsOnCreate,
     assertRelationWriteScopes,
+    tablesReachedByWrite,
     assertWriteRequestValid,
     resolveBatchRefs
 } from "@corabase/server";
@@ -285,9 +286,12 @@ export function createReviewService(config: ReviewConfig, store: StagedChangeSto
         if (!data || caller.scopes === undefined) return;
         // Whoever may stage a table's changes may stage them through a
         // relation, so `data:stage` counts as the write it stands in for.
-        const held = caller.scopes.flatMap(scope =>
-            scope === STAGE_SCOPE || scope.startsWith(`${STAGE_SCOPE}:`) ? [scope, scope.replace(STAGE_SCOPE, "data:write")] : [scope]);
-        assertRelationWriteScopes(held, data, table, related(caller));
+        const reached = tablesReachedByWrite(data, table, related(caller))
+            .find(reach => !grants(caller, STAGE_SCOPE, reach.table) && !grants(caller, "data:write", reach.table));
+        if (!reached) return;
+        const wanted = `${STAGE_SCOPE}:${reached.table}`;
+        throw new ApiError(403, "SCOPE_MISSING", `Proposing a change to "${reached.via}" needs "${wanted}", which this credential does not hold.`,
+            { requiredScope: wanted });
     };
 
     /**

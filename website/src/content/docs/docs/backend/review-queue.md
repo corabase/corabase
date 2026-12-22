@@ -227,4 +227,6 @@ Every reviewed table gets a **Review queue (N)** button beside its view switcher
 
 A note typed at the bottom is saved with the decision.
 
+The queue shows 100 entries at a time, as many as one batch may decide, with arrows to the rest. A value longer than 240 characters starts cut, with a button that shows all of it.
+
 The function checks the configuration against the backend's tables on its first request, and answers `500 REVIEW_CONFIG_INVALID` naming every problem: a column that does not exist or does not hold text, or a value outside its enum.

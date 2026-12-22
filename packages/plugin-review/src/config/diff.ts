@@ -13,9 +13,20 @@ export interface FieldChange {
     after: unknown;
 }
 
-/** Whether two field values are the same value, compared as JSON. */
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/;
+
+/** The moment an ISO 8601 timestamp with a time zone names, or undefined for anything else. */
+export function timestampOf(value: unknown): Date | undefined {
+    if (typeof value !== "string" || !TIMESTAMP.test(value)) return undefined;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+/** Whether two field values are the same value: one moment however it is written, anything else as JSON. */
 function sameValue(a: unknown, b: unknown): boolean {
     if (a === b) return true;
+    const moment = timestampOf(a)?.getTime();
+    if (moment !== undefined && moment === timestampOf(b)?.getTime()) return true;
     try {
         return JSON.stringify(a) === JSON.stringify(b);
     } catch {

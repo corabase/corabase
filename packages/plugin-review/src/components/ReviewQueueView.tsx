@@ -4,9 +4,13 @@ import {
     Button,
     cardSelectedMixin,
     Checkbox,
+    ChevronLeftIcon,
+    ChevronRightIcon,
     Chip,
     CircularProgress,
     cls,
+    IconButton,
+    iconSize,
     surfaceHoverMixin,
     TextField,
     Tooltip,
@@ -16,7 +20,17 @@ import { AuthControllerContext, useSnackbarController } from "@corabase/app";
 import type { ReviewConfig, StagedChange, StagedChangeConflict, StagedChangeOperation, StagedTableReview, StateFieldReview } from "../config/types";
 import { useReviewApi, type ReviewApi, type ReviewRow } from "../hooks/useReviewApi";
 import { useReviewTranslation, type ReviewTranslationKey } from "../i18n";
-import { formatReviewValue, StagedChangeDiff } from "./StagedChangeDiff";
+import { fieldRowMixin, formatReviewValue, StagedChangeDiff } from "./StagedChangeDiff";
+
+/** How many entries the queue shows at a time: as many as one batch may decide. */
+const PAGE_SIZE = 100;
+
+/** Which entries of a queue are shown, when it holds more than a page. */
+export interface ReviewQueuePage {
+    offset: number;
+    total: number;
+    onOffsetChange: (offset: number) => void;
+}
 
 /** One entry of the queue, whatever the review mode. */
 export interface ReviewQueueItem {
@@ -67,7 +81,8 @@ export function ReviewQueueList({
     error,
     onDecide,
     onReload,
-    allowReject
+    allowReject,
+    page
 }: {
     items: ReviewQueueItem[];
     loading: boolean;
@@ -75,6 +90,7 @@ export function ReviewQueueList({
     onDecide: (action: "approve" | "reject", ids: string[], note?: string) => Promise<void>;
     onReload: () => void;
     allowReject: boolean;
+    page?: ReviewQueuePage;
 }) {
     const { t } = useReviewTranslation();
     const [active, setActive] = useState(0);
@@ -104,6 +120,10 @@ export function ReviewQueueList({
             return kept.length === current.size ? current : new Set(kept);
         });
     }, [items]);
+
+    // Another page starts at its first entry.
+    const pageOffset = page?.offset ?? 0;
+    useEffect(() => setActive(0), [pageOffset]);
 
     useEffect(() => {
         const id = items[active]?.id;
@@ -236,7 +256,7 @@ export function ReviewQueueList({
                             <div className="flex-grow min-w-0 flex flex-col gap-2">
                                 {item.header}
                                 {item.body}
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                     <Button size="small" variant="outlined" color="neutral" disabled={busy || item.blocked !== undefined}
                                             onClick={() => void decide("approve", [item.id])}>
                                         {t("review_approve")}
@@ -258,6 +278,23 @@ export function ReviewQueueList({
             </div>
 
             <div className="flex flex-col gap-2 px-4 py-3 bg-surface-card">
+                {page && page.total > PAGE_SIZE && (
+                    <div className="flex items-center justify-end gap-1">
+                        <Typography variant="caption" color="secondary" className="flex-grow">
+                            {t("review_page_range", { from: Math.min(page.offset + 1, page.total),
+to: Math.min(page.offset + PAGE_SIZE, page.total),
+total: page.total })}
+                        </Typography>
+                        <IconButton size="small" aria-label={t("review_previous_page")} disabled={loading || busy || page.offset === 0}
+                                    onClick={() => page.onOffsetChange(Math.max(page.offset - PAGE_SIZE, 0))}>
+                            <ChevronLeftIcon size={iconSize.small}/>
+                        </IconButton>
+                        <IconButton size="small" aria-label={t("review_next_page")} disabled={loading || busy || page.offset + PAGE_SIZE >= page.total}
+                                    onClick={() => page.onOffsetChange(page.offset + PAGE_SIZE)}>
+                            <ChevronRightIcon size={iconSize.small}/>
+                        </IconButton>
+                    </div>
+                )}
                 <TextField size="small" value={note} onChange={event => setNote(event.target.value)}
                            placeholder={t("review_note_placeholder")}/>
                 {selected.size > 0 && (
@@ -287,13 +324,13 @@ export function StagedChangeHeader({ change }: { change: StagedChange }) {
         <div className="flex flex-col gap-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
                 <Chip size="small" colorScheme={OPERATION_COLORS[change.operation]}>
-                    {t(OPERATION_LABELS[change.operation]).toUpperCase()}
+                    {t(OPERATION_LABELS[change.operation])}
                 </Chip>
                 <Typography variant="body2" className="font-medium truncate">
                     {change.target_record_id ? t("review_row", { id: change.target_record_id }) : t("review_new_row")}
                 </Typography>
-                <Tooltip title={change.actor_id ?? undefined}>
-                    <Chip size="small">{change.actor_label ?? t("review_actor_unknown")}</Chip>
+                <Tooltip title={change.actor_id ?? undefined} className="flex min-w-0">
+                    <Chip size="small">{change.actor_label || change.actor_id || t("review_actor_unknown")}</Chip>
                 </Tooltip>
                 <Typography variant="caption" color="secondary">{t("review_proposed_at", { date: when })}</Typography>
             </div>
@@ -367,6 +404,18 @@ error,
 reload };
 }
 
+/**
+ * Where a queue is being read from. Deciding the last entries of the last page
+ * leaves the page empty, so it steps back to the last one that has any.
+ */
+function useQueuePage(total: number | undefined): [number, (offset: number) => void] {
+    const [offset, setOffset] = useState(0);
+    useEffect(() => {
+        if (total !== undefined && offset > 0 && offset >= total) setOffset(Math.max(Math.ceil(total / PAGE_SIZE) - 1, 0) * PAGE_SIZE);
+    }, [offset, total]);
+    return [offset, setOffset];
+}
+
 function StagedChangesQueue({ api, slug, allowSelfApproval, onCountChange }: {
     api: ReviewApi;
     slug: string;
@@ -377,16 +426,21 @@ function StagedChangesQueue({ api, slug, allowSelfApproval, onCountChange }: {
     // The signed-in reviewer, whose own proposals they may not approve.
     const signedIn: unknown = useContext(AuthControllerContext)?.user?.uid;
     const uid = typeof signedIn === "string" ? signedIn : undefined;
+    const [total, setTotal] = useState<number | undefined>();
+    const [offset, setOffset] = useQueuePage(total);
     const load = useCallback(() => api.listChanges({ collection: slug,
 status: "pending",
-limit: 100 }), [api, slug]);
+limit: PAGE_SIZE,
+offset }), [api, offset, slug]);
     const { value, loading, error, reload } = useLoader(load, { data: [],
 meta: { total: 0,
 limit: 0,
 offset: 0,
 hasMore: false } });
     useEffect(() => {
-        if (!loading) onCountChange?.(value.meta.total);
+        if (loading) return;
+        setTotal(value.meta.total);
+        onCountChange?.(value.meta.total);
     }, [loading, onCountChange, value.meta.total]);
     const { t } = useReviewTranslation();
     const settle = useDecision(reload);
@@ -405,18 +459,20 @@ hasMore: false } });
     }), [allowSelfApproval, t, uid, value.data]);
     const onDecide = useCallback((action: "approve" | "reject", ids: string[], note?: string) =>
         settle(action, async () => (await api.decide(action, ids, note)).length), [api, settle]);
-    return <ReviewQueueList items={items} loading={loading} error={error} onDecide={onDecide} onReload={() => void reload()} allowReject/>;
+    return <ReviewQueueList items={items} loading={loading} error={error} onDecide={onDecide} onReload={() => void reload()} allowReject
+                            page={{ offset, total: value.meta.total, onOffsetChange: setOffset }}/>;
 }
 
 /** The fields of a row worth showing a reviewer: everything but its id and its state. */
 function RowFields({ row, review }: { row: ReviewRow; review: StateFieldReview }) {
+    const { language } = useReviewTranslation();
     const entries = Object.entries(row).filter(([key]) => key !== "id" && key !== review.field);
     return (
-        <div className="flex flex-col gap-1">
+        <div className="@container flex flex-col gap-1">
             {entries.map(([key, value]) => (
-                <div key={key} className="grid grid-cols-[minmax(6rem,10rem)_1fr] gap-x-3">
+                <div key={key} className={fieldRowMixin}>
                     <Typography variant="caption" className="font-mono truncate" color="secondary">{key}</Typography>
-                    <Typography variant="body2" className="break-words">{formatReviewValue(value) ?? "—"}</Typography>
+                    <Typography variant="body2" className="break-words">{formatReviewValue(value, language) ?? "—"}</Typography>
                 </div>
             ))}
         </div>
@@ -425,15 +481,20 @@ function RowFields({ row, review }: { row: ReviewRow; review: StateFieldReview }
 
 function StateFieldQueue({ api, slug, review, onCountChange }: { api: ReviewApi; slug: string; review: StateFieldReview; onCountChange?: (count: number) => void }) {
     const { t } = useReviewTranslation();
+    const [total, setTotal] = useState<number | undefined>();
+    const [offset, setOffset] = useQueuePage(total);
     const load = useCallback(() => api.listRowsInState({ collection: slug,
 field: review.field,
 value: review.pendingValue,
-limit: 100 }),
-        [api, review.field, review.pendingValue, slug]);
+limit: PAGE_SIZE,
+offset }),
+        [api, offset, review.field, review.pendingValue, slug]);
     const { value, loading, error, reload } = useLoader(load, { rows: [],
 total: 0 });
     useEffect(() => {
-        if (!loading) onCountChange?.(value.total);
+        if (loading) return;
+        setTotal(value.total);
+        onCountChange?.(value.total);
     }, [loading, onCountChange, value.total]);
     const settle = useDecision(reload);
     const items = useMemo(() => value.rows.flatMap((row): ReviewQueueItem[] => {
@@ -465,7 +526,8 @@ value: state });
                 {t("review_pending_rows", { value: review.pendingValue })}
             </Typography>
             <ReviewQueueList items={items} loading={loading} error={error} onDecide={onDecide}
-                             onReload={() => void reload()} allowReject={review.rejectedValue !== undefined}/>
+                             onReload={() => void reload()} allowReject={review.rejectedValue !== undefined}
+                             page={{ offset, total: value.total, onOffsetChange: setOffset }}/>
         </div>
     );
 }
