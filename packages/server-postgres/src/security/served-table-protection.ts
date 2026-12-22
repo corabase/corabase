@@ -277,9 +277,11 @@ export async function findServedTableProtection(
         const left = [...existing].filter(([name, { comment }]) => made.get(qualified)?.has(name) === false
             && isWrittenByCorabase({ name, table: String(row.name), stamped: isPolicyStamp(comment) })).map(([name]) => name);
         if (left.length > 0) superseded.push({ qualified, policies: left.sort() });
-        const present = declared.filter(policy => existing.has(policy.name));
-        const restrictiveMissing = declared.filter(policy => policy.restrictive && existing.get(policy.name)?.permissive !== false);
-        const permissiveMissing = declared.filter(policy => !policy.restrictive && !existing.has(policy.name));
+        // By the name Postgres stores: a long table name leaves a policy's cut.
+        const stored = (policy: { name: string }) => existing.get(toPostgresIdentifier(policy.name));
+        const present = declared.filter(policy => stored(policy) !== undefined);
+        const restrictiveMissing = declared.filter(policy => policy.restrictive && stored(policy)?.permissive !== false);
+        const permissiveMissing = declared.filter(policy => !policy.restrictive && stored(policy) === undefined);
         if (present.length === 0 || restrictiveMissing.length > 0) {
             const missing = present.length === 0 ? declared : restrictiveMissing;
             unprotected.push({

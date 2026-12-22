@@ -30,6 +30,13 @@ async function check(before: AnyTableDef[], now: AnyTableDef[], options = {}, sq
     return findServedTableProtection(async text => (await stand.db.query<Record<string, unknown>>(text)).rows, compileSchema(now), options);
 }
 
+describe("a table a boot has just provisioned", () => {
+    it.each([20, 45, 50, 53])("is served as declared, with a name of %d characters", async length => {
+        const tables = [table("t".repeat(length), [EVERYONE, { operations: ["select", "update"], mode: "restrictive", ownerField: "ownerId" }])];
+        expect(await check(tables, tables)).toEqual({ unprotected: [], narrowed: [], servedUnprotected: [], superseded: [] });
+    }, 60_000);
+});
+
 describe("a policy of a rule edited since, on a server that provisions nothing", () => {
     it("is named, with what drops it", async () => {
         const { superseded, unprotected } = await check([table("docs", [EVERYONE, { ...EVERYONE, name: "readers" }])], [table("docs", [OWN])], {},
