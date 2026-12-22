@@ -44,7 +44,9 @@ import { claimCastOf, policyTableFromDescriptor, type PolicyColumn, type PolicyT
  *     update rules are inherited as restrictive junction rules; if one of them
  *     cannot be embedded, the whole derived write grant for that side is
  *     suppressed — granting without the author's gate would be looser than the
- *     parent itself.
+ *     parent itself. Both clauses of an update rule are asked of the owning row:
+ *     its `USING`, and the `check` / `withCheck` it states, since a link leaves
+ *     that row as it is.
  *
  * **Embeddability.** A parent rule is embedded by moving its condition inside
  * `EXISTS (SELECT 1 FROM parent WHERE parent.pk = junction.fk AND <condition>)`.
@@ -165,6 +167,18 @@ function heldByPgRoles(rule: SecurityRule): PolicyExpression | undefined {
         `FROM pg_catalog.pg_roles r WHERE r.rolname IN (${names || "NULL"}))`);
 }
 
+/** Whether a rule's `WITH CHECK` says something else than its `USING`. */
+function statesItsOwnCheck(rule: SecurityRule): boolean {
+    const { usingExpr, withCheckExpr } = securityRuleToConditions(rule);
+    return JSON.stringify(usingExpr) !== JSON.stringify(withCheckExpr);
+}
+
+/** A rule's `USING`, and its `WITH CHECK` when `checked`; `null` for a clause it does not have, which denies. */
+function clausesOf(rule: SecurityRule, checked: boolean): (PolicyExpression | null)[] {
+    const { usingExpr, withCheckExpr } = securityRuleToConditions(rule);
+    return checked ? [usingExpr, withCheckExpr] : [usingExpr];
+}
+
 /**
  * One end of a junction, as the policy compiler reads it: the table, and the
  * junction column holding its key.
@@ -241,36 +255,47 @@ export function junctionRules(spec: PolicyJunction): SecurityRule[] {
         const permissive = updateRules.filter(r => r.mode !== "restrictive");
         const restrictive = updateRules.filter(r => r.mode === "restrictive");
 
+        // An update asks its `USING` of the row as it is and its `WITH CHECK` of
+        // the row it leaves. A link leaves the owning row as it is, so both are
+        // asked of that one row. A rule that states no check of its own has one
+        // clause, asked once.
+        const checked = permissive.some(statesItsOwnCheck);
+
         // Embed the restrictive gates first: if any of them cannot be carried
         // over, granting writes from this side would be looser than the parent
         // itself allows — so the whole side's grant is suppressed.
         const embeddedGates: PolicyExpression[] = [];
         let gatesEmbeddable = true;
         for (const gate of restrictive) {
-            const using = securityRuleToConditions(gate).usingExpr;
-            const embedded = using ? embedParentExpression(using) : null;
-            if (!embedded) {
-                gatesEmbeddable = false;
-                break;
+            for (const clause of clausesOf(gate, statesItsOwnCheck(gate))) {
+                const embedded = clause ? embedParentExpression(clause) : null;
+                if (!embedded) {
+                    gatesEmbeddable = false;
+                    break;
+                }
+                embeddedGates.push(embedded);
             }
-            embeddedGates.push(embedded);
         }
         if (!gatesEmbeddable) continue;
 
-        const grants: PolicyExpression[] = [];
-        for (const rule of permissive) {
-            const using = securityRuleToConditions(rule).usingExpr;
-            const embedded = using ? embedParentExpression(using) : null;
-            if (!embedded) continue;
-            const holder = heldByPgRoles(rule);
-            grants.push(holder ? policy.and(holder, embedded) : embedded);
-        }
-        if (grants.length === 0) continue;
+        // One list of alternatives for each clause: Postgres lets one rule
+        // admit the row and another the row it becomes.
+        const grants = (checked ? [0, 1] : [0]).map(clause => {
+            const alternatives: PolicyExpression[] = [];
+            for (const rule of permissive) {
+                const expression = clausesOf(rule, checked)[clause];
+                const embedded = expression ? embedParentExpression(expression) : null;
+                if (!embedded) continue;
+                const holder = heldByPgRoles(rule);
+                alternatives.push(holder ? policy.and(holder, embedded) : embedded);
+            }
+            return alternatives;
+        });
+        if (grants.some(alternatives => alternatives.length === 0)) continue;
 
         // "May update the owning row": any permissive grant, AND every gate.
-        const condition = embeddedGates.length > 0
-            ? policy.and(policy.or(...grants), ...embeddedGates)
-            : policy.or(...grants);
+        const required = [...grants.map(alternatives => policy.or(...alternatives)), ...embeddedGates];
+        const condition = required.length > 1 ? policy.and(...required) : required[0];
 
         writeGrants.push(existsEndpoint(side, condition));
     }
