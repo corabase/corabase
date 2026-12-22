@@ -2286,7 +2286,8 @@ TypedDataLayer<DB>
 TypedSlugTable.table<S extends SlugOf<DB>>(slug: S): SDKTableClient<RowOf<EntryOfSlug<DB, S>>, InsertOf<EntryOfSlug<DB, S>>, UpdateOf<EntryOfSlug<DB, S>>, IncludeOf<EntryOfSlug<DB, S>, DB>>
 TypedSlugTable<DB>
 UncountedFindResult.data: (M & QueryComputedFields)[]
-UncountedFindResult.meta: Omit<PaginationMeta, "total">
+UncountedFindResult.meta: Omit<PaginationMeta, "total"> & {…}
+UncountedFindResult.meta.total: number
 UncountedFindResult<M extends Record<string, unknown> = Record<string, unknown>>
 UpdateApiKeyRequest.expires_at?: string | null
 UpdateApiKeyRequest.name?: string

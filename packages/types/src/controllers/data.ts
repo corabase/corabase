@@ -603,8 +603,8 @@ export interface FindResult<M extends Record<string, unknown> = Record<string, u
 }
 
 /**
- * What `find({ count: "none" })` answers: a {@link FindResult} whose `meta` has
- * no `total`, because nothing was counted. `hasMore` and `nextCursor` say
+ * What `find({ count: "none" })` answers: a {@link FindResult} whose `meta`
+ * holds no `total`, because nothing was counted. `hasMore` and `nextCursor` say
  * whether there is another page.
  *
  * @group Data
@@ -613,7 +613,16 @@ export interface UncountedFindResult<M extends Record<string, unknown> = Record<
     /** Flat rows matching the query, as in {@link FindResult.data}. */
     data: (M & QueryComputedFields)[];
     /** Pagination metadata, without the count that was not made. */
-    meta: Omit<PaginationMeta, "total">;
+    meta: Omit<PaginationMeta, "total"> & {
+        /**
+         * Still typed, so that this result and a {@link FindResult} pass for
+         * each other.
+         *
+         * @deprecated `undefined` with `count: "none"`: leave `count` out to
+         * have it, or read `hasMore`.
+         */
+        total: number;
+    };
 }
 
 /**

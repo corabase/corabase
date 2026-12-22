@@ -4658,7 +4658,9 @@ Unconstrained = R[N] extends { readonly constraint: false } ? true : false
 Unconstrained<R, N extends keyof R>
 UncountedFindResult requires data, meta
 UncountedFindResult.data: (M & QueryComputedFields)[]
-UncountedFindResult.meta: Omit<PaginationMeta, "total">
+UncountedFindResult.meta requires total
+UncountedFindResult.meta: Omit<PaginationMeta, "total"> & {…}
+UncountedFindResult.meta.total: number
 UncountedFindResult<M extends Record<string, unknown> = Record<string, unknown>>
 UnionToIntersection = (U extends unknown ? (value: U) => void : never) extends (value: infer I) => void ? I : never
 UnionToIntersection<U>
