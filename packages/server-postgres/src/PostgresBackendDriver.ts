@@ -57,7 +57,7 @@ import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, cre
 import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import { deriveRowAddress, getPrimaryKeys, parseIdValues, tableKeys } from "./services/collection-helpers";
 import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments } from "./services/nested-path";
-import { resolveSoftDelete, rowInTrashError } from "./services/soft-delete";
+import { filterNamesTrash, resolveSoftDelete, rowInTrashError } from "./services/soft-delete";
 import type { RuntimeTable } from "./model/runtime-table";
 import { currentWriteScope, runInWriteScope, WriteTransactionScope } from "./services/write-transaction-scope";
 import { AfterCommitQueue, afterCommitTask, deferAfterCommit, hasAfterCommit, runAfterCommitTasks } from "./services/after-commit-hooks";
@@ -2526,7 +2526,7 @@ export class PostgresBackendDriver implements DataDriver {
                 if (!locked.has(id) && await driver.deleteWhileMatching(path, id, { filter, logical }, hard)) deleted += 1;
             }
             return deleted;
-        });
+        }, hard && filterNamesTrash(resolved, filter, logical));
     }
 
     /**
@@ -2605,13 +2605,14 @@ export class PostgresBackendDriver implements DataDriver {
         path: string,
         filter: FilterValues<string> | undefined,
         logical: LogicalCondition | undefined,
-        write: (driver: PostgresBackendDriver, ids: string[], locked: ReadonlySet<string>) => Promise<T>
+        write: (driver: PostgresBackendDriver, ids: string[], locked: ReadonlySet<string>) => Promise<T>,
+        withDeleted?: boolean
     ): Promise<T> {
         const run = async (driver: PostgresBackendDriver): Promise<T> => {
-            const matched = await driver.addressesMatching(table, path, filter, logical);
+            const matched = await driver.addressesMatching(table, path, filter, logical, withDeleted);
             if (matched.length === 0) return write(driver, [], new Set());
             const locked = await driver.dataService.getPersistService().lockRows(path, matched);
-            const still = new Set(await driver.addressesMatching(table, path, filter, logical));
+            const still = new Set(await driver.addressesMatching(table, path, filter, logical, withDeleted));
             return write(driver, matched.filter(id => still.has(id)), locked);
         };
         // A caller's write is already in its transaction.
@@ -2621,18 +2622,21 @@ export class PostgresBackendDriver implements DataDriver {
     /**
      * The addresses of the rows a filter matches, read as this caller reads
      * them — their policies, their `beforeQuery`, the trash hidden — for a
-     * filtered write that runs row by row.
+     * filtered write that runs row by row. `withDeleted`: a purge whose filter
+     * asks for the trash.
      */
     private async addressesMatching(
         table: RuntimeTable,
         path: string,
         filter: FilterValues<string> | undefined,
-        logical: LogicalCondition | undefined
+        logical: LogicalCondition | undefined,
+        withDeleted?: boolean
     ): Promise<string[]> {
         const primaryKeys = getPrimaryKeys(table, this.registry);
         const rows = await this.dataService.getFetchService().fetchCollectionForRest(path, {
             filter,
             logical,
+            withDeleted,
             fields: primaryKeys.map(key => key.fieldName)
         });
         return rows.map(row => deriveRowAddress(row, table, this.registry, primaryKeys));

@@ -42,7 +42,7 @@ import { planUnreadableInsert } from "./unreadable-insert";
 import { currentWriteDepth } from "./write-depth";
 import { currentWriteScope } from "./write-transaction-scope";
 import { canonicalValue } from "./realtime-prefilter";
-import { resolveSoftDelete, rowInTrashError, softDeleteColumn } from "./soft-delete";
+import { filterNamesTrash, resolveSoftDelete, rowInTrashError, softDeleteColumn, withSoftDelete } from "./soft-delete";
 import { visibleParents } from "./parent-visibility";
 import { commitWithNextStatement } from "../pipelined-transaction";
 
@@ -1407,7 +1407,8 @@ export class PersistService {
 
     /**
      * Delete every row the conditions match, in one `DELETE … WHERE …
-     * RETURNING` statement, and return each deleted row's key columns.
+     * RETURNING` statement, and return each deleted row's key columns. A row
+     * in the trash goes only when the filter asks for it ({@link filterNamesTrash}).
      * `options.commitsTransaction`: see {@link PersistSaveOptions.commitsTransaction}.
      */
     async deleteWhere(
@@ -1423,6 +1424,7 @@ export class PersistService {
         );
         const conditions = await this.fetchService.buildWriteConditions(filter, logical, table, collectionPath);
         if (conditions.length === 0) throw filterRequired(collectionPath);
+        withSoftDelete(conditions, runtime, table, filterNamesTrash(runtime, filter, logical));
         try {
             const statement = this.db.delete(table).where(and(...conditions)).returning(keyColumns);
             if (options?.commitsTransaction) commitWithNextStatement();
