@@ -24,6 +24,12 @@
  * A type of ours is described once, under its name. A type of the platform or
  * of a dependency is only named. Private, `_` and `@internal` members are left
  * out: no published declaration has them.
+ *
+ * `@outsidePromise` is for what a published declaration does have and the 1.0
+ * promise does not cover: our own packages call it, so `@internal`, which takes
+ * it out of the declarations, would break them. A member with the tag has no
+ * line, a type with it is named and not described, and both are in `outside`,
+ * which a test compares with docs/compatibility.md.
  */
 import path from "node:path";
 import ts from "typescript";
@@ -43,7 +49,7 @@ const MARK = "\u0001";
  * }} options `ours` tells our declarations from a dependency's, `where` names a
  * file where two types share a name, `entries` are modules with the exports to
  * walk (all of them when not said), `rename` gives a type a plainer name.
- * @returns {{ entryPoints: string[], types: string[] }}
+ * @returns {{ entryPoints: string[], types: string[], outside: string[] }}
  */
 export function typeSurface(program, { ours, where, entries, rename = {} }) {
     const checker = program.getTypeChecker();
@@ -51,6 +57,7 @@ export function typeSurface(program, { ours, where, entries, rename = {} }) {
     const entryPoints = new Set();
     const names = new Map();
     const seen = new Set();
+    const outside = new Set();
     /** @type {{ symbol: ts.Symbol, input: boolean }[]} */
     const queue = [];
     let out = lines;
@@ -60,14 +67,19 @@ export function typeSurface(program, { ours, where, entries, rename = {} }) {
     const unalias = symbol => symbol.flags & S.Alias ? checker.getAliasedSymbol(symbol) : symbol;
     const oneLine = text => text.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|\s)\/\/.*$/gm, " ").replace(/\s+/g, " ").trim();
 
+    /** Whether a declaration carries `tag`; for `{ name }`, whether what `name` stands for does. */
+    const tagged = (symbol, tag) => (symbol.declarations ?? []).some(d => {
+        const value = ts.isShorthandPropertyAssignment(d) ? checker.getShorthandAssignmentValueSymbol(d) : undefined;
+        return [d, ...value?.declarations ?? []].some(at => ts.getJSDocTags(at).some(found => found.tagName.text === tag));
+    });
+
     function hidden(symbol) {
         const name = symbol.getName();
         if (name.startsWith("_") && !name.startsWith("__@")) return true;
         if (name === "prototype") return true;
-        return (symbol.declarations ?? []).some(d =>
+        return tagged(symbol, "internal") || (symbol.declarations ?? []).some(d =>
             Boolean(ts.getCombinedModifierFlags(d) & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected))
-            || (d.name && ts.isPrivateIdentifier(d.name))
-            || ts.getJSDocTags(d).some(tag => tag.tagName.text === "internal"));
+            || (d.name && ts.isPrivateIdentifier(d.name)));
     }
 
     /** The members a release of ours can take away: not `Error`'s or `Array`'s own. */
@@ -86,7 +98,8 @@ export function typeSurface(program, { ours, where, entries, rename = {} }) {
         const id = `${key}${input}`;
         if (!seen.has(id)) {
             seen.add(id);
-            queue.push({ symbol, input });
+            if (tagged(symbol, "outsidePromise")) outside.add(key);
+            else queue.push({ symbol, input });
         }
         return key;
     }
@@ -299,6 +312,10 @@ export function typeSurface(program, { ours, where, entries, rename = {} }) {
     function describe(type, at, ctx) {
         const members = membersOf(type);
         for (const member of members) {
+            if (tagged(member, "outsidePromise")) {
+                outside.add(`${at}.${memberName(member)}`);
+                continue;
+            }
             const { optional, type: of } = memberType(member);
             const readonly = (member.declarations ?? []).some(d => ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Readonly);
             line(`${at}.${memberName(member)}`, of, { optional, readonly }, ctx);
@@ -401,7 +418,7 @@ export function typeSurface(program, { ours, where, entries, rename = {} }) {
     // Two types of one name are told apart by their file; a name alone stands.
     const plain = text => text.replace(new RegExp(`${MARK}([^${MARK}]*)${MARK}([^${MARK}]*)${MARK}`, "g"),
         (_whole, name, file) => names.get(name).size > 1 ? `${name}@${file}` : name);
-    return { entryPoints: [...entryPoints].map(plain), types: [...lines].map(plain) };
+    return { entryPoints: [...entryPoints].map(plain), types: [...lines].map(plain), outside: [...outside].map(plain).sort() };
 }
 
 /**

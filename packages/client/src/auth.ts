@@ -672,6 +672,9 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
      * Transient failures (offline, 5xx, backend restarting) keep the session:
      * the scheduled refresh backs off and retries, and the token is very
      * likely still good once the backend answers again.
+     *
+     * @outsidePromise The client's own answer to a 401. An app that signs users
+     * in itself installs its own with `client.setOnUnauthorized()`.
      */
     async function handleUnauthorized(): Promise<boolean> {
         // No session to recover: the 401 is just an anonymous caller hitting a
@@ -872,6 +875,9 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
      * POSTs /logout and revokes the whole sign-in, which is the wrong hammer
      * (see `abandonSessionLocally`) — and a persisted session must still be
      * there for the next client to restore.
+     *
+     * @outsidePromise Part of `client.close()`, which an app calls. To have no
+     * scheduled refresh at all, create the client with `auth: { autoRefresh: false }`.
      */
     function stopAutoRefresh() {
         if (refreshTimeout) {
@@ -1777,6 +1783,8 @@ refreshToken: session.refreshToken };
      * project's owner (`POST /auth/platform-signin`). The admin panel reads it
      * from its address, where the platform's console put it; see
      * `@corabase/app`'s `platform-signin.ts`.
+     *
+     * @outsidePromise Between the admin panel and the platform hosting it.
      */
     async function signInWithPlatformToken(token: string) {
         const fetchFn = getFetch();
@@ -2232,7 +2240,12 @@ refreshToken: session.refreshToken };
         }
     }
 
-    function onAuthStateChange(callback: (event: AuthChangeEvent, session: CorabaseSession | null) => void) {
+    /**
+     * Call `callback` on every sign-in, sign-out, token refresh and change of
+     * the user. Returns the unsubscribe, which answers whether the callback was
+     * still subscribed.
+     */
+    function onAuthStateChange(callback: (event: AuthChangeEvent, session: CorabaseSession | null) => void): () => boolean {
         listeners.add(callback);
         return () => listeners.delete(callback);
     }

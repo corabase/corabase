@@ -289,7 +289,9 @@ type TypedDataLayer<DB> = {
     // `createCorabaseClient<Database>`, to throw UNKNOWN_TABLE (or 404)
     // at runtime. Only the by-slug `table<M>()` overload is kept, and
     // `batch`, without which the result is no `CorabaseClient<DB>`.
-    string extends keyof DB ? CorabaseSdkData : Pick<CorabaseSdkData, "table"> & Pick<CorabaseSdkData<DB>, "batch">
+    // `unknown` is untyped too: it is what `const c: CorabaseClient =
+    // createCorabaseClient(…)` infers, from the annotation's own default.
+    [unknown] extends [DB] ? CorabaseSdkData : string extends keyof DB ? CorabaseSdkData : Pick<CorabaseSdkData, "table"> & Pick<CorabaseSdkData<DB>, "batch">
 );
 
 /**
@@ -299,7 +301,7 @@ type TypedDataLayer<DB> = {
  * capabilities populated and the `data` layer narrowed to provide
  * typed table accessors when a `DB` schema generic is supplied.
  */
-export type CreateCorabaseClientResult<DB = Record<string, unknown>> = Omit<CorabaseClient<DB>, "data" | "email" | "simulate"> & {
+export type CreateCorabaseClientResult<DB = Record<string, unknown>> = Omit<CorabaseClient<DB>, "data" | "email" | "simulate" | "auth"> & {
     /**
      * A client whose data requests run with simulated access — as a role, a
      * uid holding a role, or a service key — for an administrator checking
@@ -342,6 +344,10 @@ export type CreateCorabaseClientResult<DB = Record<string, unknown>> = Omit<Cora
     setOnUnauthorized: (handler: () => Promise<boolean>) => void;
     /** The token the next request would carry, resolved as it would be. */
     resolveToken: () => Promise<string | null>;
+    /** The base URL this client was given, without a trailing slash. */
+    baseUrl: string;
+    /** The path the API is mounted under, `"/api"` unless `apiPath` said otherwise. */
+    apiPath: string;
     auth: ReturnType<typeof createAuth>;
     admin: ReturnType<typeof createAdmin>;
     cron: ReturnType<typeof createCron>;
@@ -364,6 +370,12 @@ export type CreateCorabaseClientResult<DB = Record<string, unknown>> = Omit<Cora
     rpc: RpcCall;
     /** Web Push from the browser: subscribe and unsubscribe through a service worker. Needs `push: true` on the backend. */
     push: PushClient;
+    /**
+     * The realtime connection: {@link CorabaseWebSocket.state} and
+     * {@link CorabaseWebSocket.onStateChange} say where it is. The members only
+     * `CorabaseWebSocketClient` has are this SDK's own plumbing, outside the 1.0
+     * promise.
+     */
     ws?: CorabaseWebSocketClient;
     /**
      * Broadcast and presence channels.

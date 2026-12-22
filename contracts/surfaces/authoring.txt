@@ -350,11 +350,6 @@ AccessTokenPayload.photoURL?: string
 AccessTokenPayload.roles: string[]
 AccessTokenPayload.sid?: string
 AccessTokenPayload.uid: string
-AccountAccessState.disabled?: boolean
-AccountAccessState.email?: string | null
-AccountAccessState.roles: string[]
-AccountAccessState.sessionActive?: boolean
-AccountAccessState.tokensValidAfter: Date | null
 AdminAPI requires bootstrap, createUser, deleteUser, getUser, importUsers, listRoles, listUsers, listUsersPaginated, resetPassword, updateUser
 AdminAPI.bootstrap() requires message, success, user
 AdminAPI.bootstrap(): Promise<{…}>
@@ -778,6 +773,19 @@ AuthenticatedUser.rawToken?: string
 AuthenticatedUser.roles: string[]
 AuthenticatedUser.scopes?: string[]
 AuthenticatedUser.uid: string
+AuthHookRepository.createPasswordResetToken(uid: string, tokenHash: string, expiresAt: Date): Promise<void>
+AuthHookRepository.createUser(data: CreateUserData): Promise<UserData>
+AuthHookRepository.deleteAllRefreshTokensForUser(uid: string): Promise<void>
+AuthHookRepository.getUserByEmail(email: string): Promise<UserData | null>
+AuthHookRepository.getUserById(id: string): Promise<UserData | null>
+AuthHookRepository.getUserRoleIds(uid: string): Promise<string[]>
+AuthHookRepository.getUserWithRoles().roles: string[]
+AuthHookRepository.getUserWithRoles().user: UserData
+AuthHookRepository.getUserWithRoles(uid: string): Promise<{…} | null>
+AuthHookRepository.setEmailVerified(id: string, verified: boolean): Promise<void>
+AuthHookRepository.setUserRoles(uid: string, roleIds: string[]): Promise<void>
+AuthHookRepository.updatePassword(id: string, passwordHash: string | null, replacing?: string): Promise<boolean | void>
+AuthHookRepository.updateUser(id: string, data: Partial<Omit<CreateUserData, "id">>): Promise<UserData | null>
 AuthHooks.afterLogout?(uid: string): Promise<void>
 AuthHooks.afterUserCreate?(user: UserData): Promise<void>
 AuthHooks.afterUserDelete?(uid: string): Promise<void>
@@ -792,14 +800,14 @@ AuthHooks.onAdminCreateUser() requires values
 AuthHooks.onAdminCreateUser().invitationSent?: boolean
 AuthHooks.onAdminCreateUser().temporaryPassword?: string
 AuthHooks.onAdminCreateUser().values: Record<string, unknown>
-AuthHooks.onAdminCreateUser(ctx).authRepo: AuthRepository
+AuthHooks.onAdminCreateUser(ctx).authRepo: AuthHookRepository & AuthRepository
 AuthHooks.onAdminCreateUser(ctx).emailConfig?: EmailConfig
 AuthHooks.onAdminCreateUser(ctx).emailService?: EmailService
 AuthHooks.onAdminCreateUser(ctx).hashPassword(password: string): Promise<string>
 AuthHooks.onAdminResetPassword?(uid: string, ctx: {…}): Promise<{…}>
 AuthHooks.onAdminResetPassword().invitationSent?: boolean
 AuthHooks.onAdminResetPassword().temporaryPassword?: string
-AuthHooks.onAdminResetPassword(ctx).authRepo: AuthRepository
+AuthHooks.onAdminResetPassword(ctx).authRepo: AuthHookRepository & AuthRepository
 AuthHooks.onAdminResetPassword(ctx).emailConfig?: EmailConfig
 AuthHooks.onAdminResetPassword(ctx).emailService?: EmailService
 AuthHooks.onAuthenticated?(user: UserData, method: AuthMethod): Promise<void>
@@ -807,7 +815,7 @@ AuthHooks.onMfaVerified?(uid: string, factorId: string): Promise<void>
 AuthHooks.onPasswordReset?(uid: string): Promise<void>
 AuthHooks.transformAuthResponse?(response: AuthResponsePayload, context: TransformAuthResponseContext): Promise<AuthResponsePayload>
 AuthHooks.validatePasswordStrength?(password: string): PasswordValidationResult
-AuthHooks.verifyCredentials?(email: string, password: string, repo: AuthRepository): Promise<UserData | null>
+AuthHooks.verifyCredentials?(email: string, password: string, repo: AuthHookRepository & AuthRepository): Promise<UserData | null>
 AuthHooks.verifyPassword?(password: string, storedHash: string): Promise<boolean>
 AuthLimiters requires default, named, recipientEmail, strict, verificationEmail
 AuthLimiters.default: MiddlewareHandler<HonoEnv>
@@ -826,80 +834,6 @@ AuthMethod | "password-reset"
 AuthMethod | "platform"
 AuthMethod | "refresh"
 AuthMethod | "register"
-AuthRepository.applyPendingEmailChange?(uid: string, tokenHash: string): Promise<UserData | null>
-AuthRepository.assignDefaultRole(uid: string, roleId: string): Promise<void>
-AuthRepository.claimMfaFactorCounter?(factorId: string, counter: number): Promise<boolean>
-AuthRepository.createMagicLinkToken(uid: string, tokenHash: string, expiresAt: Date): Promise<void>
-AuthRepository.createMfaChallenge(factorId: string, ipAddress?: string): Promise<MfaChallengeInfo>
-AuthRepository.createMfaFactor(uid: string, factorType: "totp", secretEncrypted: string, friendlyName?: string): Promise<MfaFactor>
-AuthRepository.createPasswordResetToken(uid: string, tokenHash: string, expiresAt: Date): Promise<void>
-AuthRepository.createRecoveryCodes(uid: string, codeHashes: string[]): Promise<void>
-AuthRepository.createRefreshToken(uid: string, tokenHash: string, expiresAt: Date, userAgent?: string, ipAddress?: string, session?: RefreshTokenSession): Promise<boolean | void>
-AuthRepository.createUser(data: CreateUserData): Promise<UserData>
-AuthRepository.deleteAllMagicLinkTokensForUser?(uid: string): Promise<void>
-AuthRepository.deleteAllPasswordResetTokensForUser(uid: string): Promise<void>
-AuthRepository.deleteAllRecoveryCodes(uid: string): Promise<void>
-AuthRepository.deleteAllRefreshTokensForUser(uid: string): Promise<void>
-AuthRepository.deleteExpiredTokens(): Promise<void>
-AuthRepository.deleteGuest?(id: string): Promise<boolean>
-AuthRepository.deleteMfaFactor(factorId: string, uid: string): Promise<void>
-AuthRepository.deleteRefreshToken(tokenHash: string): Promise<void>
-AuthRepository.deleteRefreshTokenById(id: string, uid: string): Promise<void>
-AuthRepository.deleteUser(id: string): Promise<void>
-AuthRepository.findPendingEmailChange?(tokenHash: string): Promise<{…} | null>
-AuthRepository.findPendingEmailChange().change: PendingEmailChange
-AuthRepository.findPendingEmailChange().user: UserData
-AuthRepository.findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenInfo | null>
-AuthRepository.findValidMagicLinkToken(tokenHash: string): Promise<MagicLinkTokenInfo | null>
-AuthRepository.findValidPasswordResetToken(tokenHash: string): Promise<PasswordResetTokenInfo | null>
-AuthRepository.firstUserIds?(limit: number): Promise<string[]>
-AuthRepository.getAccountAccessState?(uid: string, sessionId?: string): Promise<AccountAccessState | null>
-AuthRepository.getMfaChallengeById(challengeId: string): Promise<MfaChallengeInfo | null>
-AuthRepository.getMfaFactorById().secretEncrypted: string
-AuthRepository.getMfaFactorById(factorId: string): Promise<MfaFactor & {…} | null>
-AuthRepository.getMfaFactors(uid: string): Promise<MfaFactor[]>
-AuthRepository.getPendingEmailChange?(uid: string): Promise<PendingEmailChange | null>
-AuthRepository.getTokensValidAfter?(uid: string): Promise<Date | null>
-AuthRepository.getUnusedRecoveryCodeCount(uid: string): Promise<number>
-AuthRepository.getUserByEmail(email: string): Promise<UserData | null>
-AuthRepository.getUserById(id: string): Promise<UserData | null>
-AuthRepository.getUserByIdentity(provider: string, providerId: string): Promise<UserData | null>
-AuthRepository.getUserByVerificationToken(token: string): Promise<UserData | null>
-AuthRepository.getUserIdentities(uid: string): Promise<UserIdentityData[]>
-AuthRepository.getUserRoleIds(uid: string): Promise<string[]>
-AuthRepository.getUserWithRoles().roles: string[]
-AuthRepository.getUserWithRoles().user: UserData
-AuthRepository.getUserWithRoles(uid: string): Promise<{…} | null>
-AuthRepository.hasVerifiedMfaFactors(uid: string): Promise<boolean>
-AuthRepository.linkUserIdentity(uid: string, provider: string, providerId: string, profileData?: Record<string, unknown>): Promise<void>
-AuthRepository.listGuests?(options?: ListGuestsOptions): Promise<PaginatedGuestsResult>
-AuthRepository.listRefreshTokensForUser(uid: string): Promise<RefreshTokenInfo[]>
-AuthRepository.listUsers(): Promise<UserData[]>
-AuthRepository.listUsersPaginated(options?: ListUsersOptions): Promise<PaginatedUsersResult>
-AuthRepository.markMagicLinkTokenUsed(tokenHash: string): Promise<boolean | void>
-AuthRepository.markPasswordResetTokenUsed(tokenHash: string): Promise<boolean | void>
-AuthRepository.markRefreshTokenRotated?(tokenHash: string): Promise<void>
-AuthRepository.mergeUserMetadata?(uid: string, patch: Record<string, unknown>): Promise<void>
-AuthRepository.pruneRefreshTokens?(uid: string, sessionId: string, supersededBefore: Date): Promise<void>
-AuthRepository.recordMfaChallengeAttempt?(challengeId: string): Promise<number>
-AuthRepository.revokeRefreshTokenSession?(sessionId: string): Promise<void>
-AuthRepository.setEmailVerified(id: string, verified: boolean): Promise<void>
-AuthRepository.setPendingEmailChange?(uid: string, change: {…} | null): Promise<void>
-AuthRepository.setPendingEmailChange(change) requires email, tokenHash
-AuthRepository.setPendingEmailChange(change).email: string
-AuthRepository.setPendingEmailChange(change).passwordHash?: string
-AuthRepository.setPendingEmailChange(change).tokenHash: string
-AuthRepository.setTokensValidAfter?(uid: string, at: Date): Promise<void>
-AuthRepository.setUserDisabled?(uid: string, disabled: boolean): Promise<void>
-AuthRepository.setUserRoles(uid: string, roleIds: string[]): Promise<void>
-AuthRepository.setVerificationToken(id: string, token: string | null): Promise<void>
-AuthRepository.unlinkUserIdentity?(uid: string, provider: string, providerId: string): Promise<void>
-AuthRepository.updateMfaFactorSecret?(factorId: string, secretEncrypted: string): Promise<void>
-AuthRepository.updatePassword(id: string, passwordHash: string | null, replacing?: string): Promise<boolean | void>
-AuthRepository.updateUser(id: string, data: Partial<Omit<CreateUserData, "id">>): Promise<UserData | null>
-AuthRepository.useRecoveryCode(uid: string, codeHash: string): Promise<boolean>
-AuthRepository.verifyMfaChallenge(challengeId: string): Promise<void>
-AuthRepository.verifyMfaFactor(factorId: string): Promise<void>
 AuthResponsePayload requires tokens
 AuthResponsePayload.tokens requires accessToken, accessTokenExpiresAt, refreshToken
 AuthResponsePayload.tokens: {…}
@@ -1225,6 +1159,10 @@ BranchTableDataDiff.schema: string
 BranchTableDataDiff.table: string
 BranchTableDataDiff.targetChanges: number
 BranchTableDataDiff.updated: number
+BrowserOnlyMember | "setAuthTokenGetter"
+BrowserOnlyMember | "setOnUnauthorized"
+BrowserOnlyMember | "setToken"
+BrowserOnlyMember | "ws"
 BucketHandle.engine: string
 BucketHandle.key: string
 BucketHandle.kind: string
@@ -1891,27 +1829,28 @@ CorabaseSdkData requires batch, table
 CorabaseSdkData.batch(operations: BatchOperation<unknown extends DB ? Record<string, unknown> : DB>[]): Promise<BatchResult<Record<string, unknown>>>
 CorabaseSdkData.table<M extends Record<string, unknown> = Record<string, unknown>>(slug: string): SDKTableClient<M, Partial<M>, Partial<M>, IncludeSpec>
 CorabaseSdkData<DB = unknown>
-CorabaseServerClient extends Omit<CorabaseClient<DB>, "data">
-CorabaseServerClient requires auth, bucket, dataAsAdmin, email, push, sql, sqlAsAdmin
-CorabaseServerClient.admin?: AdminAPI
-CorabaseServerClient.apiKeys?: ApiKeysAPI
-CorabaseServerClient.apiPath?: string
+CorabaseServerClient extends Omit<CorabaseClient<DB>, "data" | ServerOnlyMember | BrowserOnlyMember | ServerProvided>
+CorabaseServerClient extends Required<Pick<CorabaseClient<DB>, ServerProvided>>
+CorabaseServerClient requires admin, apiKeys, apiPath, auth, backups, baseUrl, bucket, call, createStorageSource, cron, dataAsAdmin, email, fetchStorageSources, functions, personalKeys, push, resolveToken, rpc, schema, sql, sqlAsAdmin, storage, storageRegistry
+CorabaseServerClient.admin: AdminAPI
+CorabaseServerClient.apiKeys: ApiKeysAPI
+CorabaseServerClient.apiPath: string
 CorabaseServerClient.auth: AuthClient
-CorabaseServerClient.backups?: BackupsAPI
-CorabaseServerClient.baseUrl?: string
+CorabaseServerClient.backups: BackupsAPI
+CorabaseServerClient.baseUrl: string
 CorabaseServerClient.bucket(source: ResourceRef): StorageSource
-CorabaseServerClient.call?<T = unknown>(endpoint: string, payload?: unknown): Promise<T>
-CorabaseServerClient.createStorageSource?(storageId: ResourceRef): StorageSource
-CorabaseServerClient.cron?: CronAPI
+CorabaseServerClient.call<T = unknown>(endpoint: string, payload?: unknown): Promise<T>
+CorabaseServerClient.createStorageSource(storageId: ResourceRef): StorageSource
+CorabaseServerClient.cron: CronAPI
 CorabaseServerClient.dataAsAdmin: CorabaseSdkData<DB>
 CorabaseServerClient.email: EmailService
-CorabaseServerClient.fetchStorageSources?(): Promise<StorageSourceDefinition[]>
-CorabaseServerClient.functions?: FunctionsAPI
-CorabaseServerClient.personalKeys?: PersonalKeysAPI
+CorabaseServerClient.fetchStorageSources(): Promise<StorageSourceDefinition[]>
+CorabaseServerClient.functions: FunctionsAPI
+CorabaseServerClient.personalKeys: PersonalKeysAPI
 CorabaseServerClient.push: PushService
-CorabaseServerClient.resolveToken?(): Promise<string | null>
-CorabaseServerClient.rpc?<T = unknown, A extends Record<string, unknown> = Record<string, unknown>>(name: string, args?: A): Promise<T>
-CorabaseServerClient.schema?: SchemaAPI
+CorabaseServerClient.resolveToken(): Promise<string | null>
+CorabaseServerClient.rpc<T = unknown, A extends Record<string, unknown> = Record<string, unknown>>(name: string, args?: A): Promise<T>
+CorabaseServerClient.schema: SchemaAPI
 CorabaseServerClient.setAuthTokenGetter?(getter: () => Promise<string | null>): void
 CorabaseServerClient.setOnUnauthorized?(handler: () => Promise<boolean>): void
 CorabaseServerClient.setToken?(token: string | null): void
@@ -1921,8 +1860,8 @@ CorabaseServerClient.sql(options).params?: unknown[]
 CorabaseServerClient.sql(options).role?: string
 CorabaseServerClient.sql(query: string, options?: {…}): Promise<Record<string, unknown>[]>
 CorabaseServerClient.sqlAsAdmin(query: string, options?: CallerSqlOptions): Promise<Record<string, unknown>[]>
-CorabaseServerClient.storage?: StorageSource
-CorabaseServerClient.storageRegistry?: StorageSourceRegistry
+CorabaseServerClient.storage: StorageSource
+CorabaseServerClient.storageRegistry: StorageSourceRegistry
 CorabaseServerClient.ws?: CorabaseWebSocket
 CorabaseServerClient<DB = RegisteredDatabase>
 CorabaseSession requires accessToken, expiresAt, refreshToken, user
@@ -2565,9 +2504,6 @@ GCSStorageConfig.keyFilename?: string
 GCSStorageConfig.maxFileSize?: number
 GCSStorageConfig.projectId?: string
 GCSStorageConfig.type: "gcs"
-GuestData.createdAt: Date
-GuestData.id: string
-GuestData.lastSeenAt: Date
 HasDefault = FlagsOf<C>["hasDefault"] extends true ? true : false
 HasDefault<C>
 HasManyDef requires brand, kind, target
@@ -2926,15 +2862,6 @@ ListenOneProps.onUpdate(row: Record<string, unknown> | null): void
 ListenOneProps.path: string
 ListenOneProps.withDeleted?: "only" | boolean
 ListenOneProps<M extends Record<string, unknown> = Record<string, unknown>>
-ListGuestsOptions.lastSeenBefore?: Date
-ListGuestsOptions.limit?: number
-ListGuestsOptions.offset?: number
-ListUsersOptions.limit?: number
-ListUsersOptions.offset?: number
-ListUsersOptions.orderBy?: string
-ListUsersOptions.orderDir?: "asc" | "desc"
-ListUsersOptions.roleId?: string
-ListUsersOptions.search?: string
 LiteralPolicyOperand requires kind, value
 LiteralPolicyOperand.kind: "literal"
 LiteralPolicyOperand.value: boolean | number | string | null
@@ -2971,8 +2898,6 @@ MagicLinkTemplateFunction(magicLinkUrl: string, user: {…}): {…}
 MagicLinkTemplateFunction(user) requires email
 MagicLinkTemplateFunction(user).displayName?: string | null
 MagicLinkTemplateFunction(user).email: string
-MagicLinkTokenInfo.expiresAt: Date
-MagicLinkTokenInfo.uid: string
 ManyToManyDef requires brand, kind, target
 ManyToManyDef.access?: ColumnAccess
 ManyToManyDef.brand: "rebase.relation" (readonly)
@@ -3061,20 +2986,6 @@ MetricsHistory.ensure(): Promise<void>
 MetricsHistory.read(series: "cpu_millicores" | "errors_app" | "errors_auth" | "errors_data" | "errors_functions" | "errors_storage" | "event_loop_delay_ms" | "memory_bytes" | "requests_app" | "requests_auth" | "requests_data" | "requests_functions" | "requests_storage", sinceMinutes: number): Promise<SeriesPoint[]>
 MetricsHistory.readBatch(series: ("cpu_millicores" | "errors_app" | "errors_auth" | "errors_data" | "errors_functions" | "errors_storage" | "event_loop_delay_ms" | "memory_bytes" | "requests_app" | "requests_auth" | "requests_data" | "requests_functions" | "requests_storage")[], minutes: number, bucket: 1 | 180 | 30 | 5): Promise<Record<string, SeriesPoint[]>>
 MetricsHistory.start(): () => void
-MfaChallengeInfo.attempts?: number
-MfaChallengeInfo.createdAt: Date
-MfaChallengeInfo.factorId: string
-MfaChallengeInfo.id: string
-MfaChallengeInfo.ipAddress?: string
-MfaChallengeInfo.verifiedAt?: Date
-MfaFactor.createdAt: Date
-MfaFactor.factorType: "totp"
-MfaFactor.friendlyName?: string
-MfaFactor.id: string
-MfaFactor.lastUsedCounter?: number | null
-MfaFactor.uid: string
-MfaFactor.updatedAt: Date
-MfaFactor.verified: boolean
 MountableRouter requires fetch, routes
 MountableRouter.fetch(request: Request): Promise<Response> | Response
 MountableRouter.routes: readonly unknown[]
@@ -3189,12 +3100,6 @@ PageWalkOptions.cursor?: CursorSpec<M>
 PageWalkOptions.maxPages?: number
 PageWalkOptions.pageSize?: number
 PageWalkOptions<M extends Record<string, unknown> = Record<string, unknown>>
-PaginatedGuestsResult.guests: GuestData[]
-PaginatedGuestsResult.total: number
-PaginatedUsersResult.limit: number
-PaginatedUsersResult.offset: number
-PaginatedUsersResult.total: number
-PaginatedUsersResult.users: UserData[]
 PaginationMeta requires hasMore, limit, offset, total
 PaginationMeta.hasMore: boolean
 PaginationMeta.limit: number
@@ -3211,15 +3116,11 @@ PasswordResetTemplateFunction(resetUrl: string, user: {…}): {…}
 PasswordResetTemplateFunction(user) requires email
 PasswordResetTemplateFunction(user).displayName?: string | null
 PasswordResetTemplateFunction(user).email: string
-PasswordResetTokenInfo.expiresAt: Date
-PasswordResetTokenInfo.uid: string
 PasswordValidationResult requires errors, valid
 PasswordValidationResult.errors: string[]
 PasswordValidationResult.valid: boolean
 PData = C extends { readonly $data: infer D } ? D : never
 PData<C>
-PendingEmailChange.email: string
-PendingEmailChange.sentAt: Date
 PersonalKeysAPI requires createKey, listKeys, listScopes, revokeKey
 PersonalKeysAPI.createKey() requires key
 PersonalKeysAPI.createKey().key: ApiKeyWithSecret
@@ -3547,25 +3448,6 @@ RedactedSecurityRule.roles?: readonly string[]
 RedactedSecurityRule.using?: undefined
 RedactedSecurityRule.withCheck?: undefined
 RefreshOptions.concurrently?: boolean
-RefreshTokenInfo.aal?: "aal1" | "aal2"
-RefreshTokenInfo.createdAt: Date
-RefreshTokenInfo.expiresAt: Date
-RefreshTokenInfo.id: string
-RefreshTokenInfo.ipAddress?: string | null
-RefreshTokenInfo.method?: string
-RefreshTokenInfo.revoked?: boolean
-RefreshTokenInfo.rotatedAt?: Date | null
-RefreshTokenInfo.sessionId?: string
-RefreshTokenInfo.sessionStartedAt?: Date
-RefreshTokenInfo.tokenHash: string
-RefreshTokenInfo.uid: string
-RefreshTokenInfo.userAgent?: string | null
-RefreshTokenSession requires id, startedAt
-RefreshTokenSession.aal?: "aal1" | "aal2"
-RefreshTokenSession.id: string
-RefreshTokenSession.method?: string
-RefreshTokenSession.rotatedFrom?: string
-RefreshTokenSession.startedAt: Date
 Register: {}
 RegisteredDatabase = Register extends { database: infer DB } ? DB : Register extends { tables: infer M } ? DatabaseOf<M> : unknown
 RegisteredPolicyExpression requires kind
@@ -4083,6 +3965,26 @@ SeriesPoint.instances: number
 SeriesPoint.value: number
 ServerContextPolicyExpression requires kind
 ServerContextPolicyExpression.kind: "serverContext"
+ServerOnlyMember | "bucket"
+ServerOnlyMember | "dataAsAdmin"
+ServerOnlyMember | "email"
+ServerOnlyMember | "sql"
+ServerProvided | "admin"
+ServerProvided | "apiKeys"
+ServerProvided | "apiPath"
+ServerProvided | "backups"
+ServerProvided | "baseUrl"
+ServerProvided | "call"
+ServerProvided | "createStorageSource"
+ServerProvided | "cron"
+ServerProvided | "fetchStorageSources"
+ServerProvided | "functions"
+ServerProvided | "personalKeys"
+ServerProvided | "resolveToken"
+ServerProvided | "rpc"
+ServerProvided | "schema"
+ServerProvided | "storage"
+ServerProvided | "storageRegistry"
 ServerResponse extends OutgoingMessage<Request>
 ServerResponse<Request extends IncomingMessage = IncomingMessage>
 SetFlag requires exposed, hasDefault, notNull, primaryKey, writable
@@ -4846,13 +4748,6 @@ UserData.metadata?: Record<string, unknown>
 UserData.passwordHash?: string | null
 UserData.photoUrl?: string | null
 UserData.updatedAt: Date
-UserIdentityData.createdAt: Date
-UserIdentityData.id: string
-UserIdentityData.profileData?: Record<string, unknown> | null
-UserIdentityData.provider: string
-UserIdentityData.providerId: string
-UserIdentityData.uid: string
-UserIdentityData.updatedAt: Date
 UserInvitationTemplateFunction() requires html, subject
 UserInvitationTemplateFunction().html: string
 UserInvitationTemplateFunction().subject: string

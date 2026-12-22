@@ -53,6 +53,7 @@ import {
     type TableDescriptor,
     type TableHooks
 } from "@corabase/types";
+import { browserOnlyMembers } from "./browser-only-members";
 import { createDataSourceRegistry, resolveDataSource, buildSdkData, buildRoutedSdkData, createAccessorSlugResolver, policyTableFromDescriptor, tableEffectiveRules, warnOnTableDdl, listProjectCode } from "@corabase/common";
 import { randomBytes } from "node:crypto";
 import type { Server } from "node:http";
@@ -3747,7 +3748,7 @@ async function buildCorabaseBackend(
     // Checked as a `StorageSource` here, the type `CorabaseServerClient`
     // declares: the controller's upload takes a key where the HTTP client's
     // takes a Blob, so it is not the client's own `ClientStorageSource`.
-    const storage: StorageSource | undefined = storageController ?? serverClient.storage;
+    const storage: StorageSource = storageController ?? serverClient.storage;
     if (storageController) logger.debug("Native storage attached to singleton (bypasses HTTP loop)");
     // `corabase.bucket(media)`: the source a declared bucket names, by handle or
     // by key, straight to its controller. Refuses an unknown source by name
@@ -3875,7 +3876,9 @@ async function buildCorabaseBackend(
     // plane has exactly one name. Both now take this value, so "the singleton"
     // means one type in one place.
     Reflect.deleteProperty(serverClient, "data");
-    const serverSingleton: CorabaseServerClient = Object.assign(serverClient, { dataAsAdmin: serverData, sqlAsAdmin, bucket, email, push: pushSetUp.service, sql, storage });
+    const serverSingleton: CorabaseServerClient = Object.assign(serverClient, {
+        dataAsAdmin: serverData, sqlAsAdmin, bucket, email, push: pushSetUp.service, sql, storage, ...browserOnlyMembers(serverClient)
+    });
     logger.debug("Native data plane attached to singleton (bypasses HTTP loop)");
     // What `corabase` is inside this backend's scope: every request its groups
     // answer, every cron run and job it executes. Not the process's — that is

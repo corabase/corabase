@@ -69,8 +69,10 @@ describe("contracts/surfaces/sdk.txt", () => {
     const found: Found[] = [];
     functionsOf(client, ["client"], ["client"], found);
 
-    it("has a line for every function a factory puts on a client", () => {
-        expect(found.filter(({ listed, ofClass }) => !listed && !ofClass).map(({ path: at }) => at)).toEqual([]);
+    it("has a line for every function a factory puts on a client, but for those outside the promise", () => {
+        const page = fs.readFileSync(path.resolve(__dirname, "../../../docs/compatibility.md"), "utf8");
+        const outside = [...page.matchAll(/^- `(auth\.\w+)`/gm)].map(match => `client.${match[1]}`);
+        expect(found.filter(({ listed, ofClass }) => !listed && !ofClass).map(({ path: at }) => at).sort()).toEqual(outside.sort());
     });
 
     it("was asked about the parts factories build", () => {

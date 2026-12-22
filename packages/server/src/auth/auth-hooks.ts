@@ -44,7 +44,7 @@ import {
 } from "./password";
 import type { PasswordValidationResult } from "./password";
 import { ApiError } from "../api/errors";
-import type { AuthRepository, UserData, CreateUserData } from "./interfaces";
+import type { AuthHookRepository, AuthRepository, UserData, CreateUserData } from "./interfaces";
 import type { EmailService, EmailConfig } from "../email";
 import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
 
@@ -102,12 +102,13 @@ export interface AuthHooks {
      *   1. Look up user by email
      *   2. Verify password hash
      *
-     * The auth repository is provided for database access. Return the user
+     * The auth repository is provided for database access; rely on what
+     * {@link AuthHookRepository} names of it. Return the user
      * data if credentials are valid, or `null` to reject the login.
      *
      * Default: `getUserByEmail(email)` + `verifyPassword(password, user.passwordHash)`.
      */
-    verifyCredentials?(email: string, password: string, repo: AuthRepository): Promise<UserData | null>;
+    verifyCredentials?(email: string, password: string, repo: AuthHookRepository & AuthRepository): Promise<UserData | null>;
 
     // ─── Lifecycle Hooks ──────────────────────────────────────────────────
 
@@ -285,7 +286,8 @@ export interface AuthHooks {
     onAdminCreateUser?(
         values: Record<string, unknown>,
         ctx: {
-            authRepo: AuthRepository;
+            /** Rely on what {@link AuthHookRepository} names; the rest is the auth routes' own. */
+            authRepo: AuthHookRepository & AuthRepository;
             emailService?: EmailService;
             emailConfig?: EmailConfig;
             hashPassword: (password: string) => Promise<string>;
@@ -307,7 +309,8 @@ export interface AuthHooks {
     onAdminResetPassword?(
         uid: string,
         ctx: {
-            authRepo: AuthRepository;
+            /** Rely on what {@link AuthHookRepository} names; the rest is the auth routes' own. */
+            authRepo: AuthHookRepository & AuthRepository;
             emailService?: EmailService;
             emailConfig?: EmailConfig;
         }

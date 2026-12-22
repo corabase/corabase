@@ -418,17 +418,6 @@ const CHANNEL_FRAME_TYPES = new Set([
 ]);
 
 /**
- * Low-level realtime WebSocket client.
- *
- * @internal Not a stable app-facing API. `createCorabaseClient()` constructs and
- * manages this internally (exposed as `client.ws`, typed by the minimal
- * `CorabaseWebSocket` contract in `@corabase/types`). It stays exported from the
- * package root for the same reason it always was — a data-source driver may
- * instantiate it directly — but nothing in this repo does since
- * `@corabase/client-postgres` was removed; its surface may change without a
- * major bump.
- */
-/**
  * Narrow a frame to the collection-update shape. See its use below.
  *
  * `WebSocketMessage.type` is `string`, so the message types that extend it do
@@ -468,6 +457,15 @@ function viewCollectionName(value: unknown): string | undefined {
     return typeof value === "object" && value !== null && "name" in value && typeof value.name === "string" ? value.name : undefined;
 }
 
+/**
+ * Low-level realtime WebSocket client, which `createCorabaseClient()` makes and
+ * runs. An app reaches it as `client.ws`, and what is promised of that is the
+ * `CorabaseWebSocket` contract in `@corabase/types`: `state`, `onStateChange`,
+ * `on`, `disconnect` and `authenticate`. Everything else here is how the SDK,
+ * the admin panel and Studio talk to the server.
+ *
+ * @outsidePromise Any release may change what `CorabaseWebSocket` does not name.
+ */
 export class CorabaseWebSocketClient {
     private websocketUrl: string;
     private affinity?: string;
@@ -625,12 +623,14 @@ export class CorabaseWebSocketClient {
 
     private connectionLostHandlers = new Set<(error: CorabaseApiError) => void>();
 
-    public on(event: "connect" | "disconnect" | "reconnect" | "error", cb: (...args: unknown[]) => void) {
+    public on(event: "connect" | "disconnect" | "reconnect" | "error", cb: (...args: unknown[]) => void): () => void {
         if (!this.listeners.has(event)) {
             this.listeners.set(event, new Set());
         }
         this.listeners.get(event)!.add(cb);
-        return () => this.listeners.get(event)!.delete(cb);
+        return () => {
+            this.listeners.get(event)!.delete(cb);
+        };
     }
 
     private emit(event: string, ...args: unknown[]) {

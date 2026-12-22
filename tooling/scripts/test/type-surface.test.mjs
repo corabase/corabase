@@ -117,6 +117,21 @@ function membersOf(text) {
     return members;
 }
 
+test("what is tagged outside the promise has no line, is still named where it is used, and is listed", () => {
+    const tag = "/** @outsidePromise Ours. */";
+    const marked = FIXTURE
+        .replace("    call: (path", `    ${tag}\n    call: (path`)
+        .replace("function createAuth() {\n    return {", `function createAuth() {\n    ${tag}\n    function refresh(): void {}\n    return {\n        refresh,`)
+        .replace("declare class Channel", `${tag}\ndeclare class Channel`);
+    const program = sourceProgram(ROOT, [FILE], { overlay: new Map([[FILE, marked]]), before: fixtureBase });
+    const { types, outside } = typeSurface(program, {
+        entries: [{ file: FILE, exports: ["createClient"] }], ours: file => file === FILE, where: file => path.basename(file)
+    });
+    assert.deepEqual(outside, ["Channel", "Client.auth.refresh", "Client.call"]);
+    assert.ok(types.includes("Client.channel(name: string): Channel"));
+    assert.deepEqual(types.filter(line => /^Channel|refresh|^Client\.call/.test(line)), []);
+});
+
 test("any member renamed is a line lost, and any member added is a line gained", () => {
     const members = membersOf(FIXTURE);
     assert.ok(members.length > 25, `only ${members.length} members to try`);
@@ -211,6 +226,14 @@ for (const [surface, holder, member, line] of REAL) {
         assert.ok([...after].some(row => /addedHere\(\): number$/.test(row)), "the added method is in no line");
     });
 }
+
+test("docs/compatibility.md names everything tagged outside the promise, and nothing untagged as such", () => {
+    const outside = ["sdk", "authoring"].flatMap(name => readTypeSurface(base, ROOT, name).outside);
+    const page = fs.readFileSync(path.join(ROOT, "docs/compatibility.md"), "utf8");
+    const tagged = [...new Set(outside)].map(name => name.replace(/^client\./, "")).sort();
+    const list = page.match(/<!-- outsidePromise -->([\s\S]*?)<!-- \/outsidePromise -->/)?.[1] ?? "";
+    assert.deepEqual([...list.matchAll(/^- `([^`]+)`/gm)].map(match => match[1]).sort(), tagged);
+});
 
 test("an argument of rpc and the answer of batch are part of their lines", () => {
     assert.ok(real.sdk.has("client.rpc<T = unknown, A extends Record<string, unknown> = Record<string, unknown>>(name: string, args?: A): Promise<T>"));

@@ -486,7 +486,8 @@ export interface CorabaseClient<DB = unknown> {
      * `dataAsAdmin` (or its alias {@link data}) in a request handler serves
      * every caller whatever an admin may see.
      *
-     * Undefined in the browser SDK.
+     * @deprecated Only on the server: the client `createCorabaseClient` returns
+     * has none. Server code reads it from `corabase`, a {@link CorabaseServerClient}.
      */
     dataAsAdmin?: CorabaseSdkData<DB>;
 
@@ -521,6 +522,10 @@ export interface CorabaseClient<DB = unknown> {
      * backend did not register, naming the ones it did, rather than silently
      * serving the default — the failure that used to look like an upload that
      * worked.
+     *
+     * @deprecated Only on the server: the client `createCorabaseClient` returns
+     * has none. There, use {@link createStorageSource} with the source's key;
+     * server code reads `bucket` from `corabase`, a {@link CorabaseServerClient}.
      */
     bucket?(source: ResourceRef): StorageSource;
 
@@ -537,6 +542,9 @@ export interface CorabaseClient<DB = unknown> {
     /**
      * Server-side email service.
      * Available when SMTP or a custom `sendEmail` function is configured.
+     *
+     * @deprecated Only on the server: the client `createCorabaseClient` returns
+     * has none. Send from a function or a hook, through `corabase.email`.
      */
     email?: EmailService;
 
@@ -624,12 +632,8 @@ export interface CorabaseClient<DB = unknown> {
      *
      * For a custom function use {@link functions}`.invoke(name, payload)`: it
      * targets `/functions/<name>`, takes a method and sub-path, and returns the
-     * response body as sent. This posts wherever you point it and **unwraps**:
-     * it returns `res.data` when the response has a `data` property and the
-     * whole envelope otherwise — so an endpoint that legitimately answers
-     * `{ data: null }` hands back the envelope rather than `null`. Two ways to
-     * reach a function with two different response contracts is a trap; this is
-     * the one that exists for paths `invoke` cannot express.
+     * response body as sent. This posts wherever you point it and returns the
+     * body as sent too: a top-level `data` key is not unwrapped.
      *
      * Prefer `functions.invoke()`. Kept public because a backend can
      * mount routes outside `/functions`, and nothing else reaches those.
@@ -645,19 +649,60 @@ export interface CorabaseClient<DB = unknown> {
      * a collection callback's `context.client.sql` is typed by, and it used to
      * have no `params`, so the one typed way to run SQL from a hook left
      * interpolating row values into the string as the way to write it.
+     *
+     * @deprecated Only on the server: the client `createCorabaseClient` returns
+     * has none. Declare a function with `defineRpc` and call it with
+     * {@link rpc}, or run the statement in a backend function with `getSql(c)`.
      */
     sql?(query: string, options?: { database?: ResourceRef; role?: string; params?: unknown[] }): Promise<Record<string, unknown>[]>;
 }
 
 // ─── CorabaseServerClient ──────────────────────────────────────────────────────
 
+/** What only a server's client has. */
+type ServerOnlyMember = "dataAsAdmin" | "sql" | "email" | "bucket";
+
+/** What only makes sense on a browser's client: it is signed in by somebody, and may hold a socket. */
+type BrowserOnlyMember = "ws" | "setToken" | "setAuthTokenGetter" | "setOnUnauthorized";
+
+/**
+ * The members {@link CorabaseClient} leaves optional and the server's client
+ * always has: it is a whole client whose requests are answered in the process.
+ */
+type ServerProvided =
+    | "storage" | "storageRegistry" | "createStorageSource" | "fetchStorageSources"
+    | "admin" | "cron" | "backups" | "schema" | "apiKeys" | "personalKeys"
+    | "functions" | "rpc" | "call" | "resolveToken" | "baseUrl" | "apiPath";
+
+/** {@link BrowserOnlyMember} as server code still sees them, until 2.0. */
+interface BrowserOnlyMembers {
+    /**
+     * @deprecated Only in the browser: the server's client opens no socket, so
+     * this is always `undefined`. A write reaches the clients listening to it
+     * without a call.
+     */
+    ws?: CorabaseWebSocket;
+    /**
+     * @deprecated Only in the browser. The server's client signs its own calls,
+     * and one shared by every request must not change whose they are: to act as
+     * a caller, use the request's own `getSql(c)` or `c.get("driver")`.
+     */
+    setToken?(token: string | null): void;
+    /** @deprecated Only in the browser. The server's client signs its own calls. */
+    setAuthTokenGetter?(getter: () => Promise<string | null>): void;
+    /** @deprecated Only in the browser. The server's client signs its own calls. */
+    setOnUnauthorized?(handler: () => Promise<boolean>): void;
+}
+
 /**
  * The server-side Corabase surface — the shape of the `corabase` singleton exported
  * from `@corabase/server`.
  *
  * Narrows {@link CorabaseClient} to the guarantees that always hold on the server:
- * the admin-scoped {@link dataAsAdmin} accessor, raw {@link sql}, and the
- * {@link email} service are all present (non-optional).
+ * the admin-scoped {@link dataAsAdmin} accessor, raw {@link sql}, the
+ * {@link email} service, and everything a client calls the backend's own routes
+ * with ({@link functions}, {@link rpc}, {@link admin}, {@link storage} and the
+ * rest) are all present (non-optional).
  *
  * **Trust levels.** {@link dataAsAdmin} is the admin-scoped driver — scoped as
  * `{ uid: "service", roles: ["admin"] }`, so policies are still evaluated
@@ -668,7 +713,7 @@ export interface CorabaseClient<DB = unknown> {
  * connection, no policies. For user-scoped queries inside a request handler use
  * the request-scoped driver (`c.var.driver`) instead — never `dataAsAdmin`.
  */
-export interface CorabaseServerClient<DB = RegisteredDatabase> extends Omit<CorabaseClient<DB>, "data"> {
+export interface CorabaseServerClient<DB = RegisteredDatabase> extends Omit<CorabaseClient<DB>, "data" | ServerOnlyMember | BrowserOnlyMember | ServerProvided>, Required<Pick<CorabaseClient<DB>, ServerProvided>>, BrowserOnlyMembers {
     /**
      * Admin-scoped data accessor (RLS is evaluated as the service identity, not
      * skipped). Always present server-side. See {@link CorabaseClient.dataAsAdmin}

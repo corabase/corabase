@@ -1,6 +1,6 @@
 import type { DataDriver } from "./controllers/data_driver";
 import type { StorageSource } from "./controllers/storage";
-import type { CorabaseClient } from "./controllers/client";
+import type { CorabaseClient, CorabaseServerClient } from "./controllers/client";
 import type { CorabaseSdkData } from "./controllers/data";
 import type { User } from "./users";
 import type { Register, RegisteredDatabase } from "./types/register";
@@ -24,7 +24,12 @@ import type { CallerCredential } from "./types/api_keys";
  *
  * @group Hooks and utilities
  */
-export type CorabaseCallbackClient<DB = RegisteredDatabase> = Omit<CorabaseClient<DB>, "data">;
+export type CorabaseCallbackClient<DB = RegisteredDatabase> =
+    Omit<CorabaseClient<DB>, "data" | keyof CallbackServerMembers>
+    & Partial<CallbackServerMembers<DB>>;
+
+/** The server's own members, declared by the server's type: here they are not the browser's mistake. */
+type CallbackServerMembers<DB = RegisteredDatabase> = Pick<CorabaseServerClient<DB>, "dataAsAdmin" | "sql" | "email" | "bucket">;
 
 /**
  * Context that is provided to entity callbacks (hooks).
@@ -81,12 +86,12 @@ export type CorabaseCallContext<USER extends User = User, DB = RegisteredDatabas
      *
      * @example
      * // In a beforeSave callback:
-     * const result = await context.client.functions.invoke('my-function', { ... });
+     * const result = await context.client.functions?.invoke('my-function', { ... });
      *
      * @example
      * // In a CollectionAction component:
      * const { client } = props.context;
-     * const result = await client.functions.invoke('extract-job', { url });
+     * const result = await client.functions?.invoke('extract-job', { url });
      */
     client: CorabaseCallbackClient<DB>;
 

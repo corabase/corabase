@@ -14,8 +14,8 @@
  * Cloud console among them — stopped compiling. Nothing in this repo passes a
  * typed client anywhere that wants a `CorabaseClient`, so nothing here noticed.
  */
-import type { CorabaseClient } from "@corabase/types";
-import type { CreateCorabaseClientResult } from "./index";
+import type { CorabaseClient, CorabaseServerClient } from "@corabase/types";
+import type { createCorabaseClient, CreateCorabaseClientResult } from "./index";
 
 /**
  * Shaped the way the generator writes one: an `interface` (no implicit index
@@ -75,3 +75,33 @@ export const noCollectionAccessor = () => {
     // @ts-expect-error — `client.collection(slug)` is `client.table(slug)`.
     typedClient.collection("orders");
 };
+
+declare const made: typeof createCorabaseClient;
+
+/** And where the annotation stands on the call itself, which then infers its `DB` from it. */
+export const annotatedWhereMade = (): CorabaseClient => made({ baseUrl: "http://localhost" });
+
+/** What 0.43 let a browser client be asked for still compiles; it is deprecated, not gone. */
+export function readsTheServerOnlyMembers(client: CreateCorabaseClientResult): unknown[] {
+    return [client.sql, client.dataAsAdmin, client.bucket];
+}
+
+/** The server's client is a whole one: nothing here needs a `?.` or an `if`. */
+export function serverHasEverything(server: CorabaseServerClient): unknown[] {
+    return [
+        server.functions.invoke, server.rpc, server.call, server.storage.putObject, server.storageRegistry.getOrDefault,
+        server.createStorageSource, server.fetchStorageSources, server.admin.listUsers, server.cron.listJobs, server.backups,
+        server.schema, server.apiKeys.listKeys, server.personalKeys, server.resolveToken, server.baseUrl.length, server.apiPath.length,
+        server.sql, server.dataAsAdmin, server.email.send, server.bucket
+    ];
+}
+
+/** 0.43 server code that asked for the browser's members compiles too. */
+export function readsTheBrowserOnlyMembers(server: CorabaseServerClient): unknown[] {
+    return [server.ws, server.setToken?.("t"), server.setAuthTokenGetter?.(async () => null), server.setOnUnauthorized?.(async () => false)];
+}
+
+/** The unsubscribe answers whether the callback was still subscribed, as it always did. */
+export function unsubscribes(client: CreateCorabaseClientResult): boolean {
+    return client.auth.onAuthStateChange(() => undefined)();
+}

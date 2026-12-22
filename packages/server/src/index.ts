@@ -244,6 +244,7 @@ export type { AmbientTransaction } from "./db/ambient-transaction";
 export type {
     AccountAccessState,
     AuthRepository,
+    AuthHookRepository,
     CreateUserData,
     GuestData,
     ListGuestsOptions,

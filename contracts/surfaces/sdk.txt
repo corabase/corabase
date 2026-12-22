@@ -370,19 +370,6 @@ AuthChangeEvent | "TOKEN_REFRESHED"
 AuthChangeEvent | "USER_UPDATED"
 AuthClaimPolicyOperand.kind: "authClaim"
 AuthClaimPolicyOperand.name: string
-AuthClient.canRestoreSession?(): boolean
-AuthClient.getAccessToken?(): Promise<string | null>
-AuthClient.getSession(): CorabaseSession | null
-AuthClient.getSessions?(): Promise<DeviceSession[]>
-AuthClient.getUser(): Promise<User | null>
-AuthClient.isInitialized?(): Promise<void>
-AuthClient.onAuthStateChange(callback: (event: AuthChangeEvent, session: CorabaseSession | null) => void): () => void
-AuthClient.refreshSession(): Promise<CorabaseSession>
-AuthClient.revokeAllSessions?(): Promise<{…}>
-AuthClient.revokeAllSessions().success: boolean
-AuthClient.revokeSession?(sessionId: string): Promise<{…}>
-AuthClient.revokeSession().success: boolean
-AuthClient.signOut(): Promise<void>
 AuthConfig.adminPasswordReset: boolean
 AuthConfig.anonymousLogin: boolean
 AuthConfig.deviceLogin?: boolean
@@ -507,12 +494,6 @@ BatchResult.meta.operations: number
 BatchResult<R = Record<string, unknown>>
 BatchValues = { [F in keyof T]: T[F] | BatchRef }
 BatchValues<T>
-BranchInfo.createdAt: Date
-BranchInfo.database: string
-BranchInfo.forkXid?: string
-BranchInfo.name: string
-BranchInfo.parentDatabase: string
-BranchInfo.sizeBytes?: number
 BroadcastAckMessage requires channel, seq, type
 BroadcastAckMessage.channel: string
 BroadcastAckMessage.error?: string
@@ -680,8 +661,8 @@ client.apiKeys.revokeKey().success: boolean
 client.apiKeys.revokeKey(id: string): Promise<{…}>
 client.apiKeys.updateKey().key: ApiKeyMasked
 client.apiKeys.updateKey(id: string, data: UpdateApiKeyRequest): Promise<{…}>
-client.apiPath?: string
-client.auth: AuthClient & {…}
+client.apiPath: string
+client.auth: {…}
 client.auth.approveDeviceLogin(options).password?: string
 client.auth.approveDeviceLogin(userCode: string, options?: {…}): Promise<void>
 client.auth.canRestoreSession(): boolean
@@ -704,7 +685,6 @@ client.auth.getAuthConfig(): Promise<AuthConfigDocument>
 client.auth.getSession(): CorabaseSession | null
 client.auth.getSessions(): Promise<DeviceSession[]>
 client.auth.getUser(): Promise<User>
-client.auth.handleUnauthorized(): Promise<boolean>
 client.auth.isInitialized(): Promise<void>
 client.auth.linkAnonymous(email: string, password: string): Promise<{ accessToken: null; confirmationRequired: true; refreshToken: null; user: null } | { accessToken: string; confirmationRequired: false; refreshToken: string; user: User }>
 client.auth.linkProvider().alreadyLinked: boolean
@@ -833,10 +813,6 @@ client.auth.signInWithOAuth().accessToken: string
 client.auth.signInWithOAuth().refreshToken: string
 client.auth.signInWithOAuth().user: User
 client.auth.signInWithOAuth(providerId: string, payload: Record<string, unknown>): Promise<{…}>
-client.auth.signInWithPlatformToken().accessToken: string
-client.auth.signInWithPlatformToken().refreshToken: string
-client.auth.signInWithPlatformToken().user: User
-client.auth.signInWithPlatformToken(token: string): Promise<{…}>
 client.auth.signInWithSlack().accessToken: string
 client.auth.signInWithSlack().refreshToken: string
 client.auth.signInWithSlack().user: User
@@ -857,7 +833,6 @@ client.auth.startProviderLink().expiresAt: string
 client.auth.startProviderLink().linkProof: string
 client.auth.startProviderLink(options).password?: string
 client.auth.startProviderLink(providerId: string, options?: {…}): Promise<{…}>
-client.auth.stopAutoRefresh(): void
 client.auth.updateUser(updates: {…}): Promise<User>
 client.auth.updateUser(updates).displayName?: string
 client.auth.updateUser(updates).photoURL?: string
@@ -881,7 +856,7 @@ client.backups.download(key: string): Promise<void>
 client.backups.downloadUrl(key: string): Promise<BackupDownloadLink>
 client.backups.list(): Promise<BackupListing>
 client.backups.stream(key: string): Promise<BackupStream>
-client.baseUrl?: string
+client.baseUrl: string
 client.batch(operations: BatchOperation<DB>[], options?: WriteOptions): Promise<BatchResult<Record<string, unknown>>>
 client.bucket?(source: ResourceRef): StorageSource
 client.call<T = unknown>(endpoint: string, payload?: unknown): Promise<T>
@@ -963,13 +938,6 @@ ClientUploadFileProps.file: Blob
 ClientUploadFileProps.key?: string
 ClientUploadFileProps.metadata?: Record<string, unknown>
 ClientUploadFileProps.public?: boolean
-CollectionUpdateMeta.hasMore: boolean
-CollectionUpdateMeta.limit: number
-CollectionUpdateMeta.nextCursor?: string
-CollectionUpdateMeta.offset: number
-CollectionUpdateMeta.partial?: boolean
-CollectionUpdateMeta.total?: number
-CollectionUpdateMeta.totalAsOf?: string
 ColumnAccess.mask?: ColumnMask
 ColumnAccess.read?: readonly string[]
 ColumnAccess.write?: readonly string[]
@@ -1181,48 +1149,6 @@ CorabaseWebSocket.disconnect(): void
 CorabaseWebSocket.on(event: "connect" | "disconnect" | "error" | "reconnect", cb: (...args: unknown[]) => void): () => void
 CorabaseWebSocket.onStateChange(listener: (state: RealtimeConnectionState) => void): () => void
 CorabaseWebSocket.state: RealtimeConnectionState (readonly)
-CorabaseWebSocketClient.authenticate(token: string): Promise<void>
-CorabaseWebSocketClient.checkUniqueField(path: string, name: string, value: unknown, id?: string): Promise<boolean>
-CorabaseWebSocketClient.count<M extends Record<string, unknown>>(props: FetchCollectionProps<M>): Promise<number>
-CorabaseWebSocketClient.createBranch(name: string, options?: {…}): Promise<BranchInfo>
-CorabaseWebSocketClient.createBranch(options).source?: string
-CorabaseWebSocketClient.delete<M extends Record<string, unknown>>(props: DeleteProps<M>): Promise<void>
-CorabaseWebSocketClient.deleteBranch(name: string): Promise<void>
-CorabaseWebSocketClient.disconnect(permanent?: boolean): void
-CorabaseWebSocketClient.ensureConnected(): void
-CorabaseWebSocketClient.executeSql(options).database?: string
-CorabaseWebSocketClient.executeSql(options).role?: string
-CorabaseWebSocketClient.executeSql(sql: string, options?: {…}): Promise<Record<string, unknown>[]>
-CorabaseWebSocketClient.fetchApplicationRoles(): Promise<string[]>
-CorabaseWebSocketClient.fetchAvailableDatabases(): Promise<string[]>
-CorabaseWebSocketClient.fetchAvailableRoles(): Promise<string[]>
-CorabaseWebSocketClient.fetchCollection<M extends Record<string, unknown>>(props: FetchCollectionProps<M>): Promise<Record<string, unknown>[]>
-CorabaseWebSocketClient.fetchCurrentDatabase(): Promise<string | undefined>
-CorabaseWebSocketClient.fetchOne<M extends Record<string, unknown>>(props: FetchOneProps<M>): Promise<Record<string, unknown> | undefined>
-CorabaseWebSocketClient.fetchTableMetadata(tableName: string): Promise<TableMetadata>
-CorabaseWebSocketClient.fetchUnmappedTables(mappedPaths?: string[]): Promise<string[]>
-CorabaseWebSocketClient.getAuthToken?(): Promise<string | null>
-CorabaseWebSocketClient.hasServerOptIn(name: string): boolean
-CorabaseWebSocketClient.hasSocket: boolean
-CorabaseWebSocketClient.listBranches(): Promise<BranchInfo[]>
-CorabaseWebSocketClient.listenCollection<M extends Record<string, unknown>>(props: Omit<ListenCollectionProps<M>, "onError" | "onUpdate">, onUpdate: (rows: Record<string, unknown>[], meta?: CollectionUpdateMeta) => void, onError?: (error: Error) => void): () => void
-CorabaseWebSocketClient.listenOne<M extends Record<string, unknown>>(props: FetchOneProps<M>, onUpdate: (row: Record<string, unknown> | null) => void, onError?: (error: Error) => void): () => void
-CorabaseWebSocketClient.on(event: "connect" | "disconnect" | "error" | "reconnect", cb: (...args: unknown[]) => void): () => boolean
-CorabaseWebSocketClient.onChannelMessage(channel: string, handler: (message: ChannelMessage) => void): () => void
-CorabaseWebSocketClient.onConnectionLost(handler: (error: CorabaseApiError) => void): () => void
-CorabaseWebSocketClient.onReconnect(handler: () => void): () => void
-CorabaseWebSocketClient.onStateChange(listener: (state: RealtimeConnectionState) => void): () => void
-CorabaseWebSocketClient.onUnauthorized?(): Promise<boolean>
-CorabaseWebSocketClient.reauthenticate(): Promise<void>
-CorabaseWebSocketClient.runSqlScript(options).database?: string
-CorabaseWebSocketClient.runSqlScript(options).role?: string
-CorabaseWebSocketClient.runSqlScript(options).signal?: AbortSignal
-CorabaseWebSocketClient.runSqlScript(sql: string, options?: {…}): Promise<SqlScriptResult>
-CorabaseWebSocketClient.save<M extends Record<string, unknown>>(props: SaveProps<M>): Promise<Record<string, unknown>>
-CorabaseWebSocketClient.sendMessage(message: Record<string, unknown>): Promise<unknown>
-CorabaseWebSocketClient.setAffinity(key: string | null): void
-CorabaseWebSocketClient.socketClientId: string | undefined
-CorabaseWebSocketClient.state: RealtimeConnectionState
 CorabaseWebSocketConfig requires websocketUrl
 CorabaseWebSocketConfig.affinity?: string
 CorabaseWebSocketConfig.debug?: boolean
@@ -1332,14 +1258,6 @@ DeleteGuestsResult.skipped: {…}[]
 DeleteGuestsResult.skipped[].code: string
 DeleteGuestsResult.skipped[].message: string
 DeleteGuestsResult.skipped[].uid: string
-DeleteProps requires row
-DeleteProps.hard?: boolean
-DeleteProps.precondition?: RowPrecondition
-DeleteProps.row requires id, path
-DeleteProps.row: {…}
-DeleteProps.row.id: number | string
-DeleteProps.row.path: string
-DeleteProps<M extends Record<string, unknown> = Record<string, unknown>>
 DeviceLoginPoll | { accessToken: string; refreshToken: string; status: "approved"; user: User }
 DeviceLoginPoll | { interval: number; status: "pending" }
 DeviceLoginPoll | { interval: number; status: "slow_down" }
@@ -1385,30 +1303,6 @@ ExistsInPolicyExpression.kind: "existsIn"
 ExistsInPolicyExpression.table: string
 ExistsInPolicyExpression.where: PolicyExpression
 FalsePolicyExpression.kind: "false"
-FetchCollectionProps requires path
-FetchCollectionProps.distinct?: boolean
-FetchCollectionProps.fields?: string[]
-FetchCollectionProps.filter?: Partial<Record<Extract<keyof M, string>, [WhereFilterOp, unknown] | [WhereFilterOp, unknown][]>>
-FetchCollectionProps.include?: IncludeSpec
-FetchCollectionProps.limit?: number
-FetchCollectionProps.logical?: LogicalCondition
-FetchCollectionProps.offset?: number
-FetchCollectionProps.order?: "asc" | "desc"
-FetchCollectionProps.orderBy?: OrderByTuple[] | string
-FetchCollectionProps.path: string
-FetchCollectionProps.searchExplain?: boolean
-FetchCollectionProps.searchString?: string
-FetchCollectionProps.startAfter?: unknown
-FetchCollectionProps.vectorSearch?: VectorSearchParams
-FetchCollectionProps.withDeleted?: "only" | boolean
-FetchCollectionProps<M extends Record<string, unknown> = Record<string, unknown>>
-FetchOneProps requires id, path
-FetchOneProps.databaseId?: string
-FetchOneProps.id: number | string
-FetchOneProps.include?: IncludeSpec
-FetchOneProps.path: string
-FetchOneProps.withDeleted?: "only" | boolean
-FetchOneProps<M extends Record<string, unknown> = Record<string, unknown>>
 FieldOperation | { $inc: number }
 FieldOperation | { $merge: Record<string, unknown> }
 FieldOperation | { $pull: unknown }
@@ -1560,27 +1454,6 @@ JunctionPolicyDescriptor.schema: string
 JunctionPolicyDescriptor.table: string
 KebabToCamelCase = S extends `${infer T}-${infer U}` ? `${T}${Capitalize<KebabToCamelCase<U>>}` : S
 KebabToCamelCase<S extends string>
-ListenCollectionProps requires onUpdate, path
-ListenCollectionProps.countOnly?: boolean
-ListenCollectionProps.distinct?: boolean
-ListenCollectionProps.fields?: string[]
-ListenCollectionProps.filter?: Partial<Record<Extract<keyof M, string>, [WhereFilterOp, unknown] | [WhereFilterOp, unknown][]>>
-ListenCollectionProps.include?: IncludeSpec
-ListenCollectionProps.limit?: number
-ListenCollectionProps.logical?: LogicalCondition
-ListenCollectionProps.offset?: number
-ListenCollectionProps.onError?(error: Error): void
-ListenCollectionProps.onUpdate(rows: Record<string, unknown>[], meta?: CollectionUpdateMeta): void
-ListenCollectionProps.order?: "asc" | "desc"
-ListenCollectionProps.orderBy?: OrderByTuple[] | string
-ListenCollectionProps.page?: number
-ListenCollectionProps.path: string
-ListenCollectionProps.searchExplain?: boolean
-ListenCollectionProps.searchString?: string
-ListenCollectionProps.startAfter?: unknown
-ListenCollectionProps.vectorSearch?: VectorSearchParams
-ListenCollectionProps.withDeleted?: "only" | boolean
-ListenCollectionProps<M extends Record<string, unknown> = Record<string, unknown>>
 ListGuestsOptions.lastSeenBefore?: Date | string
 ListGuestsOptions.limit?: number
 ListGuestsOptions.offset?: number
@@ -2022,26 +1895,9 @@ RollupDescriptor.relation: string
 RollupDescriptor.where?: PolicyCondition
 RowOf = T extends { Row: infer R extends Record<string, unknown> } ? R : Record<string, unknown>
 RowOf<T>
-RowPrecondition requires check
-RowPrecondition.check(stored: Record<string, unknown> | undefined): Promise<void> | void
-RowPrecondition.lock?: boolean
 RowSnapshotMeta.fromCache: boolean
 RowSnapshotMeta.hasPendingWrites: boolean
-RowStatus | "copy"
-RowStatus | "existing"
-RowStatus | "new"
 RpcCall<T = unknown, A extends Record<string, unknown> = Record<string, unknown>>(name: string, args?: A): Promise<T>
-SaveProps requires path, status, values
-SaveProps.id?: number | string
-SaveProps.onConflict?: readonly string[]
-SaveProps.path: string
-SaveProps.precondition?: RowPrecondition
-SaveProps.previousValues?: Partial<M>
-SaveProps.returning?: boolean
-SaveProps.status: RowStatus
-SaveProps.upsert?: boolean
-SaveProps.values: Partial<M>
-SaveProps<M extends Record<string, unknown> = Record<string, unknown>>
 SchemaAPI.tables(options?: SchemaTablesOptions): Promise<TableDescriptor[]>
 SchemaTablesOptions.signal?: AbortSignal
 ScopeDefinition.description?: string
@@ -2176,34 +2032,6 @@ SlugOf<DB>
 SortKey | Key
 SortKey | RelationAggregateSort
 SortKey<Key extends string = string>
-SqlScriptColumn.name: string
-SqlScriptColumn.source?: SqlScriptColumnSource
-SqlScriptColumn.type?: string
-SqlScriptColumnSource.column: string
-SqlScriptColumnSource.schema: string
-SqlScriptColumnSource.table: string
-SqlScriptNotice.message: string
-SqlScriptNotice.severity: string
-SqlScriptResult.columns: SqlScriptColumn[]
-SqlScriptResult.command?: string
-SqlScriptResult.effectiveRole?: string
-SqlScriptResult.notices: SqlScriptNotice[]
-SqlScriptResult.rowCount?: number
-SqlScriptResult.rows: Record<string, string | null>[]
-SqlScriptResult.statements?: SqlStatementResult[]
-SqlScriptResult.tables: SqlScriptTable[]
-SqlScriptResult.truncated?: boolean
-SqlScriptTable.hasInheritors: boolean
-SqlScriptTable.kind: "foreign table" | "materialized view" | "other" | "partitioned table" | "table" | "view"
-SqlScriptTable.primaryKey: string[]
-SqlScriptTable.schema: string
-SqlScriptTable.table: string
-SqlStatementResult.columns: SqlScriptColumn[]
-SqlStatementResult.command?: string
-SqlStatementResult.rowCount?: number
-SqlStatementResult.rows: Record<string, string | null>[]
-SqlStatementResult.tables: SqlScriptTable[]
-SqlStatementResult.truncated?: boolean
 StorageImageResize.format?: "jpeg" | "original" | "png" | "webp"
 StorageImageResize.maxHeight?: number
 StorageImageResize.maxWidth?: number
@@ -2341,13 +2169,6 @@ TableClient.where(column: NonColumnFieldPath, operator: WhereFilterOp, value: un
 TableClient.where(logicalCondition: LogicalConditionFor<M>): SDKQueryBuilderInterface<M, Inc>
 TableClient.where<K extends keyof M & string, Op extends WhereFilterOp>(column: K, operator: Op, value: WhereValueFor<Op, M[K]>): SDKQueryBuilderInterface<M, Inc>
 TableClient<M extends Record<string, unknown> = Record<string, unknown>, I = Partial<M>, U = Partial<M>, Inc = IncludeSpec>
-TableColumnInfo.character_maximum_length: number | null
-TableColumnInfo.column_default: string | null
-TableColumnInfo.column_name: string
-TableColumnInfo.data_type: string
-TableColumnInfo.enum_values?: string[]
-TableColumnInfo.is_nullable: string
-TableColumnInfo.udt_name: string
 TableDescriptor.auth?: AuthTableDescriptor
 TableDescriptor.checks?: TableCheck[]
 TableDescriptor.columns: ColumnDescriptor[]
@@ -2371,9 +2192,6 @@ TableDescriptor.strictWrites?: false
 TableDescriptor.table: string
 TableDescriptor.tenant?: TenantDescriptor
 TableDescriptor.view?: ViewDescriptor
-TableForeignKeyInfo.column_name: string
-TableForeignKeyInfo.foreign_column_name: string
-TableForeignKeyInfo.foreign_table_name: string
 TableHookFlags.afterCommit?: true
 TableHookFlags.afterDelete?: true
 TableHookFlags.afterRead?: true
@@ -2399,20 +2217,6 @@ TableIndexPredicate | { column: Keys | string & {}; op: "="; value: boolean | nu
 TableIndexPredicate | { column: Keys | string & {}; op: "in"; value: [number | string, ...number | string[]] }
 TableIndexPredicate | { column: Keys | string & {}; op: "is not null" | "is null" }
 TableIndexPredicate<Keys extends string = string>
-TableJunctionInfo.junction_table_name: string
-TableJunctionInfo.source_column_name: string
-TableJunctionInfo.target_column_name: string
-TableJunctionInfo.target_table_name: string
-TableMetadata.columns: TableColumnInfo[]
-TableMetadata.foreignKeys: TableForeignKeyInfo[]
-TableMetadata.junctions: TableJunctionInfo[]
-TableMetadata.policies: TablePolicyInfo[]
-TablePolicyInfo.cmd: string
-TablePolicyInfo.permissive?: "PERMISSIVE" | "RESTRICTIVE"
-TablePolicyInfo.policy_name: string
-TablePolicyInfo.qual?: string
-TablePolicyInfo.roles: string[]
-TablePolicyInfo.with_check?: string
 TenantClaimSource.claim: string
 TenantDescriptor.bypassRoles?: readonly string[]
 TenantDescriptor.field: string
@@ -2431,8 +2235,8 @@ TrashClient.restore(id: number | string, options?: RestoreOptions<M>): Promise<M
 TrashClient.restoreMany(ids: (number | string)[], options?: RestoreOptions<M>): Promise<M[]>
 TrashClient<M extends Record<string, unknown> = Record<string, unknown>, Inc = IncludeSpec>
 TruePolicyExpression.kind: "true"
+TypedDataLayer & [unknown] extends [DB] ? CorabaseSdkData : string extends keyof DB ? CorabaseSdkData : Pick<CorabaseSdkData, "table"> & Pick<CorabaseSdkData<DB>, "batch">
 TypedDataLayer & { [K in keyof DB]: TableClient<RowOf<DB[K]>, InsertOf<DB[K]>, UpdateOf<DB[K]>, IncludeOf<DB[K], DB>>; }
-TypedDataLayer & string extends keyof DB ? CorabaseSdkData : Pick<CorabaseSdkData, "table"> & Pick<CorabaseSdkData<DB>, "batch">
 TypedDataLayer.batch: CorabaseSdkData<DB>["batch"] | ((operations: ({ id: BatchRef | number | string; op: "delete"; ref?: string; table: string } | { id: BatchRef | number | string; op: "update"; ref?: string; table: string; values: { [key: string]: unknown } } | { onConflict?: readonly string[]; op: "upsert"; ref?: string; table: string; values: BatchValues<Partial<Record<string, unknown>>> } | { op: "create"; ref?: string; table: string; values: BatchValues<Partial<Record<string, unknown>>> })[]) => Promise<BatchResult<Record<string, unknown>>>)
 TypedDataLayer.table<M extends Record<string, unknown> = Record<string, unknown>>(slug: string): SDKTableClient<M, Partial<M>, Partial<M>, IncludeSpec>
 TypedDataLayer.table<S extends string>(slug: S): TableClient<RowOf<DBEntry<DB, S>>, InsertOf<DBEntry<DB, S>>, UpdateOf<DBEntry<DB, S>>, IncludeOf<DBEntry<DB, S>, DB>>

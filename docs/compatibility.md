@@ -173,11 +173,32 @@ it may change in a minor, with a changelog entry.
 | Postgres (`@corabase/server-postgres`) | `createPostgresAdapter`, `createPostgresDatabaseConnection`, `openCorabase`, `postgresDriverConfigFromEnv` | CLI helpers, the drizzle auth tables, CDC and branching internals |
 | HTTP | Auth routes; data routes (list, query, count, `aggregate`, get with `ETag`, create, update with `If-Match`, delete, bulk, batch, nested, a view's `refresh`); storage routes; functions and RPC; realtime frames; `/health`, `/livez`, JWKS; the REST error envelope and `{data, meta}` | The routes marked so in [The HTTP routes, path by path](#the-http-routes-path-by-path); Studio's socket frames; the text of any `message` |
 | Webhook deliveries | The headers `X-Webhook-Id`, `X-Webhook-Event`, `X-Webhook-Delivery`, `X-Webhook-Attempt` and `X-Webhook-Signature` (`sha256=` and the hex HMAC-SHA256 of the raw body); the body's `type`, `table`, `record`, `old_record`, `schema` and `timestamp` | How many times a delivery is tried, and when |
-| Client SDK (`@corabase/client`) | `createCorabaseClient` and its options, table CRUD and the query builder, `listen` and `observe`, the auth core (`signUp`, `signInWithEmail`, `signInWithOAuth`, `signOut`, the session), storage, `functions.invoke`, `rpc`, `batch`, `realtime.channel`, the offline config, and the generated `database.types.ts` | The admin plane (users, keys, backups, schema, cron), the Apple JS helpers, `@corabase/codegen` |
+| Client SDK (`@corabase/client`) | `createCorabaseClient` and its options, table CRUD and the query builder, `listen` and `observe`, the auth core (`signUp`, `signInWithEmail`, `signInWithOAuth`, `signOut`, the session), storage, `functions.invoke`, `rpc`, `batch`, `realtime.channel`, the offline config, and the generated `database.types.ts` | The admin plane (users, keys, backups, schema, cron), the Apple JS helpers, `@corabase/codegen`, and the [members marked so in the types](#members-outside-the-promise) |
 | Admin (`@corabase/app`, `@corabase/cms`) | `Corabase`, `CorabaseAuth`, `CorabaseCMS`, `CorabaseShell`, `customizeTable` and its option types, the row hooks (`useRows`, `useRow`, `useRowWrites`, `useRowCount`, `useAggregate`), `CollectionPanel`, the record form and detail components, the built-in actions, one slot mechanism, one `FieldProps`, `CorabasePlugin`, the vite plugin's five functions | Context objects (use the `use*` hooks), `cms-types` as a package, `forms`, `app/debug`, saved apps |
 | UI kit (`@corabase/ui`) | About 45 components (names and props), `cls`, `ErrorBoundary`, `iconSize`, the token role names | Class output, mixins, icons by name, charts, `VirtualTable` internals |
 | CLI | `init`, `dev`, `build`, `start`, `upgrade`, `schema generate`, `schema introspect`, `schema stale`, `db push`, `db generate`, `db migrate`, `generate-sdk`, `doctor`, `verify`, `status`, `skills install`, and their documented flags | Every other command, documented or not: `cora cloud`, `api`, `data`, `users`, `auth`, `api-keys`, `functions`, `cron`, `storage`, `rls`, `logs`, `console`, `mcp`, `migrate`, `eject`, `db branch`, `db backup`, `db restore` and the rest |
 | Config and environment | `corabase.json` keys (`$schema`, `corabase`, `apps.*`, `telemetry`), the fixed project paths, the public environment variables, every one the docs document (`DATABASE_URL`, `JWT_*`, `CORABASE_SERVICE_KEY`, `STORAGE_TYPE` with `S3_*` and `GCS_*`, `SMTP_*` and others; the list is `tooling/scripts/env-registry.mjs`), the `cora` schema, the roles `cora_user`, `cora_admin` and `cora_admin_request`, the `x-corabase-*` headers | The internal variables in that registry: undocumented `CORABASE_*` plumbing |
+
+#### Members outside the promise
+
+An object you hold can have a member that is there for our own packages. Those
+are tagged `@outsidePromise` in the types, and any release may change them:
+
+<!-- outsidePromise -->
+- `auth.handleUnauthorized`: the client's own answer to a 401. Install yours
+  with `client.setOnUnauthorized()`.
+- `auth.signInWithPlatformToken`: between the admin panel and the platform that
+  hosts it.
+- `auth.stopAutoRefresh`: part of `client.close()`. To have no scheduled
+  refresh, create the client with `auth: { autoRefresh: false }`.
+- `CorabaseWebSocketClient`: the class behind `client.ws`. What is promised of
+  `client.ws` is the `CorabaseWebSocket` type: `state`, `onStateChange`, `on`,
+  `disconnect` and `authenticate`.
+- `AuthRepository`: what a database driver implements for the auth routes. An
+  auth hook that is handed one can rely on the members `AuthHookRepository`
+  names: finding, creating and changing an account, its roles, and ending its
+  sessions.
+<!-- /outsidePromise -->
 
 #### The HTTP routes, path by path
 

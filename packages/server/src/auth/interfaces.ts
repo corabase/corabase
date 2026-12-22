@@ -886,6 +886,24 @@ export interface MfaRepository {
 }
 
 /**
- * Combined auth repository interface for convenience
+ * Combined auth repository interface for convenience: what a database driver
+ * implements for the auth routes.
+ *
+ * @outsidePromise Part of the driver contract, and it grows with the routes. An
+ * auth hook is handed it as an {@link AuthHookRepository}, whose members are the
+ * ones a hook may rely on.
  */
 export interface AuthRepository extends UserRepository, TokenRepository, MfaRepository { }
+
+/**
+ * What an auth hook (`onAdminCreateUser`, `onAdminResetPassword`,
+ * `verifyCredentials`) may rely on of the repository it is handed: finding an
+ * account, creating or changing one, its roles, and ending its sessions.
+ *
+ * The object has every member of {@link AuthRepository}. The rest keep tokens
+ * and second factors for the auth routes, and any release may change them.
+ */
+export type AuthHookRepository = Pick<AuthRepository,
+    | "getUserById" | "getUserByEmail" | "getUserWithRoles" | "getUserRoleIds"
+    | "createUser" | "updateUser" | "updatePassword" | "setEmailVerified" | "setUserRoles"
+    | "createPasswordResetToken" | "deleteAllRefreshTokensForUser">;
