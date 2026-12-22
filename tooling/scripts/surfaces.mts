@@ -621,6 +621,9 @@ ci,
 write,
 strict });
     const mode = surface.enforced ? "enforced" : "report";
+    // A line here is a whole signature, so a new optional argument changes one
+    // too: the line that replaced it is what says whether a caller breaks.
+    const signatures = surface.name === "sdk" || surface.name === "authoring";
     const lines = text.split("\n").filter(l => l && !l.startsWith("#") && !l.startsWith("## ")).length;
 
     if (!diff.removed.length && !diff.added.length) {
@@ -631,8 +634,8 @@ strict });
     console.log(`${verdict.fail ? "✗" : "•"} ${surface.name}: ${lines} lines, ${diff.removed.length} removed or changed, ${diff.added.length} added (${mode})`);
     for (const key of diff.removed.slice(0, SHOW)) console.log(`    - ${key}`);
     if (diff.removed.length > SHOW) console.log(`    … and ${diff.removed.length - SHOW} more removed`);
-    for (const key of diff.added.slice(0, verdict.fail ? 0 : 10)) console.log(`    + ${key}`);
-    if (!verdict.fail && diff.added.length > 10) console.log(`    … and ${diff.added.length - 10} more added`);
+    for (const key of diff.added.slice(0, verdict.fail && !signatures ? 0 : 10)) console.log(`    + ${key}`);
+    if ((!verdict.fail || signatures) && diff.added.length > 10) console.log(`    … and ${diff.added.length - 10} more added`);
 
     if (verdict.bank) {
         fs.writeFileSync(file, text);
@@ -644,7 +647,7 @@ strict });
     }
     if (verdict.fail) {
         failed = true;
-        console.log(`    ${surface.name} is enforced: a removal is a break. Put it back, or bank it on purpose with \`pnpm write:surfaces\`.`);
+        console.log(`    ${surface.name} is enforced: ${signatures ? "a line gone is a break, and one replaced is a break unless every call that compiled still does" : "a removal is a break"}. Put it back, or bank it on purpose with \`pnpm write:surfaces\`.`);
     }
 }
 // The surfaces only a running server shows are compared by the tests that record

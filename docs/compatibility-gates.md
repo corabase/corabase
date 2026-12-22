@@ -37,6 +37,10 @@ yet, listed so that nobody reads a promise into them:
   `/mcp`, the `/api/oauth` flow, resumable uploads, sign-in through a provider
   and `/metrics` are not in it, nor is most of `/api/admin`. `cli-json.txt`
   lists the commands it does not record, most of `cora cloud` among them.
+- **A release's bump level does not read `sdk.txt` or `authoring.txt`.** A line
+  there is a whole signature, so a new optional argument changes it as a break
+  does. Whoever banks a changed line decides which it is, and writes the
+  `### Breaking` entry when it is one.
 - **`data:stage` and `defineFunction`'s `admitScopes` are experimental.** They
   serve the review queue, which is not published yet, and may still be renamed.
 - **Fixes reach the latest minor only.** No older minor receives fixes,
