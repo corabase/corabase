@@ -5,6 +5,8 @@ import path from "node:path";
 import {
     Node,
     Project,
+    SyntaxKind,
+    ts,
     type ArrayLiteralExpression,
     type ImportDeclaration,
     type ObjectLiteralExpression,
@@ -17,6 +19,9 @@ import {
     col,
     columnDefFromWire,
     defineTable,
+    isColumnBuilder,
+    isTableDef,
+    isViewDef,
     rel,
     type AnyTableDef,
     type AnyViewDef,
@@ -27,6 +32,7 @@ import {
     type NewTable,
     type RelationDef,
     type RelationsShape,
+    type SecurityRule,
     type TableDescriptor,
     type TablePatch,
     type TableThunk,
@@ -46,21 +52,37 @@ import {
     printTableModule,
     tableIdentifier
 } from "@corabase/common";
+import { toSnakeCase } from "@corabase/utils";
 
 import { compileSchemaDefs, isSchemaLoadError, loadBackendSchema } from "../schema/load-schema";
 import { createSourceImporter } from "../schema-edit/source-importer";
 import {
+    GraftRefusal,
+    graft,
+    importedNames,
+    isReference,
+    memberName,
+    namesUsed,
+    printed as printedNode,
+    samePrint,
+    unwrapExpression
+} from "../schema-edit/source-graft";
+import {
     applyEdits,
     deeper,
     insertListItem,
-    itemText,
     listShape,
     reindent,
     removeListItem,
     removeStatement,
     replaceNode,
+    statementStart,
+    statementTail,
+    takeListItem,
     type TextEdit
 } from "../schema-edit/source-text";
+
+export { memberName, unwrapExpression } from "../schema-edit/source-graft";
 
 /**
  * The Studio's schema editor: edits to `backend/schema/*.ts`, one
@@ -115,11 +137,13 @@ export class TableSourceEditor {
      * returned, with every file it changed and the schema it compiles to.
      */
     async preview(patches: readonly TablePatch[]): Promise<TableSourceEdit> {
-        const workspace = Workspace.read(this.schemaDir);
+        const workspace = Workspace.read(this.schemaDir, this.resolveBareFrom);
         for (const [index, patch] of patches.entries()) {
             try {
                 await applyPatch(workspace, patch, this);
             } catch (error) {
+                // A schema that did not load before the edit is the reason to give.
+                if (workspace.unread) await this.compileCurrent();
                 throw asRefusal(error, index, patch);
             }
         }
@@ -127,6 +151,7 @@ export class TableSourceEditor {
         if (files.length === 0) {
             throw new TableSourceEditError("SCHEMA_EDIT_REFUSED", "The edit changes nothing in backend/schema.", []);
         }
+        workspace.assertSound();
         const schema = await this.compile(workspace.texts());
         return { files, schema };
     }
@@ -372,11 +397,13 @@ class Workspace {
     private readonly current = new Map<string, string>();
     private readonly original = new Map<string, string>();
     private project?: Project;
+    /** A table was asked for that could not be evaluated. */
+    unread = false;
 
-    private constructor(readonly dir: string) {}
+    private constructor(readonly dir: string, private readonly resolveBareFrom: string | undefined) {}
 
-    static read(dir: string): Workspace {
-        const workspace = new Workspace(dir);
+    static read(dir: string, resolveBareFrom?: string): Workspace {
+        const workspace = new Workspace(dir, resolveBareFrom);
         for (const file of moduleFiles(dir)) {
             const text = fs.readFileSync(file, "utf8");
             workspace.current.set(file, text);
@@ -413,6 +440,31 @@ class Workspace {
         this.project = undefined;
     }
 
+    /**
+     * One table's definition as the edit makes it so far. Only its own modules
+     * are evaluated and nothing is compiled, so a list of edits may pass
+     * through a schema that is not whole yet. `undefined` when it cannot be
+     * evaluated.
+     */
+    async evaluate(table: LocatedTable): Promise<AnyTableDef | AnyViewDef | undefined> {
+        const index = this.indexFile();
+        if (index === undefined) return undefined;
+        const importModule = createSourceImporter({
+            sources: this.current,
+            realDir: this.dir,
+            scratchDir: this.dir,
+            ...(this.resolveBareFrom ? { resolveBareFrom: this.resolveBareFrom } : {})
+        });
+        try {
+            const def = (await importModule(index))[table.exportName];
+            if (isTableDef(def) || isViewDef(def)) return def;
+        } catch {
+            // Said by the compile that follows, which names what is wrong.
+        }
+        this.unread = true;
+        return undefined;
+    }
+
     /** Every file whose text differs from what was read, in path order. */
     changes(): TableSourceFile[] {
         const out: TableSourceFile[] = [];
@@ -424,6 +476,23 @@ class Workspace {
             if (!this.current.has(file)) out.push({ path: file, contents: "", deleted: true, before });
         }
         return out.sort((a, b) => a.path.localeCompare(b.path));
+    }
+
+    /**
+     * Refuse text the edit left broken in a way evaluating it does not show: a
+     * file that does not parse, or that binds one name twice. A file that was
+     * already so is its author's.
+     */
+    assertSound(): void {
+        for (const file of this.changes()) {
+            if (file.deleted) continue;
+            const problem = soundnessProblem(this.source(file.path));
+            if (problem === undefined) continue;
+            const before = file.before !== undefined ? soundnessProblem(parseModule(file.path, file.before)) : undefined;
+            if (before === undefined) {
+                throw new TableSourceEditError("SCHEMA_EDIT_DOES_NOT_COMPILE", `The edit was not written: ${file.path} ${problem}`, [{ table: "", message: problem }]);
+            }
+        }
     }
 
     /** The current text parsed; rebuilt after every change, so nodes are never stale. */
@@ -490,28 +559,20 @@ class Workspace {
     }
 }
 
-export function unwrapExpression(node: Node | undefined): Node | undefined {
-    let current = node;
-    while (current && (Node.isParenthesizedExpression(current) || Node.isAsExpression(current) ||
-        Node.isSatisfiesExpression(current) || Node.isNonNullExpression(current) || Node.isTypeAssertion(current))) {
-        current = current.getExpression();
-    }
-    return current;
+const parseModule = (file: string, text: string): SourceFile =>
+    new Project({ useInMemoryFileSystem: true, compilerOptions: { allowJs: true, noLib: true } }).createSourceFile(file, text);
+
+/** What is wrong with a module's text on its own, when something is. */
+function soundnessProblem(source: SourceFile): string | undefined {
+    const { diagnostics } = ts.transpileModule(source.getFullText(), { fileName: source.getFilePath(), reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ES2022 } });
+    if (diagnostics && diagnostics.length > 0) return `does not parse: ${ts.flattenDiagnosticMessageText(diagnostics[0].messageText, "\n")}`;
+    const names = topLevelNames(source);
+    const twice = names.find((name, index) => names.indexOf(name) !== index);
+    return twice !== undefined ? `binds \`${twice}\` twice.` : undefined;
 }
 
 export function literalString(node: Node | undefined): string | undefined {
     if (node && (Node.isStringLiteral(node) || Node.isNoSubstitutionTemplateLiteral(node))) return node.getLiteralValue();
-    return undefined;
-}
-
-/** The key a member of an object literal is written under, when it is written literally. */
-export function memberName(member: Node): string | undefined {
-    if (Node.isPropertyAssignment(member) || Node.isShorthandPropertyAssignment(member) || Node.isMethodDeclaration(member)) {
-        const nameNode = member.getNameNode();
-        if (Node.isIdentifier(nameNode)) return nameNode.getText();
-        if (Node.isStringLiteral(nameNode) || Node.isNoSubstitutionTemplateLiteral(nameNode)) return nameNode.getLiteralValue();
-        if (Node.isNumericLiteral(nameNode)) return nameNode.getText();
-    }
     return undefined;
 }
 
@@ -655,11 +716,9 @@ function columnCode(value: Node, key: string): string | undefined {
     return undefined;
 }
 
-/** The source of the `.transform(…)` written on a column's own chain, and whether one hides deeper in it. */
-function columnTransforms(value: Node): { own?: string; nested: boolean } {
-    const links = chainLinks(value);
-    const ownLink = links.find(link => link.name === "transform");
-    const own = ownLink?.args[0]?.getText();
+/** Whether a `.transform(…)` hides in a column's JSON shape or items, deeper than the column's own chain. */
+function hasNestedTransform(value: Node): boolean {
+    const ownLink = chainLinks(value).find(link => link.name === "transform");
     let total = 0;
     value.forEachDescendant(node => {
         if (Node.isCallExpression(node)) {
@@ -667,7 +726,17 @@ function columnTransforms(value: Node): { own?: string; nested: boolean } {
             if (Node.isPropertyAccessExpression(callee) && callee.getName() === "transform") total++;
         }
     });
-    return { ...(own !== undefined ? { own } : {}), nested: total > (ownLink ? 1 : 0) };
+    return total > (ownLink ? 1 : 0);
+}
+
+/** Why an `rls` value cannot be written, when it cannot. */
+function rlsCode(written: Node): string | undefined {
+    const value = unwrapExpression(written);
+    if (!value || !(literalString(value) !== undefined || Node.isArrayLiteralExpression(value))) return "`rls` is not written in the call.";
+    if (Node.isArrayLiteralExpression(value) && value.getElements().some(element => Node.isSpreadElement(element))) {
+        return "`rls` spreads another list of rules.";
+    }
+    return undefined;
 }
 
 function summarize(table: LocatedTable): TableSourceSummary {
@@ -697,11 +766,7 @@ function summarize(table: LocatedTable): TableSourceSummary {
     let rlsEditedInCode: string | undefined;
     if (rls.kind === "code") rlsEditedInCode = rls.reason;
     if (rls.kind === "written") {
-        const value = unwrapExpression(rls.value);
-        if (!value || !(Node.isStringLiteral(value) || Node.isArrayLiteralExpression(value))) rlsEditedInCode = "`rls` is not written in the call.";
-        else if (Node.isArrayLiteralExpression(value) && value.getElements().some(element => Node.isSpreadElement(element))) {
-            rlsEditedInCode = "`rls` spreads another list of rules.";
-        }
+        rlsEditedInCode = rlsCode(rls.value);
     }
     return {
         ...summary,
@@ -756,20 +821,56 @@ function builderImport(source: SourceFile): { declaration: ImportDeclaration; lo
     return undefined;
 }
 
-/** Add the builders `printed` text uses (`col`, `rel`, `json`, `sql`, `pgEnum`) to the file's builder import. */
-function ensureBuilders(workspace: Workspace, file: string, needed: readonly ("col" | "rel" | "json" | "sql" | "pgEnum")[]): void {
+type SchemaBuilder = "col" | "rel" | "json" | "sql" | "pgEnum";
+const SCHEMA_BUILDERS: readonly SchemaBuilder[] = ["col", "rel", "json", "sql", "pgEnum"];
+
+/** The modules a file imports the schema's builders from. */
+function builderModules(source: SourceFile): Set<string> {
+    const found = builderImport(source)?.declaration.getModuleSpecifierValue();
+    return new Set([DEFAULT_SCHEMA_SPECIFIER, "@corabase/types", ...(found !== undefined ? [found] : [])]);
+}
+
+/** Every name a file binds at its top level: what it imports and what it declares. */
+function topLevelNames(source: SourceFile): string[] {
+    return [
+        ...source.getImportDeclarations().flatMap(declaration => [
+            declaration.getDefaultImport()?.getText(),
+            declaration.getNamespaceImport()?.getText(),
+            ...declaration.getNamedImports().map(element => element.getAliasNode()?.getText() ?? element.getName())
+        ]),
+        ...source.getVariableDeclarations().map(declaration => declaration.getName()),
+        ...source.getFunctions().map(declaration => declaration.getName()),
+        ...source.getClasses().map(declaration => declaration.getName())
+    ].filter((name): name is string => name !== undefined);
+}
+
+/** Add the builders the printed text uses (`col`, `rel`, `json`, `sql`, `pgEnum`) to the file's builder import. */
+function ensureBuilders(workspace: Workspace, file: string, printed: readonly string[]): void {
+    const needed = SCHEMA_BUILDERS.filter(name => printed.some(text => namesUsed(text, [name]).length > 0));
+    if (needed.length === 0) return;
     const source = workspace.source(file);
     const found = builderImport(source);
     if (!found) {
         throw refusal(`${file} has no import of the schema builders (\`defineTable\`, \`col\`…) to add ${needed.join(", ")} to.`, path.basename(file));
     }
+    const modules = builderModules(source);
+    // By the name each builder is exported under: one file may import them in several statements.
+    const imported = new Map(source.getImportDeclarations()
+        .filter(declaration => !declaration.isTypeOnly() && modules.has(declaration.getModuleSpecifierValue()))
+        .flatMap(declaration => declaration.getNamedImports())
+        .map(element => [element.getName(), element.getAliasNode()?.getText() ?? element.getName()]));
+    const bound = topLevelNames(source);
     const missing: string[] = [];
     for (const name of needed) {
-        const local = found.local.get(name);
-        if (local === undefined) missing.push(name);
-        else if (local !== name) {
+        const local = imported.get(name);
+        if (local === name) continue;
+        if (local !== undefined) {
             throw refusal(`${file} imports \`${name}\` as \`${local}\`; the editor writes \`${name}.…\`. Import it under its own name.`, path.basename(file));
         }
+        if (bound.includes(name)) {
+            throw refusal(`${file} uses the name \`${name}\` for something else, and the edit needs the schema builder \`${name}\`: make it in code.`, path.basename(file));
+        }
+        missing.push(name);
     }
     if (missing.length === 0) return;
     const named = found.declaration.getNamedImports();
@@ -800,16 +901,21 @@ function bindingFor(workspace: Workspace, file: string, target: LocatedTable): s
     }
     const imports = source.getImportDeclarations();
     const line = `import { ${target.variable} } from ${JSON.stringify(relativeSpecifier(file, target.file))};`;
-    const at = imports.length > 0 ? imports[imports.length - 1].getEnd() : 0;
+    const at = imports.length > 0 ? statementTail(source.getFullText(), imports[imports.length - 1]) : 0;
     workspace.edit(file, [{ start: at, end: at, text: imports.length > 0 ? `\n${line}` : `${line}\n` }]);
     return target.variable;
+}
+
+/** Remove one name of an `import { … }` or `export { … }`. */
+function removeName(workspace: Workspace, file: string, braces: Node, names: readonly Node[], index: number): void {
+    workspace.edit(file, removeListItem(workspace.text(file), listShape(braces, names), index));
 }
 
 /** Drop the import of `identifier` from a file when nothing in it refers to it any more. */
 function dropUnusedImport(workspace: Workspace, file: string, identifier: string): void {
     const source = workspace.source(file);
     const used = source.getDescendants().some(node =>
-        Node.isIdentifier(node) && node.getText() === identifier && !node.getFirstAncestor(Node.isImportDeclaration));
+        Node.isIdentifier(node) && node.getText() === identifier && isReference(node) && !node.getFirstAncestor(Node.isImportDeclaration));
     if (used) return;
     for (const declaration of source.getImportDeclarations()) {
         const named = declaration.getNamedImports();
@@ -820,11 +926,7 @@ function dropUnusedImport(workspace: Workspace, file: string, identifier: string
             const position = statements.indexOf(declaration);
             workspace.edit(file, [removeStatement(source.getFullText(), declaration, position > 0 ? statements[position - 1].getEnd() : 0)]);
         } else {
-            const element = named[index];
-            const edit: TextEdit = index < named.length - 1
-                ? { start: element.getStart(), end: named[index + 1].getStart(), text: "" }
-                : { start: named[index - 1]?.getEnd() ?? element.getStart(), end: element.getEnd(), text: "" };
-            workspace.edit(file, [edit]);
+            removeName(workspace, file, declaration.getFirstDescendantByKindOrThrow(SyntaxKind.NamedImports), named, index);
         }
         return;
     }
@@ -883,27 +985,13 @@ function columnsFromWire(columns: Record<string, WireColumnDef>): ColumnsShape {
     return out;
 }
 
-const usesJson = (def: ColumnDef): boolean => def.json !== undefined || (def.element !== undefined && usesJson(def.element));
-
-const TEMPORAL_KINDS = new Set(["timestamptz", "date", "time"]);
-
-/** Whether the printed chain uses the `sql` tag: a SQL default other than `.defaultNow()`, or a generated expression. */
-const usesSql = (def: ColumnDef): boolean =>
-    def.generatedAs !== undefined ||
-    (def.default?.kind === "sql" && !(def.default.expression === "now()" && TEMPORAL_KINDS.has(def.type.kind))) ||
-    (def.element !== undefined && usesSql(def.element));
-
-/** The builders a printed column needs imported. */
-const buildersOf = (def: ColumnDef): ("col" | "json" | "sql")[] =>
-    ["col", ...(usesJson(def) ? ["json" as const] : []), ...(usesSql(def) ? ["sql" as const] : [])];
-
 /**
  * How a printed column names an enum type with a stated name: by the file's
  * `pgEnum` binding for it, declared above the table when the file has none.
  * Returns the binder for `printColumn` and the step that writes the
  * declarations it asked for, run after the column is spliced in.
  */
-function enumBinder(workspace: Workspace, slug: string): { bind: (enumName: string, values: readonly string[]) => string; declare: () => void } {
+function enumBinder(workspace: Workspace, slug: string): { bind: (enumName: string, values: readonly string[]) => string; declare: (printed: readonly string[]) => void } {
     const table = workspace.writable(slug);
     const source = workspace.source(table.file);
     const known = [...enumBindings(source).values()];
@@ -928,26 +1016,23 @@ function enumBinder(workspace: Workspace, slug: string): { bind: (enumName: stri
         added.push({ identifier, enumName, values: [...values] });
         return identifier;
     };
-    const declare = (): void => {
-        if (added.length === 0) return;
+    /** Declare the types the printed text written to the file names, those the file does not declare yet. */
+    const declare = (printed: readonly string[]): void => {
+        const missing = added.filter(binding => printed.some(text => namesUsed(text, [binding.identifier]).length > 0));
+        if (missing.length === 0) return;
+        for (const binding of missing) {
+            added.splice(added.indexOf(binding), 1);
+            known.push(binding);
+        }
         const statement = workspace.writable(slug).declaration.getVariableStatement();
-        const at = statement ? statement.getStart(true) : 0;
-        const lines = added.map(binding => `const ${binding.identifier} = pgEnum(${JSON.stringify(binding.enumName)}, [${binding.values.map(value => JSON.stringify(value)).join(", ")}]);`);
+        const index = statement?.getChildIndex() ?? 0;
+        const previous = statement?.getSourceFile().getStatements()[index - 1];
+        const at = statement ? statementStart(workspace.text(table.file), statement, previous?.getEnd() ?? 0) : 0;
+        const lines = missing.map(binding => `const ${binding.identifier} = pgEnum(${JSON.stringify(binding.enumName)}, [${binding.values.map(value => JSON.stringify(value)).join(", ")}]);`);
         workspace.edit(table.file, [{ start: at, end: at, text: `${lines.join("\n")}\n\n` }]);
         ensureBuilders(workspace, table.file, ["pgEnum"]);
     };
     return { bind, declare };
-}
-
-/** `key: <chain>`, printed by `printColumn`. */
-function printedColumn(
-    key: string,
-    column: WireColumnDef,
-    transform: string | undefined,
-    enumIdentifierOf: (enumName: string, values: readonly string[]) => string
-): { text: string; def: ColumnDef } {
-    const def = columnDefFromWire(column);
-    return { text: `${printKey(key)}: ${printColumn(def, { key, enumIdentifier: enumIdentifierOf, ...(transform !== undefined ? { transform } : {}) })}`, def };
 }
 
 /** The `columns` or `relations` object of a table, writable, or a refusal. */
@@ -1022,41 +1107,15 @@ async function applyPatch(workspace: Workspace, patch: TablePatch, editor: Table
             const members = columns.getProperties();
             const index = patch.before !== undefined ? entryOf(columns, patch.before, patch.table, "column").index : members.length;
             const enums = enumBinder(workspace, patch.table);
-            const { text, def } = printedColumn(patch.key, patch.column, undefined, enums.bind);
-            workspace.edit(table.file, insertListItem(workspace.text(table.file), listShape(columns, members), index, text, "lines"));
-            enums.declare();
-            ensureBuilders(workspace, table.file, buildersOf(def));
+            const text = printColumn(columnDefFromWire(patch.column), { key: patch.key, enumIdentifier: enums.bind });
+            workspace.edit(table.file, insertListItem(workspace.text(table.file), listShape(columns, members), index, `${printKey(patch.key)}: ${text}`, "lines"));
+            enums.declare([text]);
+            ensureBuilders(workspace, table.file, [text]);
             return;
         }
         case "changeColumn":
-        case "renameColumn": {
-            const table = workspace.writable(patch.table);
-            const columns = mapOf(table, "columns");
-            if (!columns) throw refusal(`Table "${patch.table}" has no column "${patch.key}".`, patch.table, patch.key);
-            const entry = entryOf(columns, patch.key, patch.table, "column");
-            const code = columnCode(entry.value, patch.key);
-            if (code) throw refusal(`The column "${patch.key}" of table "${patch.table}" is edited in code: ${code}`, patch.table, patch.key);
-            const transforms = columnTransforms(entry.value);
-            if (transforms.nested) {
-                throw refusal(
-                    `The column "${patch.key}" of table "${patch.table}" has field-level transforms inside its JSON shape or items, ` +
-                    "which the editor cannot carry over: edit it in code.",
-                    patch.table,
-                    patch.key
-                );
-            }
-            const key = patch.op === "renameColumn" ? patch.to : patch.key;
-            if (patch.op === "renameColumn" && patch.to !== patch.key && member(columns, patch.to, "columns").kind !== "absent") {
-                throw refusal(`Table "${patch.table}" already has a column "${patch.to}".`, patch.table, patch.to);
-            }
-            const enums = enumBinder(workspace, patch.table);
-            const { text, def } = printedColumn(key, patch.column, transforms.own, enums.bind);
-            const source = workspace.text(table.file);
-            workspace.edit(table.file, [replaceNode(source, entry.node, text)]);
-            enums.declare();
-            ensureBuilders(workspace, table.file, buildersOf(def));
-            return;
-        }
+        case "renameColumn":
+            return changeColumn(workspace, patch);
         case "removeColumn": {
             const table = workspace.writable(patch.table);
             const columns = mapOf(table, "columns");
@@ -1074,7 +1133,10 @@ async function applyPatch(workspace: Workspace, patch: TablePatch, editor: Table
             const entry = entryOf(columns, patch.key, patch.table, "column");
             if (patch.before === patch.key) return;
             if (patch.before !== undefined) entryOf(columns, patch.before, patch.table, "column");
-            const moved = itemText(workspace.text(table.file), listShape(columns, columns.getProperties()), entry.index);
+            const order = columns.getProperties().map(memberName);
+            // Already there: nothing to take out and put back.
+            if (order[entry.index + 1] === patch.before) return;
+            const moved = takeListItem(workspace.text(table.file), listShape(columns, columns.getProperties()), entry.index);
             removeMember(workspace, table.file, columns, entry.index);
             const again = mapOf(workspace.writable(patch.table), "columns");
             if (!again) return;
@@ -1085,7 +1147,7 @@ async function applyPatch(workspace: Workspace, patch: TablePatch, editor: Table
         }
         case "addRelation":
         case "changeRelation":
-            return writeRelation(workspace, patch.table, patch.name, patch.relation, patch.op === "changeRelation");
+            return patch.op === "addRelation" ? addRelation(workspace, patch) : changeRelation(workspace, patch);
         case "removeRelation": {
             const table = workspace.writable(patch.table);
             const relations = mapOf(table, "relations");
@@ -1109,8 +1171,25 @@ async function applyPatch(workspace: Workspace, patch: TablePatch, editor: Table
                 return;
             }
             if (found.kind === "code") throw refusal(`The \`rls\` of table "${patch.table}" is edited in code: ${found.reason}`, patch.table, "rls");
-            const source = workspace.text(table.file);
-            workspace.edit(table.file, [replaceNode(source, found.value, printed)]);
+            const code = rlsCode(found.value);
+            if (code) {
+                throw refusal(`The \`rls\` of table "${patch.table}" is edited in code: it is \`${found.value.getText().slice(0, 40)}\`; ${code}`, patch.table, "rls");
+            }
+            const rules = unwrapExpression(found.value);
+            if (typeof patch.rls === "string" || !rules || !Node.isArrayLiteralExpression(rules)) {
+                workspace.edit(table.file, [replaceNode(workspace.text(table.file), found.value, printed)]);
+                return;
+            }
+            // A list for a list: the rules both have stay as they are written.
+            const written = await declaredRules(workspace, table);
+            await rewrite(workspace, {
+                file: table.file,
+                node: () => rulesOf(workspace.writable(patch.table)),
+                was: printOrNothing(() => printSchemaValue(written, "rls")),
+                next: printed,
+                now: async () => printSchemaValue(await declaredRules(workspace, workspace.writable(patch.table)), "rls"),
+                refuse: reason => refusal(`The \`rls\` of table "${patch.table}" is edited in code there: ${reason}`, patch.table, "rls")
+            });
             return;
         }
         case "addRule":
@@ -1134,41 +1213,246 @@ async function applyPatch(workspace: Workspace, patch: TablePatch, editor: Table
             }
             const printed = printSchemaValue(patch.value, `${patch.table}.${patch.option}`);
             if (found.kind === "absent") insertConfigMember(workspace, table, patch.option, printed);
-            else workspace.edit(table.file, [replaceNode(workspace.text(table.file), found.value, printed)]);
+            else {
+                await rewrite(workspace, {
+                    file: table.file,
+                    node: () => optionValue(workspace, patch.table, patch.option),
+                    was: printedNode(found.value),
+                    next: printed,
+                    now: async () => printedNode(optionValue(workspace, patch.table, patch.option)),
+                    refuse: reason => refusal(`\`${patch.option}\` of table "${patch.table}" is edited in code: ${reason}`, patch.table, patch.option)
+                });
+            }
             return;
         }
     }
 }
 
-function writeRelation(workspace: Workspace, slug: string, name: string, relation: WireRelation, change: boolean): void {
-    const target = workspace.tables().find(table => table.slug === relation.target);
-    if (!target) throw refusal(`The relation "${name}" of table "${slug}" targets "${relation.target}", which is not a table in backend/schema.`, slug, name);
-    let table = workspace.writable(slug);
-    const identifier = bindingFor(workspace, table.file, target);
-    table = workspace.writable(slug);
-    const def = relationFromWire(relation, () => targetStandIn(target.name, target.slug));
-    const printed = printRelation(name, def, { resolveTarget: () => ({ identifier }) });
+/** The value written for a table-level key that is there. */
+function optionValue(workspace: Workspace, slug: string, option: string): Node {
+    const found = member(workspace.writable(slug).config, option, `table "${slug}"`);
+    if (found.kind !== "written") throw refusal(`Table "${slug}" has no \`${option}\`.`, slug, option);
+    return found.value;
+}
+
+/** One rewrite of an expression: see {@link graft}. */
+interface Rewrite {
+    file: string;
+    /** The expression, in the file as it is now. */
+    node: () => Node;
+    /** What it evaluates to, as printed. `undefined` when that could not be read. */
+    was: string | undefined;
+    /** What it should evaluate to, as printed. */
+    next: string;
+    /** What it evaluates to once written, printed the way `next` is. */
+    now: () => Promise<string>;
+    /** The refusal, given why. */
+    refuse: (reason: string) => TableSourceEditError;
+    /** What else the file needs for the printed text brought into it, before it is read again. */
+    settle?: (brought: readonly string[]) => void;
+}
+
+const definedInCode = (error: GraftRefusal): string =>
+    `the change reaches into \`${error.expression.length > 60 ? `${error.expression.slice(0, 57)}…` : error.expression}\`, which is not a literal written there.`;
+
+/**
+ * Rewrite the parts of an expression that change, keep the rest as written,
+ * and read the result back: what it evaluates to is what was asked for, or
+ * the edit is refused.
+ */
+async function rewrite(workspace: Workspace, edit: Rewrite): Promise<void> {
+    const target = {
+        text: () => workspace.text(edit.file),
+        edit: (edits: readonly TextEdit[]) => workspace.edit(edit.file, edits),
+        node: edit.node,
+        builders: importedNames(workspace.source(edit.file), builderModules(workspace.source(edit.file)))
+    };
+    const write = (was: string | undefined): void => {
+        try {
+            const brought = graft(target, was, edit.next);
+            edit.settle?.(brought);
+            ensureBuilders(workspace, edit.file, brought);
+        } catch (error) {
+            throw error instanceof GraftRefusal ? edit.refuse(definedInCode(error)) : error;
+        }
+    };
+    write(edit.was);
+    if (samePrint(await edit.now(), edit.next)) return;
+    // The parts did not add up: some of it is written in a way the print does
+    // not show. Whole, then, where the file spells all of it out.
+    write(undefined);
+}
+
+/**
+ * Evaluated data as plain values of this module's own: the printer takes only
+ * plain objects, and a schema module may be evaluated in another realm.
+ */
+function plain<T>(value: T): T;
+function plain(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(each => plain(each));
+    if (isColumnBuilder(value)) return new ColumnBuilder(plain(value.def));
+    if (typeof value !== "object" || value === null) return value;
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== null && Object.getPrototypeOf(proto) !== null) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, plain(each)]));
+}
+
+const printOrNothing = (print: () => string): string | undefined => {
+    try {
+        return print();
+    } catch {
+        return undefined;
+    }
+};
+
+/** Whether a column's chain says its accepted values with `.oneOf([...])` rather than in its builder's config. */
+const saysOneOf = (value: Node): boolean => chainLinks(value).some(link => link.name === "oneOf");
+
+/**
+ * Change a column's chain, or its key too: the calls whose values change are
+ * rewritten, the others stay as they are written.
+ */
+async function changeColumn(workspace: Workspace, patch: Extract<TablePatch, { op: "changeColumn" | "renameColumn" }>): Promise<void> {
+    const table = workspace.writable(patch.table);
+    const columns = mapOf(table, "columns");
+    if (!columns) throw refusal(`Table "${patch.table}" has no column "${patch.key}".`, patch.table, patch.key);
+    const entry = entryOf(columns, patch.key, patch.table, "column");
+    const code = columnCode(entry.value, patch.key);
+    if (code) throw refusal(`The column "${patch.key}" of table "${patch.table}" is edited in code: ${code}`, patch.table, patch.key);
+    if (hasNestedTransform(entry.value)) {
+        throw refusal(
+            `The column "${patch.key}" of table "${patch.table}" has field-level transforms inside its JSON shape or items, ` +
+            "which the editor cannot carry over: edit it in code.",
+            patch.table,
+            patch.key
+        );
+    }
+    const key = patch.op === "renameColumn" ? patch.to : patch.key;
+    if (key !== patch.key && member(columns, key, "columns").kind !== "absent") {
+        throw refusal(`Table "${patch.table}" already has a column "${key}".`, patch.table, key);
+    }
+
+    const written = await columnDef(workspace, table, patch.key);
+    const enums = enumBinder(workspace, patch.table);
+    // Printed the way the chain is written: its SQL name where it states one,
+    // its accepted values where it states them. The transform is code, and is
+    // the same on both sides.
+    const named = written?.column !== undefined;
+    const oneOf = saysOneOf(entry.value);
+    const transforms = written?.transform !== undefined;
+    const print = (from: ColumnDef, at: string, bind: (enumName: string, values: readonly string[]) => string): string => {
+        const { transform: _transform, ...def } = from;
+        const stated = named ? { ...def, column: def.column ?? toSnakeCase(at) } : def;
+        const values = oneOf ? def.oneOf : undefined;
+        const { oneOf: _oneOf, ...rest } = stated;
+        const chain = printColumn(values !== undefined ? rest : stated, {
+            ...(named ? {} : { key: at }),
+            ...(transforms ? { transform: "kept" } : {}),
+            enumIdentifier: bind
+        });
+        return values !== undefined ? `${chain}.oneOf(${printSchemaValue(values, `${at}.oneOf`)})` : chain;
+    };
+    const next = columnDefFromWire(patch.column);
+
+    if (key !== patch.key) {
+        const name = Node.isPropertyAssignment(entry.node) ? entry.node.getNameNode() : entry.node;
+        workspace.edit(table.file, [replaceNode(workspace.text(table.file), name, printKey(key))]);
+    }
+    const columnNode = (): Node => {
+        const now = mapOf(workspace.writable(patch.table), "columns");
+        if (!now) throw refusal(`Table "${patch.table}" has no column "${key}".`, patch.table, key);
+        return entryOf(now, key, patch.table, "column").value;
+    };
+    await rewrite(workspace, {
+        file: table.file,
+        node: columnNode,
+        was: written && printOrNothing(() => print(written, patch.key, enumBinder(workspace, patch.table).bind)),
+        next: print(next, key, enums.bind),
+        settle: enums.declare,
+        now: async () => {
+            const now = await columnDef(workspace, workspace.writable(patch.table), key);
+            return now ? print(now, key, enumBinder(workspace, patch.table).bind) : "undefined";
+        },
+        refuse: reason => refusal(`The column "${patch.key}" of table "${patch.table}" is edited in code there: ${reason}`, patch.table, patch.key)
+    });
+}
+
+/** A column's definition, as the file as it is now makes it. */
+async function columnDef(workspace: Workspace, table: LocatedTable, key: string): Promise<ColumnDef | undefined> {
+    const config = (await workspace.evaluate(table))?.config;
+    return config?.columns && Object.hasOwn(config.columns, key) ? plain(config.columns[key].def) : undefined;
+}
+
+function relationTarget(workspace: Workspace, patch: Extract<TablePatch, { op: "addRelation" | "changeRelation" }>): LocatedTable {
+    const target = workspace.tables().find(table => table.slug === patch.relation.target);
+    if (!target) {
+        throw refusal(`The relation "${patch.name}" of table "${patch.table}" targets "${patch.relation.target}", which is not a table in backend/schema.`, patch.table, patch.name);
+    }
+    return target;
+}
+
+function addRelation(workspace: Workspace, patch: Extract<TablePatch, { op: "addRelation" }>): void {
+    const { table: slug, name, relation } = patch;
+    const target = relationTarget(workspace, patch);
+    const existing = mapOf(workspace.writable(slug), "relations");
+    if (existing && member(existing, name, "relations").kind !== "absent") {
+        throw refusal(`Table "${slug}" already has a relation "${name}". Change it instead.`, slug, name);
+    }
+    const identifier = bindingFor(workspace, workspace.writable(slug).file, target);
+    const table = workspace.writable(slug);
+    const printed = printRelation(name, relationFromWire(relation, () => targetStandIn(target.name, target.slug)), { resolveTarget: () => ({ identifier }) });
     const relations = mapOf(table, "relations");
     if (!relations) {
-        if (change) throw refusal(`Table "${slug}" has no relation "${name}".`, slug, name);
         insertConfigMember(workspace, table, "relations", `{\n${deeper("")}${printKey(name)}: ${reindent(printed, deeper(""))}\n}`);
-    } else if (change) {
-        const entry = entryOf(relations, name, slug, "relation");
-        if (!isChainOf(entry.value, "rel")) {
-            throw refusal(`The relation "${name}" of table "${slug}" is edited in code: it is not a \`rel.*\` call.`, slug, name);
-        }
-        const previous = thunkTarget(entry.value);
-        workspace.edit(table.file, [replaceNode(workspace.text(table.file), entry.node, `${printKey(name)}: ${printed}`)]);
-        if (previous && previous !== identifier) dropUnusedImport(workspace, table.file, previous);
     } else {
-        if (member(relations, name, "relations").kind !== "absent") {
-            throw refusal(`Table "${slug}" already has a relation "${name}". Change it instead.`, slug, name);
-        }
         const members = relations.getProperties();
         workspace.edit(table.file, insertListItem(workspace.text(table.file), listShape(relations, members), members.length, `${printKey(name)}: ${printed}`, "lines"));
     }
-    const pivot = relation.kind === "manyToMany" && relation.pivot !== undefined ? Object.values(relation.pivot).map(columnDefFromWire) : [];
-    ensureBuilders(workspace, table.file, pivot.length > 0 ? (pivot.some(usesJson) ? ["rel", "col", "json"] : ["rel", "col"]) : ["rel"]);
+    ensureBuilders(workspace, table.file, [printed]);
+}
+
+/** Change a relation: the options that change are rewritten, and its target when it does. */
+async function changeRelation(workspace: Workspace, patch: Extract<TablePatch, { op: "changeRelation" }>): Promise<void> {
+    const { table: slug, name } = patch;
+    const target = relationTarget(workspace, patch);
+    const relationNode = (): Node => {
+        const relations = mapOf(workspace.writable(slug), "relations");
+        if (!relations) throw refusal(`Table "${slug}" has no relation "${name}".`, slug, name);
+        const { value } = entryOf(relations, name, slug, "relation");
+        if (!isChainOf(value, "rel")) throw refusal(`The relation "${name}" of table "${slug}" is edited in code: it is not a \`rel.*\` call.`, slug, name);
+        return value;
+    };
+    const table = workspace.writable(slug);
+    const previous = thunkTarget(relationNode());
+    const relationDef = async (): Promise<RelationDef | undefined> => {
+        const relations = (await workspace.evaluate(workspace.writable(slug)))?.config.relations;
+        return relations && Object.hasOwn(relations, name) ? plain(relations[name]) : undefined;
+    };
+    const slugOf = (relation: RelationDef | undefined): string | undefined => {
+        const pointed: unknown = relation?.target();
+        return isTableDef(pointed) || isViewDef(pointed) ? pointed.config.slug ?? pointed.name : undefined;
+    };
+    const written = await relationDef();
+    const from = slugOf(written);
+    const stays = from === target.slug;
+    // A target that stays is however the thunk says it.
+    const identifier = stays ? previous ?? target.variable : bindingFor(workspace, table.file, target);
+    const print = (relation: RelationDef): string => {
+        const pointed = slugOf(relation);
+        return printRelation(name, relation, { resolveTarget: () => ({ identifier: pointed === target.slug ? identifier : previous ?? `${identifier}Before` }) });
+    };
+    await rewrite(workspace, {
+        file: table.file,
+        node: relationNode,
+        was: written && printOrNothing(() => print(written)),
+        next: print(relationFromWire(patch.relation, () => targetStandIn(target.name, target.slug))),
+        now: async () => {
+            const now = await relationDef();
+            return now ? print(now) : "undefined";
+        },
+        refuse: reason => refusal(`The relation "${name}" of table "${slug}" is edited in code there: ${reason}`, slug, name)
+    });
+    if (previous && !stays) dropUnusedImport(workspace, table.file, previous);
 }
 
 /** The `rls` rule list of a table, writable, or a refusal. */
@@ -1179,7 +1463,7 @@ function rulesOf(table: LocatedTable & { config: ObjectLiteralExpression }): Arr
     if (!value || !Node.isArrayLiteralExpression(value)) {
         throw refusal(
             `The \`rls\` of table "${table.slug}" is ${value ? `\`${value.getText().slice(0, 40)}\`` : "absent"}, not a list of rules. ` +
-            "Set the rules with `setRls` first.",
+            (value && literalString(value) === undefined ? "It is edited in code." : "Set the rules with `setRls` first."),
             table.slug,
             "rls"
         );
@@ -1190,7 +1474,14 @@ function rulesOf(table: LocatedTable & { config: ObjectLiteralExpression }): Arr
     return value;
 }
 
-function writeRule(workspace: Workspace, patch: Extract<TablePatch, { op: "addRule" | "replaceRule" | "removeRule" }>): void {
+/** The rules a table's `rls` lists, as the file as it is now makes them. `undefined` when it is not a list. */
+async function declaredRules(workspace: Workspace, table: LocatedTable): Promise<readonly SecurityRule[] | undefined> {
+    const def = await workspace.evaluate(table);
+    const rls = isTableDef(def) ? def.config.rls : undefined;
+    return Array.isArray(rls) ? plain(rls) : undefined;
+}
+
+async function writeRule(workspace: Workspace, patch: Extract<TablePatch, { op: "addRule" | "replaceRule" | "removeRule" }>): Promise<void> {
     const table = workspace.writable(patch.table);
     const rules = rulesOf(table);
     const elements = rules.getElements();
@@ -1215,7 +1506,16 @@ function writeRule(workspace: Workspace, patch: Extract<TablePatch, { op: "addRu
         workspace.edit(table.file, removeListItem(source, list, index));
         return;
     }
-    workspace.edit(table.file, [replaceNode(source, element, printSchemaValue(patch.rule, `${patch.table}.rls[${index}]`))]);
+    const printRule = (rule: SecurityRule | undefined): string => printSchemaValue(rule, `${patch.table}.rls[${index}]`);
+    const written = (await declaredRules(workspace, table))?.[index];
+    await rewrite(workspace, {
+        file: table.file,
+        node: () => rulesOf(workspace.writable(patch.table)).getElements()[index],
+        was: written && printOrNothing(() => printRule(written)),
+        next: printRule(patch.rule),
+        now: async () => printRule((await declaredRules(workspace, workspace.writable(patch.table)))?.[index]),
+        refuse: reason => refusal(`Rule ${index} of table "${patch.table}" is edited in code there: ${reason}`, patch.table, "rls")
+    });
 }
 
 /** The builders' module specifier this project writes: whatever an existing table file imports them from. */
@@ -1320,7 +1620,7 @@ function exportFromIndex(workspace: Workspace, identifier: string, file: string)
     const exports = index.getExportDeclarations();
     const text = workspace.text(indexPath);
     if (exports.length > 0) {
-        const at = exports[exports.length - 1].getEnd();
+        const at = statementTail(text, exports[exports.length - 1]);
         workspace.edit(indexPath, [{ start: at, end: at, text: `\n${line.trimEnd()}` }]);
     } else {
         workspace.edit(indexPath, [{ start: text.length, end: text.length, text: `${text.endsWith("\n") || text === "" ? "" : "\n"}${line}` }]);
@@ -1373,10 +1673,7 @@ async function deleteTable(workspace: Workspace, slug: string, editor: TableSour
         if (named.length === 1) {
             workspace.edit(indexPath, [removeStatement(index.getFullText(), declaration, previousEnd)]);
         } else {
-            const element = named[at];
-            workspace.edit(indexPath, [at < named.length - 1
-                ? { start: element.getStart(), end: named[at + 1].getStart(), text: "" }
-                : { start: named[at - 1].getEnd(), end: element.getEnd(), text: "" }]);
+            removeName(workspace, indexPath, declaration.getFirstDescendantByKindOrThrow(SyntaxKind.NamedExports), named, at);
         }
         return;
     }
