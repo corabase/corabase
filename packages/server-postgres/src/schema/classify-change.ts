@@ -66,7 +66,8 @@ import type {
     ClassifiedSchemaChanges,
     TableDescriptor
 } from "@corabase/types";
-import { toSnakeCase } from "@corabase/utils";
+import { toPostgresIdentifier, toSnakeCase } from "@corabase/utils";
+import { isGeneratedPolicyName } from "../security/policy-drift";
 import { planSchema } from "./plan/plan-schema";
 import { plannedColumnEntries } from "./plan/column-order";
 import { renderPgType } from "./plan/render-ddl";
@@ -1188,10 +1189,13 @@ function classifyJunctions(
  * A table whose compiled policies differ — a security rule added, removed or
  * changed.
  *
- * Safe: the policies are replaced wholesale whenever the server starts
- * (`ensureTablePolicies`), and nothing about the table's data changes.
- * But it is a change, with an effect on who can read what, and it was planned
- * as none and committed as `chore(schema): no change`.
+ * Safe: an apply writes the policies right after its statements, as every
+ * start does (`ensureTablePolicies`), and nothing about the table's data
+ * changes. But it is a change, with an effect on who can read what.
+ *
+ * Writing them drops the policies a rule without a `name` had made. One the
+ * author named is dropped by nothing but `db push --prune-policies`, and goes
+ * on deciding who reaches the rows, so the change says which stay.
  *
  * Compared as compiled policies rather than as rules, so a rule spelled
  * differently into the same policy is not a change, and one whose meaning
@@ -1209,19 +1213,26 @@ function classifySecurityRules(before: SchemaPlan, after: SchemaPlan, changes: S
         if (!was || policyKey(was) === policyKey(table)) continue;
         const names = (plan: TablePlan) => new Set(plan.policies.map(p => p.name));
         const added = [...names(table)].filter(name => !names(was).has(name)).length;
-        const removed = [...names(was)].filter(name => !names(table).has(name)).length;
+        const gone = [...names(was)].filter(name => !names(table).has(name));
+        const written = table.rlsMode === "managed";
+        const dropped = written ? gone.filter(name => isGeneratedPolicyName(toPostgresIdentifier(name), table.table)) : [];
+        const staying = gone.filter(name => !dropped.includes(name));
         const counts = [
             added > 0 ? `${added} ${added === 1 ? "policy" : "policies"} added` : "",
-            removed > 0 ? `${removed} removed` : ""
+            dropped.length > 0 ? `${dropped.length} removed` : ""
         ].filter(Boolean).join(", ");
+        const stay = staying.length === 0 ? "" :
+            ` ${staying.map(name => `"${name}"`).join(", ")} ${staying.length === 1 ? "stays" : "stay"} in the database and ` +
+            `${staying.length === 1 ? "keeps" : "keep"} deciding who reaches the rows, until ` +
+            (written ? "`cora db push --prune-policies` drops " : "you drop ") + (staying.length === 1 ? "it." : "them.");
         changes.push({
             kind: "change-security-rules",
             verdict: "safe",
             collection: table.slug,
-            detail:
-                `Who can read and write "${table.qualified}" changes${counts ? ` (${counts})` : ""}. Row-level ` +
-                "security policies are replaced at the server's next start — at once under `cora dev`, which " +
-                "restarts on the commit, and at the next deploy elsewhere. Until then the old policies apply."
+            detail: written
+                ? `Who can read and write "${table.qualified}" changes${counts ? ` (${counts})` : ""}. Applying the change writes ` +
+                    `its row-level security policies; committed as source only, they are written at the server's next start.${stay}`
+                : `Corabase no longer writes the row-level security policies of "${table.qualified}".${stay}`
         });
     }
 }

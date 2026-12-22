@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Hono } from "hono";
-import type { BackendBootstrapper, CompiledTable, SchemaChangePlan, TableDescriptor } from "@corabase/types";
+import type { BackendBootstrapper, CompiledTable, SchemaChangePlan, TableDescriptor, TablePatch } from "@corabase/types";
 
 import { initializeCorabaseBackend } from "../src/init";
 import type { HonoEnv } from "../src/api/types";
@@ -49,7 +49,10 @@ afterEach(() => {
     fixture.cleanup();
 });
 
-function bootstrapper(options: { policies: "write" | "none" | "fail" }): BackendBootstrapper {
+/** What the applier does: writes, is absent, throws, or goes on past the one table it could not finish. */
+type Policies = "write" | "none" | "fail" | { notApplied: string };
+
+function bootstrapper(options: { policies: Policies }): BackendBootstrapper {
     // An RLS-only change: the planner has no DDL for it.
     const plan: SchemaChangePlan = {
         files: [],
@@ -70,7 +73,9 @@ function bootstrapper(options: { policies: "write" | "none" | "fail" }): Backend
         overrides.ensureTablePolicies = async (tables: readonly CompiledTable[]) => {
             if (policyWrites.length > 0 && options.policies === "fail") throw new Error("permission denied for table posts");
             policyWrites.push(tables.map(table => table.descriptor));
-            return { applied: 3 };
+            return typeof options.policies === "object"
+                ? { applied: 3, notApplied: [{ table: options.policies.notApplied, error: "canceling statement due to lock timeout" }] }
+                : { applied: 3 };
         };
     }
     return fakeBootstrapper({
@@ -79,7 +84,7 @@ function bootstrapper(options: { policies: "write" | "none" | "fail" }): Backend
     }, overrides);
 }
 
-async function boot(policies: "write" | "none" | "fail"): Promise<Hono<HonoEnv>> {
+async function boot(policies: Policies): Promise<Hono<HonoEnv>> {
     const app = new Hono<HonoEnv>();
     await initializeCorabaseBackend({
         app,
@@ -101,11 +106,13 @@ async function servedPosts(app: Hono<HonoEnv>): Promise<TableDescriptor> {
 }
 
 /** Remove the public read rule (`rls[0]`) of `posts` through the live apply route. */
-async function removePublicRead(app: Hono<HonoEnv>): Promise<Record<string, unknown>> {
+const removePublicRead = (app: Hono<HonoEnv>) => apply(app, { op: "removeRule", table: "posts", index: 0 });
+
+async function apply(app: Hono<HonoEnv>, patch: TablePatch): Promise<Record<string, unknown>> {
     const res = await app.request("/api/admin/schema/apply", {
         method: "POST",
         headers: { "content-type": "application/json", ...(await admin()) },
-        body: JSON.stringify({ patches: [{ op: "removeRule", table: "posts", index: 0 }] })
+        body: JSON.stringify({ patches: [patch] })
     });
     expect(res.status).toBe(200);
     return await res.json() as Record<string, unknown>;
@@ -153,5 +160,44 @@ describe("a live apply that removes a public read rule", () => {
         const result = await removePublicRead(app);
         expect(result).toMatchObject({ applied: true, policies: { status: "failed", error: "permission denied for table posts" } });
         expect((await servedPosts(app)).rls.rules).toContainEqual(PUBLIC_READ);
+    }, BOOTS_A_BACKEND);
+});
+
+/** Changes that decide policies without touching the `rules` of a table. */
+describe("a live apply that changes policies another way than by a rule", () => {
+    const TENANT: TablePatch = { op: "setOption", table: "posts", option: "tenant", value: { field: "authorId", from: { claim: "org_id" } } };
+    const TAGS: TablePatch = { op: "addRelation", table: "posts", name: "tags", relation: { kind: "manyToMany", target: "tags" } };
+
+    it("writes the policies of a new tenant, and hands the applier every table boot does", async () => {
+        const app = await boot("write");
+        const atBoot = policyWrites.at(-1)?.map(table => table.slug).sort();
+        expect(await apply(app, TENANT)).toMatchObject({ policies: { status: "applied", tables: ["posts"] } });
+        expect(policyWrites.at(-1)?.find(table => table.slug === "posts")?.tenant).toBeDefined();
+        expect(policyWrites.at(-1)?.map(table => table.slug).sort()).toEqual(atBoot);
+    }, BOOTS_A_BACKEND);
+
+    it("does not serve a tenant the database does not enforce", async () => {
+        const app = await boot("none");
+        expect(await apply(app, TENANT)).toMatchObject({ policies: { status: "deferred", tables: ["posts"] } });
+        expect((await servedPosts(app)).tenant).toBeUndefined();
+    }, BOOTS_A_BACKEND);
+
+    it("says a table the applier went on past did not get its policies", async () => {
+        const app = await boot({ notApplied: "public.posts" });
+        expect(await removePublicRead(app)).toMatchObject({
+            policies: { status: "failed", tables: ["posts"], error: "public.posts: canceling statement due to lock timeout" }
+        });
+        expect((await servedPosts(app)).rls.rules).toContainEqual(PUBLIC_READ);
+    }, BOOTS_A_BACKEND);
+
+    it("does not blame a change for another table's failure", async () => {
+        const app = await boot({ notApplied: "public.tags" });
+        expect(await removePublicRead(app)).toMatchObject({ policies: { status: "applied", tables: ["posts"] } });
+    }, BOOTS_A_BACKEND);
+
+    it("says a new junction did not get its policies", async () => {
+        const app = await boot({ notApplied: "public.posts_tags" });
+        const result = await apply(app, TAGS);
+        expect(result).toMatchObject({ policies: { status: "failed", error: "public.posts_tags: canceling statement due to lock timeout" } });
     }, BOOTS_A_BACKEND);
 });

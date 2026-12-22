@@ -2743,15 +2743,20 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 // The database has the change: serve it without a restart.
                 onApplied: (schema) => editedTables.serve?.(schema),
                 getTables: () => tableRegistry.list(),
-                // A change to a table's `rls` is enforced in the same apply,
-                // through the boot policy applier — or reported deferred
+                // A change to a table's policies is enforced in the same
+                // apply, through the boot policy applier and over the tables
+                // boot hands it, the built-in ones too — or reported deferred
                 // where this process may not write policies.
                 applyPolicies: (() => {
                     const target = initializedTarget(provisionTarget);
                     const ensure = target.bootstrapper.ensureTablePolicies;
                     if (!ensure || !provision.tables || provisioningDisabled()) return undefined;
-                    return (tables: readonly CompiledTable[]) => ensure.call(
-                        target.bootstrapper, tables, target.driverResult, (message: string) => logger.debug(`policies: ${message}`));
+                    return (tables: readonly CompiledTable[]) => {
+                        const declared = { tables: [...tables], descriptors: tables.map(table => table.descriptor) };
+                        // `editedTables.serve` warns of a clash; once is enough.
+                        const { tables: all } = withBuiltInTables(declared, builtInTables, () => undefined);
+                        return ensure.call(target.bootstrapper, all, target.driverResult, (message: string) => logger.debug(`policies: ${message}`));
+                    };
                 })()
             }));
 

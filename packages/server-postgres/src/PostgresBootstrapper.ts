@@ -2052,7 +2052,13 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         const added = next.tables().filter(table => table.pg
             && (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey
             && !servedBefore.has(table.slug));
-        if (provision && added.length > 0) {
+        // A many-to-many the edit adds brings a junction table, which no
+        // table of its own stands for.
+        const linkedBefore = new Set(collectJunctionLinks(registry).map(link => `${link.schema}.${link.table}`));
+        const addedLinks = collectJunctionLinks(next).filter(link => !linkedBefore.has(`${link.schema}.${link.table}`)
+            && own.some(descriptor => descriptor.slug === link.parentSlug));
+        const addedNames = [...new Set([...added.map(table => table.slug), ...addedLinks.map(link => link.table)])];
+        if (provision && addedNames.length > 0) {
             const runSql: RawSqlRunner = async (text) => {
                 const res = await schemaAwareDb.execute(sql.raw(text));
                 return (res.rows ?? []) as Record<string, unknown>[];
@@ -2070,23 +2076,26 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
                 } catch (err) {
                     logger.warn(
                         `⚠️ RLS enforcement: could not grant ${rls.roles.map((r) => `"${r}"`).join(", ")} on the tables a schema edit ` +
-                        `added (${added.map(t => t.slug).join(", ")}). Requests that touch them will be refused with ` +
+                        `added (${addedNames.join(", ")}). Requests that touch them will be refused with ` +
                         `"permission denied" until a boot can: ${err instanceof Error ? err.message : String(err)}`
                     );
                 }
             }
-            const captured = added.filter(table => table.descriptor.kind !== "view");
+            const captured = [
+                ...added.filter(table => table.descriptor.kind !== "view").map(table => ({
+                    schema: table.descriptor.schema,
+                    table: table.descriptor.table,
+                    identityColumns: tableKeyColumns(table).map((k) => k.columnName)
+                })),
+                ...addedLinks.map(link => ({ schema: link.schema, table: link.table, identityColumns: [link.sourceColumn, link.targetColumn] }))
+            ];
             if (provisionCdcForTables && captured.length > 0) {
                 try {
-                    await provisionCdcForTables(captured.map(table => ({
-                        schema: table.descriptor.schema,
-                        table: table.descriptor.table,
-                        identityColumns: tableKeyColumns(table).map((k) => k.columnName)
-                    })));
+                    await provisionCdcForTables(captured);
                 } catch (err) {
                     logger.warn(
                         `⚠️ [CDC] Could not attach change-capture to the tables a schema edit added ` +
-                        `(${captured.map(t => t.slug).join(", ")}); writes made outside this API won't reach their subscribers until a restart.`,
+                        `(${captured.map(t => t.table).join(", ")}); writes made outside this API won't reach their subscribers until a restart.`,
                         { detail: err instanceof Error ? err.message : String(err) }
                     );
                 }
@@ -2820,7 +2829,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             tables: readonly CompiledTable[],
             driverResult?: InitializedDriver,
             log?: (message: string) => void
-        ): Promise<{ applied: number }> {
+        ): Promise<{ applied: number; notApplied?: { table: string; error: string }[] }> {
             await prepareSchemaOn(driverResult);
             const { ensureTablePolicies, describeRulesDropped, describeRlsEnabled } = await import("./schema/ensure-policies");
             const queryable = provisioningQueryable(driverResult);
@@ -2939,7 +2948,13 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             // The last DDL this boot runs; the deferred index builds may have
             // the tables now.
             pendingIndexBuild?.start();
-            return { applied: outcome.policiesApplied };
+            const notApplied = [
+                ...outcome.unsecured,
+                ...outcome.failures,
+                ...outcome.deferred,
+                ...outcome.skipped.map(({ table, reason }) => ({ table, error: reason }))
+            ].map(({ table, error }) => ({ table, error }));
+            return { applied: outcome.policiesApplied, ...(notApplied.length > 0 ? { notApplied } : {}) };
         },
 
         /**

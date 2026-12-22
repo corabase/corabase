@@ -161,7 +161,7 @@ export interface DatabaseAdapter {
         tables: readonly CompiledTable[],
         driverResult?: InitializedDriver,
         log?: (message: string) => void,
-    ): Promise<{ applied: number }>;
+    ): Promise<{ applied: number; notApplied?: { table: string; error: string }[] }>;
 
     /**
      * Apply `backend/sql/*.sql` — see `BackendBootstrapper.ensureSqlFiles`.

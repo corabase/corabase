@@ -1708,12 +1708,16 @@ export interface BackendBootstrapper {
      * MUST be idempotent (re-run on every boot) and MUST NOT be destructive.
      * Runs after auth initialization, because the generated policies call the
      * `auth.*` helper functions and `CREATE POLICY` validates they exist.
+     *
+     * One table's failure does not stop the others. `notApplied` names each
+     * table (`schema.table`, junctions included) left without the policies it
+     * declares, and why; absent or empty, every one of them has them.
      */
     ensureTablePolicies?(
         tables: readonly CompiledTable[],
         driverResult?: InitializedDriver,
         log?: (message: string) => void
-    ): Promise<{ applied: number }>;
+    ): Promise<{ applied: number; notApplied?: { table: string; error: string }[] }>;
 
     /**
      * Apply the project's own SQL — `backend/sql/*.sql`, the functions,

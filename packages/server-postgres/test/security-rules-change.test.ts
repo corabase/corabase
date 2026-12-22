@@ -3,8 +3,7 @@
  *
  * Tightening Posts' select rule from `access: "public"` to `roles: ["admin"]` in
  * the Studio RLS editor was planned with no changes and no statements, and
- * committed as `chore(schema): no change`. The policies changed only at the
- * next boot (`ensureTablePolicies`). The audit trail is the feature, and
+ * committed as `chore(schema): no change`. The audit trail is the feature, and
  * it recorded the opposite of what happened.
  */
 import type { SecurityRule } from "@corabase/types";
@@ -43,7 +42,18 @@ describe("a security-rules edit", () => {
             verdict: "safe",
             collection: "posts"
         });
-        expect(classified.changes[0].detail).toMatch(/next start/);
+        expect(classified.changes[0].detail).toContain("Applying the change writes its row-level security policies");
+    });
+
+    it("counts as removed only the policies an apply drops, and names the ones that stay", () => {
+        const unnamed: SecurityRule[] = [{ operation: "select", access: "public" }];
+        const generated = classifyEditedTables([posts(unnamed)], [posts([])]).changes[0].detail;
+        expect(generated).toContain("(1 removed)");
+        expect(generated).not.toContain("in the database");
+
+        const named = classifyEditedTables([posts(PUBLIC)], [posts([])]).changes[0].detail;
+        expect(named).not.toContain("removed");
+        expect(named).toContain("\"read\" stays in the database and keeps deciding who reaches the rows, until `cora db push --prune-policies` drops it.");
     });
 
     it("is committed under a subject that names it", async () => {
