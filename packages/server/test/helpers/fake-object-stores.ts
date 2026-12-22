@@ -406,7 +406,7 @@ class FakeGcsFile {
     }
 
     /** Finalised by the end of the stream: one destroyed partway stores nothing, as a resumable session does. */
-    createWriteStream(options?: { contentType?: string }): Writable {
+    createWriteStream(options?: { contentType?: string; metadata?: { metadata?: Record<string, string> } }): Writable {
         const chunks: Buffer[] = [];
         return new Writable({
             write: (chunk: Buffer, _encoding, done) => {
@@ -418,7 +418,7 @@ class FakeGcsFile {
                 gcsWorld.write(this.bucketName, this.name, {
                     body: new Uint8Array(Buffer.concat(chunks)),
                     contentType: options?.contentType || "application/octet-stream",
-                    metadata: {},
+                    metadata: options?.metadata?.metadata ?? {},
                     writtenAt: Date.now()
                 });
                 done();

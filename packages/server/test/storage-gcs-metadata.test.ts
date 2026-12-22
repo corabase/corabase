@@ -81,9 +81,12 @@ describe("GCSStorageController metadata without signing", () => {
         expect(await controller.getMetadata("u1/photo/missing.jpg")).toBeNull();
     });
 
-    it("rethrows anything that is not a missing object", async () => {
+    it("fails for anything that is not a missing object", async () => {
         mockGetMetadata.mockRejectedValue(Object.assign(new Error("backend unavailable"), { code: 503 }));
-        await expect(controller.getMetadata(KEY)).rejects.toThrow("backend unavailable");
+        await expect(controller.getMetadata(KEY)).rejects.toMatchObject({ statusCode: 503, code: "STORAGE_UNAVAILABLE" });
+
+        mockGetMetadata.mockRejectedValue(new Error("not a store failure"));
+        await expect(controller.getMetadata(KEY)).rejects.toThrow("not a store failure");
     });
 
     it("still signs when a URL is what was asked for", async () => {

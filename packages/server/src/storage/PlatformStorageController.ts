@@ -46,6 +46,7 @@ import {
 import { folderKey, listingPrefix, unknownPageToken } from "./keys";
 import { fromHeaderValue, toHeaderValue } from "./header-metadata";
 import { meteredChunks } from "./streams";
+import { currentStoreSignal, STORE_LIMITS } from "./store-calls";
 import { ApiError } from "../api/errors";
 import { validateUploadedFile } from "./upload-validation";
 import type {
@@ -182,6 +183,7 @@ export class PlatformStorageController implements StorageController {
         const url = `${this.config.brokerUrl.replace(/\/+$/, "")}/api/storage-broker/v1/${encodeURIComponent(this.config.projectId)}/sign`;
         const body = JSON.stringify({ source: this.config.source,
 ops });
+        const leaving = currentStoreSignal();
         let response: Response | undefined;
         for (let attempt = 0; attempt < 2; attempt++) {
             try {
@@ -189,10 +191,14 @@ ops });
                     method: "POST",
                     headers: { "content-type": "application/json",
 authorization: `Bearer ${this.config.serviceKey}` },
-                    body
+                    body,
+                    signal: AbortSignal.any([
+                        AbortSignal.timeout(STORE_LIMITS.idleMs),
+                        ...(leaving ? [leaving] : [])
+                    ])
                 });
             } catch (error) {
-                if (attempt === 1) throw unavailable(`the broker could not be reached: ${error instanceof Error ? error.message : String(error)}`);
+                if (attempt === 1 || leaving?.aborted) throw unavailable(`the broker could not be reached: ${error instanceof Error ? error.message : String(error)}`);
                 await this.sleep(500);
                 continue;
             }
@@ -271,7 +277,8 @@ usableUntil });
                 method: signed.method,
                 headers: { ...signed.headers,
 ...(init.headers ?? {}) },
-                ...(init.body !== undefined ? { body: init.body } : {})
+                ...(init.body !== undefined ? { body: init.body } : {}),
+                signal: currentStoreSignal()
             });
         } catch (error) {
             throw unavailable(`the object store could not be reached: ${error instanceof Error ? error.message : String(error)}`);

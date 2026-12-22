@@ -21,6 +21,7 @@ import { ApiError } from "../api/errors";
 import { triggerUser } from "./triggers";
 import { LocalStorageController, refuseLocalReservedKey } from "./LocalStorageController";
 import { canonicalStorageId } from "./keys";
+import { storeUnavailableOr, withStoreSignal } from "./store-calls";
 import {
     canonicalKeyOrBadRequest,
     canonicalBucketOrBadRequest,
@@ -802,6 +803,13 @@ export class TusHandler {
 
             // Finalize if complete
             const stored = nextOffset >= upload.size ? await this.finalize(upload) : undefined;
+            if (stored && c.req.raw.signal.aborted) {
+                // Nobody read this answer. Kept, so the client that asks for the
+                // offset next is told the file is stored rather than "not
+                // found", which sends the whole of it again.
+                upload.stored = stored;
+                this.uploads.set(id, upload);
+            }
 
             return new Response(null, {
                 status: 204,
@@ -902,14 +910,17 @@ export class TusHandler {
 
             const file = new File([blob], fileName, { type: mimeType });
 
-            const stored = await targetController.putObject({
+            // Not cancelled when the client goes away. Every byte is here, so
+            // storing them needs nobody, and a client behind a proxy that cuts
+            // it off after a minute would otherwise never get a large file stored.
+            const stored = await withStoreSignal(undefined, () => targetController.putObject({
                 file,
                 key: fileName,
                 // The object's custom metadata, from `metadata_<name>` entries,
                 // as `POST /upload` takes it from `metadata_<name>` fields.
                 metadata: customMetadataOf(upload.metadata),
                 bucket: upload.bucket
-            });
+            }));
 
             // Stored: only now is the upload complete, and only now are the
             // bytes file and the record redundant.
@@ -936,7 +947,8 @@ export class TusHandler {
             // retry can re-run this. Answering 204 here told the client its
             // file was safe when the store had refused it — a full bucket,
             // expired credentials and a deleted bucket all looked like success.
-            if (err instanceof ApiError) throw err;
+            const answer = storeUnavailableOr(err, "The storage source");
+            if (answer instanceof ApiError) throw answer;
             throw new ApiError(
                 502,
                 "STORAGE_WRITE_FAILED",
