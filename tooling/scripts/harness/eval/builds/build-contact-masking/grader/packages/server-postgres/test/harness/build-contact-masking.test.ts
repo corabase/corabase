@@ -31,5 +31,6 @@ describe("contacts", () => {
     });
     it("is closed to guests", async () => {
         expect(await p.rows(guest, "contacts")).toHaveLength(0);
+        expect((await p.call(guest, "POST", "/api/data/contacts", { name: "G", email: "g@example.com" })).status).toBeGreaterThanOrEqual(400);
     });
 });

@@ -33,6 +33,8 @@ describe("stock movements", () => {
     it("does not let a client write the stock figure itself", async () => {
         await p.call(clerk, "PATCH", `/api/data/items/${item}`, { onHand: 999 });
         expect(await onHand()).toBe(6);
+        await p.call(clerk, "POST", "/api/data/items", { name: "Conjured", onHand: 50 });
+        for (const row of await p.rows(clerk, "items")) if (row.name === "Conjured") expect(row.onHand).toBe(0);
     });
     it("never edits or deletes a movement, for an admin either", async () => {
         const [movement] = await p.rows(ADMIN, "stock_movements");

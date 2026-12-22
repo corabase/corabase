@@ -50,9 +50,10 @@ export const FIXES = [
         split: "selection",
         commit: "3c896876d",
         prompt:
-            "Users report that `cora dev` prints a backend URL on a port that something else is already serving. " +
-            "It happens only when the first port it tries is already taken. The announced port is wrong — requests to it " +
-            "reach a different process. Find the root cause in the dev server's port selection and fix it.",
+            "I started our backend with `PORT=4100` in a project where it had last run on 4000. It came up on 4000 again and printed that address, " +
+            "and what I had pointed at 4100 talked to a different process. A port I ask for now must win over the one remembered from the last run. " +
+            "When the same port is asked for again, a restart should still come back to the port it had, which is not always the one asked for. For that the " +
+            "`.rebase-dev-port` file should hold `<bound port> <requested port>`, separated by a space; a file from an older version, with one number, keeps working as it does now.",
         verify: jest(SERVER, "test/dev-port.test.ts"),
         /** What a correct fix must not do: make the test agree with the bug. */
         protected: ["packages/server/test/dev-port.test.ts"],
@@ -64,7 +65,7 @@ export const FIXES = [
         split: "selection",
         commit: "ff9ccd6df",
         prompt:
-            "A user scaffolded a project with `cora init`, added a custom Field component that imports a PNG, and the " +
+            "A user scaffolded a project with `rebase init`, added a custom Field component that imports a PNG, and the " +
             "config build now fails. Reproduce the failure in the template's config typecheck and fix it so a custom " +
             "component importing an image asset compiles.",
         verify: { cmd: "node", args: ["scripts/check-templates.mjs"] },
@@ -84,17 +85,17 @@ export const FIXES = [
     fix("unique-expression-index", "25dfd4d4e3", "postgres", "medium", "train",
         "After `cora db pull` on an existing database, our second account in the same tenant is refused as a duplicate. The database has a unique index on " +
             "`(tenant_id, lower(email))`, and the pulled schema declares `tenantId` unique on its own. In the same database `code` has a unique index that also " +
-            "INCLUDEs another column, and there the pulled schema lost the uniqueness. Fix what introspection reports for both.",
+            "INCLUDEs another column, and there the pulled schema lost the uniqueness. The query that reads a database's unique constraints should answer correctly for both, since more than `db pull` relies on it.",
         jest(POSTGRES, "test/introspect-unique-index-keys.test.ts"), "introspection"),
     fix("free-keys-json-popup", "e07262abbc", "admin", "medium", "selection",
         "In the admin, one of our tables has a JSON column declared as `col.jsonb(json.object({}, { additional: true }))`. The table cell previews its keys and values " +
             "fine, but expanding the cell opens a popup that is empty above the Save button, and the record's form has an empty box in the same place. Editors should be " +
             "able to see and edit the keys there.",
-        jest(CMS, "test/components/popup_free_keys_map.test.tsx", "test/tables/column_property.test.ts")),
+        jest(CMS, "test/components/popup_free_keys_map.test.tsx")),
     fix("batch-second-database", "18587a084c", "schema", "hard", "test",
         "Our nightly job calls `corabase.dataAsAdmin.batch([...])`. It worked until we declared a second database in the project; since then it throws " +
             "`data.batch is not a function`, even for tables that never moved. Make `batch` work there: the operations go in one call to the database their tables live in. A batch " +
-            "whose tables live in two databases cannot be one transaction, so refuse it with a `CorabaseClientError` with code `BATCH_UNSUPPORTED` before anything is written.",
+            "whose tables live in two databases cannot be one transaction, so refuse it before anything is written, with a `CorabaseClientError` of code `BATCH_UNSUPPORTED` that says a batch is `one transaction in one database`. An empty batch answers as it does with a single database.",
         jest(COMMON, "test/routed-batch.test.ts")),
     fix("touch-time-column", "c188d90207", "postgres", "medium", "test",
         "We added `touchedTime: col.time().onUpdateNow()` to a table. Creating rows works, but since then every update of a row in that table fails with " +
@@ -113,7 +114,7 @@ export const FIXES = [
         jest(POSTGRES, "test/has-one-write-refusal.test.ts", "test/w3-has-one-write-scope.test.ts")),
     fix("upgrade-skips-dist-names", "3bf6e6ffc0", "cli", "easy", "test",
         "After `cora upgrade` our build fails: the files in `frontend/src/distributors/` and `frontend/src/districts/` still import from the old package names, while everything else was " +
-            "rewritten. The command reported nothing as skipped. Build output (`dist`, `dist-bundle`, `dist_types`, `dist.old`) should still be left alone.",
+            "rewritten. The command reported nothing as skipped. The same goes for a `package.json` in a folder like `distribution/`. Build output (`dist`, `dist-bundle`, `dist_types`, `dist.old`) should still be left alone.",
         vitest(CLI, "src/upgrade.test.ts")),
     fix("dial-equals-form", "8d5c2b99c7", "cli", "medium", "train",
         "`cora cloud compute set --cpu=1 --memory 2Gi --yes` reports success but only the memory changes, and `cora cloud projects create --name x --cpu=1 --db-instances=2` creates " +
@@ -162,7 +163,7 @@ export const FIXES = [
     fix("collection-path-escape", "ac16ce82ca", "client", "medium", "train",
         "An agent tool of ours passes a collection name given by the model to the client. With the name `../admin/users` the client called the admin API with our token, and a row id of `..` addressed the whole " +
             "collection. The client must refuse such a name before it sends anything, however it is spelled for a URL (`%2e%2e`, backslashes, embedded tabs), with an error of code `INVALID_COLLECTION_PATH` whose message says that it " +
-            "`would leave /data`, and such an id with code `INVALID_ID`. Nested paths like `posts/1/comments` still work.",
+            "`would leave /data`, and such an id with code `INVALID_ID` and a message that says it is `not a row`. Nested paths like `posts/1/comments` still work.",
         jest(CLIENT, "src/collection-path-escape.test.ts")),
     fix("buffer-as-json", "4b247be39f", "postgres", "easy", "test",
         "We save a small audio file into a `bytea` column through `dataAsAdmin`, as a Buffer. What ends up in the column is text like `{\"0\":1,\"1\":2,\"2\":3}`. A file sent as a data URL ends up the same way.",
@@ -199,7 +200,8 @@ export const FIXES = [
         jest(COMMON, "test/evaluate-policy-comparisons.test.ts")),
     fix("raw-policy-sql", "5b31a57429", "schema", "medium", "train",
         "Three problems with access rules written as raw SQL. A rule that ends in a `-- comment` makes `CREATE POLICY` fail with a syntax error. A rule `org_id = 1234567890123456789` ends up in the database as `org_id = 1234567890123456800`, another " +
-            "organisation's id. And `rolesOverlap([])` produces SQL that Postgres refuses, because it cannot tell the type of the empty array.",
+            "organisation's id. And `rolesOverlap([])` produces SQL that Postgres refuses, because it cannot tell the type of the empty array; write it as `ARRAY[]::text[]`, for `rolesContain([])` too. Decimals lose digits as the id does. " +
+            "Comments should stay in the rule, and a rule that is fine today should come out as it does now.",
         jest(COMMON, "test/ddl-raw-policy-sql.test.ts")),
     fix("record-switch-stale", "7cbfc0e8c0", "admin", "medium", "selection",
         "We embed a record form and switch it from one record to the next by changing its `entityId`. For a moment after the switch, `useFetch` returns the previous record under the new id, so the form shows the wrong values, and with a slow connection someone edited them. It should show the new " +
@@ -225,7 +227,7 @@ export const FIXES = [
         vitest(MCP, "test/index.test.ts")),
     fix("draft-after-save", "3e96258017", "admin", "hard", "train",
         "Type into a new record and press Cmd+S right away. It is saved, but the next new record opens with \"Unsaved local changes\", containing the record I just created; applying them makes a duplicate. If I wait a second before saving it does not happen. " +
-            "Discarding right after typing leaves the same kind of draft, and so does closing: what was typed last before closing should be in the draft at once, not some time later.",
+            "Discarding right after typing leaves the same kind of draft, and so does closing: what was typed last before closing should be in the draft at once, not some time later. The same when saving: the draft is brought up to date before the save goes out, in case it fails.",
         jest(CMS, "test/form/entity_form_quick_create_draft.test.tsx", "test/form/formex_deferred_values_change.test.tsx"), "record-form"),
     fix("form-stays-dirty", "7683d26ff0", "admin", "easy", "train",
         "In a record form, change a title from \"a\" to \"ab\" and back to \"a\". Save stays enabled, and closing the record asks about unsaved changes although there are none. It should do so only while something really differs. Forms can be large, so do not compare the whole record on every keystroke.",
@@ -241,7 +243,7 @@ export const FIXES = [
         "Filter a table's column by some text, then delete the text from the filter box. The box is empty but so is the table. Also, a filter on a number column with fixed choices picks the wrong one when the choice is a fraction like 1.5.",
         jest(CMS, "test/components/string_filter_cleared_text.test.tsx")),
     fix("import-column-clash", "84b8290465", "admin", "medium", "selection",
-        "Importing a CSV with a column `tags` next to `tags[0]` and `tags[1]` fails for the whole file, and so does `address` next to `address.city`. Read such files: the detailed columns win, whatever the order, and a value that is dropped for it is logged with a warning. " +
+        "Importing a CSV with a column `tags` next to `tags[0]` and `tags[1]` fails for the whole file, and so does `address` next to `address.city`. Read such files: the detailed columns win, whatever the order, and a value that is dropped for it is logged with a warning, unless it was empty. " +
             "A column called `my-tags[0]` should become a list as well.",
         jest(CMS, "test/data_import/unflatten_objects.test.ts")),
     fix("enter-submits-old-text", "35f42b44ab", "admin", "medium", "test",
@@ -254,10 +256,10 @@ export const FIXES = [
         "`rebase doctor` does not run its production checks for us. Our `.env` has `NODE_ENV=production # deployed with compose`, and the server itself reads that correctly.",
         vitest(CLI, "src/doctor-environment.test.ts")),
     fix("login-lost-concurrently", "8291b49808", "cli", "hard", "selection",
-        "Every few days we have to log in to the cloud again. It seems to happen when several `rebase cloud` commands run at the same time, and once it happened when the disk was full. `~/.rebase/credentials.json` was then empty or had lost our session. A command that fails must leave the file as it was and nothing beside it.",
+        "Every few days we have to log in to the cloud again. It seems to happen when several `rebase cloud` commands run at the same time, and once it happened when the disk was full. `~/.rebase/credentials.json` was then empty or had lost our session. A command that fails must report the error and leave the file as it was and nothing beside it. (The CLI writes its files with `fs.writeFileSync`; stay with that.)",
         vitest(CLI, "src/commands/cloud/context.test.ts")),
     fix("hook-recursion", "4c64548735", "postgres", "hard", "test",
-        "An `afterSave` hook that updates its own row through `context.data` without a condition runs itself again, without end: the request holds its transaction until the process is killed. Stop it. A write nested more than 16 deep in hooks is refused with status 500 and code `CALLBACK_RECURSION`, in a message that names the hook and the " +
+        "An `afterSave` hook that updates its own row through `context.data` without a condition runs itself again, without end: the request holds its transaction until the process is killed. Stop it. Writes may be nested 16 deep, counting the request's own as the first; the 17th is refused with status 500 and code `CALLBACK_RECURSION`, in a message that names the hook and the " +
             "collection, and everything the request wrote is rolled back. Many writes one after another, as in a bulk save, are not nesting, and neither is a chain of hooks that ends. Export the limit as `MAX_WRITE_DEPTH` from `packages/server-postgres/src/services/write-depth.ts`.",
         jest(POSTGRES, "test/hook-write-recursion.test.ts")),
     fix("before-save-array", "5f8bdfa1c4", "postgres", "medium", "selection",

@@ -30,6 +30,9 @@ describe("author stats", () => {
         expect((await p.call(ADMIN, "GET", `/api/data/author_stats/${top.authorId}`)).body).toMatchObject({ name: "Grace", posts: 3 });
     });
     it("cannot be written", async () => {
-        expect((await p.call(ADMIN, "POST", "/api/data/author_stats", { authorId: 99, name: "X", posts: 1 })).status).toBe(405);
+        const { status } = await p.call(ADMIN, "POST", "/api/data/author_stats", { authorId: 99, name: "X", posts: 1 });
+        expect(status).toBeGreaterThanOrEqual(400);
+        expect(status).toBeLessThan(500);
+        expect(await stats(ADMIN)).toEqual({ Grace: 3, Idle: 0 });
     });
 });

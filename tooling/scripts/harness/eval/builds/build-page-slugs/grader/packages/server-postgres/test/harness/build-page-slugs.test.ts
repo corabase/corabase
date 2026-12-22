@@ -27,6 +27,14 @@ describe("pages", () => {
         expect(renamed.status).toBe(200);
         expect(renamed.body.slug).toBe("cafe-creme-2-ways");
     });
+    it("is read by everyone and written by editors only", async () => {
+        expect((await p.rows(null, "pages")).map(r => r.id)).toContain(id);
+        for (const who of [reader, null]) {
+            expect((await p.call(who, "POST", "/api/data/pages", { title: "Graffiti" })).status).toBeGreaterThanOrEqual(400);
+            await p.call(who, "PATCH", `/api/data/pages/${id}`, { title: "Graffiti" });
+        }
+        expect((await p.rows(editor, "pages")).map(r => r.title)).not.toContain("Graffiti");
+    });
     it("hides a deleted page from readers and keeps its row in the database", async () => {
         expect((await p.call(editor, "DELETE", `/api/data/pages/${id}`)).status).toBeLessThan(300);
         expect((await p.rows(reader, "pages")).map(r => r.id)).not.toContain(id);

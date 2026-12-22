@@ -40,5 +40,7 @@ describe("workspace projects", () => {
         const [apollo] = await p.rows(ana, "projects");
         expect((await p.call(ana, "PATCH", `/api/data/projects/${apollo.id}`, { name: "Apollo 2" })).status).toBe(200);
         expect(await names(ana)).toEqual(["Apollo 2"]);
+        expect((await p.call(ana, "DELETE", `/api/data/projects/${apollo.id}`)).status).toBeLessThan(300);
+        expect(await names(ADMIN)).toEqual(["Borealis"]);
     });
 });

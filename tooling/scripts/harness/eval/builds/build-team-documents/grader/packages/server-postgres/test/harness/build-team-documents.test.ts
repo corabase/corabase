@@ -36,5 +36,7 @@ describe("team documents", () => {
         const plan = (await p.rows(manager, "documents")).find(r => r.title === "Plan B")!.id;
         await p.call(manager, "PATCH", `/api/data/documents/${plan}`, { teamId: T2 });
         expect(await titles(other)).toEqual([]);
+        expect((await p.call(manager, "DELETE", `/api/data/documents/${plan}`)).status).toBeLessThan(300);
+        expect(await titles(ADMIN)).toEqual(["Salaries"]);
     });
 });

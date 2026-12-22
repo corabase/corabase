@@ -48,7 +48,7 @@ export const BUILDS = [
         "We need stock keeping. An `items` table with a `name` and `onHand`, the number in stock, which starts at 0; and a " +
             "`stock_movements` table with `itemId` (the item, a UUID like every id here) and an integer `quantity`, positive for goods in and " +
             "negative for goods out. Any signed-in person can read both, add items and record movements. Recording a movement updates the item's `onHand`; one that " +
-            "would take it below zero is refused with a 4xx answer and leaves nothing behind. Nobody can set `onHand` directly, and a " +
+            "would take it below zero is refused with a 4xx answer and leaves nothing behind. Nobody can set `onHand` directly, not on a new item either, and a " +
             "movement, once recorded, can never be edited or deleted, not even by an admin.",
     ),
     build(
@@ -61,7 +61,7 @@ export const BUILDS = [
     ),
     build(
         "course-enrollment", "tables", "medium", "test",
-        "Add `students` (integer ids, a `name`) and `courses` (integer ids, a `title`). Every course has one teacher, who is one of our existing " +
+        "Add `students` (integer ids the database assigns, a `name`) and `courses` (the same, a `title`). Every course has one teacher, who is one of our existing " +
             "`authors`: the relation is called `teacher`, the column `teacherId`, a course cannot be saved without one, and an author who still teaches a course " +
             "cannot be deleted. A course has many `students` and a student takes many courses, and each enrollment can carry an integer " +
             "`grade` that belongs to the enrollment and not to the student. Deleting a course drops its enrollments and keeps the students. " +

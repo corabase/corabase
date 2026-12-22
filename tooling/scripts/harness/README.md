@@ -141,8 +141,13 @@ from the primary checkout, which needs to be installed.
    `related` name and split.
 4. `pnpm harness:eval -- --validate --repeat 3 --task <id>`, then `pnpm test:harness`.
 
-Build tasks run against the framework at `BUILD_BASE` in `tasks-builds.mjs`. Move it forward
-when the skills start to describe something newer, and validate again.
+Build tasks run against the framework at `BUILD_BASE` in `tasks-builds.mjs`, but the skills
+the agent reads are today's. A graded result does not notice when the two part: the gates
+never read the skills. So when a change to the public API lands, and the skills with it, move
+`BUILD_BASE` to a commit that has it, bring the solutions and graders along, and validate
+again. Until then an agent is told names its tree does not have. (The 1.0 API lock renames
+`entityViews` to `rowViews` and `EntityCustomViewParams` to `RowCustomViewParams`, which
+`build-shipping-tab` turns on.)
 
 ### Scoring
 
