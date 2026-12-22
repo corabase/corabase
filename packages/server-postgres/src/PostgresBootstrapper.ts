@@ -256,7 +256,7 @@ export interface PostgresDriverInternals {
      * runs it once the policies step is over (`finalizeSecurityPosture`),
      * whether this process provisioned or not.
      */
-    withholdUnprotectedTables?: () => Promise<void>;
+    withholdUnprotectedTables?: () => Promise<UnprotectedTable[]>;
 }
 
 // Re-export from shared CLI error utilities
@@ -1095,8 +1095,9 @@ async function openDriver(
     // enforces one: see `security/served-table-protection`. Run on the boot's
     // registry after the policies step, and on a refresh's before its swap.
     const readCatalogue: RawSqlRunner = async (text) => (await rawClient.query(text)).rows;
-    const withholdUnprotectedIn = async (target: PostgresTableRegistry): Promise<void> => {
-        if (introspectedHere) return;
+    /** Answers the tables the request role is not to be granted. */
+    const withholdUnprotectedIn = async (target: PostgresTableRegistry): Promise<UnprotectedTable[]> => {
+        if (introspectedHere) return [];
         const declaredHere = target.tables().filter(table => (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey);
         const here = declaredHere.filter(table => table.pg);
         const own = withholdNamesakes(target, here, pgConfig.introspectionSchema ?? "public")
@@ -1110,6 +1111,13 @@ async function openDriver(
         warnNarrowedTables(protection.narrowed);
         for (const found of protection.superseded) logger.warn(describeSuperseded(found));
         warnServedUnprotectedTables(protection.servedUnprotected);
+        return protection.ungranted.map(table => ({ ...table, always: true }));
+    };
+    /** The same tables, asked before anything is withheld or said. */
+    const unprotectedAmong = async (target: readonly RuntimeTable[]): Promise<UnprotectedTable[]> => {
+        if (introspectedHere) return [];
+        const { ungranted } = await findServedTableProtection(readCatalogue, target.map(table => table.compiled));
+        return ungranted.map(table => ({ ...table, always: true }));
     };
 
     // Create services
@@ -1385,10 +1393,11 @@ async function openDriver(
                     // Granted before its policies are in place, a table an
                     // earlier boot closed would be open to every server on
                     // this database until the policies step closed it again.
+                    // With no such step to come, what is unprotected stays so.
                     const toSecure = policiesFollow && !introspectedHere
                         ? planTablePolicies(tablesOnThisSource().map(table => table.compiled))
                             .map(({ schema, table }) => ({ schema, table, always: true }))
-                        : [];
+                        : await unprotectedAmong(tablesOnThisSource());
                     for (const role of rls.roles) {
                         await ensureAppRole(runSql, managedSchemas, {
                             role,
@@ -2099,13 +2108,15 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
             // under `grants: "managed"`, is unreachable until granted — and so
             // is a view the edit dropped and created again. Reads the
             // catalogue, and writes only what is missing.
+            const leftOut = [...internals.unprotectedTables ?? [], ...await unprotectedAmong(next.tables().filter(table =>
+                table.descriptor.kind === "table" && (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey))];
             const schemas = ["public", "cora", ...next.tables()
                 .map(({ descriptor }) => declaredSchemaOf(descriptor))
                 .filter((s): s is string => typeof s === "string")];
             try {
                 for (const role of rls.roles) {
                     await ensureAppRoleGrants(runSql, schemas, {
-                        role, mode: rls.grants, managedTables: managedTablesOf(next), unprotectedTables: internals.unprotectedTables
+                        role, mode: rls.grants, managedTables: managedTablesOf(next), unprotectedTables: leftOut
                     });
                 }
             } catch (err) {
@@ -3042,7 +3053,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             const internals = driverResult.internals as PostgresDriverInternals;
             // First, on every boot: the policies step is over (or was never
             // run), so what the catalogue says now is what will be enforced.
-            await internals.withholdUnprotectedTables?.();
+            const unprotected = await internals.withholdUnprotectedTables?.() ?? [];
             const { driver, realtimeService, registry, db } = internals;
             if (!db) return;
             // Opened without provisioning: nothing has been created since the
@@ -3079,9 +3090,12 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             // still missing: on a database whose grants already hold, one read.
             // It used to repeat every grant and every internal-table revoke the
             // connect-time call had just made.
+            // What the policies step closed, and, where none ran, what the
+            // catalogue shows unprotected.
+            const leftOut = [...withheldTables.values(), ...unprotected];
             const rls = internals.rls ?? resolveRlsSettings(undefined);
             const grantOptions = (role: string) => ({
-                role, mode: rls.grants, managedTables: internals.managedTables?.() ?? [], unprotectedTables: [...withheldTables.values()]
+                role, mode: rls.grants, managedTables: internals.managedTables?.() ?? [], unprotectedTables: leftOut
             });
             if (driver.rlsUserRole) {
                 try {
@@ -3112,7 +3126,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                         provisionRole: rls.provisionRole,
                         grants: rls.grants,
                         managedTables: internals.managedTables?.() ?? [],
-                        unprotectedTables: [...withheldTables.values()],
+                        unprotectedTables: leftOut,
                         inheritRoles: rls.inheritTo.includes(role) ? rls.inheritRoles : []
                     });
                 }

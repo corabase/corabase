@@ -33,7 +33,7 @@ async function check(before: AnyTableDef[], now: AnyTableDef[], options = {}, sq
 describe("a table a boot has just provisioned", () => {
     it.each([20, 45, 50, 53])("is served as declared, with a name of %d characters", async length => {
         const tables = [table("t".repeat(length), [EVERYONE, { operations: ["select", "update"], mode: "restrictive", ownerField: "ownerId" }])];
-        expect(await check(tables, tables)).toEqual({ unprotected: [], narrowed: [], servedUnprotected: [], superseded: [] });
+        expect(await check(tables, tables)).toEqual({ unprotected: [], narrowed: [], servedUnprotected: [], superseded: [], ungranted: [] });
     }, 60_000);
 
     // They spare an administrator's reads a check and grant nobody a row, and

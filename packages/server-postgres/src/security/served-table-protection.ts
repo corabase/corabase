@@ -60,7 +60,7 @@ import { schemaOfTable } from "../schema/catalogue-schema";
 import { isPolicyStamp, isWrittenByCorabase } from "./policy-drift";
 import type { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
-import type { RawSqlRunner } from "./rls-enforcement";
+import type { ManagedTable, RawSqlRunner } from "./rls-enforcement";
 
 /** A declared table the database does not protect, and how to protect it. */
 export interface UnprotectedServedTable {
@@ -116,6 +116,12 @@ export interface ServedTableProtection {
      * changes nothing serves whatever they grant, and names them.
      */
     superseded: SupersededPolicies[];
+    /**
+     * The tables and junctions the database does not protect, for themselves
+     * and not for what they read through, and whose declaration requires it:
+     * what the request role is not to be granted.
+     */
+    ungranted: ManagedTable[];
 }
 
 /** One table's {@link ServedTableProtection.superseded} policies. */
@@ -173,7 +179,7 @@ export async function findServedTableProtection(
     options: ServedTableProtectionOptions = {}
 ): Promise<ServedTableProtection> {
     const served = tables.filter(table => table.descriptor.kind === "table");
-    if (served.length === 0) return { unprotected: [], narrowed: [], servedUnprotected: [], superseded: [] };
+    if (served.length === 0) return { unprotected: [], narrowed: [], servedUnprotected: [], superseded: [], ungranted: [] };
     // The tables whose declaration does not require the database to protect
     // them: served whatever the catalogue says, and named.
     const optedOut = new Set(served.filter(({ descriptor }) => !rlsRequiredFor(descriptor)).map(({ descriptor }) => descriptor.slug));
@@ -248,6 +254,7 @@ export async function findServedTableProtection(
            JOIN pg_namespace n ON n.nspname = w.schema
            JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = w.name AND c.relkind IN ('r', 'p')`
     );
+    const names = new Map<string, ManagedTable>(wanted.map(({ schema: of, name }) => [`${of}.${name}`, { schema: of, table: name }]));
     const unprotected: UnprotectedServedTable[] = [];
     const narrowed: NarrowedServedTable[] = [];
     const superseded: SupersededPolicies[] = [];
@@ -327,7 +334,8 @@ export async function findServedTableProtection(
         // What the rule would have withheld, for the boot to name.
         servedUnprotected: withViaOwners(unprotected, withJunctionOwners(unprotected, owners), viaSteps, tableOf)
             .filter(table => optedOut.has(table.slug)),
-        superseded
+        superseded,
+        ungranted: failing.map(({ qualified }) => names.get(qualified)).filter(table => table !== undefined)
     };
 }
 
