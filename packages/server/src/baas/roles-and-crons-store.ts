@@ -19,7 +19,7 @@ import { scopeMissing } from "../functions/guards";
 import type { CronScheduler } from "../cron/cron-scheduler";
 import { validateCronExpression } from "../cron/cron-scheduler";
 import { hasInCauseChain } from "../boot/ddl-bootstrap";
-import { createOutboundPost } from "../services/outbound-post";
+import { createOutboundPost, type OutboundResponse } from "../services/outbound-post";
 import { notifySchemaChanged } from "./catalog-ddl";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -410,6 +410,19 @@ export interface CronJobsStore {
 
 const JOB_COLUMNS = "id, name, schedule, timezone, kind, config, enabled, created_at, updated_at";
 
+/** The longest an HTTP job may go on answering after its status is in. */
+const MAX_ANSWER_MS = 60 * 60_000;
+
+/**
+ * Read an answer nobody wants to its end, without holding the run: its status
+ * was the outcome. Unread, it kept its connection open for good; cancelled, it
+ * cut off a job that sends its headers first and works while it streams. One
+ * that never ends is let go after {@link MAX_ANSWER_MS}.
+ */
+function discardBody(response: OutboundResponse): void {
+    response.body?.pipeTo(new WritableStream(), { signal: AbortSignal.timeout(MAX_ANSWER_MS) }).catch(() => undefined);
+}
+
 /** The id the scheduler, and the job's shared state, know a database job by. */
 const schedulerIdOf = (name: string): string => `${DB_CRON_ID_PREFIX}${name}`;
 
@@ -549,19 +562,18 @@ export function createCronJobsStore(admin: SQLAdmin, options: { sharedState?: bo
                                 body: job.config.body ?? JSON.stringify({ job: job.name, timestamp: new Date().toISOString() }),
                                 signal: controller.signal
                             });
-                            // Nothing reads the answer, and an unread body
-                            // keeps its connection open for good.
-                            await response.body?.cancel().catch(() => undefined);
                             // Only a 2xx is a success. A redirect is not
                             // followed — its target was never judged by the
                             // destination guard — so the job did not happen.
                             if (response.status < 200 || response.status >= 300) {
+                                await response.body?.cancel().catch(() => undefined);
                                 const location = response.status >= 300 && response.status < 400 ? response.header("location") : null;
                                 throw new Error(
                                     `HTTP cron "${job.name}" failed with status ${response.status}` +
                                     (location ? ` (a redirect to ${location}, which is not followed)` : "")
                                 );
                             }
+                            discardBody(response);
                         } finally {
                             clearTimeout(timeout);
                         }
