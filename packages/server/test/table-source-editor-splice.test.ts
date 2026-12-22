@@ -261,6 +261,28 @@ describe("imports", () => {
     });
 });
 
+describe("the bytes of the file", () => {
+    it("a byte order mark is kept, and moves nothing", async () => {
+        const text = await edited({ "tags.ts": `\uFEFF${SCHEMA_FILES["tags.ts"]}` }, [{ op: "addColumn", table: "tags", key: "x", column: TEXT }]);
+        expect(text).toBe(`\uFEFF${SCHEMA_FILES["tags.ts"].replace("label: col.text().notNull()", "label: col.text().notNull(),\n        x: col.text()")}`);
+    });
+
+    it("a file with a byte order mark is written, not called stale", async () => {
+        const editor = open({ "tags.ts": `\uFEFF${SCHEMA_FILES["tags.ts"]}` });
+        await editor.apply([{ op: "addColumn", table: "tags", key: "x", column: TEXT }]);
+        expect(readSchemaFile(fixture!.dir, "tags.ts").startsWith("\uFEFFimport")).toBe(true);
+    });
+
+    it("a CRLF file gets CRLF lines", async () => {
+        const crlf = SCHEMA_FILES["tags.ts"].replace(/\n/g, "\r\n");
+        const text = await edited({ "tags.ts": crlf }, [{ op: "addColumn", table: "tags", key: "x", column: TEXT }]);
+        expect(text.replace(/\r\n/g, "")).not.toContain("\n");
+        const removed = await edited({ "tags.ts": crlf }, [{ op: "removeColumn", table: "tags", key: "label" }]);
+        expect(removed.replace(/\r\n/g, "")).not.toMatch(/[\r\n]/);
+        expect(removed).not.toContain("\r\n\r\n    }");
+    });
+});
+
 describe("a relation", () => {
     it("keeps the annotation of its thunk", async () => {
         const users = SCHEMA_FILES["users.ts"].replace("{ defineTable, col, rel }", "{ defineTable, col, rel, type AnyTableDef }").replace("() => posts", "(): AnyTableDef => posts");

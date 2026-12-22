@@ -392,6 +392,8 @@ interface LocatedTable {
     editedInCode?: string;
 }
 
+const BYTE_ORDER_MARK = "\uFEFF";
+
 /** The text of the schema directory during one edit. */
 class Workspace {
     private readonly current = new Map<string, string>();
@@ -406,7 +408,8 @@ class Workspace {
         const workspace = new Workspace(dir, resolveBareFrom);
         for (const file of moduleFiles(dir)) {
             const text = fs.readFileSync(file, "utf8");
-            workspace.current.set(file, text);
+            // The parser counts positions without a byte order mark.
+            workspace.current.set(file, text.startsWith(BYTE_ORDER_MARK) ? text.slice(1) : text);
             workspace.original.set(file, text);
         }
         return workspace;
@@ -432,7 +435,10 @@ class Workspace {
     }
 
     edit(file: string, edits: readonly TextEdit[]): void {
-        if (edits.length > 0) this.set(file, applyEdits(this.text(file), edits));
+        if (edits.length === 0) return;
+        const text = this.text(file);
+        const crlf = text.includes("\r\n") && !/(?:^|[^\r])\n/.test(text);
+        this.set(file, applyEdits(text, crlf ? edits.map(edit => ({ ...edit, text: edit.text.replace(/\r?\n/g, "\r\n") })) : edits));
     }
 
     delete(file: string): void {
@@ -468,8 +474,9 @@ class Workspace {
     /** Every file whose text differs from what was read, in path order. */
     changes(): TableSourceFile[] {
         const out: TableSourceFile[] = [];
-        for (const [file, text] of this.current) {
+        for (const [file, current] of this.current) {
             const before = this.original.get(file);
+            const text = before?.startsWith(BYTE_ORDER_MARK) ? BYTE_ORDER_MARK + current : current;
             if (before !== text) out.push({ path: file, contents: text, ...(before !== undefined ? { before } : {}) });
         }
         for (const [file, before] of this.original) {
