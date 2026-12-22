@@ -1193,7 +1193,7 @@ export const ACTION_HELP: Record<string, ActionHelp> = {
             "cora cloud usage org"
         ],
         notes: [
-            "The figures carry their limits as `caveats`: object storage is not measured yet, a project that can run "
+            "The figures carry their limits as `caveats`: object storage reads 0 in a month it was not measured, a project that can run "
             + "two or more app pods undercounts requests, and days with missed samples are partial.",
             "A month's overage is billed on the following month's invoice.",
             "A token reads it with the `logs` capability on the project (`cora cloud tokens create --can logs`); "
