@@ -2322,6 +2322,7 @@
     "value": ["8e37953d","7e347daa","b2f530c4","6e8f3132","b9b0180e","3b50ed0e","b2f530c4"],
     "value_is_not_reference": ["ec1b7f50","30b4d67f","70f2e89f","e238dd1d","f59368fd","ea33af71","e8d2ec64"],
     "value_updated_elsewhere": ["4c2239c4","36c0a574","aae6c9bb","b9d4259e","1af0b4ee","00cedd97","4815ac2a"],
+    "vector_not_a_number": ["d2e8caaf","858058f8","ceef138a","7f2cdf93","7dc4bdf8","c973756d","7eb2d2d1"],
     "view_defined_in_code": ["502a4a2c","236505ca","a091affe","b4531915","7136e69f","cc118f38","efc107c4"],
     "views_group": ["69c40459","4ed4ed77","34ffd63c","2470a94a","20b78958","368802fd","6e1d4460"],
     "want_to_customize_with_code": ["39a44f59","45156c4b","90617b83","39e0cac3","cba7a95e","59b6fac3","27a4ed68"],

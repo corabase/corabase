@@ -853,6 +853,7 @@ export interface CorabaseTranslations {
     /** Editor image-bubble */
     alt_text: string;
     key_value_duplicate_key?: string;
+    vector_not_a_number?: string;
     markdown_source_only?: string;
     title: string;
 
