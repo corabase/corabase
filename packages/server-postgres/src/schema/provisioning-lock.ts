@@ -80,6 +80,8 @@ export async function holdProvisioningLock(connection: ClientConfig, options: Pr
     const { Client } = await import("pg");
     const client = new Client({
         ...connection,
+        // By name: a pool hides its password from being copied with the rest.
+        password: connection.password,
         application_name: `corabase ${options.purpose} (pid ${process.pid})`,
         connectionTimeoutMillis: 10_000,
         keepAlive: true
