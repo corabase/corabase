@@ -4492,3 +4492,18 @@ offline `signOut` in cookie mode; a rollup over a restricted column.
 most of `preview/`, `EntityCardBinding`, `BoardCardBinding`, `FavouritesView`,
 `LoginView` and `app/src/core`; two browser tabs offline; realtime across
 several instances; tenancy over a real OAuth MCP session.
+
+### Audit — 2026-12-22, the hardening round before 1.0
+
+Two findings of this round were a shape worth looking for again. The rest are in
+the changelog of the release, each with its test.
+
+| finding | class | fix |
+|---|---|---|
+| The auth code declared its time columns `timestamp` and the DDL that made them said `timestamptz`. Postgres's text of the value carries the session's offset, and the reader for the declared type drops it: a session's times moved by the database's offset from UTC, and an expired one refreshed for hours. Every suite ran on a UTC database. | 69 (an encoder and its decoder written apart) | One module, `packages/server-postgres/src/auth/instants.ts`, decides how an auth time is written and read. `auth-schema-column-zones.test.ts` compares the declarations with the DDL; `auth-times-session-zone.test.ts` runs with the session's zone away from UTC. |
+| A saved app's content policy refused every request, and the test asked whether a request had arrived. The browser had looked up the host's name first, and a name can carry data. | 8 (a security-labelled test watching the wrong mechanism) | The app cannot navigate, create a frame or name hosts for the browser to look up, and is closed when it tries to open another site. Chromium still looks up the hosts of that one attempt, 200 at most. Test such a policy with a log of DNS queries, not with a server that waits for a request. |
+
+**Sweep:** for the first, run any suite about time once with `TimeZone` set to
+something other than UTC, in the database and in the process. For the second,
+list what happens before the check that refuses, and ask what each step already
+tells the outside.
