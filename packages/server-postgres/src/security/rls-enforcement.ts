@@ -406,6 +406,26 @@ function membershipGrantSql(connectionRole: string, role: string = CORABASE_USER
 }
 
 /**
+ * The grant on `cora` for an administrator to run: what the project keeps
+ * there, and none of Corabase's own tables. `ON ALL TABLES` gave every caller
+ * the refresh tokens and webhook secrets until the next boot took them back.
+ */
+const grantFrameworkSchemaSql = (role: string): string => `
+DO $cora_tables$
+DECLARE
+    each text;
+BEGIN
+    FOR each IN
+        SELECT format('%I.%I', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = ${sqlLiteral(CORABASE_SCHEMA)} AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+          AND NOT (${isWithheldTable("c", "n")} AND NOT c.relrowsecurity)
+    LOOP
+        EXECUTE 'GRANT ${USER_TABLE_PRIVILEGES} ON ' || each || ' TO ${role}';
+    END LOOP;
+END
+$cora_tables$;`.trim();
+
+/**
  * Human-actionable instructions for when the connection cannot provision the
  * user role itself (no CREATEROLE and role not pre-created by the platform),
  * or holds it without the right to switch to it.
@@ -427,7 +447,7 @@ export function appRoleSetupInstructions(
     // connection makes those itself once it may switch.
     const grants = mode !== "schema" ? "" : schemas.map((s) =>
         `GRANT USAGE ON SCHEMA ${quoteIdent(s)} TO ${role};\n` +
-        `GRANT ${USER_TABLE_PRIVILEGES} ON ALL TABLES IN SCHEMA ${quoteIdent(s)} TO ${role};\n` +
+        `${s === CORABASE_SCHEMA ? grantFrameworkSchemaSql(role) : `GRANT ${USER_TABLE_PRIVILEGES} ON ALL TABLES IN SCHEMA ${quoteIdent(s)} TO ${role};`}\n` +
         `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ${quoteIdent(s)} TO ${role};`
     ).join("\n");
     return (

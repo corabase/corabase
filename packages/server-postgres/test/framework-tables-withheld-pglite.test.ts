@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
 import { withheldTablesIn } from "@corabase/common";
 import { logger } from "@corabase/server";
-import { ensureAppRole, ensureAppRoleGrants, findExposedInternalTables, type RawSqlRunner } from "../src/security/rls-enforcement";
+import { appRoleSetupInstructions, ensureAppRole, ensureAppRoleGrants, findExposedInternalTables, type RawSqlRunner } from "../src/security/rls-enforcement";
 import { preflightDatabase } from "../src/security/database-preflight";
 import { cliRlsSettings } from "../src/security/rls-settings";
 
@@ -83,6 +83,18 @@ describe("framework tables an older release left open", () => {
         } finally {
             warn.mockRestore();
         }
+    });
+
+    it("are not opened by the SQL an administrator is asked to run", async () => {
+        const { run, pg } = await openedDatabase();
+        await ensureAppRole(run, ["public", "cora"], { role: "cora_user" });
+        await pg.exec("CREATE TABLE cora.projects (id int); CREATE VIEW cora.mine AS SELECT 1 AS id;");
+        // What `cora db provision --print` prints, and a boot that may not make the role.
+        const instructions = appRoleSetupInstructions("postgres", ["public", "cora"]);
+        await pg.exec(instructions.slice(instructions.indexOf("\n\n")));
+        expect(await heldInCora(run)).toEqual(["projects"]);
+        const [own] = await run("SELECT has_table_privilege('cora_user', 'cora.mine', 'SELECT') AS view, has_table_privilege('cora_user', 'public.webhooks', 'SELECT') AS own");
+        expect(own).toEqual({ view: true, own: true });
     });
 
     it("are what a boot that provisions nothing refuses on", async () => {
