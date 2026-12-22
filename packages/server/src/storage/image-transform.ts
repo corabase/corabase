@@ -371,6 +371,11 @@ async function runTransform(
         );
     }
 
+    // Turned upright as its EXIF orientation says, before the resize so the
+    // requested box is the picture's as shown. Encoding drops the EXIF note, so
+    // a phone's portrait photo would otherwise come out on its side.
+    pipeline = pipeline.rotate();
+
     if (options.width || options.height) {
         pipeline = pipeline.resize({
             width: options.width,

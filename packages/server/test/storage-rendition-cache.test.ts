@@ -16,6 +16,7 @@ import { describe, it, expect, beforeEach, afterEach, jest } from "@jest/globals
  *  - a bucket that refuses the write still serves the image;
  *  - the reserved prefix is not addressable by a caller, in either direction.
  */
+import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
@@ -95,6 +96,16 @@ describe("createDurableRenditionCache", () => {
         });
 
         await expect(cache.get(planted, "k", undefined, "image/webp")).resolves.toBeNull();
+    });
+
+    it("does not read a rendition stored before photos were turned upright", async () => {
+        const digest = createHash("sha256").update("k").digest("hex");
+        const stored = new Set([`${RENDITION_PREFIX}${digest}.webp`]);
+        const bucket = fakeStorageController({
+            getObject: async (key) => stored.has(key) ? new File(["sideways"], key, { type: "image/webp" }) : null
+        });
+
+        await expect(createDurableRenditionCache().get(bucket, "k", undefined, "image/webp")).resolves.toBeNull();
     });
 
     it("treats an unreachable bucket as a miss, not an error", async () => {

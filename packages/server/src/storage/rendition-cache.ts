@@ -33,9 +33,10 @@
  * One object per (source object, transform, source version), under a reserved
  * prefix in the same bucket as the source. The key is the SHA-256 of the same
  * cache key the in-memory cache uses, so it already carries the source's
- * version: replacing an image changes its key, and the old rendition is
- * abandoned rather than served. Abandoned renditions are not collected — set a
- * lifecycle rule on the prefix, which is why the prefix is a single fixed one.
+ * version — and of `RENDITION_VERSION`, the transform's own: replacing an image
+ * changes its key, and the old rendition is abandoned rather than served.
+ * Abandoned renditions are not collected — set a lifecycle rule on the prefix,
+ * which is why the prefix is a single fixed one.
  *
  * The prefix is refused as a caller-supplied key at the route layer. Without
  * that, a rendition is an object at a path nobody authorized: `storageAuthorize`
@@ -71,6 +72,12 @@ export function isRenditionKey(key: string): boolean {
     const folded = key.replace(/\\/g, "/").normalize("NFKC").toLowerCase();
     return folded.startsWith(RENDITION_PREFIX) || folded === RENDITION_PREFIX.slice(0, -1);
 }
+
+/**
+ * What `transformImage` makes of one source and one set of options. Raised when
+ * that changes, so a rendition stored before is computed again, not served.
+ */
+const RENDITION_VERSION = 2;
 
 export interface RenditionCacheConfig {
     /** Off unless set. See the module comment for why. */
@@ -130,7 +137,7 @@ const EXTENSIONS: Record<string, string> = {
  * is available to anyone auditing the prefix and to nothing on the hot path.
  */
 export function renditionKey(cacheKey: string, contentType: string): string {
-    const digest = createHash("sha256").update(cacheKey).digest("hex");
+    const digest = createHash("sha256").update(`v${RENDITION_VERSION}:${cacheKey}`).digest("hex");
     const extension = EXTENSIONS[contentType];
     return `${RENDITION_PREFIX}${digest}${extension ? `.${extension}` : ""}`;
 }

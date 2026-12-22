@@ -137,6 +137,29 @@ describe("transformImage", () => {
     });
 
     /**
+     * A phone stores a portrait photo as a landscape bitmap and an EXIF note
+     * to turn it. Re-encoding drops the note, so the pixels must be turned.
+     */
+    it("turns a photo upright as its EXIF orientation says", async () => {
+        const sharp = (await import("sharp")).default;
+        // 400x300, red on the left: shown turned a quarter clockwise, it is
+        // 300x400 with the red on top.
+        const photo = await sharp({ create: { width: 400, height: 300, channels: 3, background: "blue" } })
+            .composite([{ input: { create: { width: 200, height: 300, channels: 3, background: "red" } }, left: 0, top: 0 }])
+            .withMetadata({ orientation: 6 })
+            .jpeg()
+            .toBuffer();
+
+        for (const options of [{ width: 150, format: "png" }, { format: "png" }] as const) {
+            const { data } = await transformImage(photo, options);
+            const { width, height } = await sharp(data).metadata();
+            expect(height! / width!).toBeCloseTo(4 / 3, 2);
+            const top = await sharp(data).extract({ left: 0, top: 0, width: width!, height: 10 }).png().toBuffer();
+            expect((await sharp(top).stats()).dominant).toMatchObject({ r: 248, b: 8 });
+        }
+    });
+
+    /**
      * What the BYTES are, not what the upload said they were.
      *
      * Whether a transform runs at all is decided from the stored content type,
