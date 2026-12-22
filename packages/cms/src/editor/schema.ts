@@ -368,6 +368,15 @@ const nodes: { [key: string]: NodeSpec } = {
                 setDOMAttr(value: unknown, attrs: any) {
                     if (value && typeof value === "string") attrs.style = (attrs.style || "") + `background-color: ${value};`
                 }
+            },
+            align: {
+                default: null,
+                getFromDOM(dom: HTMLElement) {
+                    return /^(left|right|center)$/.exec(dom.style.textAlign)?.[0] ?? null;
+                },
+                setDOMAttr(value: unknown, attrs: { style?: string }) {
+                    if (typeof value === "string") attrs.style = `${attrs.style ?? ""}text-align: ${value};`;
+                }
             }
         }
     })

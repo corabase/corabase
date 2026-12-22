@@ -121,6 +121,29 @@ describe("task lists", () => {
     });
 });
 
+describe("code blocks and tables", () => {
+    it.each([
+        ["language", "```ts\nconst a = 1;\n```"],
+        ["whole info line", "```tsx title=\"app.tsx\" {1,3}\n<App/>\n```"],
+        ["language, around a fence of its own", "````md\n```ts\n```\n````"]
+    ])("keeps a code block's %s", (_what, markdown) => {
+        expect(written(markdown)).toBe(markdown);
+    });
+
+    it("keeps an info line that holds a backtick, which only a tilde fence can", () => {
+        expect(written("~~~ a`b\n~~~~ x\n~~~")).toBe("~~~~~a`b\n~~~~ x\n~~~~~");
+    });
+
+    it("keeps the alignment of a table's columns", () => {
+        const markdown = "| A | B | C | D |\n|:---|---:|:---:|---|\n| 1 | 2 | 3 | 4 |\n";
+        expect(written(markdown)).toBe(markdown);
+        // And shows it.
+        const cell = markdownParser.parse(markdown).child(0).child(1).child(1);
+        const { dom } = DOMSerializer.renderSpec(document, cell.type.spec.toDOM!(cell));
+        expect((dom as HTMLElement).style.textAlign).toBe("right");
+    });
+});
+
 describe("the image node uploads and stored documents use", () => {
     const image = schema.nodes.image.create({ src: "https://x.co/a.png" });
 

@@ -40,6 +40,11 @@ const imageAttrs = (tok: Token) => ({
     alt: plainText(tok.children ?? []) || null
 });
 
+/** A column's alignment, which markdown-it puts on each of its cells as a style. */
+const cellAttrs = (tok: Token) => ({
+    align: /^text-align:(left|right|center)$/.exec(tok.attrGet("style") ?? "")?.[1] ?? null
+});
+
 const parserTokens: any = {
     ...defaultMarkdownParser.tokens,
     image: { node: "image",
@@ -72,8 +77,13 @@ noCloseToken: true },
     thead: { ignore: true },
     tbody: { ignore: true },
     tr: { block: "table_row" },
-    th: { block: "table_header" },
-    td: { block: "table_cell" }
+    th: { block: "table_header",
+getAttrs: cellAttrs },
+    td: { block: "table_cell",
+getAttrs: cellAttrs },
+    fence: { block: "code_block",
+noCloseToken: true,
+getAttrs: (tok: Token) => ({ language: tok.info.trim() || null }) }
 };
 
 const md = markdownIt({ html: false })
@@ -243,6 +253,19 @@ export const markdownSerializer = new MarkdownSerializer(
             state.write(`[${node.attrs.checked ? "x" : " "}] `);
             state.renderContent(node);
         },
+        code_block(state, node) {
+            // A fence is longer than any inside it, and an info line can hold a
+            // backtick only after tildes.
+            const info: string = node.attrs.language ?? "";
+            const mark = info.includes("`") ? "~" : "`";
+            const longest = Math.max(2, ...(node.textContent.match(mark === "~" ? /~+/g : /`+/g) ?? []).map(run => run.length));
+            const fence = state.repeat(mark, longest + 1);
+            state.write(fence + info + "\n");
+            state.text(node.textContent, false);
+            state.write("\n");
+            state.write(fence);
+            state.closeBlock(node);
+        },
         horizontal_rule(state, node) {
             state.write(node.attrs.markup || "---");
             state.closeBlock(node);
@@ -295,7 +318,9 @@ export const markdownSerializer = new MarkdownSerializer(
                 state.write("\n");
                 if (i === 0) {
                     row.forEach((cell, _, j) => {
-                        state.write(j === 0 ? "|---|" : "---|");
+                        const { align } = cell.attrs;
+                        const rule = `${align === "left" || align === "center" ? ":" : ""}---${align === "right" || align === "center" ? ":" : ""}`;
+                        state.write(j === 0 ? `|${rule}|` : `${rule}|`);
                     });
                     state.write("\n");
                 }
