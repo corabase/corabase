@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { Alert, Typography } from "@corabase/ui";
+import { useTranslation } from "../hooks/useTranslation";
 
 // ── Schema Drift Context ────────────────────────────────────────────────
 
@@ -78,6 +79,7 @@ export interface SchemaDriftBannerProps {
  * Persistent banner shown when a schema drift error is detected.
  */
 export function SchemaDriftBanner({ className }: SchemaDriftBannerProps) {
+    const { t } = useTranslation();
     const { schemaDriftMessage, dismiss } = useSchemaDriftContext();
 
     if (!schemaDriftMessage) return null;
@@ -91,7 +93,7 @@ export function SchemaDriftBanner({ className }: SchemaDriftBannerProps) {
         >
             <div className="flex flex-col gap-1">
                 <Typography variant="label" className="text-amber-800 dark:text-amber-200">
-                    Schema drift detected
+                    {t("schema_drift_detected")}
                 </Typography>
                 <Typography variant="body2" className="text-amber-700 dark:text-amber-300">
                     {schemaDriftMessage}

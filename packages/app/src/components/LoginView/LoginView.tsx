@@ -440,13 +440,13 @@ export function LoginView({
         if (result.status === "error") {
             console.error(`OAuth sign-in failed: ${result.error}`);
             if (!isUserCancellation(result.error)) {
-                setProviderError(`Sign-in failed: ${result.error}`);
+                setProviderError(t("auth_sign_in_failed_with", { error: result.error }));
             }
             return;
         }
         if (result.status === "mismatch") {
             console.error("Ignoring an OAuth code that does not match a sign-in this browser started.");
-            setProviderError("This sign-in could not be verified as one you started in this browser. Please try again.");
+            setProviderError(t("auth_sign_in_not_started_here"));
             return;
         }
 
@@ -475,10 +475,10 @@ export function LoginView({
         // swap follows the theme toggle on this screen too.
         logoComponent = logoDark
             ? <>
-                <img src={logo} style={logoStyle} className="dark:hidden" alt={"Logo"}/>
-                <img src={logoDark} style={logoStyle} className="hidden dark:block" alt={"Logo"}/>
+                <img src={logo} style={logoStyle} className="dark:hidden" alt={t("logo")}/>
+                <img src={logoDark} style={logoStyle} className="hidden dark:block" alt={t("logo")}/>
             </>
-            : <img src={logo} style={logoStyle} alt={"Logo"}/>;
+            : <img src={logo} style={logoStyle} alt={t("logo")}/>;
     } else {
         logoComponent = <CorabaseLogo/>;
     }
@@ -555,7 +555,7 @@ export function LoginView({
         } else if (notAllowedError instanceof Error) {
             notAllowedMessage = notAllowedError.message;
         } else {
-            notAllowedMessage = "It looks like you don't have access, based on the specified access configuration";
+            notAllowedMessage = t("auth_no_access");
         }
     }
 
@@ -695,7 +695,7 @@ export function LoginView({
                                     ) : (
                                         <LoginButton
                                             disabled={disabled}
-                                            text={"Sign in with email"}
+                                            text={t("auth_sign_in_with_email")}
                                             icon={<MailIcon size={16}/>}
                                             onClick={() => switchMode("login")}
                                         />
@@ -704,7 +704,7 @@ export function LoginView({
                                     {showRegistration && !emailOnly && (
                                         <div className="mt-2 text-center">
                                             <Typography variant="body2" color="secondary">
-                                                Don&apos;t have an account?{" "}
+                                                {t("auth_no_account_question")}{" "}
                                                 {/* `disabled` gates this as it gates
                                                     the sign-in buttons: a host that
                                                     holds them behind a consent tick
@@ -716,7 +716,7 @@ export function LoginView({
                                                     className="font-semibold hover:underline cursor-pointer text-primary dark:text-primary-light disabled:opacity-50 disabled:cursor-not-allowed disabled:no-underline"
                                                     onClick={() => switchMode("register")}
                                                 >
-                                                    Create one
+                                                    {t("auth_create_one")}
                                                 </button>
                                             </Typography>
                                         </div>
@@ -877,7 +877,7 @@ export function LoginView({
                 <LanguageToggle/>
                 <Menu
                     trigger={<IconButton
-                        aria-label="Toggle theme">
+                        aria-label={t("toggle_theme")}>
                         {colorMode === "dark"
                             ? <MoonIcon size={iconSize.small}/>
                             : colorMode === "light"
@@ -968,6 +968,9 @@ function GoogleLoginButton({
     onSignedInRef.current = onSignedIn;
     const onErrorRef = useRef(onError);
     onErrorRef.current = onError;
+    const { t } = useTranslation();
+    const tRef = useRef(t);
+    tRef.current = t;
 
     /**
      * Build Google's code client, if its script has arrived. The script is
@@ -990,8 +993,8 @@ function GoogleLoginButton({
                     if (!isUserCancellation(response.error)) {
                         onErrorRef.current?.(
                             response.error
-                                ? `Google sign-in failed: ${response.error}`
-                                : "Google sign-in failed. Please try again."
+                                ? tRef.current("auth_google_failed_with", { error: response.error })
+                                : tRef.current("auth_google_failed")
                         );
                     }
                     return;
@@ -1035,7 +1038,7 @@ function GoogleLoginButton({
             // Still loading, or it failed: try again, for the next click.
             void loadGoogleIdentityServices().then(() => ensureCodeClient(), () => undefined);
             console.error("Google Sign-In not loaded");
-            onErrorRef.current?.("Google Sign-In could not be loaded. Check your connection or any script blockers, then try again.");
+            onErrorRef.current?.(t("auth_google_not_loaded"));
             return;
         }
         onErrorRef.current?.(null);
@@ -1045,7 +1048,7 @@ function GoogleLoginButton({
     return (
         <LoginButton
             disabled={disabled}
-            text={short ? "Google" : "Sign in with Google"}
+            text={short ? "Google" : t("auth_sign_in_with", { provider: "Google" })}
             icon={<GoogleIcon/>}
             onClick={handleClick}
         />
@@ -1078,6 +1081,7 @@ function AppleLoginButton({
     /** Clears a message left by another provider; the controller records Apple's own failures. */
     onError?: (message: string | null) => void
 }) {
+    const { t } = useTranslation();
     // On mount, not on click: the popup has to open in the click's own task,
     // and a script still downloading at that point makes it open too late.
     useEffect(() => {
@@ -1104,7 +1108,7 @@ function AppleLoginButton({
     return (
         <LoginButton
             disabled={disabled}
-            text={short ? "Apple" : "Sign in with Apple"}
+            text={short ? "Apple" : t("auth_sign_in_with", { provider: "Apple" })}
             icon={<AppleIcon/>}
             onClick={handleClick}
         />
@@ -1127,6 +1131,7 @@ function GitHubLoginButton({
     short?: boolean,
     githubClientId: string
 }) {
+    const { t } = useTranslation();
     const handleClick = () => {
         // GitHub OAuth Apps do not implement PKCE, so `state` is the whole
         // binding between this click and the code that comes back.
@@ -1142,7 +1147,7 @@ function GitHubLoginButton({
     return (
         <LoginButton
             disabled={disabled}
-            text={short ? "GitHub" : "Sign in with GitHub"}
+            text={short ? "GitHub" : t("auth_sign_in_with", { provider: "GitHub" })}
             icon={<GitHubIcon/>}
             onClick={handleClick}
         />
@@ -1165,6 +1170,7 @@ function LinkedInLoginButton({
     short?: boolean,
     linkedinClientId: string
 }) {
+    const { t } = useTranslation();
     const handleClick = () => {
         void startOAuthRedirect({
             provider: "linkedin",
@@ -1178,7 +1184,7 @@ function LinkedInLoginButton({
     return (
         <LoginButton
             disabled={disabled}
-            text={short ? "LinkedIn" : "Sign in with LinkedIn"}
+            text={short ? "LinkedIn" : t("auth_sign_in_with", { provider: "LinkedIn" })}
             icon={<LinkedInIcon/>}
             onClick={handleClick}
         />
@@ -1312,18 +1318,18 @@ function LoginForm({
     };
 
     const title = bootstrapMode
-        ? "Welcome!"
+        ? t("auth_welcome")
         : registrationMode
-            ? "Create account"
-            : "Sign in";
+            ? t("auth_create_account")
+            : t("auth_sign_in_title");
 
     const subtitle = bootstrapMode
-        ? "Create your admin account to get started. This account will have admin privileges."
+        ? t("auth_bootstrap_subtitle")
         : registrationMode
-            ? "Fill in your details to create a new account"
-            : "Enter your credentials to continue";
+            ? t("auth_register_subtitle")
+            : t("auth_sign_in_subtitle");
 
-    const buttonLabel = registrationMode ? "Create account" : "Sign in";
+    const buttonLabel = registrationMode ? t("auth_create_account") : t("auth_sign_in_title");
 
     if (confirmationSent) {
         return (
@@ -1385,9 +1391,9 @@ function LoginForm({
             {registrationMode && (
                 <div className="w-full mb-3">
                     <Typography variant="label" component="label" color="secondary" className="mb-1" htmlFor={displayNameId}>
-                        Display Name
+                        {t("auth_display_name")}
                     </Typography>
-                    <TextField placeholder="Jane Doe (optional)"
+                    <TextField placeholder={t("auth_display_name_placeholder")}
                         id={displayNameId}
                         className={loginFieldClasses}
                         value={displayName ?? ""}
@@ -1400,7 +1406,7 @@ function LoginForm({
 
             <div className="w-full mb-3">
                 <Typography variant="label" component="label" color="secondary" className="mb-1" htmlFor={emailId}>
-                    Email
+                    {t("email")}
                 </Typography>
                 <TextField placeholder="you@example.com"
                     id={emailId}
@@ -1415,7 +1421,7 @@ function LoginForm({
 
             <div className="w-full mb-1">
                 <Typography variant="label" component="label" color="secondary" className="mb-1" htmlFor={passwordId}>
-                    Password
+                    {t("auth_password")}
                 </Typography>
                 <TextField
                     id={passwordId}
@@ -1430,7 +1436,7 @@ function LoginForm({
 
             {registrationMode && (
                 <Typography variant="caption" color="secondary" className="mb-3">
-                    Password must be 8+ characters with uppercase, lowercase, and a number
+                    {t("auth_password_requirements")}
                 </Typography>
             )}
 
@@ -1441,7 +1447,7 @@ function LoginForm({
                         className="text-xs font-medium hover:underline cursor-pointer text-primary dark:text-primary-light"
                         onClick={onForgotPassword}
                     >
-                        Forgot password?
+                        {t("auth_forgot_password")}
                     </button>
                 </div>
             )}
@@ -1478,13 +1484,13 @@ function LoginForm({
             {switchToRegister && (
                 <div className="mt-4 text-center">
                     <Typography variant="body2" color="secondary">
-                        Don&apos;t have an account?{" "}
+                        {t("auth_no_account_question")}{" "}
                         <button
                             type="button"
                             className="font-semibold hover:underline cursor-pointer text-primary dark:text-primary-light"
                             onClick={switchToRegister}
                         >
-                            Create one
+                            {t("auth_create_one")}
                         </button>
                     </Typography>
                 </div>
@@ -1493,13 +1499,13 @@ function LoginForm({
             {switchToLogin && (
                 <div className="mt-4 text-center">
                     <Typography variant="body2" color="secondary">
-                        Already have an account?{" "}
+                        {t("auth_have_account_question")}{" "}
                         <button
                             type="button"
                             className="font-semibold hover:underline cursor-pointer text-primary dark:text-primary-light"
                             onClick={switchToLogin}
                         >
-                            Sign in
+                            {t("auth_sign_in_title")}
                         </button>
                     </Typography>
                 </div>
@@ -2211,12 +2217,12 @@ function ForgotPasswordForm({
         setError(null);
 
         if (!email) {
-            setError("Please enter your email address");
+            setError(t("auth_enter_email_address"));
             return;
         }
 
         if (!authController.forgotPassword) {
-            setError("Password reset is not available with this auth provider.");
+            setError(t("auth_password_reset_no_provider"));
             return;
         }
 
@@ -2226,7 +2232,7 @@ function ForgotPasswordForm({
         } catch (err: unknown) {
             // Check for EMAIL_NOT_CONFIGURED error
             if (err instanceof Error && (err as { code?: string }).code === "EMAIL_NOT_CONFIGURED") {
-                setError("Password reset is not available. Please contact your administrator.");
+                setError(t("auth_password_reset_ask_admin"));
             } else {
                 // Still show success (security: don't reveal if email exists)
                 setSubmitted(true);
@@ -2235,6 +2241,8 @@ function ForgotPasswordForm({
     };
 
     if (submitted) {
+        // The address in bold, wherever the language puts it.
+        const [sentBefore, sentAfter] = t("auth_reset_link_sent", { email: "\u0000" }).split("\u0000");
         return (
             <div className="flex flex-col w-full gap-4 mt-2">
                 <div className="w-full -ml-2.5">
@@ -2246,15 +2254,15 @@ function ForgotPasswordForm({
                 <div className="text-center rounded-xl p-6 bg-surface-raised">
                     <div className="text-3xl mb-3">📧</div>
                     <Typography variant="subtitle1" className="mb-2">
-                        Check your email
+                        {t("auth_check_email")}
                     </Typography>
                     <Typography variant="body2" color="secondary">
-                        If an account exists for <strong>{email}</strong>, you&apos;ll receive a password reset link shortly.
+                        {sentBefore}<strong>{email}</strong>{sentAfter}
                     </Typography>
                 </div>
 
                 <Button onClick={onClose} variant="text" className="mt-2">
-                    Back to sign in
+                    {t("auth_back_to_sign_in")}
                 </Button>
             </div>
         );
@@ -2269,10 +2277,10 @@ function ForgotPasswordForm({
             </div>
 
             <Typography variant="h6" className="mb-0.5">
-                Reset password
+                {t("auth_reset_password")}
             </Typography>
             <Typography variant="body2" color="secondary" className="mb-5">
-                Enter your email and we&apos;ll send you a reset link.
+                {t("auth_reset_subtitle")}
             </Typography>
 
             {error && (
@@ -2283,7 +2291,7 @@ function ForgotPasswordForm({
 
             <div className="w-full mb-3">
                 <Typography variant="label" component="label" color="secondary" className="mb-1" htmlFor={emailId}>
-                    Email
+                    {t("email")}
                 </Typography>
                 <TextField
                     placeholder="you@example.com"
@@ -2305,7 +2313,7 @@ function ForgotPasswordForm({
                 loading={authController.authLoading}
                 disabled={authController.authLoading || !email}
             >
-                Send reset link
+                {t("auth_send_reset_link")}
             </LoadingButton>
         </form>
     );

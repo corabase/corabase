@@ -31,7 +31,7 @@ export function UnsavedChangesDialog({
             <DialogContent>
 
                 <Typography>
-                    {body ?? t("unsaved_changes")}
+                    {body ?? t("unsaved_changes_in_entity")}
                 </Typography>
 
             </DialogContent>

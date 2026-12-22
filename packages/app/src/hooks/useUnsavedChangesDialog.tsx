@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useMemo } from "react";
 import { UnsavedChangesDialogProps } from "../components/UnsavedChangesDialog";
 import { useNavigationBlocker } from "./useNavigationBlocker";
+import { useTranslation } from "./useTranslation";
 
 /**
  * A single, unified hook to prevent navigation when there are unsaved changes.
@@ -22,6 +23,7 @@ export function useUnsavedChangesDialog(
     dialogProps: UnsavedChangesDialogProps;
     triggerDialog: () => void;
 } {
+    const { t } = useTranslation();
     const [manualDialogOpen, setManualDialogOpen] = useState(false);
 
     const isBlocking = useCallback(
@@ -72,8 +74,8 @@ export function useUnsavedChangesDialog(
             open: manualDialogOpen || blocker.state === "blocked",
             handleOk,
             handleCancel,
-            body: "There are unsaved changes in this collection"
+            body: t("unsaved_changes_in_collection")
         },
         triggerDialog
-    }), [manualDialogOpen, blocker.state, handleOk, handleCancel, triggerDialog]);
+    }), [manualDialogOpen, blocker.state, handleOk, handleCancel, triggerDialog, t]);
 }
