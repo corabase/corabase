@@ -198,7 +198,16 @@ position });
         }
 
         const tableRef = useRef<HTMLDivElement>(null);
-        const endReachCallbackThreshold = useRef<number>(0);
+
+        // Whether more rows were asked for at this length. `open` asks at the
+        // next end reached; `asked` waits for the answer; `settled` is a load
+        // that ended without a new row. Scrolling up from there makes it a
+        // `retry`, which the next scroll down asks for: an empty or failed page
+        // is read again once per gesture, never in a loop.
+        const endAsk = useRef<"open" | "asked" | "settled" | "retry">("open");
+        // The end was reached while a load ran, which the owner would ignore.
+        const endReachedWhileLoading = useRef(false);
+        const lastScrollOffset = useRef(0);
 
         const debouncedScroll = useDebounceCallback(onScrollProp, 200);
 
@@ -291,7 +300,7 @@ position });
         }, [filterInput]);
 
         const scrollToTop = useCallback(() => {
-            endReachCallbackThreshold.current = 0;
+            endAsk.current = "open";
             if (tableRef.current) {
                 tableRef.current.scrollTo(tableRef.current?.scrollLeft, 0);
             }
@@ -346,14 +355,38 @@ position });
             scrollToTop();
         }, [checkFilterCombination, onFilterUpdate, onResetPagination, onSortByUpdate, scrollToTop, sortBy, sortIndex]);
 
-        const maxScroll = Math.max((data?.length ?? 0) * rowHeight - bounds.height, 0);
+        const rowCount = data?.length ?? 0;
+        const maxScroll = Math.max(rowCount * rowHeight - bounds.height, 0);
 
-        const onEndReachedInternal = useCallback((scrollOffset: number) => {
-            if (onEndReached && (data?.length ?? 0) > 0 && scrollOffset > endReachCallbackThreshold.current + endOffset) {
-                endReachCallbackThreshold.current = scrollOffset;
-                onEndReached();
+        const askForMore = useCallback(() => {
+            if (!onEndReached || rowCount === 0 || endAsk.current === "asked" || endAsk.current === "settled") return;
+            if (loading) {
+                endReachedWhileLoading.current = true;
+                return;
             }
-        }, [data?.length, onEndReached]);
+            endAsk.current = "asked";
+            onEndReached();
+        }, [rowCount, onEndReached, loading]);
+
+        // Another length, sort or filter is another end to reach. By value: an
+        // owner may pass a new, equal sort with every frame of data.
+        const askedFor = useRef({ rowCount, sortBy, filter: filterInput });
+        useEffect(() => {
+            const next = { rowCount, sortBy, filter: filterInput };
+            if (!equal(askedFor.current, next)) endAsk.current = "open";
+            askedFor.current = next;
+        }, [rowCount, sortBy, filterInput]);
+
+        const wasLoading = useRef(loading);
+        useEffect(() => {
+            const ended = wasLoading.current && !loading;
+            wasLoading.current = loading;
+            if (!ended) return;
+            if (endAsk.current === "asked") endAsk.current = "settled";
+            const waiting = endReachedWhileLoading.current;
+            endReachedWhileLoading.current = false;
+            if (waiting && !error && lastScrollOffset.current >= maxScroll - endOffset) askForMore();
+        }, [loading, error, maxScroll, endOffset, askForMore]);
 
         const onScroll = useCallback(({
             scrollDirection,
@@ -365,6 +398,8 @@ position });
             scrollUpdateWasRequested: boolean;
         }) => {
             if (scrollOffset > 0) pendingInitialScroll.current = undefined;
+            lastScrollOffset.current = scrollOffset;
+            if (scrollDirection === "backward" && endAsk.current === "settled") endAsk.current = "retry";
             if (onScrollProp) {
                 debouncedScroll({
                     scrollDirection,
@@ -372,9 +407,11 @@ position });
                     scrollUpdateWasRequested
                 })
             }
-            if (!scrollUpdateWasRequested && (scrollOffset >= maxScroll - endOffset))
-                onEndReachedInternal(scrollOffset);
-        }, [maxScroll, onEndReachedInternal]);
+            // Offset 0 is the list reporting itself as it mounts, not a scroll.
+            const endReached = !scrollUpdateWasRequested && scrollOffset > 0 && scrollOffset >= maxScroll - endOffset;
+            if (endReached && (endAsk.current !== "retry" || scrollDirection === "forward"))
+                askForMore();
+        }, [maxScroll, endOffset, askForMore, onScrollProp, debouncedScroll]);
 
         const lastReportedRange = useRef<{ start: number; end: number } | undefined>(undefined);
         const onItemsRendered = useCallback(({
@@ -401,7 +438,7 @@ position });
 
         const onFilterUpdateInternal = useCallback((column: VirtualTableColumn, filterForProperty?: [VirtualTableWhereFilterOp, unknown]) => {
 
-            endReachCallbackThreshold.current = 0;
+            endAsk.current = "open";
             const filter = filterRef.current;
             let newFilterValue: VirtualTableFilterValues<string> = filter ? { ...filter } : {};
 
@@ -479,13 +516,20 @@ position });
         // (grow) or scrolls inside it (shrink, capped at 100%); in one without
         // — a page, a panel with only a max-height — a short table is as tall
         // as its rows.
-        const rowCount = data?.length ?? 0;
         const bodyHeight = rowCount > 0
             ? (rowCount + (endAdornment ? 1 : 0)) * rowHeight
             : EMPTY_BODY_HEIGHT;
         const columnsWidth = columns.reduce((sum, column) => sum + column.width, 0);
         const scrollbarHeight = bounds.width > 0 && columnsWidth > bounds.width ? SCROLLBAR_ALLOWANCE : 0;
         const contentHeight = headerHeight + bodyHeight + scrollbarHeight;
+
+        // Rows that leave room below them cannot be scrolled, so the end would
+        // never be reached. Only where the table was given that room: one as
+        // tall as its rows has none, and would ask until everything was read.
+        const roomBelowRows = bounds.height > contentHeight;
+        useEffect(() => {
+            if (roomBelowRows && !loading && !error) askForMore();
+        }, [roomBelowRows, loading, error, askForMore]);
 
         // Get sortable column keys (excluding frozen columns)
         const sortableColumnKeys = columns
