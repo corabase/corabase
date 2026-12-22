@@ -194,7 +194,9 @@ field an `afterRead` computed (before 0.24, a save recorded the row as
 A revert writes the row's columns and leaves those keys out, an owning
 relation going back as its foreign key, and names what it left out in
 `meta.dropped_fields`. A value an old `afterRead` masked (`********`) has a
-column, so it is written back as it was recorded.
+column, so it is written back as it was recorded. The same goes for an entry of
+0.42 or older whose writer is served a column masked (`.access({ mask })`): it
+holds the mask. Look at the value before you revert to one.
 
 ## Retention Configuration
 

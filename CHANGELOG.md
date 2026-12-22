@@ -67,6 +67,13 @@
 - **`sum` and `avg` over a JSON path skip a value like `"1-5"`.** It failed the whole query.
 - **An array operator on a column that is not an array, or a bare value compared with an array column, is a 400.** Both answered 500.
 - **An in-process `find({ limit: 0 })` is refused with `INVALID_LIMIT`, as over HTTP.** It read the whole table: leave `limit` out for that.
+- **History records what a column holds, whoever wrote the row.** When the writer is served a column masked (`.access({ mask })`), the entry held the mask, and a revert to it wrote the mask over the value. Entries are still narrowed for whoever reads them. An entry recorded before this keeps its mask: check it before you revert to it.
+- **A live list filtered on a masked column follows every writer's change.** It missed the change when the writer is served that column masked.
+- **`createMany` no longer answers an error for rows it stored.** When a trigger skipped a row, the rest were already committed, and a retry stored them twice. A batch is now two round trips instead of one.
+- **A filter value of the wrong type is the caller's error over the socket and MCP too.** The socket answers `INVALID_FILTER_VALUE`, and MCP names the value and the type. Both reported a server fault.
+- **A table whose tenant comes from a token claim has its rows over MCP.** It read as empty.
+- **The socket's `FETCH_COLLECTION` honours `page` and refuses an invalid `page` or `offset`,** as REST does.
+- **The OpenAPI document describes filtered bulk updates and deletes,** and types `date`, `time` and JSON with no declared shape as they are served.
 
 ### Security
 
@@ -79,6 +86,7 @@
 - **A `beforeQuery` filter that states no condition refuses the read.** `{ filter: { tenant: "t1" } }`, from a hook in plain JavaScript, was ignored and the whole table was served. The error names the table, the field and the tuple to write. A null, an empty list and an empty `or` group are refused too.
 - **A restricted column whose name starts with `_` cannot be sorted on.** `?orderBy=_rank` served the order of a column the caller may not read.
 - **In-process `findById` and `aggregate` check every column they name.** An `include`'s `where` in `findById`, and the `where` of a single aggregate, could filter by a column the caller may not read.
+- **A socket save with an id must say what it is.** A `SAVE` frame with an id and no status, or an unknown one, skipped the update checks: it could take over a row through its owner column, trash it past a `beforeDelete` that refuses, or edit a row in the trash. Row-level security still applied, and the SDK always sends a status. With none it is an update; an unknown one is a 400.
 
 ## [0.42.0] - 2026-12-10
 
