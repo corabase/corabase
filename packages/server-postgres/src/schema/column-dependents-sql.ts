@@ -170,6 +170,8 @@ BEGIN
         -- Without a restrictive policy the table would answer more than it did.
         IF NOT r.permissive THEN
             EXECUTE r.head || r.nobody;
+            UPDATE pg_temp.cora_dependents SET id = (SELECT p.oid FROM pg_policy p WHERE p.polname = r.policy AND p.polrelid = format('%I.%I', r.schema, r.relation)::regclass)
+            WHERE id = r.id AND kind = 'policy';
             IF r.note IS NOT NULL THEN EXECUTE format('COMMENT ON POLICY %I ON %I.%I IS %L', r.policy, r.schema, r.relation, r.note); END IF;
         END IF;
     END LOOP;
@@ -220,8 +222,9 @@ DECLARE
     r record;
 BEGIN
     FOR r IN SELECT h.* FROM pg_temp.cora_dependents h
-             JOIN pg_policies p ON p.schemaname = h.schema AND p.tablename = h.relation AND p.policyname = h.policy
-             WHERE h.lost AND NOT h.permissive AND p.permissive = 'RESTRICTIVE' AND coalesce(p.qual, 'false') = 'false' AND coalesce(p.with_check, 'false') = 'false'
+             -- By oid: a declared rule written over it since may refuse everybody too.
+             JOIN pg_policy p ON p.oid = h.id
+             WHERE h.kind = 'policy' AND h.lost AND NOT h.permissive
     LOOP
         EXECUTE format('DROP POLICY %I ON %I.%I', r.policy, r.schema, r.relation);
     END LOOP;

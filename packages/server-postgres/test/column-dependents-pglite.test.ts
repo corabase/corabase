@@ -66,6 +66,21 @@ describe("dropping a column a policy reads", () => {
         expect((await db.query("SELECT to_regclass('pg_temp.cora_dependents') AS t")).rows).toEqual([{ t: null }]);
     });
 
+    it("keeps a declared rule that refuses everybody, written over the closed one", async () => {
+        await db.exec(`
+            CREATE POLICY notes_open ON public.notes FOR SELECT USING (true);
+            CREATE POLICY notes_select_0123abc ON public.notes AS RESTRICTIVE FOR SELECT USING (owner = 'ana');
+        `);
+        await change(`ALTER TABLE "public"."notes" DROP COLUMN "owner";`);
+        // As a migration writes the declared policies.
+        await db.exec(`
+            DROP POLICY IF EXISTS notes_select_0123abc ON public.notes;
+            CREATE POLICY notes_select_0123abc ON public.notes AS RESTRICTIVE FOR SELECT USING (false);
+        `);
+        await db.exec(finishDependentsSql());
+        expect(await visible()).toEqual([]);
+    });
+
     it("keeps the closed policy's stamp, so a boot sees it is not the declared one and cleans it up", async () => {
         await db.exec(`
             CREATE POLICY mine ON public.notes AS RESTRICTIVE FOR ALL USING (owner = 'ana');
