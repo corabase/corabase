@@ -225,6 +225,12 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
      * since.
      */
     let sessionEpoch = 0;
+    /**
+     * Whose turn it is: bumped by a sign-in, a sign-out and an ended session,
+     * and not when the same account's session is reissued, as a password change
+     * or a guest's link does. See `reissueSession`.
+     */
+    let accountEpoch = 0;
     const listeners = new Set<(event: AuthChangeEvent, session: CorabaseSession | null) => void>();
     let refreshTimeout: ReturnType<typeof setTimeout> | null = null;
     // De-dupe concurrent refreshes. On boot (esp. cookie mode + React StrictMode)
@@ -493,6 +499,7 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
     /** Drop the session from memory, storage and the transport, and say so. */
     function endSession(clearStorage = true) {
         sessionEpoch++;
+        accountEpoch++;
         currentSession = null;
         if (clearStorage) clearStoredSession();
         if (refreshTimeout) {
@@ -720,7 +727,23 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
         }
     }
 
+    /** Adopt the session a sign-in answered with. */
     function handleAuthResponse(data: { tokens: AuthTokens, user: Record<string, unknown> }, event?: AuthChangeEvent): CorabaseSession {
+        const session = adoptSession(data, event);
+        accountEpoch++;
+        return session;
+    }
+
+    /**
+     * Adopt a session reissued to the account that asked for it, unless that
+     * account signed out or another one signed in since: `asked` is the
+     * `accountEpoch` the request was sent under. `null` when it is not adopted.
+     */
+    function reissueSession(asked: number, data: { tokens: AuthTokens, user: Record<string, unknown> }, event: AuthChangeEvent): CorabaseSession | null {
+        return asked === accountEpoch ? adoptSession(data, event) : null;
+    }
+
+    function adoptSession(data: { tokens: AuthTokens, user: Record<string, unknown> }, event?: AuthChangeEvent): CorabaseSession {
         // A 200 that is not an auth answer: a single-page-app fallback serving
         // its HTML where the API was expected, read as an empty body.
         if (!data?.tokens || !data.user) {
@@ -964,7 +987,8 @@ redirectUri });
     async function signOut() {
         // The sign-out takes effect when it is asked for, not when /logout
         // answers: a refresh landing in between must not be adopted.
-        const epoch = ++sessionEpoch;
+        sessionEpoch++;
+        const epoch = ++accountEpoch;
         const fetchFn = getFetch();
         try {
             if (authFlowMode === "cookie" || currentSession?.refreshToken) {
@@ -978,7 +1002,7 @@ redirectUri });
         } catch (e) { /* ignore */ }
         // Someone signed in while /logout was out: that session is not the one
         // this call was asked to end.
-        if (epoch === sessionEpoch) endSession();
+        if (epoch === accountEpoch) endSession();
     }
 
     /**
@@ -1298,6 +1322,7 @@ password })
         if (currentSession && currentSession.expiresAt <= Date.now() + 10_000) {
             await refreshSession().catch(() => undefined);
         }
+        const asked = accountEpoch;
         const fetchFn = getFetch();
         const res = await fetchFn(authUrl("/change-password"), {
             method: "POST",
@@ -1314,7 +1339,7 @@ password })
         // A server from before this release answers without a session, having
         // revoked this one: nothing to adopt, and the next call signs out.
         if (result.tokens && result.user) {
-            handleAuthResponse({ tokens: result.tokens, user: result.user }, "TOKEN_REFRESHED");
+            reissueSession(asked, { tokens: result.tokens, user: result.user }, "TOKEN_REFRESHED");
         }
         return { success: result.success, message: result.message };
     }
@@ -1344,6 +1369,7 @@ password })
         providerId: string,
         payload: Record<string, unknown>
     ) {
+        const asked = accountEpoch;
         const result = await transport.request<{
             success: boolean;
             provider: string;
@@ -1370,7 +1396,7 @@ password })
         // It replaces the guest's: otherwise the client goes on as a guest,
         // its token carrying the guest claim RLS reads, until a refresh.
         if (result.tokens && result.user) {
-            handleAuthResponse({ tokens: result.tokens, user: result.user }, "USER_UPDATED");
+            reissueSession(asked, { tokens: result.tokens, user: result.user }, "USER_UPDATED");
         }
         return result;
     }
@@ -1396,6 +1422,7 @@ password })
         const fetchFn = getFetch();
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (currentSession?.accessToken) headers.Authorization = `Bearer ${currentSession.accessToken}`;
+        const asked = accountEpoch;
         const res = await fetchFn(authUrl("/verify-email"), {
             method: "POST",
             headers,
@@ -1415,7 +1442,7 @@ password })
             user?: Record<string, unknown>;
         };
         const session = result.tokens && result.user
-            ? handleAuthResponse({ tokens: result.tokens, user: result.user }, "SIGNED_IN")
+            ? reissueSession(asked, { tokens: result.tokens, user: result.user }, "SIGNED_IN")
             : null;
         return { success: result.success, passwordRemoved: result.passwordRemoved, removedProviders: result.removedProviders ?? [], session };
     }
@@ -1690,6 +1717,7 @@ refreshToken: session.refreshToken };
      * taken.
      */
     async function linkAnonymous(email: string, password: string) {
+        const asked = accountEpoch;
         const body = await transport.request<{ tokens: AuthTokens; user: Record<string, unknown> }>(
             authPath + "/anonymous/link",
             {
@@ -1700,10 +1728,10 @@ refreshToken: session.refreshToken };
                 credentials: authFlowMode === "cookie" ? "include" : undefined
             }
         );
-        const session = handleAuthResponse(body, "USER_UPDATED");
-        return { user: session.user,
-accessToken: session.accessToken,
-refreshToken: session.refreshToken };
+        const session = reissueSession(asked, body, "USER_UPDATED");
+        return { user: session?.user ?? mapRawUser(body.user),
+accessToken: session?.accessToken ?? body.tokens.accessToken,
+refreshToken: session?.refreshToken ?? (authFlowMode === "cookie" ? "" : body.tokens.refreshToken) };
     }
 
     /**

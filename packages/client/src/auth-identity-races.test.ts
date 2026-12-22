@@ -76,6 +76,57 @@ it.each([
     expect(auth.getSession()).toEqual(before);
 });
 
+const reissues = [
+    ["changePassword", "/change-password", auth => auth.changePassword("p", "q")],
+    ["linkProvider", "/link/google", auth => auth.linkProvider("google", { idToken: "t" })],
+    ["linkAnonymous", "/anonymous/link", auth => auth.linkAnonymous("a", "p")],
+    ["verifyEmail", "/verify-email", auth => auth.verifyEmail("t", { password: "p" })]
+] satisfies [string, string, (auth: ReturnType<typeof createAuth>) => Promise<unknown>][];
+
+const reissued = () => json({ success: true, ...session("a"), tokens: { ...session("a").tokens, accessToken: "tok-a2" } });
+
+it.each(reissues)("%s adopts the session it is answered with", async (_name, path, call) => {
+    const { auth, release } = heldAt(path, reissued);
+    await auth.signInWithEmail("a", "p");
+    release();
+    await call(auth);
+    expect(auth.getSession()?.accessToken).toBe("tok-a2");
+});
+
+it.each(reissues)("%s answered after an account switch does not replace the new account", async (_name, path, call) => {
+    const { auth, release, arrived } = heldAt(path, reissued);
+    await auth.signInWithEmail("a", "p");
+    const late = call(auth);
+    await arrived;
+    await auth.signInWithEmail("b", "p");
+    release();
+    await late;
+    expect(auth.getSession()).toMatchObject({ accessToken: "tok-b", user: { uid: "b" } });
+});
+
+it.each(reissues)("%s answered while /logout is out does not cancel the sign-out", async (_name, path, call) => {
+    let release = (): void => undefined;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const { auth } = authFor(async (url, init) => {
+        if (url.endsWith("/logout")) {
+            await held;
+            return json({});
+        }
+        if (url.endsWith(path)) {
+            await new Promise(resolve => setTimeout(resolve, 5));
+            return reissued();
+        }
+        return json(session(JSON.parse(String(init?.body)).email));
+    });
+    await auth.signInWithEmail("a", "p");
+    const late = call(auth);
+    const out = auth.signOut();
+    await late;
+    release();
+    await out;
+    expect(auth.getSession()).toBeNull();
+});
+
 const refusal = async (promise: Promise<unknown>): Promise<CorabaseApiError> => {
     const error: unknown = await promise.then(() => undefined, (e: unknown) => e);
     if (!(error instanceof CorabaseApiError)) throw new Error(`expected a CorabaseApiError, got ${String(error)}`);

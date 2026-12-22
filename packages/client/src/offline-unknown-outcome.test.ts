@@ -85,10 +85,13 @@ it("updateMany with a field operation behind a queued write is refused as never 
     client.close();
 });
 
+// `UNAUTHORIZED` is what the data routes answer an expired token with.
 it.each([
-    ["only failed for now", 429, "a"],
-    ["was refused for good", 401, undefined]
-])("a queued write survives a refused token whose refresh %s", async (_name, refreshStatus, uid) => {
+    ["UNAUTHORIZED", "only failed for now", 429, "a"],
+    ["UNAUTHORIZED", "was refused for good", 401, undefined],
+    ["SESSION_REVOKED", "was refused for good", 401, undefined],
+    ["ACCOUNT_DISABLED", "was refused for good", 401, undefined]
+])("a queued write survives a token refused as %s whose refresh %s", async (code, _name, refreshStatus, uid) => {
     let down = false;
     let fresh = false;
     let landed = 0;
@@ -100,7 +103,7 @@ it.each([
         }
         if (url.endsWith("/refresh")) return json({ error: { message: "no", code: refreshStatus === 429 ? "RATE_LIMITED" : "INVALID_TOKEN" } }, refreshStatus);
         if (method === "POST" && url.includes("/data/")) {
-            if (!fresh) return json({ error: { message: "expired", code: "TOKEN_EXPIRED" } }, 401);
+            if (!fresh) return json({ error: { message: "expired", code } }, 401);
             landed++;
             return json({ data: { id: "1", title: "mine" } });
         }
@@ -121,6 +124,23 @@ it.each([
     await tick();
     await offline.sync();
     expect(landed).toBe(1);
+    expect(await offline.pending()).toEqual([]);
+    client.close();
+});
+
+it("a queued write a signed-out caller may not make is reported, not kept", async () => {
+    let down = true;
+    const errors: unknown[] = [];
+    const { client, offline } = clientFor(({ method }) => {
+        if (down) throw new TypeError("Failed to fetch");
+        return method === "POST"
+            ? json({ error: { message: "sign in", code: "UNAUTHORIZED" } }, 401)
+            : json({ data: [], meta: { total: 0, hasMore: false } });
+    }, { offline: { store: new MemoryOfflineStore(), syncIntervalMs: 0, onSyncError: error => { errors.push(error); } } });
+    await client.table("posts").create({ title: "mine" });
+    down = false;
+    await offline.sync();
+    expect(errors).toHaveLength(1);
     expect(await offline.pending()).toEqual([]);
     client.close();
 });

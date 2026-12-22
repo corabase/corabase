@@ -1,4 +1,4 @@
-import { buildQueryString, FindParams, CorabaseApiError } from "./transport";
+import { buildQueryString, FindParams, CorabaseApiError, isTokenRefusedError } from "./transport";
 import { FindAllParams, FindResult, IterateParams, LogicalCondition, SDKTableClient, WhereFilterOp, WhereValueFor, WriteOptions, hasFieldOperation, isUnsupported, type ByIdReadOptions, type FilteredWriteParams, type PaginationMeta, type UpdateValues, type UpsertOptions } from "@corabase/types";
 import { collectAllPages, normalizeOrderBy, paginateFind, withETag } from "@corabase/common";
 import { TableClient, LiveResult, ObserveOptions, RowSnapshotMeta, byIdRead, etagOf, invalidBulkBody, type ObserveByIdOptions, type RestoreOptions, type TrashClient } from "./table";
@@ -11,8 +11,7 @@ import {
     isIdempotencyInProgressError,
     isIdempotencyKeyReusedError,
     isNetworkError,
-    isRetryableError,
-    isTokenRefusedError
+    isRetryableError
 } from "./offline-connectivity";
 import {
     IndexedDBOfflineStore,

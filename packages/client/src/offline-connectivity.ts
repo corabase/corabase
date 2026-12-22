@@ -80,19 +80,6 @@ export function isIdempotencyKeyReusedError(error: unknown): boolean {
         && error.code === "IDEMPOTENCY_KEY_REUSED";
 }
 
-/**
- * Did the server refuse the token a write was sent with, rather than the write?
- *
- * Only the codes that name a token that was sent. A plain `UNAUTHORIZED` is also
- * what a signed-out caller gets from a table that needs an account, where
- * waiting changes nothing.
- */
-export function isTokenRefusedError(error: unknown): boolean {
-    return error instanceof CorabaseApiError
-        && error.status === 401
-        && (error.code === "TOKEN_EXPIRED" || error.code === "INVALID_TOKEN");
-}
-
 /** Is this failure worth another attempt later? */
 export function isRetryableError(error: unknown): boolean {
     if (isNetworkError(error)) return true;

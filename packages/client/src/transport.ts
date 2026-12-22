@@ -566,6 +566,20 @@ function isTokenRefusal(body: Record<string, unknown>): boolean {
     return typeof code !== "string" || code === "" || TOKEN_REFUSAL_CODES.has(code);
 }
 
+/** See {@link isTokenRefusedError}. Kept beside the errors, not on them: it is nobody's API. */
+const tokenRefusals = new WeakSet<object>();
+
+/**
+ * Did the server refuse the token a request was sent with, rather than the
+ * request? The code alone cannot tell: `UNAUTHORIZED` answers an expired token
+ * and a caller who sent none, and only the transport knows which it was.
+ *
+ * @internal
+ */
+export function isTokenRefusedError(error: unknown): boolean {
+    return typeof error === "object" && error !== null && tokenRefusals.has(error);
+}
+
 /**
  * Response metadata a caller can ask for, filled in by `request`.
  *
@@ -961,6 +975,7 @@ export function createTransport(config: CorabaseClientConfig, environment?: Tran
         const url = resolveBaseUrl(config.baseUrl) + apiPath + path;
 
         const activeToken = await tokenForRequest();
+        let sentToken = activeToken;
 
         warnIfAnonymousServerClient(activeToken);
 
@@ -984,6 +999,7 @@ headers: getHeaders(activeToken, init) });
                             }
                         } catch (e) { /* ignore */ }
                     }
+                    sentToken = retryToken;
                     res = await fetchFn(url, { ...init,
 headers: getHeaders(retryToken, init) });
                     readText = undefined;
@@ -1009,7 +1025,10 @@ headers: getHeaders(retryToken, init) });
             }
             // On an error status an unreadable body does not matter — the
             // status is the answer and the message falls back to `statusText`.
-            throw errorFrom(res, parseBody(text) ?? {}, fallbackMessage);
+            const body = parseBody(text) ?? {};
+            const error = errorFrom(res, body, fallbackMessage);
+            if (res.status === 401 && sentToken && isTokenRefusal(body)) tokenRefusals.add(error);
+            throw error;
         }
 
         return res;
