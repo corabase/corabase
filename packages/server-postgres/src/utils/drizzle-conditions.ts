@@ -1383,7 +1383,7 @@ export class DrizzleConditionBuilder {
             const targetTable = target && registry.getPgTable(target.descriptor.table);
             const visible = targetTable && reachableRows(relation, target, targetTable, relatedRows);
             if (visible) {
-                const targetKey = this.primaryKeyColumn(targetTable);
+                const targetKey = this.primaryKeyColumn(targetTable, target);
                 if (!targetKey) {
                     throw new Error(`No primary key or "id" column in the target table of relation '${relation.name}'.`);
                 }
@@ -1407,7 +1407,7 @@ export class DrizzleConditionBuilder {
             }
             // The filter value is a target row's id, so that is what the
             // subquery compares — the foreign key is spent on the correlation.
-            const targetIdColumn = this.primaryKeyColumn(targetTable);
+            const targetIdColumn = this.primaryKeyColumn(targetTable, target);
             if (!targetIdColumn) {
                 throw new Error(
                     `No primary key or "id" column in the target table of relation '${relation.name}', ` +
@@ -1590,7 +1590,7 @@ export class DrizzleConditionBuilder {
 
         if (relation.kind === "manyToMany") {
             const { junctionTable, sourceCol, targetCol } = junctionColumns(relation, target.registry);
-            const targetKey = this.primaryKeyColumn(targetTable);
+            const targetKey = this.primaryKeyColumn(targetTable, targetOf(relation, target.registry));
             if (!targetKey) {
                 throw new Error(
                     `No primary key or "id" column in the target table of relation '${relation.name}', ` +
@@ -1601,7 +1601,7 @@ export class DrizzleConditionBuilder {
             from = sql`${scan} AS ${sql.identifier(alias)} INNER JOIN ${junctionTable} AS ${sql.identifier(junctionAlias)} ON ${sql.identifier(junctionAlias)}.${sql.identifier(targetCol.name)} = ${sql.identifier(alias)}.${sql.identifier(targetKey.name)}`;
             correlation = sql`${sql.identifier(junctionAlias)}.${sql.identifier(sourceCol.name)} = ${target.sourceIdColumn}`;
         } else if (relation.kind === "belongsTo") {
-            const targetKey = this.primaryKeyColumn(targetTable);
+            const targetKey = this.primaryKeyColumn(targetTable, targetOf(relation, target.registry));
             if (!targetKey) {
                 throw new Error(
                     `No primary key or "id" column in the target table of relation '${relation.name}', ` +
@@ -1874,7 +1874,7 @@ export class DrizzleConditionBuilder {
 
         if (relation.kind === "manyToMany") {
             const { junctionTable, sourceCol, targetCol } = junctionColumns(relation, registry);
-            const targetKey = this.primaryKeyColumn(targetTable);
+            const targetKey = this.primaryKeyColumn(targetTable, target);
             if (!targetKey) {
                 throw new Error(
                     `No primary key or "id" column in the target table of relation '${relation.name}'.`
@@ -1884,7 +1884,7 @@ export class DrizzleConditionBuilder {
             from = sql`${scan} AS ${sql.identifier(alias)} INNER JOIN ${junctionTable} AS ${sql.identifier(junctionAlias)} ON ${sql.identifier(junctionAlias)}.${sql.identifier(targetCol.name)} = ${sql.identifier(alias)}.${sql.identifier(targetKey.name)}`;
             correlation = sql`${sql.identifier(junctionAlias)}.${sql.identifier(sourceCol.name)} = ${source}`;
         } else if (relation.kind === "belongsTo") {
-            const targetKey = this.primaryKeyColumn(targetTable);
+            const targetKey = this.primaryKeyColumn(targetTable, target);
             const localKey = columnAtKey(table, relation.localField) ?? relationColumn(table, ownerTable, relation.localKey);
             if (!targetKey || !localKey) {
                 throw new Error(
@@ -1936,8 +1936,13 @@ export class DrizzleConditionBuilder {
         return sql`(SELECT ${aggregate}(${aggregand}) FROM ${from} WHERE ${correlation})`;
     }
 
-    /** The column a table's rows are keyed by: its primary key, else `id`. */
-    private static primaryKeyColumn(table: PgTable<any>): AnyPgColumn | undefined {
+    /**
+     * The column a table's rows are keyed by: the one its declaration names
+     * (all a view has), else the catalogue's primary key, else `id`.
+     */
+    private static primaryKeyColumn(table: PgTable<any>, served: RuntimeTable | undefined): AnyPgColumn | undefined {
+        const declared = served?.keys.length === 1 ? columnAtKey(table, served.keys[0].key) : undefined;
+        if (declared) return declared;
         return (Object.values(table).find((col: Record<string, unknown>) => col.primary)
             ?? Object.values(table).find((col: Record<string, unknown>) => col.name === "id")) as AnyPgColumn | undefined;
     }
@@ -2200,7 +2205,7 @@ whereConditions };
         if (relation.kind === "belongsTo") {
             // `parentId` is the foreign key's value, matched against the
             // target's own key.
-            const targetIdCol = this.primaryKeyColumn(targetTable);
+            const targetIdCol = this.primaryKeyColumn(targetTable, targetOf(relation, registry));
             if (!targetIdCol) {
                 throw new Error(
                     `No primary key or "id" column in the target table of relation '${relation.name}'.`

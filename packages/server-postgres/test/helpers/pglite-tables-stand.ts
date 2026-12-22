@@ -21,7 +21,7 @@ import { CORABASE_USER_ROLE } from "../../src/security/rls-enforcement";
 import { PostgresTableRegistry } from "../../src/model/PostgresTableRegistry";
 import { readCatalogueSchema } from "../../src/schema/catalogue-schema";
 import { planSchema } from "../../src/schema/plan/plan-schema";
-import { renderPostgresDdl } from "../../src/schema/plan/render-ddl";
+import { renderPostgresDdl, renderViewsDdl } from "../../src/schema/plan/render-ddl";
 import { RealtimeService } from "../../src/services/realtimeService";
 import { testUser } from "./spg-b-fixtures";
 import { pgliteNodePg } from "./spg-b-pglite-node-pg";
@@ -51,9 +51,9 @@ export async function pgliteStand(defs: readonly AnyTableDef[], seed: string, op
         await db.exec(`CREATE ROLE ${CORABASE_USER_ROLE} NOLOGIN; CREATE ROLE cora_admin NOLOGIN;`);
         await db.exec(RLS_BOOTSTRAP_SQL);
     }
-    await db.exec(renderPostgresDdl(planSchema(compiled, { databaseExtensions: [] }), {
-        includePolicies: options.policies === true, includeSearch: false, includeVector: false
-    }));
+    const plan = planSchema(compiled, { databaseExtensions: [] });
+    await db.exec(renderPostgresDdl(plan, { includePolicies: options.policies === true, includeSearch: false, includeVector: false }));
+    await db.exec(renderViewsDdl(plan));
     const client = {
         query: async <T = unknown>(statement: string, values?: unknown[]) => ({ rows: (await db.query<T>(statement, values)).rows })
     };

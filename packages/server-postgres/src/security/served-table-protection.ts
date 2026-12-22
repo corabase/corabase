@@ -125,6 +125,11 @@ export interface ServedTableProtectionOptions {
     adminRoleAvailable?: boolean;
     /** The admin request role exists: admin-only policies get their companion. */
     adminRequestRoleAvailable?: boolean;
+    /**
+     * The whole schema the tables are of, when `tables` is part of it: what
+     * their relations point at is planned from it.
+     */
+    schema?: readonly CompiledTable[];
 }
 
 /**
@@ -155,13 +160,16 @@ export async function findServedTableProtection(
     // The tables whose declaration does not require the database to protect
     // them: served whatever the catalogue says, and named.
     const optedOut = new Set(served.filter(({ descriptor }) => !rlsRequiredFor(descriptor)).map(({ descriptor }) => descriptor.slug));
-    const planned = planTablePolicies(served, options);
+    // Planned with everything a relation may point at: a view, and a table
+    // this check does not judge because the database does not have it.
+    const { schema = tables, ...policyOptions } = options;
+    const planned = planTablePolicies(schema, policyOptions);
     const plans = new Map(planned.map(plan => [plan.qualified, plan]));
     // All planned junctions (including `"external"` and `"unmanaged"` ones that
     // `planTablePolicies` omits), so an `"external"` implicit junction is still
     // checked for `relrowsecurity = true` and an `"unmanaged"` one is recognised
     // as opted out.
-    const allJunctions = planSchema(served).tables.filter(t => t.kind === "junction");
+    const allJunctions = planSchema(schema).tables.filter(t => t.kind === "junction");
     const junctionByQualified = new Map(allJunctions.map(j => [j.qualified, j]));
     const wanted = served.map(({ descriptor }) => ({
         slug: descriptor.slug,

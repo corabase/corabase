@@ -1097,13 +1097,14 @@ async function openDriver(
     const readCatalogue: RawSqlRunner = async (text) => (await rawClient.query(text)).rows;
     const withholdUnprotectedIn = async (target: PostgresTableRegistry): Promise<void> => {
         if (introspectedHere) return;
-        const here = target.tables()
-            .filter(table => table.pg && (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey);
+        const declaredHere = target.tables().filter(table => (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey);
+        const here = declaredHere.filter(table => table.pg);
         const own = withholdNamesakes(target, here, pgConfig.introspectionSchema ?? "public")
             .map(table => table.compiled);
         const protection = await findServedTableProtection(readCatalogue, own, {
             adminRoleAvailable: adminPoliciesLive,
-            adminRequestRoleAvailable: adminRequestPoliciesLive
+            adminRequestRoleAvailable: adminRequestPoliciesLive,
+            schema: declaredHere.map(table => table.compiled)
         });
         withholdUnprotectedTables(target, protection.unprotected);
         warnNarrowedTables(protection.narrowed);
@@ -2867,7 +2868,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             log?: (message: string) => void
         ): Promise<{ applied: number; notApplied?: { table: string; error: string }[] }> {
             await prepareSchemaOn(driverResult);
-            const { ensureTablePolicies, describePolicyFailure, describeRulesDropped, describeRlsEnabled } = await import("./schema/ensure-policies");
+            const { ensureTablePolicies, describeNamedDropped, describePolicyFailure, describeRulesDropped, describeRlsEnabled } = await import("./schema/ensure-policies");
             const queryable = provisioningQueryable(driverResult);
             // The order this depends on is set by the caller, and a caller that
             // gets it wrong fails silently-but-permanently: `CREATE POLICY`
@@ -2911,6 +2912,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             // rather than open — but never in silence: it changes who reads
             // the table on every server sharing this database.
             for (const dropped of outcome.rulesDropped) logger.warn(describeRulesDropped(dropped));
+            for (const dropped of outcome.namedDropped) logger.warn(describeNamedDropped(dropped));
             const adoptedTablesSecured = outcome.rlsEnabled.filter(table => !tablesCreatedHere.has(table));
             if (adoptedTablesSecured.length > 0) logger.warn(describeRlsEnabled(adoptedTablesSecured));
             // Not a failure: the table's transaction rolled back, so it is
