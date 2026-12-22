@@ -17,6 +17,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { stripVTControlCharacters } from "node:util";
 import { context } from "../lib/ctx.mjs";
 import { read as readTrace } from "../lib/trace.mjs";
 import { SPLITS, TASKS, selectTasks } from "./tasks.mjs";
@@ -56,7 +57,7 @@ function run(cmd, args, cwd, env = {}, timeout) {
         });
         const chunks = [];
         for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => chunks.push(chunk));
-        const done = (code, broken) => resolve({ code, broken, out: Buffer.concat(chunks).toString("utf8").replace(/\x1b\[[0-9;]*m/g, "") });
+        const done = (code, broken) => resolve({ code, broken, out: stripVTControlCharacters(Buffer.concat(chunks).toString("utf8")) });
         child.on("error", (error) => done(1, error.message));
         child.on("close", (code, signal) => done(code ?? 1, signal ? `stopped by ${signal} after ${Math.round(timeout / 1000) || "?"}s` : null));
     });

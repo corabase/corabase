@@ -9,7 +9,8 @@ import { InCorabase } from "../recipes/recipe_harness";
 import { lessonsCms } from "../../../../project/frontend/src/cms/lessons";
 
 const property: NumberProperty = { type: "number", name: "Length" };
-const custom = lessonsCms as unknown as { table: string; fields: { minutes: { Field: React.ComponentType<any>; Preview: React.ComponentType<any> } } };
+const exported: unknown = lessonsCms;
+const custom = exported as { table: string; fields: { minutes: { Field: React.ComponentType<any>; Preview: React.ComponentType<any> } } };
 const { Field, Preview } = custom.fields.minutes;
 
 function open(initial: number | null, rest: Record<string, unknown> = {}) {

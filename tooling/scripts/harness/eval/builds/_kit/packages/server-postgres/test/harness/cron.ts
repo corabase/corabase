@@ -17,7 +17,7 @@ export async function loadCron(name: string) {
 export async function runCron(p: Project, name: string, scheduledAt: Date, send?: (message: any) => Promise<unknown>) {
     const definition = await loadCron(name);
     const logs: string[] = [];
-    const server = p.backend.corabase as unknown as object;
+    const server: object = p.backend.corabase;
     const email = { isConfigured: () => true, send: async (message: unknown) => { await send?.(message); return { messageId: "m" }; } };
     const corabase = new Proxy(server, { get: (target, key) => key === "email" ? email : Reflect.get(target, key) });
     const result = await definition.handler({

@@ -27,6 +27,7 @@ export const projectFile = (file: string) => path.join(PROJECT, file);
 export function projectModule(file: string): Record<string, unknown> {
     const found = ["", ".ts", ".tsx", "/index.ts"].map(ext => projectFile(file) + ext).find(f => fs.existsSync(f) && fs.statSync(f).isFile());
     if (!found) throw new Error(`The project has no ${file}`);
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require(found);
 }
 

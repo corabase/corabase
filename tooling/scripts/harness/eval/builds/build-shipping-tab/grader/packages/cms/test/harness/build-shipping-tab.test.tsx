@@ -9,7 +9,8 @@ import { InCorabase } from "../recipes/recipe_harness";
 import { ordersCms } from "../../../../project/frontend/src/cms/orders";
 
 const collection: AdminCollection = { slug: "orders", name: "Orders", singularName: "Order", table: "orders", properties: {} };
-const custom = ordersCms as unknown as { table: string; entityViews: { key: string; name: string; Builder: React.ComponentType<any> }[] };
+const exported: unknown = ordersCms;
+const custom = exported as { table: string; entityViews: { key: string; name: string; Builder: React.ComponentType<any> }[] };
 const tab = custom.entityViews.find(v => v.key === "shipping")!;
 
 function open(row: Record<string, unknown> | undefined, edited?: Record<string, unknown>, form: Record<string, unknown> = {}) {
