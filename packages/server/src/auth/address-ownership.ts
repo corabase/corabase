@@ -35,7 +35,7 @@ import type { HonoEnv } from "../api/types";
 import { logger } from "../utils/logger";
 import type { ApiKeyStore } from "./api-keys/api-key-store";
 import type { AuthRepository, OAuthProviderProfile, UserData, UserIdentityData } from "./interfaces";
-import { replaceUserPassword } from "./token-revocation";
+import { cancelEmailChange, replaceUserPassword } from "./token-revocation";
 
 /** What a proof of address needs from an API key store: find an account's personal keys and revoke them. */
 export type PersonalKeyRevoker = Pick<ApiKeyStore, "listApiKeys" | "revokeApiKey">;
@@ -142,12 +142,14 @@ export async function confirmAddressOwnership(
         }
     }
 
+    // Read before the sessions end, which cancels it.
+    const emailChangeWaiting = await authRepo.getPendingEmailChange?.(user.id) ?? null;
     // Sessions first: nobody holding one can mint a key, a factor or an
     // address change while the rest is cleared.
     await replaceUserPassword(authRepo, user.id, passwordHash);
     const revokedApiKeys = await revokePersonalKeys(options.apiKeys, user.id);
     const removedMfaFactors = await removeMfa(authRepo, user.id);
-    const cancelledEmailChange = await cancelEmailChange(authRepo, user.id);
+    const cancelledEmailChange = await cancelEmailChange(authRepo, user.id) || emailChangeWaiting !== null;
     await authRepo.setEmailVerified(user.id, true);
 
     const outcome: AddressProofOutcome = {
@@ -195,17 +197,6 @@ async function removeMfa(
     }
     await authRepo.deleteAllRecoveryCodes(uid);
     return factors.length;
-}
-
-/** Cancel a change of address waiting on its confirm link. Returns whether there was one. */
-async function cancelEmailChange(
-    authRepo: Pick<AuthRepository, "getPendingEmailChange" | "setPendingEmailChange">,
-    uid: string
-): Promise<boolean> {
-    if (typeof authRepo.setPendingEmailChange !== "function") return false;
-    const pending = await authRepo.getPendingEmailChange?.(uid) ?? null;
-    await authRepo.setPendingEmailChange(uid, null);
-    return pending !== null;
 }
 
 /** What a first proof of address took off the account. */

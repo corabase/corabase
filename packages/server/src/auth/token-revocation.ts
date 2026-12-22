@@ -216,9 +216,16 @@ function issuedBefore(payload: Pick<AccessTokenPayload, "iat">, validAfter: Date
  * credential has usually already changed and the rows are gone, so a 500 would
  * tell someone their password did not change when it did. It is logged, because
  * a failure here leaves access tokens working until they expire.
+ *
+ * And a change of address still waiting on its link is cancelled
+ * ({@link cancelEmailChange}), after the sessions so that none of them can ask
+ * for another. Following that link needs no session, so one asked for from a
+ * stolen session would otherwise move the account to the thief's inbox after
+ * its owner had signed everyone out. A failure here does fail the caller: what
+ * it would leave behind outlives every token.
  */
 export async function revokeAllSessions(
-    authRepo: Pick<AuthRepository, "deleteAllRefreshTokensForUser" | "setTokensValidAfter">,
+    authRepo: SessionEndingRepository,
     uid: string
 ): Promise<void> {
     await authRepo.deleteAllRefreshTokensForUser(uid);
@@ -230,6 +237,28 @@ export async function revokeAllSessions(
             error
         });
     }
+    await cancelEmailChange(authRepo, uid);
+}
+
+/** What {@link revokeAllSessions} writes through. */
+type SessionEndingRepository = Pick<AuthRepository,
+    "deleteAllRefreshTokensForUser" | "setTokensValidAfter" | "getPendingEmailChange" | "setPendingEmailChange">;
+
+/**
+ * Cancel a change of address waiting on its confirm link. Returns whether
+ * there was one.
+ *
+ * Written only when there is one to cancel: a users table without the columns
+ * refuses the write, and has nothing pending.
+ */
+export async function cancelEmailChange(
+    authRepo: Pick<AuthRepository, "getPendingEmailChange" | "setPendingEmailChange">,
+    uid: string
+): Promise<boolean> {
+    if (typeof authRepo.setPendingEmailChange !== "function") return false;
+    if (typeof authRepo.getPendingEmailChange === "function" && !(await authRepo.getPendingEmailChange(uid))) return false;
+    await authRepo.setPendingEmailChange(uid, null);
+    return true;
 }
 
 /**
@@ -252,7 +281,7 @@ export async function revokeAllSessions(
  * revocation: see `confirmAddressOwnership`.
  */
 export async function replaceUserPassword(
-    authRepo: Pick<AuthRepository, "updatePassword" | "deleteAllRefreshTokensForUser" | "setTokensValidAfter">
+    authRepo: Pick<AuthRepository, "updatePassword"> & SessionEndingRepository
         & Partial<Pick<AuthRepository, "deleteAllPasswordResetTokensForUser">>,
     uid: string,
     passwordHash: string | null

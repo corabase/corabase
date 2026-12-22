@@ -348,7 +348,7 @@ describe("the direct-database reset", () => {
                 async query(text, values) {
                     record(text, values);
                     if (/^UPDATE/.test(text) && /RETURNING/.test(text)) return { rowCount: 1, rows: [{ id: "u-1", email: "admin@example.com" }] };
-                    if (/information_schema/.test(text)) return { rowCount: 1, rows: [{ present: true }] };
+                    if (/information_schema/.test(text)) return { rowCount: 3, rows: [{ present: true }, { present: true }, { present: true }] };
                     if (/to_regclass/.test(text)) return { rowCount: 1, rows: [{ present: true }] };
                     return { rowCount: 0, rows: [] };
                 },
@@ -371,7 +371,10 @@ describe("the direct-database reset", () => {
         expect(statementFor(/SET tokens_valid_after = NOW\(\)/)?.values).toEqual(["u-1"]);
         expect(statementFor(/DELETE FROM "rebase"\."refresh_tokens" WHERE uid = \$1/)?.values).toEqual(["u-1"]);
         expect(statementFor(/DELETE FROM "rebase"\."password_reset_tokens" WHERE uid = \$1/)?.values).toEqual(["u-1"]);
-        for (const pattern of [/tokens_valid_after = NOW/, /"refresh_tokens"/, /"password_reset_tokens"/]) {
+        // And a change of address asked for from one of those sessions: its
+        // link needs no session, so it would move the account afterwards.
+        expect(statementFor(/SET pending_email = NULL, email_change_token = NULL, email_change_sent_at = NULL/)?.values).toEqual(["u-1"]);
+        for (const pattern of [/pending_email = NULL/, /tokens_valid_after = NOW/, /"refresh_tokens"/, /"password_reset_tokens"/]) {
             expect(inTransaction.some(t => pattern.test(t) && /^(UPDATE|DELETE)/.test(t))).toBe(true);
         }
     });
