@@ -94,6 +94,18 @@ description: What Corabase promises across versions and what it does not — the
 `
     },
     {
+        source: "../../docs/compatibility-contracts.md",
+        dest: "../src/content/docs/docs/compatibility-contracts.md",
+        stripH1: true,
+        frontmatter: `---
+slug: docs/compatibility-contracts
+title: Versioned contracts
+description: The six versioned contracts between a Corabase project, its bundle, the runtime and its database — what each number means, how a mismatch fails, and when it is bumped.
+---
+
+`
+    },
+    {
         source: "../../docs/compatibility-gates.md",
         dest: "../src/content/docs/docs/compatibility-gates.md",
         stripH1: true,

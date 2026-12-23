@@ -67,5 +67,5 @@ yet, listed so that nobody reads a promise into them:
 6. Contract 6 is the exception to steps 3 and 4: there is no constant to bump and
    no version to refuse on, because a column carries no version stamp. The step
    that replaces them is deciding not to make the change — see
-   [Derived database identifiers](/docs/compatibility/#6--derived-database-identifiers)
+   [Derived database identifiers](/docs/compatibility-contracts/#6--derived-database-identifiers)
    for what the alternative looks like.

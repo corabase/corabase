@@ -69,4 +69,4 @@ ancora presidiate, elencate affinché nessuno vi legga promesse inesistenti:
 6. Il contratto 6 rappresenta l'eccezione ai passaggi 3 e 4: non c'è alcuna costante da incrementare
    né alcuna versione su cui opporre un rifiuto, poiché una colonna non reca alcun indicatore di versione.
    Il passaggio alternativo consiste nel decidere di non applicare la modifica — consulta
-   [6 — Identificatori derivati del database](/docs/compatibility/#6--derived-database-identifiers) per vedere quale sia l'alternativa.
+   [6 — Identificatori derivati del database](/docs/compatibility-contracts/#6--derived-database-identifiers) per vedere quale sia l'alternativa.

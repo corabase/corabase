@@ -75,5 +75,5 @@ garante ainda, listadas para que ninguém veja nelas uma promessa:
 6. O contrato 6 é a exceção aos passos 3 e 4: não há constante para incrementar e
    não há versão para recusar, pois uma coluna não traz marcação de versão. O passo
    que os substitui é decidir não fazer a alteração — consulte
-   [6 — Identificadores derivados do banco de dados](/docs/compatibility/#6--derived-database-identifiers)
+   [6 — Identificadores derivados do banco de dados](/docs/compatibility-contracts/#6--derived-database-identifiers)
    para entender como é a alternativa.

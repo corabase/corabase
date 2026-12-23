@@ -26,6 +26,8 @@ import path from "node:path";
 import { stripComments } from "../surfaces-lib.mjs";
 
 const PAGE = "docs/compatibility.md";
+/** The contracts one by one, split from {@link PAGE}. */
+const CONTRACTS_PAGE = "docs/compatibility-contracts.md";
 const FROZEN_NAMES = "### The frozen names";
 const ROUTES = "#### The HTTP routes, path by path";
 
@@ -159,15 +161,16 @@ export function checkCompatibility(read) {
     }
 
     // The versioned contracts.
+    const contracts = read(CONTRACTS_PAGE);
     for (const [constant, file] of [
         ["BUNDLE_FORMAT_VERSION", "packages/types/src/types/project_manifest.ts"],
         ["RUNTIME_CONTRACT_VERSION", "packages/types/src/types/project_manifest.ts"],
         ["AUTH_SCHEMA_VERSION", "packages/server-postgres/src/auth/schema-version.ts"]
     ]) {
-        const said = new RegExp(`^### .*\`${constant}\` \\(currently (\\d+)\\)`, "m").exec(page)?.[1];
+        const said = new RegExp(`^## .*\`${constant}\` \\(currently (\\d+)\\)`, "m").exec(contracts)?.[1];
         const is = new RegExp(`\\b${constant}(?::\\s*number)?\\s*=\\s*(\\d+)`).exec(read(file))?.[1];
-        if (!said || !is) throw new Error(`Could not read ${constant} from ${said ? file : PAGE}, so nothing is compared.`);
-        if (said !== is) findings.push(`${PAGE} says ${constant} is ${said}; ${file} has ${is}.`);
+        if (!said || !is) throw new Error(`Could not read ${constant} from ${said ? file : CONTRACTS_PAGE}, so nothing is compared.`);
+        if (said !== is) findings.push(`${CONTRACTS_PAGE} says ${constant} is ${said}; ${file} has ${is}.`);
     }
 
     return findings;

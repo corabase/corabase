@@ -58,7 +58,7 @@ test("a frozen command or export that is gone is a finding", () => {
 });
 
 test("a contract version that moved without the page is a finding", () => {
-    const findings = checkCompatibility(edited("docs/compatibility.md", "`AUTH_SCHEMA_VERSION` (currently 3)", "`AUTH_SCHEMA_VERSION` (currently 2)"));
+    const findings = checkCompatibility(edited("docs/compatibility-contracts.md", "`AUTH_SCHEMA_VERSION` (currently 3)", "`AUTH_SCHEMA_VERSION` (currently 2)"));
     assert.equal(findings.length, 1);
     assert.match(findings[0], /AUTH_SCHEMA_VERSION is 2/);
 });

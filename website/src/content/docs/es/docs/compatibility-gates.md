@@ -69,4 +69,4 @@ que aún nada garantiza, listadas para que nadie suponga una promesa en ellas:
 5. Para el contrato 3, planifica la recompilación de cada bundle desplegado antes de fusionar (merge).
 6. El contrato 6 es la excepción a los pasos 3 y 4: no hay ninguna constante para incrementar
    ni versión para rechazar, porque una columna no lleva ningún sello de versión. El paso que
-   los reemplaza es decidir no hacer el cambio —consulta [6 — Identificadores derivados de base de datos](/docs/compatibility/#6--derived-database-identifiers) para ver cómo es la alternativa—.
+   los reemplaza es decidir no hacer el cambio —consulta [6 — Identificadores derivados de base de datos](/docs/compatibility-contracts/#6--derived-database-identifiers) para ver cómo es la alternativa—.

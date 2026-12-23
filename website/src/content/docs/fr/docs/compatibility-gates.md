@@ -77,5 +77,5 @@ voie un engagement implicite :
    incrémenter et aucune version sur laquelle refuser l'opération, car une colonne
    ne porte aucun tampon de version. L'étape qui les remplace consiste à décider de
    ne pas faire la modification — consultez
-   [6 — Identifiants dérivés de base de données](/docs/compatibility/#6--derived-database-identifiers)
+   [6 — Identifiants dérivés de base de données](/docs/compatibility-contracts/#6--derived-database-identifiers)
    pour comprendre à quoi ressemble l'alternative.

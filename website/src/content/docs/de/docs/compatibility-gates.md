@@ -77,4 +77,4 @@ Zusagen hineinliest:
    die erhöht werden könnte, und keine Version, anhand derer abgewiesen werden
    könnte, da eine Spalte keinen Versionsstempel trägt. Der Schritt, der sie ersetzt,
    besteht darin, zu entscheiden, die Änderung nicht vorzunehmen – wie die
-   Alternative aussieht, steht unter [6 — Abgeleitete Datenbank-Bezeichner](/docs/compatibility/#6--derived-database-identifiers).
+   Alternative aussieht, steht unter [6 — Abgeleitete Datenbank-Bezeichner](/docs/compatibility-contracts/#6--derived-database-identifiers).
