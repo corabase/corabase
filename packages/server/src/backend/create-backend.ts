@@ -512,6 +512,8 @@ export interface CorabaseBackend {
 
 /** Where the backend's own control plane is laid out, for `fetch` and the in-process client. */
 const IN_PROCESS_BASE_PATH = "/api";
+/** The longest a reload that keeps failing waits before the next try. */
+const RELOAD_RETRY_MAX_MS = 30_000;
 
 /**
  * Type guard to detect whether `database` is a `DatabaseAdapter`.
@@ -5371,6 +5373,35 @@ async function buildCorabaseBackend(
         if (readsLiveCatalog && baasCatalogReady && defaultSqlAdmin?.listen) {
             let tablesChanged = false;
             let firstNotice: number | undefined;
+            let failures = 0;
+            let lastFailure: string | undefined;
+            const reload = () => {
+                schemaChangeDebounce = undefined;
+                firstNotice = undefined;
+                if (shuttingDown) return;
+                const reread = tablesChanged;
+                tablesChanged = false;
+                const task: Promise<unknown> = introspectCollections ? reloadSchema()
+                    : reread ? rereadDeclaredTables().finally(reloadCatalogStores) : reloadCatalogStores();
+                task.then(() => {
+                    if (failures > 0) logger.info("[baas] Reloaded, after the failures above");
+                    failures = 0;
+                    lastFailure = undefined;
+                }, (err: unknown) => {
+                    if (shuttingDown) return;
+                    // Nobody says it a second time: until this read succeeds,
+                    // what is served is not what the database has.
+                    tablesChanged ||= reread;
+                    const retryMs = Math.min(RELOAD_RETRY_MAX_MS, 1_000 * 2 ** failures++);
+                    const error = err instanceof Error ? err.message : String(err);
+                    const said = "[baas] Auto reload failed after LISTEN notification; trying again until it succeeds";
+                    if (error === lastFailure) logger.debug(said, { error, retryMs });
+                    else logger.warn(said, { error, retryMs });
+                    lastFailure = error;
+                    // A notice that came meanwhile reads all of it, sooner.
+                    schemaChangeDebounce ??= setTimeout(reload, retryMs);
+                });
+            };
             const scheduleReload = (ddl: boolean) => {
                 if (shuttingDown) return;
                 tablesChanged ||= ddl;
@@ -5378,21 +5409,7 @@ async function buildCorabaseBackend(
                 // somebody else's may never do.
                 firstNotice ??= Date.now();
                 if (schemaChangeDebounce) clearTimeout(schemaChangeDebounce);
-                schemaChangeDebounce = setTimeout(() => {
-                    schemaChangeDebounce = undefined;
-                    firstNotice = undefined;
-                    if (shuttingDown) return;
-                    const reread = tablesChanged;
-                    tablesChanged = false;
-                    const task = introspectCollections ? reloadSchema()
-                        : reread ? rereadDeclaredTables().finally(reloadCatalogStores) : reloadCatalogStores();
-                    void task.catch((err) => {
-                        if (shuttingDown) return;
-                        logger.warn("[baas] Auto reload failed after LISTEN notification", {
-                            error: err instanceof Error ? err.message : String(err)
-                        });
-                    });
-                }, Math.max(0, Math.min(150, firstNotice + 1_000 - Date.now())));
+                schemaChangeDebounce = setTimeout(reload, Math.max(0, Math.min(150, firstNotice + 1_000 - Date.now())));
             };
             schemaChangeListenPending = defaultSqlAdmin.listen(SCHEMA_CHANGE_CHANNEL, (payload) => {
                 scheduleReload(announcesDdl(payload));

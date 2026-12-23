@@ -198,4 +198,21 @@ describe("what a server serves changes one change at a time", () => {
 
         expect(registry.served.get("notes")?.hooks?.afterRead).toBe(masked.afterRead);
     }, BOOTS_A_BACKEND);
+
+    it("reads the tables again until a read succeeds, when one fails", async () => {
+        const registry = new DriverTables();
+        const { notice } = await boot(registry, { declared: true });
+        await pause(100);
+        const before = registry.reads;
+        registry.served.clear();
+        registry.failing = 2;
+        notice();
+        await until(() => registry.served.size > 0);
+
+        expect(registry.reads).toBe(before + 3);
+        expect(columnsOf(registry.served.get("posts"))).toContain("title");
+        // And then it is quiet.
+        await pause(1_500);
+        expect(registry.reads).toBe(before + 3);
+    }, BOOTS_A_BACKEND);
 });
