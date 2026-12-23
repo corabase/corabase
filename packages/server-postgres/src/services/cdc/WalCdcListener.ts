@@ -29,6 +29,7 @@ import { unref } from "@corabase/utils";
 
 import type { CdcChangeEvent } from "./CdcListener";
 import type { PgNotifyListenerStatus } from "../pg-notify-listener";
+import { VALUE_FORMATS_STATEMENT } from "../../connection";
 import {
     PgoutputChanges,
     copyDataFrame,
@@ -294,6 +295,15 @@ export class WalCdcListener {
             }
             // Only now: `pg` never settles a `connect()` whose client is ended.
             this.connecting = client;
+
+            // The stream spells a key as this session does, and a row is
+            // looked for by the key as the API spells it.
+            await this.withTimeout(
+                client.query(VALUE_FORMATS_STATEMENT),
+                this.options.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS,
+                "setting how the stream spells values"
+            );
+            if (run !== this.run) return;
 
             // Unique per connection: two instances, or a reconnect racing the
             // server's cleanup of the last one, never collide.
