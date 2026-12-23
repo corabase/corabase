@@ -249,7 +249,7 @@ function hookWhen(hook: string, timing: HookTiming): string {
  */
 export function describeProjectCode(entries: readonly ProjectCodeEntry[]): string[] {
     if (entries.length === 0) return ["This project is declarative: it can be served without its source."];
-    const lines = [`Needs its own runtime because of ${entries.length === 1 ? "1 piece" : `${entries.length} pieces`} of code:`];
+    const lines = ["This project runs code of its own, so it cannot be served without its source:"];
     for (const entry of entries) {
         switch (entry.kind) {
             case "tableHook":

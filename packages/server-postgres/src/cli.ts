@@ -1219,6 +1219,8 @@ async function dbSchemaCommand(
             const databaseUrl = target.url;
             committedByPush.length = 0;
             if (!dryRun) reportCommittedOnFailure();
+            // A wrong password is the answer, not a reason the lock was not taken.
+            if (databaseUrl) await checkDatabaseConnectivity(databaseUrl);
             if (databaseUrl) await noteMigratedDatabase(databaseUrl);
             if (databaseUrl) await refuseUnsupportedViews(databaseUrl, schemaDir);
             // From the first write to the last, no other push, migrate or boot
@@ -1674,6 +1676,7 @@ async function dbSchemaCommand(
             });
         } else if (subcommand === "migrate") {
             const databaseUrl = target.url;
+            if (databaseUrl) await checkDatabaseConnectivity(databaseUrl);
             // 0.40: move a database still on the `rebase` schema first; the
             // revisions table and every migration after this one live in `cora`.
             if (databaseUrl) await moveToCoraSchemaForCli(databaseUrl, { dryRun: false });

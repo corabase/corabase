@@ -1,3 +1,4 @@
+import { logger } from "@corabase/server";
 import { deepestErrorMessage, diagnoseDbError, parseHostInfo } from "../src/cli-errors";
 import { createPostgresAdapter } from "../src/PostgresAdapter";
 import { createPostgresBootstrapper, type PostgresDriverConfig } from "../src/PostgresBootstrapper";
@@ -93,6 +94,33 @@ describe("verifyConnection reaches the boot path", () => {
         });
 
         await expect(bootstrapper.verifyConnection!(undefined)).rejects.toThrow(/db\.internal:6543.*ECONNREFUSED/s);
+    });
+});
+
+/** A host no DNS server knows: a typo in DATABASE_URL. It printed the driver's error as JSON, with its stack. */
+describe("a host that is not found", () => {
+    const notFound = () => new Error("Failed query: SELECT 1", {
+        cause: Object.assign(new Error("getaddrinfo ENOTFOUND db.internal"), { code: "ENOTFOUND", syscall: "getaddrinfo", hostname: "db.internal" })
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it("has a banner that names the host and the reason, and no password", () => {
+        const banner = diagnoseDbError(notFound(), URL_) ?? "";
+        expect(banner).toContain('Cannot find the database host "db.internal"');
+        expect(banner).toContain("ENOTFOUND");
+        expect(banner).toContain("DATABASE_URL");
+        expect(banner).not.toContain("secret");
+    });
+
+    it("prints that banner at boot, not the error object", async () => {
+        const error = jest.spyOn(logger, "error").mockImplementation(() => undefined);
+        const bootstrapper = createPostgresBootstrapper({
+            connectionString: URL_,
+            connection: { execute: async () => { throw notFound(); } }
+        });
+        await expect(bootstrapper.verifyConnection!(undefined)).rejects.toThrow(/db\.internal:6543/);
+        expect(error).toHaveBeenCalledTimes(1);
+        expect(error.mock.calls[0]).toEqual([expect.stringContaining('Cannot find the database host "db.internal"')]);
     });
 });
 

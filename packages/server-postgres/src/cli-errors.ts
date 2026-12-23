@@ -32,6 +32,17 @@ export function isEconnrefused(err: unknown): boolean {
 }
 
 /**
+ * The host no DNS server knows (`ENOTFOUND`) or could be asked about
+ * (`EAI_AGAIN`), or null when the error is something else.
+ */
+export function hostNotFound(err: unknown): string | null {
+    if (!err || typeof err !== "object") return null;
+    const e = err as { code?: string; hostname?: string; cause?: unknown };
+    if (e.code === "ENOTFOUND" || e.code === "EAI_AGAIN") return e.hostname ?? "";
+    return hostNotFound(e.cause);
+}
+
+/**
  * Detect PostgreSQL authentication failures.
  * PG error codes: 28P01 (invalid_password), 28000 (invalid_authorization_specification)
  */
@@ -254,6 +265,28 @@ function formatConnectionRefusedBanner(databaseUrl: string, err?: unknown): stri
         `  connections. Common fixes:\n` +
         `\n` +
         connectionRefusedFixes(databaseSource()).map((fix) => `    • ${fix}\n`).join("") +
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
+    );
+}
+
+/**
+ * Format a diagnostic banner for a host name that does not resolve.
+ */
+function formatHostNotFoundBanner(databaseUrl: string, host: string, err: unknown): string {
+    return (
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `  ❌  Cannot find the database host "${host || parseHostInfo(databaseUrl)}"\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `\n` +
+        driverReasonLine(err) +
+        `  The name does not resolve to an address. Common fixes:\n` +
+        `\n` +
+        `    • Check the host for a typo in ${connectionStringPlace(databaseSource())}\n` +
+        `    • A name from docker-compose.yml only resolves between its\n` +
+        `      containers: from this machine, use localhost\n` +
+        `    • Check this machine's network or VPN\n` +
         `\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
     );
@@ -499,6 +532,9 @@ export function formatBlockedMigrationBanner(options: {
     );
 }
 
+/** The URLs whose unknown failure was said: a command that asks twice repeats nothing. */
+const warnedUrls = new Set<string>();
+
 /**
  * Pre-flight check: verify that the database is reachable before running
  * a heavy subprocess (Atlas, migrations, etc.).
@@ -517,6 +553,11 @@ export async function checkDatabaseConnectivity(databaseUrl: string): Promise<vo
             outError(formatConnectionRefusedBanner(databaseUrl, err));
             process.exit(1);
         }
+        const missingHost = hostNotFound(err);
+        if (missingHost !== null) {
+            outError(formatHostNotFoundBanner(databaseUrl, missingHost, err));
+            process.exit(1);
+        }
         if (isAuthFailure(err)) {
             outError(formatAuthFailureBanner(databaseUrl, err));
             process.exit(1);
@@ -530,6 +571,8 @@ export async function checkDatabaseConnectivity(databaseUrl: string): Promise<vo
             outError(formatClosedDatabaseBanner(databaseUrl, closed, err));
             process.exit(1);
         }
+        if (warnedUrls.has(databaseUrl)) return;
+        warnedUrls.add(databaseUrl);
         // Unknown error — warn but don't block; let the downstream tool surface details
         outWarn(chalk.yellow(`  ⚠  Could not verify database connectivity: ${err instanceof Error ? err.message : String(err)}`));
         outWarn(chalk.gray("    Proceeding anyway — the command may fail if the database is unreachable."));
@@ -544,6 +587,10 @@ export async function checkDatabaseConnectivity(databaseUrl: string): Promise<vo
 export function diagnoseDbError(err: unknown, databaseUrl?: string): string | null {
     if (isEconnrefused(err)) {
         return formatConnectionRefusedBanner(databaseUrl || "", err);
+    }
+    const missingHost = hostNotFound(err);
+    if (missingHost !== null) {
+        return formatHostNotFoundBanner(databaseUrl || "", missingHost, err);
     }
     if (isAuthFailure(err)) {
         return formatAuthFailureBanner(databaseUrl || "", err);

@@ -296,7 +296,7 @@ export interface PostgresDriverInternals {
 }
 
 // Re-export from shared CLI error utilities
-import { closedDatabaseName, deepestErrorMessage, diagnoseDbError, isEconnrefused, isUntrustedServerCertificate, parseHostInfo } from "./cli-errors";
+import { closedDatabaseName, deepestErrorMessage, diagnoseDbError, hostNotFound, isEconnrefused, isUntrustedServerCertificate, parseHostInfo } from "./cli-errors";
 import { classifyConnectFailure, extractPgError } from "./utils/pg-error-utils";
 import type { OpenIndexBuildSession, ScheduledIndexBuild } from "./schema/deferred-index-build";
 import { defaultAuthTable } from "./schema/default-auth-table";
@@ -635,6 +635,13 @@ function diagnoseConnectFailure(err: unknown, connectionString: string | undefin
             `\n` +
             `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
         );
+        return undefined;
+    }
+
+    // Not settled: a service name can start to resolve once its container is up.
+    const missingHost = hostNotFound(err);
+    if (missingHost !== null) {
+        logger.error(diagnoseDbError(err, url) ?? `❌ Cannot find the database host "${missingHost}"`);
         return undefined;
     }
 

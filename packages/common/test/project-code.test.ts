@@ -80,7 +80,7 @@ describe("listProjectCode", () => {
             "storage.storageAuthorize"
         ]);
         expect(describeProjectCode(entries)).toEqual([
-            "Needs its own runtime because of 6 pieces of code:",
+            "This project runs code of its own, so it cannot be served without its source:",
             "  hooks.beforeSave (inside the write's transaction)",
             "  hooks.afterDelete (inside the write's transaction)",
             "  functions/send-invoice.ts",
