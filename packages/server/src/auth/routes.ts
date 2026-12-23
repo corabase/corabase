@@ -330,10 +330,10 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         default: defaultAuthLimiter,
         strict: strictAuthLimiter,
         recipientEmail: recipientEmailLimiter,
-        recipientEmailTotal: recipientEmailTotalLimiter,
         verificationEmail: verificationEmailLimiter,
         named: createRateLimiter
     };
+    const recipientEmailTotal = recipientEmailTotalLimiter(limiters);
     const buildAuthResponse = (
         user: Parameters<typeof buildAuthResponseWith>[1],
         roleIds: string[],
@@ -644,7 +644,7 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
      */
     const registrationCaptcha = captcha.register ? [captcha.register] : [];
     const registrationGuards: MiddlewareHandler<HonoEnv>[] = config.requireEmailVerification
-        ? [captureRecipientEmail, limiters.recipientEmail, ...registrationCaptcha, limiters.recipientEmailTotal]
+        ? [captureRecipientEmail, limiters.recipientEmail, ...registrationCaptcha, recipientEmailTotal]
         : registrationCaptcha;
 
     /**
@@ -1452,7 +1452,7 @@ displayName: user.displayName });
         captureRecipientEmail,
         limiters.recipientEmail,
         ...(captcha.forgotPassword ? [captcha.forgotPassword] : []),
-        limiters.recipientEmailTotal,
+        recipientEmailTotal,
         async (c) => {
         const startedAt = Date.now();
         const { email } = parseBody(forgotPasswordSchema, await c.req.json());
@@ -2173,6 +2173,7 @@ aal: sessionAal };
             router,
             config,
             limiters,
+            recipientEmailTotal,
             ops,
             parseBody,
             buildAuthResponse,

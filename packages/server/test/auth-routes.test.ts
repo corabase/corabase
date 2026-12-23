@@ -53,7 +53,7 @@ jest.mock("../src/auth/rate-limiter", () => {
         // Exercised for real in `recipient-email-limits.test.ts`.
         captureRecipientEmail: passthrough,
         recipientEmailLimiter: passthrough,
-        recipientEmailTotalLimiter: passthrough,
+        recipientEmailTotalLimiter: () => passthrough,
         // Zero, not the real 400ms: this file is about what the routes ANSWER,
         // and paying the anti-enumeration floor on every case here would add
         // seconds to a suite that is not testing it. The floor's own behaviour

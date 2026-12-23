@@ -39,6 +39,8 @@ export function mountMagicLinkRoutes(deps: {
     config: AuthModuleConfig;
     /** The backend's auth limiters. */
     limiters: AuthLimiters;
+    /** The count of mail to one address from everybody, which the reset route shares. */
+    recipientEmailTotal: MiddlewareHandler<HonoEnv>;
     ops: ResolvedAuthHooks;
     parseBody: <T>(schema: z.ZodSchema<T>, body: unknown) => T;
     buildAuthResponse: (
@@ -62,7 +64,7 @@ export function mountMagicLinkRoutes(deps: {
      */
     captchaMiddleware?: MiddlewareHandler<HonoEnv>;
 }) {
-    const { router, config, limiters, ops, parseBody, buildAuthResponse, createSessionAndTokens, applyTransformHook, captchaMiddleware } = deps;
+    const { router, config, limiters, recipientEmailTotal, ops, parseBody, buildAuthResponse, createSessionAndTokens, applyTransformHook, captchaMiddleware } = deps;
     const { authRepo, emailService, emailConfig } = config;
 
     const magicLinkSchema = z.object({
@@ -97,7 +99,7 @@ export function mountMagicLinkRoutes(deps: {
         captureRecipientEmail,
         limiters.recipientEmail,
         ...(captchaMiddleware ? [captchaMiddleware] : []),
-        limiters.recipientEmailTotal,
+        recipientEmailTotal,
         async (c) => {
         const startedAt = Date.now();
         const { email } = parseBody(magicLinkSchema, await c.req.json());

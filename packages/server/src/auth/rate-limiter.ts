@@ -475,7 +475,10 @@ export const recipientEmailLimiter = createRateLimiter(RECIPIENT_EMAIL_LIMIT);
  */
 export const SENDERS_PER_RECIPIENT = 4;
 
-/** What everybody together may ask to have mailed to one address. */
+/**
+ * What everybody together may ask to have mailed to one address: 20 per 15
+ * minutes, counted once for all the routes that mail one.
+ */
 const RECIPIENT_EMAIL_TOTAL_LIMIT: NamedRateLimiterOptions = {
     name: "auth-recipient-email-total",
     windowMs: 15 * 60 * 1000,
@@ -485,7 +488,9 @@ const RECIPIENT_EMAIL_TOTAL_LIMIT: NamedRateLimiterOptions = {
     keyGenerator: (c) => `recipient-email:${c.get("recipientEmail")}`,
     message: "Too many emails requested for this address, please try again later."
 };
-export const recipientEmailTotalLimiter = keepingAllowance(createRateLimiter(RECIPIENT_EMAIL_TOTAL_LIMIT));
+export function recipientEmailTotalLimiter(limiters: Pick<AuthLimiters, "named">): MiddlewareHandler<HonoEnv> {
+    return keepingAllowance(limiters.named(RECIPIENT_EMAIL_TOTAL_LIMIT));
+}
 
 /**
  * `limiter`, saying nothing of its own count to a request it lets through: the
@@ -566,8 +571,6 @@ export interface AuthLimiters {
     strict: MiddlewareHandler<HonoEnv>;
     /** Mail to an address the caller named: 5 per 15 minutes from one sender. See {@link recipientEmailLimiter}. */
     recipientEmail: MiddlewareHandler<HonoEnv>;
-    /** The same mail from everybody: 20 per 15 minutes per address. After the captcha. See {@link recipientEmailTotalLimiter}. */
-    recipientEmailTotal: MiddlewareHandler<HonoEnv>;
     /** Verification mail for a signed-in caller: 5 per 15 minutes per account. See {@link verificationEmailLimiter}. */
     verificationEmail: MiddlewareHandler<HonoEnv>;
     /** Another limiter that counts where these do, under its own name. Two of one name share its count. */
@@ -605,7 +608,6 @@ export function createAuthLimiters(store?: RateLimitStore): AuthLimiters {
         default: named(DEFAULT_AUTH_LIMIT),
         strict: named(STRICT_AUTH_LIMIT),
         recipientEmail: named(RECIPIENT_EMAIL_LIMIT),
-        recipientEmailTotal: keepingAllowance(named(RECIPIENT_EMAIL_TOTAL_LIMIT)),
         verificationEmail: named(VERIFICATION_EMAIL_LIMIT),
         named
     };
