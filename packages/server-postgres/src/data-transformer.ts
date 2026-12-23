@@ -409,10 +409,6 @@ function serializeScalar(value: unknown, codec: ValueCodec, label: string): unkn
             return serializeVector(value, label);
         case "bytea":
             return serializeBytes(value, label);
-        case "text": {
-            const decoded = tryDecodeBase64DataUrl(value);
-            return decoded ?? value;
-        }
         default:
             return value;
     }
@@ -487,8 +483,7 @@ function serializeJsonValue(value: unknown, shape: JsonShape, label: string): un
  *   array's element type;
  * - a JSON document walked by its shape (`serializeJsonValue`);
  * - a vector checked to be a list of numbers (400 otherwise);
- * - a `bytea`'s base64 as its bytes (400 for what is none), and a
- *   `data:application/octet-stream;base64,` URL on text decoded.
+ * - a `bytea`'s base64 as its bytes (400 for what is none).
  *
  * `key` is only used to phrase errors. Without it the one trace a bad value
  * left in the log of a thousand-row import named nothing at all.
@@ -508,16 +503,5 @@ export function serializeColumnToServer(value: unknown, column: ColumnDescriptor
         default:
             return serializeScalar(value, codec, label);
     }
-}
-
-/**
- * Try to decode a `data:application/octet-stream;base64,...` data URL string
- * into a Buffer. Returns null if the value is not a matching data URL.
- */
-function tryDecodeBase64DataUrl(value: unknown): Buffer | null {
-    if (typeof value !== "string") return null;
-    if (!value.startsWith("data:application/octet-stream;base64,")) return null;
-    const base64Data = value.split(",")[1];
-    return base64Data ? Buffer.from(base64Data, "base64") : null;
 }
 
