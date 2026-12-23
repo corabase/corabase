@@ -397,7 +397,7 @@ function wasGivenUp(error: unknown): boolean {
  * its own behind one that is not coming.
  */
 function closeWhenUnanswered(client: PoolClient): void {
-    const close = (error: unknown) => { if (wasGivenUp(error)) client.connection?.stream.destroy(); };
+    const close = (error: unknown) => { if (wasGivenUp(error)) client.connection?.stream?.destroy(); };
     const query: (...args: unknown[]) => unknown = client.query.bind(client);
     const watched = (...args: unknown[]): unknown => {
         const [statement] = args;
@@ -448,10 +448,12 @@ export function keepPoolThroughLostConnections(pool: unknown, label = "pg-pool")
     pool.on("acquire", (client) => {
         if (heard.has(client)) return;
         heard.add(client);
+        // A mock or a serverless driver may hand out clients that tell nothing.
+        if (typeof client.on !== "function") return;
         client.on("error", (err) => logger.debug(`[${label}] A connection was lost`, { detail: err.message }));
         // After pg's own listener, which hands the error to the query it answers.
-        client.connection?.on("errorMessage", (error: { severity?: string; code?: string }) => {
-            if (endsSession(error)) client.connection?.stream.destroy();
+        client.connection?.on?.("errorMessage", (error: { severity?: string; code?: string }) => {
+            if (endsSession(error)) client.connection?.stream?.destroy();
         });
         closeWhenUnanswered(client);
     });
