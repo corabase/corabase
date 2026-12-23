@@ -33,6 +33,11 @@ export interface CdcChangeEvent {
         before?: Record<string, string | null> | null;
         after?: Record<string, string | null> | null;
     };
+    /**
+     * The transaction that made the change, from the WAL stream: it announces
+     * a commit that other sessions may not see yet (see `commit-visibility.ts`).
+     */
+    xid?: number;
 }
 
 /**

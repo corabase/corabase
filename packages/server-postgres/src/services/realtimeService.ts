@@ -10,7 +10,7 @@ import { sql as drizzleSql } from "drizzle-orm";
 import { RealtimeProvider, CollectionSubscriptionConfig, SingleSubscriptionConfig, DrizzleClient, type PgSqlDatabase } from "../interfaces";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import { deserializeFilter, joinCompositeId, joinDataPath, normalizeDriverOrderBy, OrderBySpecError, parseOrderBySpecStrict, splitCompositeId, UnknownFilterOperatorError } from "@corabase/common";
-import { applyAuthContext } from "../security/rls-enforcement";
+import { SNAPSHOT_COLUMN, applyAuthContext, snapshotOf } from "../security/rls-enforcement";
 import type { RequestIdentity } from "../security/rls-settings";
 import { withFieldViewer } from "./field-viewer";
 import { buildJunctionLinkMap, type JunctionLink } from "./cdc/junction-tables";
@@ -21,6 +21,7 @@ import { windowOffset } from "./read-window";
 import { sanitizeErrorForClient } from "../utils/pg-error-utils";
 import { RefetchQueue, isFinalRefetchFailure, type QueuedRefetch, type RefetchOutcome } from "./realtime-refetch-queue";
 import { CdcListener, type CdcChangeEvent, type CdcSource } from "./cdc/CdcListener";
+import { CommitVisibility } from "./cdc/commit-visibility";
 import { WalCdcListener } from "./cdc/WalCdcListener";
 import { CDC_PUBLICATION } from "./cdc/wal-cdc";
 import type { CdcTableRef } from "./cdc/trigger-cdc";
@@ -852,6 +853,17 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
 
     /** Changes waiting for a turn of the event loop — see {@link handleCdcEvents}. */
     private cdcBacklog: CdcChangeEvent[][] = [];
+    /**
+     * Commits the WAL stream announced that a read here may be too early for.
+     * One that was is announced again once it can be seen, as a change to the
+     * whole table: its rows were routed the first time and are not kept.
+     */
+    private commitVisibility = new CommitVisibility(
+        async () => snapshotOf(await this.db.execute(drizzleSql.raw(`SELECT ${SNAPSHOT_COLUMN}`))),
+        (tables) => {
+            if (this.cdcActive) this.handleCdcEvents(tables.map((table) => ({ ...table, op: "TRUNCATE", row: {} })));
+        }
+    );
     /** Changes handled in the current turn. */
     private cdcTurnRows = 0;
     /** How many changed rows one turn of the event loop routes: ~5–10 ms of work. */
@@ -2421,7 +2433,8 @@ roles: ["anon"] };
             // field and the first `.listen()` update would hand it over.
             return await withFieldViewer({ roles: activeAuth.roles ?? [] }, async () =>
                 await this.db.transaction(async (tx) => {
-                    await applyAuthContext(
+                    const checkCommits = this.commitVisibility.beginRead();
+                    const snapshot = await applyAuthContext(
                         tx,
                         {
                             uid: activeAuth.uid,
@@ -2432,8 +2445,10 @@ roles: ["anon"] };
                             // subscriber would receive rows the initial GET hid.
                             claims: activeAuth.claims
                         },
-                        this.rlsRequest ?? this.rlsUserRole
+                        this.rlsRequest ?? this.rlsUserRole,
+                        { snapshot: checkCommits !== undefined }
                     );
+                    if (snapshot !== undefined) checkCommits?.(snapshot);
                     // Bound to the subscriber's own transaction and identity, so
                     // a `beforeQuery` narrows a subscription frame exactly as it
                     // narrows the `find()` that asked the same question. Lazy and
@@ -2689,7 +2704,8 @@ roles: ["anon"] };
             // field and the first `.listen()` update would hand it over.
             return await withFieldViewer({ roles: activeAuth.roles ?? [] }, async () =>
                 await this.db.transaction(async (tx) => {
-                    await applyAuthContext(
+                    const checkCommits = this.commitVisibility.beginRead();
+                    const snapshot = await applyAuthContext(
                         tx,
                         {
                             uid: activeAuth.uid,
@@ -2700,8 +2716,10 @@ roles: ["anon"] };
                             // subscriber would receive rows the initial GET hid.
                             claims: activeAuth.claims
                         },
-                        this.rlsRequest ?? this.rlsUserRole
+                        this.rlsRequest ?? this.rlsUserRole,
+                        { snapshot: checkCommits !== undefined }
                     );
+                    if (snapshot !== undefined) checkCommits?.(snapshot);
                     // Bound to the subscriber's own transaction and identity, so
                     // a `beforeQuery` narrows a subscription frame exactly as it
                     // narrows the `find()` that asked the same question. Lazy and
@@ -4487,6 +4505,7 @@ lastSeen: Date.now() });
         this.recentAppEmits.clear();
         this.unpairedCdc.clear();
         this.cdcBacklog = [];
+        this.commitVisibility.clear();
     }
 
     /**
@@ -4534,6 +4553,7 @@ lastSeen: Date.now() });
      */
     private handleCdcEvents(events: CdcChangeEvent[]): void {
         if (events.length === 0) return;
+        this.commitVisibility.note(events);
         this.cdcBacklog.push(events);
         this.drainCdcBacklog();
     }

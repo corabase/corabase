@@ -192,6 +192,7 @@ export class WalCdcListener {
     /** The end of the last transaction handed on: what is reported as read. */
     private confirmedLsn = 0n;
     private inTransaction = false;
+    private xid?: number;
     private pending: CdcChangeEvent[] = [];
     private slotName?: string;
 
@@ -386,6 +387,7 @@ export class WalCdcListener {
             const message = parsePgoutputMessage(frame.data);
             if (message.tag === "begin") {
                 this.inTransaction = true;
+                this.xid = message.xid;
                 return;
             }
             if (message.tag === "commit") {
@@ -396,6 +398,7 @@ export class WalCdcListener {
             }
             const events = changes.apply(message);
             if (events.length > 0) {
+                for (const event of events) event.xid = this.xid;
                 this.pending.push(...events);
                 if (this.pending.length >= EVENTS_PER_BATCH) this.flush();
             }
@@ -412,7 +415,11 @@ export class WalCdcListener {
         }
     }
 
-    /** Hand on what has been read. Every change in the stream is committed, so this needs no commit to wait for. */
+    /**
+     * Hand on what has been read. Every change in the stream is committed, so
+     * this needs no commit to wait for; whether other sessions see it yet is
+     * for whoever reads to find out, by the event's `xid`.
+     */
     private flush(): void {
         if (this.pending.length === 0) return;
         const events = this.pending;

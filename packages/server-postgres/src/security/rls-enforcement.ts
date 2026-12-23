@@ -1775,13 +1775,29 @@ export async function internalTablesGrantedToUserRole(run: RawSqlRunner, schema:
  * rather than trusting every caller (e.g. realtime subscription auth) to do it.
  * That sentinel is exported from `@corabase/types` because it leaks into rule
  * semantics: it is why `cora.uid() IS NOT NULL` is true for anonymous requests.
+ *
+ * With `snapshot`, the same statement also answers `pg_current_snapshot()`:
+ * which commits this transaction's reads see at the least.
  */
-export async function applyAuthContext(tx: SqlTx, auth: AuthContext, userRole?: string | RequestIdentity): Promise<void> {
+export async function applyAuthContext(
+    tx: SqlTx, auth: AuthContext, userRole?: string | RequestIdentity, options: { snapshot?: boolean } = {}
+): Promise<string | undefined> {
     const settings = authContextSettings(auth, userRole);
-    await tx.execute(drizzleSql`SELECT ${drizzleSql.join(
+    const result = await tx.execute(drizzleSql`SELECT ${drizzleSql.join(
         settings.map(([name, value]) => drizzleSql`${drizzleSql.raw(`set_config(${settingNameLiteral(name)}, `)}${value}, true)`),
         drizzleSql`, `
-    )}`);
+    )}${drizzleSql.raw(options.snapshot ? `, ${SNAPSHOT_COLUMN}` : "")}`);
+    return options.snapshot ? snapshotOf(result) : undefined;
+}
+
+/** What a statement selects for {@link snapshotOf} to read. */
+export const SNAPSHOT_COLUMN = "pg_current_snapshot()::text AS snapshot";
+
+/** The {@link SNAPSHOT_COLUMN} of a statement's first row. */
+export function snapshotOf(result: unknown): string | undefined {
+    if (typeof result !== "object" || result === null || !("rows" in result) || !Array.isArray(result.rows)) return undefined;
+    const row: unknown = result.rows[0];
+    return typeof row === "object" && row !== null && "snapshot" in row && typeof row.snapshot === "string" ? row.snapshot : undefined;
 }
 
 /**

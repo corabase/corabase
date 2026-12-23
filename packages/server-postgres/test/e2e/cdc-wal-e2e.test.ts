@@ -215,6 +215,39 @@ describe("Database-level CDC from the WAL (E2E)", () => {
         expect(titlesOf(update)).toContain("edited via raw SQL");
     });
 
+    // The stream carries a commit before it waits for the synchronous standby,
+    // and until it ends no other session sees its rows: the refetch it asked
+    // for read the old ones, and nothing asked again.
+    it("delivers a commit that is announced before it can be seen", async () => {
+        const ws = new CollectingSocket();
+        const setStandby = async (name: string) => {
+            await adminClient.query(`ALTER SYSTEM SET synchronous_standby_names = '${name}'`);
+            await adminClient.query("SELECT pg_reload_conf()");
+            await waitFor(async () => (await pool.query("SHOW synchronous_standby_names")).rows[0].synchronous_standby_names === name || undefined);
+        };
+        realtime.addClient("client-sync", ws);
+        for (const [type, target] of [["subscribe_collection", {}], ["subscribe_one", { id: "1" }]] as const) {
+            await realtime.handleClientMessage("client-sync", { type, payload: { path: "posts", subscriptionId: type, ...target } });
+        }
+        const writer = new pg.Client({ connectionString: container.connectionString });
+        await writer.connect();
+        try {
+            await setStandby("not_there");
+            ws.clear();
+            const written = writer.query(`UPDATE public.posts SET title = 'seen late' WHERE id = 1`);
+            await new Promise((r) => setTimeout(r, 1_500));
+            expect(ws.messages.filter((m) => m.includes("seen late"))).toEqual([]);
+            await setStandby("");
+            await written;
+        } finally {
+            await setStandby("");
+            await writer.end();
+        }
+        await waitFor(() => ws.parsed().find((m) => m.type === "collection_update" && titlesOf(m).includes("seen late")));
+        await waitFor(() => ws.parsed().find((m) => m.type === "single_update" && m.row?.title === "seen late"));
+        await realtime.removeClient("client-sync");
+    });
+
     it("delivers a raw SQL INSERT, with the new row present", async () => {
         const ws = new CollectingSocket();
         realtime.addClient("client-insert", ws);
