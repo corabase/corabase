@@ -439,6 +439,16 @@ describe("an older server beside this one", () => {
         for (let i = 0; i < 2; i++) expect(await browser.load()).toMatchObject(VICTIM);
     });
 
+    it("keeps the session it opened when a sibling host sets the value of an empty note", async () => {
+        const w = await world();
+        const browser = w.browser();
+        browser.toss(LEGACY, await w.older(w.mallory.user.uid), "/");
+        expect(await browser.load()).toMatchObject(NOBODY);
+        browser.receive(`${LEGACY}=${await w.older(w.victim.user.uid)}; Path=/; HttpOnly; Secure`);
+        browser.toss(LEGACY, browser.jar.find(cookie => cookie.name.endsWith("_trial"))?.value ?? "", "/");
+        expect(await browser.load()).toMatchObject(VICTIM);
+    });
+
     it.each([["goes on"], ["has ended"]])("keeps the session it opened when a sibling host posts a form, and the one before it %s", async before => {
         const w = await world();
         const browser = w.browser();

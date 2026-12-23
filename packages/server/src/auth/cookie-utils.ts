@@ -365,8 +365,9 @@ export async function presentedRefreshToken(
     const trialName = trialCookieName(hostName);
     const trial = cookieValues(c, trialName)[0]?.split("!");
     // Without the value written to ask, an older server has answered in our
-    // place since, or a sign-in there: what the trial noted is out of date.
-    const answered = trial !== undefined && plain.includes(trial[0]);
+    // place since, or a sign-in there: what the trial noted is out of date. An
+    // empty note asks nothing, whoever has set a cookie to the same.
+    const answered = trial !== undefined && trial.length > 1 && plain.includes(trial[0]);
 
     const trustedRow = trusted ? await look(trusted) : null;
     // The two are written together. What an older server has written over the
