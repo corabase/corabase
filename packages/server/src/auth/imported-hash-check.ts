@@ -82,6 +82,19 @@ export async function checkImportedHash(password: string, storedHash: string): P
  * a 429, since an imported password could not have been checked.
  */
 export async function lastChance(sender: string, check: (() => Promise<boolean>) | undefined): Promise<boolean> {
+    // Before a check of ours, so that a sample is not late for it.
+    void takeSample();
+    if (!check || waiting > 0) return refuseInTurn(sender, check);
+    // The thread is free: an imported password does not wait for the refusals
+    // of others at its address, an office's or a whole site's behind a proxy
+    // nobody declared, to find out that it is right.
+    const early = check();
+    const refused = refuseInTurn(sender, () => early);
+    return Promise.race([refused, early.then(matches => matches || refused, () => refused)]);
+}
+
+/** {@link lastChance}, once the sender's earlier refusals leave room. */
+async function refuseInTurn(sender: string, check: (() => Promise<boolean>) | undefined): Promise<boolean> {
     const done = await turnOf(sender);
     try {
         await takeSample();

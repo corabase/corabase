@@ -105,6 +105,15 @@ describe("how long a refused password takes", () => {
         expect((await Promise.all(wrong)).every(({ at }) => at > right.at)).toBe(true);
         expect((await login("imported@corp.com", PASSWORD)).status).toBe(200);
     });
+
+    it("is not waited for by the right password of an imported account either", async () => {
+        const { login } = await world();
+        const sender = someone();
+        const wrong = Array.from({ length: 6 }, () => login("nobody@corp.com", undefined, sender));
+        const right = await login("imported-10@corp.com", PASSWORD, sender);
+        expect(right.status).toBe(200);
+        expect((await Promise.all(wrong)).every(({ at }) => at > right.at)).toBe(true);
+    });
 });
 
 describe("many refused passwords at once", () => {
