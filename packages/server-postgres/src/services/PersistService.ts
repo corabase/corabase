@@ -10,6 +10,7 @@ import { deriveRowAddress,
     pgTableOf,
     getPrimaryKeys,
     idCanAddressTable,
+    isPresentKey,
     requirePrimaryKeys,
     rowIdentityCondition,
     parseIdValues,
@@ -621,7 +622,7 @@ export class PersistService {
                 // which is what makes `PUT parent/id/child/childId` able to
                 // attach a row that already exists.
                 joins = hop;
-            } else if (id !== undefined) {
+            } else if (isPresentKey(id)) {
                 // Updating an existing row *through* an owning parent. The parent
                 // segment is an assertion about where the row already lives, not
                 // an instruction to move it there: injecting the FK here silently
@@ -697,7 +698,7 @@ export class PersistService {
             // the whole point: `views + 1` over a row being inserted is just
             // `1`, and accepting it would make `$inc` mean two different things
             // depending on a race the caller cannot observe.
-            if (!id) {
+            if (!isPresentKey(id)) {
                 throw ApiError.badRequest(
                     `Field operations (${fieldOpKeys.map(k => `'${k}'`).join(", ")}) need an existing row to act on, ` +
                     `and this write to "${effectiveCollectionPath}" is an insert. Send the value itself instead.`,
@@ -731,7 +732,7 @@ export class PersistService {
         let returnedRow: Record<string, unknown> | undefined;
         /** Set when the caller may not read the row written: what was stored, for the server. */
         let unreadableRow: Record<string, unknown> | undefined;
-        const creating = !id || options?.upsert === true;
+        const creating = !isPresentKey(id) || options?.upsert === true;
         const returnsRow = options?.returning !== false || options.upsert === true;
         try {
             // Transform relations to IDs, then sanitize
@@ -775,7 +776,7 @@ export class PersistService {
             const kept = await inOwnTransactionUnlessUndoneWhole(this.db, async (tx): Promise<string | number | undefined> => {
                 let currentId: string | number;
 
-                if (id && !options?.upsert) {
+                if (isPresentKey(id) && !options?.upsert) {
                     // Update existing row
                     currentId = id; // `id` is already the formatted composite or singular string
 
@@ -842,7 +843,7 @@ export class PersistService {
 
                     // An explicit id given alongside upsert is the conflict target,
                     // so fold it into the row before the empty-key strip below.
-                    if (id && options?.upsert) {
+                    if (isPresentKey(id) && options?.upsert) {
                         Object.assign(dataForInsert, parseIdValues(id, idInfoArray));
                     }
 
@@ -1009,7 +1010,7 @@ export class PersistService {
                     // to the id we were given rather than reading undefined.
                     const resultRow = result[0];
                     if (!resultRow) {
-                        if (id) {
+                        if (isPresentKey(id)) {
                             currentId = id;
                         } else {
                             throw ApiError.forbidden(

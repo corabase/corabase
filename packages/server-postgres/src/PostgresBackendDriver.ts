@@ -58,7 +58,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, DatabaseError, Pool, type PoolClient } from "pg";
 import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, joinDataPath, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys, warnDeprecated } from "@corabase/common";
 import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
-import { deriveRowAddress, getPrimaryKeys, parseIdValues, tableKeys } from "./services/collection-helpers";
+import { deriveRowAddress, getPrimaryKeys, isPresentKey, parseIdValues, tableKeys } from "./services/collection-helpers";
 import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments, type NestedPathHop } from "./services/nested-path";
 import { filterNamesTrash, resolveSoftDelete, rowInTrashError } from "./services/soft-delete";
 import type { RuntimeTable } from "./model/runtime-table";
@@ -281,11 +281,6 @@ function assertUpdateDoesNotSoftDelete(
         collection: slug,
         violations: [{ field: softDelete.field, code: "soft_delete", message }]
     });
-}
-
-/** A key that names a row: not absent, and not the empty string a form sends. */
-function isPresentKey(id: string | number | undefined | null): id is string | number {
-    return id !== undefined && id !== null && id !== "";
 }
 
 /**
@@ -1750,6 +1745,11 @@ export class PostgresBackendDriver implements DataDriver {
                                                         /** See {@link PersistSaveOptions.link}. */
                                                         link?: (id: string | number) => Promise<void>): Promise<Record<string, unknown> | undefined> {
 
+        // An update that names no row is not a create: a key left empty would
+        // otherwise insert a row under the next one.
+        if (status === "existing" && !isPresentKey(id)) {
+            throw ApiError.notFound(`No row ${JSON.stringify(id ?? "")} in "${path}" to update.`);
+        }
         const runtime = this.tableAt(path);
         const hooks = this.hooksAt(path);
         if (declaresAnyHook(hooks)) currentWriteScope()?.noteApplicationCode();
@@ -1778,7 +1778,7 @@ export class PostgresBackendDriver implements DataDriver {
         // A caller's precondition is answered first, as the REST routes
         // answered their own read of the row before handing the body on: a
         // body that is wrong for a row that is not there is still a 404.
-        const preconditionFirst = precondition !== undefined && status === "existing" && Boolean(id);
+        const preconditionFirst = precondition !== undefined && status === "existing";
         if (!preconditionFirst) assertUpdateShape();
 
         const upserting = upsert === true && status !== "existing";
@@ -1848,8 +1848,8 @@ export class PostgresBackendDriver implements DataDriver {
         // Nothing here needs the stored row, so the UPDATE is the read: it
         // answers 404 for a row that is not there (or is not the caller's) as
         // this read would have — see `PersistSaveOptions.unreadRow`.
-        const unreadRow = status === "existing" && Boolean(id) && !precondition && !readsStoredRow;
-        if (status === "existing" && id && !unreadRow) {
+        const unreadRow = status === "existing" && !precondition && !readsStoredRow;
+        if (status === "existing" && isPresentKey(id) && !unreadRow) {
             // An update addresses a row the caller can read, and a key that
             // reads as nothing is a 404 — answered *here*, before any hook runs
             // and before the write, as `delete` answers it. The read is the

@@ -477,6 +477,11 @@ export function columnNamed(table: PgTable, name: string): AnyPgColumn | undefin
     return Object.values(columns).find(column => column.name === name);
 }
 
+/** A key that names a row: not absent, and not the empty string a form sends. `0` is one. */
+export function isPresentKey(id: string | number | undefined | null): id is string | number {
+    return id !== undefined && id !== null && id !== "";
+}
+
 /**
  * The address of a row: derived from the table's primary keys, because a
  * row does not carry one — it is exactly its columns.
