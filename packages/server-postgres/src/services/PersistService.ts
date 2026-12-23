@@ -37,7 +37,7 @@ import {
 import { ApiError, logger, splitFieldOps } from "@corabase/server";
 import { brokenFieldOpBounds, compileFieldOpBounds, compileFieldOps, fieldOpBoundsError } from "./field-op-sql";
 import { extractPgError, extractCauseMessage, pgErrorToFriendlyMessage, isRowLevelSecurityDenial } from "../utils/pg-error-utils";
-import { declaredCheckViolation } from "../utils/check-violation";
+import { dataRefusal } from "../utils/data-refusal";
 import { deletePolicyCondition, explainZeroRowWrite } from "./write-denial";
 import { planUnreadableInsert } from "./unreadable-insert";
 import { writeIsUndoneWhole } from "./write-transaction-scope";
@@ -1662,37 +1662,16 @@ export class PersistService {
         const pgError = extractPgError(error);
 
         if (pgError) {
-            // A declared rule the database refused answers as the API's own check of it does.
-            const declared = declaredCheckViolation(pgError, runtime?.descriptor);
-            if (declared) return declared;
-            const { message, code, violations } = pgErrorToFriendlyMessage(pgError, collectionSlug, { table: runtime?.descriptor });
-            /** `details` for a 4xx, carrying the field(s) — never the values. */
-            const details = violations.length > 0
-                ? { collection: collectionSlug, violations }
-                : undefined;
             // This is the only layer that holds the SQLSTATE, so it is the only
             // one that can say whose fault a failure was. Returning a bare
             // `Error` threw that away, and the REST layer compensated by calling
             // *every* unclassified error a 400 — so an unreachable database was
-            // reported to callers as a bad request. Classes 22 (data exception)
-            // and 23 (integrity constraint violation) are the caller's data;
-            // everything else — a dropped connection, a missing column, a
+            // reported to callers as a bad request. The caller's own data is a
+            // 4xx; everything else — a dropped connection, a missing column, a
             // *privilege* problem — is ours, and stays a 500.
-            //
-            // Within class 23, a conflict with rows already there is a 409
-            // rather than a 400: a duplicate key, a row an exclusion
-            // constraint finds overlapping another (23P01), and a row other rows
-            // still reference. A delete refused by a foreign key is the second
-            // whichever way the key is declared — `RESTRICT` raises 23001,
-            // `NO ACTION` raises 23503 — while a *save* raising 23503 named a
-            // target that does not exist, which is the caller's data.
-            if (/^2[23]/.test(code)) {
-                const conflict = code === "23505" || code === "23001" || code === "23P01"
-                    || (code === "23503" && operation === "delete");
-                return conflict
-                    ? ApiError.conflict(message, `PG_${code}`, details)
-                    : ApiError.badRequest(message, `PG_${code}`, details);
-            }
+            const refusal = dataRefusal(pgError, collectionSlug, runtime, operation);
+            if (refusal) return refusal;
+            const { message } = pgErrorToFriendlyMessage(pgError, collectionSlug, { table: runtime?.descriptor });
             // With one exception inside class 42: a row-level-security policy
             // refusing the caller is not a fault at all, it is access control
             // working. It fell through to the 500 below, so the client could not

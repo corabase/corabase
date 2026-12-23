@@ -68,6 +68,7 @@ import { currentWriteDepth, currentWriteFrame, inWriteFrame, type WriteFrame } f
 import { afterDelete, afterReadOnRow, afterReadOnRows, afterSave, afterSaveError, beforeDeleteVetoes, beforeSave, declaresAnyHook, hasAfterRead, hasBeforeQueryHook, hasBeforeSave, hasRowHook, requireHookTable, resolveTableHooks, type TableHookSet } from "./services/table-hooks";
 import { storedRowOf, stripUnreadable } from "./services/row-pipeline";
 import { saveStatusOf } from "./services/save-status";
+import { dataRefusal } from "./utils/data-refusal";
 import { refusalOf } from "./utils/refusal-of";
 import { HistoryService } from "./history/HistoryService";
 import { ApiError, isDatabaseUnreachable, logger, resolveBatchRefs } from "@corabase/server";
@@ -519,21 +520,37 @@ async function workBeforeCommit<T>(scope: WriteTransactionScope | undefined, wor
     return out;
 }
 
-/** Run a transaction, then what waited for it to commit, or to be over. */
+/**
+ * What the caller is told of a transaction refused at its `COMMIT`, where a
+ * deferred constraint is judged: what the statement would have told them.
+ */
+function refusedCommit(error: unknown, registry: PostgresTableRegistry): unknown {
+    const table = extractPgError(error)?.table;
+    const runtime = typeof table === "string" ? registry.getTableBySqlName(table) : undefined;
+    return dataRefusal(error, runtime?.slug ?? (typeof table === "string" ? table : "a deferred constraint"), runtime) ?? error;
+}
+
+/**
+ * Run a transaction, then what waited for it to commit, or to be over.
+ * `transaction` calls `committing` when its work is done and only the
+ * `COMMIT` is left.
+ */
 async function announcingCommit<T>(
     scope: WriteTransactionScope | undefined,
     notifications: PendingNotifications,
     realtimeService: RealtimeService,
-    transaction: () => Promise<T>
+    registry: PostgresTableRegistry,
+    transaction: (committing: () => void) => Promise<T>
 ): Promise<T> {
     let result: T;
+    let atCommit = false;
     try {
-        result = await transaction();
+        result = await transaction(() => { atCommit = true; });
     } catch (error) {
         scope?.close();
         scope?.discardCommitted();
         await scope?.settled();
-        throw error;
+        throw atCommit ? refusedCommit(error, registry) : error;
     }
     scope?.close();
     scope?.committed();
@@ -2244,13 +2261,15 @@ export class PostgresBackendDriver implements DataDriver {
         const pending: PendingNotifications = ownNotifications ? [] : this._pendingNotifications;
         const scope = new WriteTransactionScope(this);
         scope.setSettledContext(this.buildCallContext());
-        return announcingCommit(scope, ownNotifications ? pending : [], this.realtimeService, () =>
+        return announcingCommit(scope, ownNotifications ? pending : [], this.realtimeService, this.registry, committing =>
             runInWriteScope(scope, () => inTransaction(this.db, async (tx) => {
                 const txDriver = this.bindToTransaction(tx);
                 txDriver._deferNotifications = true;
                 txDriver._pendingNotifications = pending;
                 scope.bind(tx, (sqlText, params) => txDriver.dataService.executeSql(sqlText, params));
-                return workBeforeCommit(scope, () => run(txDriver));
+                const result = await workBeforeCommit(scope, () => run(txDriver));
+                committing();
+                return result;
             })));
     }
 
@@ -2288,7 +2307,7 @@ export class PostgresBackendDriver implements DataDriver {
         const runNow = afterCommit.drain()
             .map(task => deferAfterCommit(task, this._afterCommit, true))
             .filter(task => task !== undefined);
-        if (ownNotifications) await announcingCommit(undefined, pending, this.realtimeService, async () => undefined);
+        if (ownNotifications) await announcingCommit(undefined, pending, this.realtimeService, this.registry, async () => undefined);
         // Only on a transaction nobody published a scope for.
         if (runNow.length > 0) await runAfterCommitTasks(runNow, this.buildCallContext());
         return result;
@@ -4451,7 +4470,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
         // exit from the pipeline needs it. `run` and not `enterWith`, so a
         // `dataAsAdmin` read nested inside a user request restores the user's
         // viewer when it returns.
-        const transaction = () => withFieldViewer({ roles: this.user?.roles ?? [] }, async () =>
+        const transaction = (committing: () => void) => withFieldViewer({ roles: this.user?.roles ?? [] }, async () =>
             await runInWriteScope(writeScope, () => {
                 const runWork = async (tx: DrizzleClient): Promise<T> => {
                 if (!this.user?.uid) {
@@ -4511,7 +4530,9 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 boundIn.set(txDelegate, { write: currentWriteFrame() });
 
                 writeScope?.bind(tx, (sqlText, params) => txEntityService.executeSql(sqlText, params));
-                return workBeforeCommit(writeScope, () => operation(txDelegate));
+                const result = await workBeforeCommit(writeScope, () => operation(txDelegate));
+                committing();
+                return result;
                 };
                 const auth = authContextOf(this.user);
                 // The transaction's own settings, without `loneWrite`; none at
@@ -4541,7 +4562,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                     return result;
                 }, config).catch(noted);
             }));
-        return announcingCommit(writeScope, pendingNotifications, this.delegate.realtimeService, transaction);
+        return announcingCommit(writeScope, pendingNotifications, this.delegate.realtimeService, this.delegate.registry, transaction);
     }
 
     async fetchCollection<M extends Record<string, unknown>>(props: FetchCollectionProps<M>): Promise<Record<string, unknown>[]> {

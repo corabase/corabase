@@ -256,7 +256,7 @@ describe("pipelined transactions (E2E)", () => {
         await observer.query("ALTER TABLE public.notes ADD CONSTRAINT one_title UNIQUE (title) DEFERRABLE INITIALLY DEFERRED");
         try {
             const rows = ["deferred 1", "deferred taken"].map(title => ({ ownerId: "service", title }));
-            await expect(corabase.dataAsAdmin.notes.createMany(rows)).rejects.toMatchObject({ code: "23505", constraint: "one_title" });
+            await expect(corabase.dataAsAdmin.notes.createMany(rows)).rejects.toMatchObject({ statusCode: 409, code: "PG_23505" });
             expect(await corabase.sql("SELECT count(*)::int AS n FROM public.notes WHERE title LIKE 'deferred %'")).toEqual([{ n: 1 }]);
         } finally {
             await observer.query("ALTER TABLE public.notes DROP CONSTRAINT one_title; DELETE FROM public.notes WHERE title LIKE 'deferred %'");
