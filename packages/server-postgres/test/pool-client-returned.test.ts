@@ -184,7 +184,10 @@ describe.each(Object.keys(pools))("%s", (which) => {
         it.each<[string, () => Promise<unknown>]>([
             ["a promise", () => client.query(own)],
             ["a callback", () => new Promise((resolve, reject) => client.query(own, (error, result) => error ? reject(error) : resolve(result)))],
-            ["a callback after the values", () => new Promise((resolve, reject) => client.query(own, [], (error, result) => error ? reject(error) : resolve(result)))],
+            // pg takes a config and values together, which its types do not say.
+            ["a callback after the values", () => new Promise((resolve, reject) => {
+                Reflect.apply(client.query, client, [own, [], (error: Error | undefined, result: unknown) => error ? reject(error) : resolve(result)]);
+            })],
             ["a submittable's callback", () => new Promise((resolve, reject) => {
                 client.query(new Query(own, (error: Error | undefined, result: unknown) => error ? reject(error) : resolve(result)));
             })]
