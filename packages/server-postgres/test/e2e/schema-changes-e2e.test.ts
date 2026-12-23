@@ -98,6 +98,37 @@ it.each(DOORS)("adds a label to an enum and uses it at once, through db %s", asy
     }
 });
 
+it("names a migration older than the first this database ran, which Atlas never runs", async () => {
+    const project = await projects.create("migration_older");
+    const dir = path.join(project.dir, "drizzle", "migrations");
+    const rehash = () => execFileSync(path.join(__dirname, "../../node_modules/.bin/atlas"), ["migrate", "hash", "--dir", "file://drizzle/migrations"], { cwd: project.dir });
+    project.schema(items(`${ID}`, `"admin-only"`));
+    await project.cora("db", "generate", "init");
+    expect(await project.cora("db", "migrate")).not.toContain("not run");
+    fs.writeFileSync(path.join(dir, "20200101000000_by_hand.sql"), "CREATE TABLE by_hand (id int);\n");
+    rehash();
+    const said = await project.cora("db", "migrate");
+    expect(said).toMatch(/1 migration was not run.*20200101000000_by_hand\.sql/s);
+    // As it says to: under a later version it runs.
+    const next = /mv (\S+) (\S+)/.exec(said);
+    fs.renameSync(path.join(project.dir, next?.[1] ?? ""), path.join(project.dir, next?.[2] ?? ""));
+    rehash();
+    expect(await project.cora("db", "migrate")).not.toContain("not run");
+    expect((await project.client.query("SELECT to_regclass('by_hand') IS NOT NULL AS made")).rows).toEqual([{ made: true }]);
+});
+
+it("names none on a database baselined past them", async () => {
+    const project = await projects.create("migration_baselined");
+    project.schema(items(`${ID}`, `"admin-only"`));
+    await project.cora("db", "generate", "init");
+    project.schema(items(`${ID}, note: col.text()`, `"admin-only"`));
+    await project.cora("db", "generate", "note");
+    await project.cora("db", "push");
+    const newest = fs.readdirSync(path.join(project.dir, "drizzle", "migrations")).filter(name => name.endsWith(".sql")).sort().at(-1)?.split("_")[0] ?? "";
+    expect(await project.cora("db", "migrate", "--baseline", newest)).not.toContain("not run");
+    expect(await project.cora("db", "migrate")).not.toContain("not run");
+});
+
 it("says how to have a migration written again that an older release wrote with the label in it", async () => {
     const project = await projects.create("label_older");
     const orders = (labels: string, first: string) => project.schema(items(`${ID}, state: col.enum([${labels}]).default("${first}")`, `"admin-only"`));

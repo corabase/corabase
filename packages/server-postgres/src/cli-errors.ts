@@ -542,6 +542,29 @@ export function formatBlockedMigrationBanner(options: {
     );
 }
 
+/** What to do about migrations Atlas passes over because this database's history begins after them. */
+export function formatMigrationsNotRun(options: {
+    /** The files, by name. */
+    files: readonly string[];
+    /** `file://…`, as Atlas takes it. */
+    migrationsUrl: string;
+    now?: Date;
+    manager?: ProjectPackageManager;
+}): string {
+    const [first] = options.files;
+    const dir = options.migrationsUrl.replace(/^file:\/\//, "");
+    const atlas = projectCorabaseCommand(options.manager ?? detectProjectPackageManager()).replace(/cora$/, "atlas");
+    const version = (options.now ?? new Date()).toISOString().replace(/\D/g, "").slice(0, 14);
+    return [
+        chalk.yellow(`  ⚠️  ${options.files.length} migration${options.files.length === 1 ? " was" : "s were"} not run: older than the first one this database ran, and Atlas`),
+        chalk.yellow("      runs only what comes after it."),
+        ...options.files.map(file => `       ${dir}/${file}`),
+        "     To run one here, give it a version that comes last, and migrate again:",
+        `       mv ${dir}/${first} ${dir}/${first.replace(/^\d+/, version)}`,
+        `       ${atlas} migrate hash --dir ${options.migrationsUrl}`
+    ].join("\n");
+}
+
 /** The first migration whose file is not the one `atlas.sum` lists: Atlas stops there and names no other. */
 export interface ChangedMigration {
     name: string;

@@ -73,7 +73,8 @@ import {
     isAuthFailure,
     isEconnrefused,
     isSslNotEnabled,
-    reportCommandFailure
+    reportCommandFailure,
+    formatMigrationsNotRun
 } from "./cli-errors";
 import { forAtlas, redactConnectionPasswords } from "./utils/connection-string";
 import type { ManagedTable, UnprotectedTable } from "./security/rls-enforcement";
@@ -103,7 +104,7 @@ import { createApplyReportFilter } from "./schema/atlas-apply-report";
 import { nextStepAfterDbGenerate } from "./schema/generate-next-step";
 import { CommandStopped, DevDatabaseUnavailable, ScratchDatabase } from "./cli-scratch-database";
 import { requestAtlasDevDatabase } from "./atlas-dev-database-request";
-import { baselineVersionProblem, describeBaselinePlan, latestRecordedMigration, planBaseline } from "./schema/migrate-baseline";
+import { baselineVersionProblem, describeBaselinePlan, latestRecordedMigration, migrationsBeforeHistory, planBaseline } from "./schema/migrate-baseline";
 import { existingTables, provisionedWithoutHistoryProblem, pushOnMigratedDatabaseNote, tablesCreatedBy } from "./schema/migrate-path-guard";
 import { promptConfirm, promptTypedYes } from "./cli-prompt";
 import { applyDeclaredPolicies, applyPushPlan, dryRunPolicyPlan, policiesBetweenGrants, stampableTables, type PolicyStamping } from "./cli-push";
@@ -1878,6 +1879,11 @@ async function dbSchemaCommand(
                 });
                 // Again, now that the policies and the grants are in.
                 await tellRunningServers("cora db migrate");
+                const notRun = listMigrationFiles().length > 0 ? await migrationsBeforeHistory(databaseUrl, listMigrationFiles()) : [];
+                if (notRun.length > 0) {
+                    out("");
+                    outWarn(formatMigrationsNotRun({ files: notRun, migrationsUrl: migrationsDirArg() }));
+                }
             }
         }
 
