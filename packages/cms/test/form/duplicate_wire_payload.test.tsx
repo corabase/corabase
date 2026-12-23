@@ -172,7 +172,8 @@ describe("Duplicate: what the server receives", () => {
             bornAt: "1815-12-10T00:00:00.000Z",
             embedding: [0.25, 0.5, 1],
             avatar: "avatars/ada.png",
-            editor_id: "e-1",
+            // Once, without its column `editor_id`: the two disagree as soon as
+            // the user picks another editor, and the server refuses that.
             editor: "e-1",
             // A link's `_pivot` is not carried: the view model holds a link
             // as a `RowRelation`, so the copy's junction rows take their
