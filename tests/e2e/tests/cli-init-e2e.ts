@@ -2,28 +2,12 @@ import { chromium } from "@playwright/test";
 import * as fs from "fs";
 import * as path from "path";
 import { pathToFileURL } from "url";
-import { execSync, spawn, spawnSync, type ChildProcess, type StdioOptions } from "child_process";
+import { execSync, spawn, type ChildProcess, type StdioOptions } from "child_process";
 // The one derivation of what a release ships, shared with the release pipeline
 // itself — see tooling/scripts/publishable-packages.mjs.
 import { publishablePackages } from "../../../tooling/scripts/publishable-packages.mjs";
-
-/**
- * Tracks the detached groups, so that a crash between spawn and killTree still
- * reaps them.
- *
- * A detached group outlives its parent by definition — that is what detaching
- * buys us — so `detached` without this net would leak more than the bug it is
- * here to fix, not less.
- */
-const detachedGroups = new Set<number>();
-for (const signal of ["exit", "SIGINT", "SIGTERM"] as const) {
-    process.on(signal, () => {
-        for (const pid of detachedGroups) {
-            try { process.kill(-pid, "SIGKILL"); } catch { /* already gone */ }
-        }
-        detachedGroups.clear();
-    });
-}
+// What a run started goes when it ends, however it ends.
+import { atEnd, claimDirectory, forgetServer, stopServer as stopTree, trackServer } from "../../../tooling/scripts/e2e-cleanup.mjs";
 
 export interface ExecaOptions {
     cwd?: string;
@@ -46,15 +30,15 @@ export function execa(command: string, args: string[], options: ExecaOptions = {
         cwd: options.cwd,
         env: options.env,
         stdio: options.stdio || "pipe",
-        // Long-running servers pass detached so they get their own process
-        // group and killTree can take the whole thing down. See killTree.
+        // Long-running servers pass detached: a process group of their own,
+        // which `stopServer` signals as a whole.
         detached: options.detached ?? false
     });
 
     const pid = cp.pid;
     if (options.detached && pid) {
-        detachedGroups.add(pid);
-        cp.on("close", () => detachedGroups.delete(pid));
+        trackServer(pid);
+        cp.on("close", () => forgetServer(pid));
     }
 
     let stdoutData = "";
@@ -92,26 +76,10 @@ exitCode: code || 0 });
     });
 }
 
-/**
- * Kill a spawned server *and everything it started*.
- *
- * `cp.kill()` signals only the direct child. `cora dev` is a supervisor: it
- * spawns the backend and the frontend, which spawn `tsx watch` in turn. Kill
- * the supervisor alone and the grandchildren are reparented to init and run
- * forever — this suite left backends alive for days, holding ports 3098/3099
- * until a later run reused the port and tested a stale server.
- *
- * Signalling a negative pid delivers to the whole process group, which only
- * exists if the process was spawned with `detached: true` — hence the pairing.
- */
-export function killTree(cp: { pid?: number | undefined; kill?: (signal?: any) => void } | undefined, signal: NodeJS.Signals = "SIGTERM") {
-    if (!cp?.pid) return;
-    try {
-        process.kill(-cp.pid, signal);
-    } catch {
-        // No process group (not detached), or it is already gone.
-        try { cp.kill?.(signal); } catch { /* already gone */ }
-    }
+/** Stops a server of `execa`'s, whose promise rejects when it exits with a code of its own. */
+export async function stopServer(server: ExecaProcess | undefined): Promise<boolean> {
+    void server?.catch(() => undefined);
+    return stopTree(server);
 }
 
 /** PIDs listening on a specific TCP port. */
@@ -128,9 +96,9 @@ export function listenersOn(port: number): Set<number> {
 /**
  * Kill whatever is still holding the dev server's own ports.
  *
- * `killTree` signals the process group, which is right and still not enough:
- * `cora dev` supervises a Vite that ends up outside that group, so a frontend
- * survived every run of this suite. One of them held port 5173 for hours with its
+ * `stopServer` takes down what `cora dev` had running when it was asked to
+ * stop. This is for what it does not know of: a frontend once survived every
+ * run of this suite. One of them held port 5173 for hours with its
  * project directory already deleted, and the next thing to want 5173 — the
  * Playwright suite, or another `cora dev` — either failed or, worse, talked to
  * it and reported someone else's app as the result.
@@ -670,41 +638,17 @@ export interface PgContainer {
 }
 
 /**
- * Containers this process started and has not removed yet.
- *
- * Each scenario removes its container in a `finally`, which does not run
- * when the process is ended another way: a `process.exit` before it, Ctrl-C,
- * a cancelled CI job. The container is detached, so it outlived the run —
- * two `corabase-test-postgres-*` were found after one failing run. The last
- * resort below removes whatever is left when the process goes down.
+ * Containers this process started and has not removed yet. Each scenario
+ * removes its own in a `finally`, which does not run when the process is ended
+ * another way: two `corabase-test-postgres-*` were found after one failing run.
  */
-const runningContainers = new Set<string>();
-let containerReaperInstalled = false;
-
-function installContainerReaper(): void {
-    if (containerReaperInstalled) return;
-    containerReaperInstalled = true;
-    // `spawnSync`: an `exit` handler cannot await.
-    const reap = () => {
-        for (const name of runningContainers) spawnSync("docker", ["rm", "-f", "-v", name], { stdio: "ignore" });
-        runningContainers.clear();
-    };
-    process.once("exit", reap);
-    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-        process.once(signal, () => {
-            reap();
-            // Re-raised with the default disposition, so the exit still reads as killed by the signal.
-            process.kill(process.pid, signal);
-        });
-    }
-}
+const runningContainers = new Map<string, () => void>();
 
 export async function startPgContainer(): Promise<PgContainer> {
     const containerName = `corabase-test-postgres-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
     console.log(`Starting PostgreSQL container: ${containerName}...`);
-    installContainerReaper();
-    runningContainers.add(containerName);
+    runningContainers.set(containerName, atEnd("docker", ["rm", "-f", "-v", containerName]));
 
     await execa("docker", [
         "run",
@@ -782,7 +726,7 @@ export async function stopPgContainer(containerName: string): Promise<void> {
     try {
         // `-v`: the image's anonymous data volume goes with it, as `--rm` would drop it.
         await execa("docker", ["rm", "-f", "-v", containerName]);
-        runningContainers.delete(containerName);
+        runningContainers.get(containerName)?.();
         console.log("Container removed successfully.");
     } catch (e: any) {
         console.error(`Failed to clean up container ${containerName}:`, e.message || e);
@@ -804,12 +748,8 @@ async function run() {
         stdio: "inherit"
     });
 
-    // Clean up old directory if it exists
-    if (fs.existsSync(projectPath)) {
-        console.log(`Cleaning up old project directory: ${projectPath}...`);
-        fs.rmSync(projectPath, { recursive: true,
-force: true });
-    }
+    // Away with what a killed run left, and with this one's when it ends.
+    claimDirectory(projectPath);
 
     console.log("Starting temporary Postgres database container...");
     pgContainer = await startPgContainer();
@@ -942,7 +882,7 @@ force: true });
         ], {
             cwd: projectPath,
             env: cleanEnv,
-            detached: true // so killTree can reap the backend/frontend it spawns
+            detached: true
         });
 
         let frontendUrl = "";
@@ -952,8 +892,7 @@ force: true });
         // Listen for frontend and backend readiness
         await new Promise<void>((resolve, reject) => {
             const timeout = setTimeout(() => {
-                killTree(devProcess, "SIGKILL");
-                reject(new Error("Timeout waiting for dev server to start"));
+                void stopServer(devProcess).then(() => reject(new Error("Timeout waiting for dev server to start")));
             }, 90000);
 
             devProcess.stdout?.on("data", (data: Buffer) => {
@@ -1168,10 +1107,8 @@ timeout: 10000 });
             await browser.close();
             // Kill the dev server and the backend/frontend it spawned.
             console.log("Stopping dev server process...");
-            killTree(devProcess, "SIGKILL");
-            await new Promise(resolve => setTimeout(resolve, 2000));
-            // …and then whatever the process group did not cover. Vite is the one
-            // that gets away; see reapDevPorts.
+            await stopServer(devProcess);
+            // …and then whatever is on its ports all the same; see reapDevPorts.
             const frontendPort = Number(frontendUrl.match(/:(\d+)/)?.[1]);
             reapDevPorts([backendPort, frontendPort], listenersBeforeDev);
         }
@@ -1310,6 +1247,8 @@ timeout: 10000 });
 
         // Start only the DB first so we can run migrations before the backend auto-creates internal tables
         console.log("Starting Docker DB service...");
+        const composeIsDown = atEnd("docker", ["compose", "down", "-v", "--remove-orphans"], { cwd: projectPath,
+env: cleanEnv });
         await execa("docker", ["compose", "up", "-d", "db"], {
             cwd: projectPath,
             stdio: "inherit",
@@ -1466,6 +1405,7 @@ stdio: "inherit" });
                 stdio: "inherit",
                 env: cleanEnv
             });
+            composeIsDown();
             console.log("Docker Compose services stopped and volumes cleaned.");
         }
 

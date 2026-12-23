@@ -152,7 +152,7 @@ force: true });
             const timeout = setTimeout(() => {
                 if (!resolved) {
                     resolved = true;
-                    killTree(backendProcess, "SIGKILL");
+                    killTree(backendProcess);
                     reject(new Error("Timeout waiting for backend to bootstrap auth tables"));
                 }
             }, 45000);

@@ -35,7 +35,7 @@ import * as path from "path";
 
 import {
     execa,
-    killTree,
+    stopServer,
     getCleanEnv,
     assertPortFree,
     startPgContainer,
@@ -167,8 +167,6 @@ interface Identity {
 async function run(): Promise<void> {
     let container: PgContainer | undefined;
     let backend: ExecaProcess | undefined;
-    /** Settles when the backend process is actually gone. See the `finally`. */
-    let backendExit: Promise<unknown> = Promise.resolve();
 
     try {
         await loadSdk();
@@ -201,18 +199,10 @@ DATABASE_URL: databaseUrl },
                 ALLOW_REGISTRATION: "true"
             },
             stdio: "inherit",
-            detached: true // so killTree reaps anything it spawns
+            detached: true
         });
 
         backend = backendProcess;
-
-        // `execa` here is this suite's own helper, and it REJECTS on a non-zero
-        // exit. We are going to terminate this process on purpose, and a server
-        // killed mid-flight does not reliably exit 0 — so without owning that
-        // rejection at the point the decision is made, it surfaces later as an
-        // unhandled rejection that kills the script with status 1 *after* the
-        // report has already printed. A green suite would read as a red run.
-        backendExit = backendProcess.catch(() => undefined);
 
         const up = await waitForApi(`${base}/health`);
         check("backend boots and /health round-trips the database", up);
@@ -454,12 +444,9 @@ password: "BobSecret1!" };
         //
         // So: stop the server, wait for it to actually be gone, and only then
         // take the database away. Waiting also means a shutdown regression
-        // shows up here as a hang rather than being masked by the container
-        // disappearing underneath it.
-        if (backend) {
-            killTree(backend, "SIGTERM");
-            await backendExit;
-        }
+        // shows up here as a failed check rather than being masked by the
+        // container disappearing underneath it.
+        if (backend) check("the backend stops when it is asked to", await stopServer(backend));
         if (container) await stopPgContainer(container.containerName);
     }
 
