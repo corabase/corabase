@@ -1,5 +1,5 @@
 ---
-sourceHash: 7ef626ead7fcd825
+sourceHash: 7d87026d7dbea553
 slug: de/docs/upgrading/0-43-to-1-0-before
 title: Bevor Sie auf 1.0 upgraden
 sidebar_label: Vor 1.0
@@ -50,7 +50,6 @@ Die folgenden Punkte kann er Ihnen nicht abnehmen. Gehen Sie sie durch, bevor Si
 - **`SHOW timezone` in Ihrer Datenbank sagt nicht `UTC`.** Melden Sie nach dem Upgrade alle einmal
   absichtlich ab: Die Startzeiten der offenen Sitzungen sind falsch
   ([so geht es](/docs/upgrading/0-43-to-1-0/#a-database-whose-time-zone-is-not-utc)).
-
 - **Ein Konto hat die ID `service`, `default`, `anonymous` oder `anon`.** Es kann sich nicht mehr
   anmelden ([so finden und verschieben Sie es](/docs/upgrading/0-43-to-1-0/#a-user-id-that-is-reserved)).
 
@@ -66,6 +65,13 @@ Trifft nichts davon auf Sie zu, bleiben die Nutzer angemeldet.
   ([so geht es](/docs/upgrading/0-43-to-1-0/#a-role-that-reads-corabases-own-tables)).
 - **Die CI führt `cora doctor --policies` oder `rls-check --fail-on` aus.** Beide finden mehr als
   bisher. Führen Sie sie zuerst auf Ihrem Branch aus.
+- **Ihr eigener Auth-Adapter antwortet für ein eigenes Secret mit der uid `service`.** Jeder solche
+  Aufruf bekommt nach dem Upgrade einen 401. Übergeben Sie das Secret als `serviceKey`
+  ([so geht es](/docs/upgrading/0-43-to-1-0/#the-service-key-of-your-own-auth-adapter)).
+- **Ein Skript ruft `cora api` oder `cora functions invoke` mit `--field` oder `--raw-field` auf.**
+  Die beiden Namen haben ihre Bedeutung getauscht, und `cora upgrade` findet sie nicht. Tauschen Sie
+  sie im Skript
+  ([Beispiel](/docs/upgrading/0-43-to-1-0/#208---field-is-typed-and---raw-field-is-a-string)).
 - **Sie haben einen `defineView`, der nicht materialisiert ist, auf PostgreSQL 14 oder älter.** Er benötigt
   PostgreSQL 15. Corabase selbst wird auf 18 getestet.
 - **Ihre Tests bauen ein `corabase`-Objekt von Hand.** Der Typ verlangt jetzt jedes Member, das ein
