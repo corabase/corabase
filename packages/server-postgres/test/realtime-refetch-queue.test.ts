@@ -237,9 +237,11 @@ describe("the wait before a read is tried again", () => {
         expect(refetchRetryDelayMs(3, 5, () => 0)).toBe(2000);
     });
 
-    it("grows further for a read that is itself slow to fail", () => {
+    it("is no longer than the read itself took, when that is more", () => {
         expect(refetchRetryDelayMs(1, 30_000, () => 1)).toBe(1000);
-        expect(refetchRetryDelayMs(10, 30_000, () => 1)).toBe(120_000);
+        // A lock released just after a read timed out on it is noticed in 30 s.
+        expect(refetchRetryDelayMs(10, 30_000, () => 1)).toBe(30_000);
+        expect(refetchRetryDelayMs(10, 60_000, () => 1)).toBe(60_000);
     });
 });
 

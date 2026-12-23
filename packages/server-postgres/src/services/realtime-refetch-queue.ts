@@ -22,10 +22,8 @@ import { clientFacingStatus, extractPgError } from "../utils/pg-error-utils";
 import { unref } from "@corabase/utils";
 
 const RETRY_BASE_MS = 1_000;
-/** The longest wait between two reads of a failing table… */
+/** The longest wait between two reads of a failing table, unless the read itself takes longer to fail. */
 const RETRY_MAX_MS = 30_000;
-/** …unless the read itself takes long to fail: then this many times what it took. */
-const RETRY_REST_FACTOR = 4;
 
 /** A group that has failed fewer times than this is still read by every change. */
 const FEW_FAILURES = 3;
@@ -37,11 +35,11 @@ const STUCK_AFTER_MS = 1_000;
  * How long to wait before the `attempt`-th read after a failure (from 1).
  *
  * The upper half is random, so instances that failed together do not come back
- * together. A read that takes 30 s to time out is not started again every 30 s
- * for as long as a query stays too slow.
+ * together. A read that takes a minute to time out waits up to a minute, so it
+ * does not hold a connection most of the time while a query stays too slow.
  */
 export function refetchRetryDelayMs(attempt: number, tookMs = 0, random: () => number = Math.random): number {
-    const ceiling = Math.max(RETRY_MAX_MS, RETRY_REST_FACTOR * tookMs);
+    const ceiling = Math.max(RETRY_MAX_MS, tookMs);
     const wait = Math.min(ceiling, RETRY_BASE_MS * 2 ** Math.min(attempt - 1, 20));
     return Math.round(wait * (0.5 + random() / 2));
 }
