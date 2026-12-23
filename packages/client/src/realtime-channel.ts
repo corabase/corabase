@@ -145,6 +145,15 @@ const PRESENCE_HEARTBEAT_MS = 20_000;
  */
 const CATCH_UP_TIMEOUT_MS = 10_000;
 
+/**
+ * How many such waits a catch-up gets before what it held back is released:
+ * the first ends in a second request, so an answer that was only late still
+ * lands in order. A request that could not be written, because the socket is
+ * down, costs nobody anything to wait for, and the reconnect asks again.
+ */
+const CATCH_UP_WAITS = 2;
+const CATCH_UP_WAITS_OFFLINE = 6;
+
 export class CorabaseRealtimeChannel {
     private presenceHandlers = new Set<(state: PresenceState, diff?: PresenceDiff) => void>();
     private broadcastHandlers = new Set<(event: BroadcastEvent) => void>();
@@ -218,6 +227,18 @@ export class CorabaseRealtimeChannel {
      * than the one replay was added to fix.
      */
     private catchUpTimeout: ReturnType<typeof setTimeout> | null = null;
+
+    /** How many {@link CATCH_UP_TIMEOUT_MS} the catch-up in flight has gone unanswered. */
+    private catchUpWaits = 0;
+
+    /**
+     * A catch-up was given up on, so the next message is not a first one even
+     * without a position: what lies before it was asked for and never came.
+     */
+    private catchUpOwed = false;
+
+    /** Whether the last history request was written to a socket. */
+    private catchUpSent = false;
 
     /**
      * Callers of {@link history} awaiting the next `channel_history` frame.
@@ -361,6 +382,7 @@ export class CorabaseRealtimeChannel {
             // was broadcast while the socket was down was delivered to everyone
             // else and never to us. Asking from `lastSeq` is the difference
             // between resuming and resyncing the whole document.
+            this.catchUpWaits = 0;
             if (this.wantsHistory) await this.requestHistory();
         } catch {
             // The socket is down again; the next reconnect will retry.
@@ -377,41 +399,93 @@ export class CorabaseRealtimeChannel {
         this.catchUpInFlight = true;
         this.catchUpLimit = limit;
 
-        if (this.catchUpTimeout) clearTimeout(this.catchUpTimeout);
-        this.catchUpTimeout = setTimeout(() => this.abandonCatchUp(), CATCH_UP_TIMEOUT_MS);
-        unref(this.catchUpTimeout);
+        this.catchUpSent = false;
+        this.armCatchUpTimeout();
 
         try {
             await this.send("channel_history", {
                 sinceSeq: this.lastSeq,
                 ...(limit !== undefined ? { limit } : {})
             });
+            this.catchUpSent = true;
         } catch {
             // The frame never went out, so nothing will answer it.
-            this.abandonCatchUp();
+            this.answerHistoryWaiters();
+            // Past a hole, what is held back waits for the reconnect or the
+            // timeout to ask again; the rest is in order and can go.
+            if (this.catchUpInFlight && !this.holdsPastHole()) this.endCatchUp(false);
+        }
+    }
+
+    private armCatchUpTimeout(): void {
+        if (this.catchUpTimeout) clearTimeout(this.catchUpTimeout);
+        this.catchUpTimeout = setTimeout(() => this.catchUpUnanswered(), CATCH_UP_TIMEOUT_MS);
+        unref(this.catchUpTimeout);
+    }
+
+    /**
+     * A catch-up went unanswered for {@link CATCH_UP_TIMEOUT_MS}.
+     *
+     * Messages held back in unbroken order are released now. Past a hole they
+     * wait for a second request, and if that is not answered either they are
+     * released with the hole reported: they used to be released at once and
+     * without a word, moving the watermark over the missing ones, which the
+     * late answer was then too late to deliver.
+     */
+    private catchUpUnanswered(): void {
+        this.catchUpTimeout = null;
+        this.answerHistoryWaiters();
+        if (!this.catchUpInFlight) return;
+        if (this.pendingLive.length > 0 && !this.holdsPastHole()) {
+            this.endCatchUp(false);
+            return;
+        }
+        this.catchUpWaits++;
+        if (this.catchUpWaits < CATCH_UP_WAITS) {
+            void this.requestHistory(this.catchUpLimit);
+        } else if (!this.catchUpSent && this.catchUpWaits < CATCH_UP_WAITS_OFFLINE) {
+            this.armCatchUpTimeout();
+        } else {
+            this.catchUpOwed = true;
+            this.endCatchUp(true);
         }
     }
 
     /**
-     * Give up waiting for a catch-up and release what was held back.
-     *
-     * The buffered messages are still the freshest thing this client has, so
-     * they are delivered rather than dropped. Callers of {@link history} are
-     * answered with `retained: false` — accurate in the sense that matters:
-     * this client has no history to work from and has to resync.
+     * Stop waiting for a catch-up and release what was held back — it is still
+     * the freshest thing this client has.
      */
-    private abandonCatchUp(): void {
+    private endCatchUp(reportHoles: boolean): void {
         if (this.catchUpTimeout) {
             clearTimeout(this.catchUpTimeout);
             this.catchUpTimeout = null;
         }
-        if (!this.catchUpInFlight) return;
         this.catchUpInFlight = false;
+        this.catchUpWaits = 0;
         this.emptyTailSeq = null;
+        this.flushPendingLive(reportHoles ? "report" : "deliver");
+    }
+
+    /**
+     * Answer callers of {@link history} with `retained: false` — accurate in
+     * the sense that matters: this client has no history to work from and has
+     * to resync.
+     */
+    private answerHistoryWaiters(): void {
         for (const resolve of this.historyWaiters.splice(0)) {
             resolve({ messages: [], retained: false });
         }
-        this.flushPendingLive();
+    }
+
+    /** Whether the messages held back do not all follow {@link lastSeq} without a break. */
+    private holdsPastHole(): boolean {
+        let reached = this.lastSeq;
+        for (const { seq } of [...this.pendingLive].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))) {
+            if (seq === undefined || seq <= reached) continue;
+            if (seq > reached + 1) return true;
+            reached = seq;
+        }
+        return false;
     }
 
     /**
@@ -507,8 +581,8 @@ export class CorabaseRealtimeChannel {
      * broadcast on an ephemeral channel is too big to cross the bus.
      *
      * `CHANNEL_HISTORY_GAP` is raised by the client: a catch-up found that the
-     * server no longer retains messages this client never received, so its
-     * state has a hole a replay cannot fill. `details` is `{ from, to }`, the
+     * server no longer retains messages this client never received, or was not
+     * answered in time, so its state has a hole a replay cannot fill. `details` is `{ from, to }`, the
      * inclusive range of sequence numbers missed. Resync the channel's state
      * from its source of truth.
      *
@@ -592,13 +666,13 @@ export class CorabaseRealtimeChannel {
         this.emptyTailSeq = null;
         this.pendingLive = [];
         this.catchUpInFlight = false;
+        this.catchUpWaits = 0;
+        this.catchUpOwed = false;
         if (this.catchUpTimeout) {
             clearTimeout(this.catchUpTimeout);
             this.catchUpTimeout = null;
         }
-        for (const resolve of this.historyWaiters.splice(0)) {
-            resolve({ messages: [], retained: false });
-        }
+        this.answerHistoryWaiters();
 
         for (const off of this.unsubscribers) off();
         this.unsubscribers = [];
@@ -679,6 +753,8 @@ export class CorabaseRealtimeChannel {
                     clearTimeout(this.catchUpTimeout);
                     this.catchUpTimeout = null;
                 }
+                this.catchUpWaits = 0;
+                this.catchUpOwed = false;
 
                 const { messages: entries, retained, latestSeq } = message;
 
@@ -749,7 +825,9 @@ export class CorabaseRealtimeChannel {
 
                 this.emptyTailSeq = null;
                 this.catchUpInFlight = false;
-                this.flushPendingLive();
+                // A client with no position and an empty answer has missed
+                // nothing: the first message held back is where it starts.
+                this.flushPendingLive(this.watchesForGaps() ? "fill" : "deliver", wasPositioned || entries.length > 0);
                 break;
             }
             case "ERROR":
@@ -793,16 +871,16 @@ export class CorabaseRealtimeChannel {
      */
     private fillsGap(event: HeldBack): boolean {
         const seq = event.seq;
-        if (seq === undefined || !this.positioned || seq <= this.lastSeq + 1 || !this.watchesForGaps()) return false;
+        if (seq === undefined || !(this.positioned || this.catchUpOwed) || seq <= this.lastSeq + 1 || !this.watchesForGaps()) return false;
         this.pendingLive.push(event);
         void this.requestHistory();
         return true;
     }
 
-    /** Tell the app that retention dropped messages it never received. */
-    private reportHistoryGap(from: number, to: number): void {
+    /** Tell the app about messages it never received and will not: `why` says what became of them. */
+    private reportHistoryGap(from: number, to: number, why = "the server no longer retains them"): void {
         this.emitError(new CorabaseApiError(
-            `Channel "${this.name}" missed messages ${from}–${to}: the server no longer retains them. Resync this channel's state.`,
+            `Channel "${this.name}" missed messages ${from}–${to}: ${why}. Resync this channel's state.`,
             { code: "CHANNEL_HISTORY_GAP", details: { from, to } }
         ));
     }
@@ -826,17 +904,36 @@ export class CorabaseRealtimeChannel {
         }
     }
 
-    /** Deliver everything held back during a catch-up, in sequence order. */
-    private flushPendingLive(): void {
+    /**
+     * Deliver everything held back during a catch-up, in sequence order.
+     *
+     * @param holes What to do at a number that is missing: `"fill"` keeps the
+     *   rest held back and asks for it — a message can be lost while the
+     *   catch-up runs, too — `"report"` tells the app, and `"deliver"` steps
+     *   over it, for a server whose numbers skip the client's own messages.
+     * @param positioned Whether a number missing before the first one counts.
+     */
+    private flushPendingLive(holes: "fill" | "report" | "deliver", positioned = true): void {
         if (this.pendingLive.length === 0) return;
         const buffered = this.pendingLive.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
         this.pendingLive = [];
-        for (const event of buffered) {
+        for (const [index, event] of buffered.entries()) {
             const seq = event.seq;
             if (seq !== undefined) {
                 if (seq <= this.lastSeq) continue;
+                if (positioned && seq > this.lastSeq + 1) {
+                    if (holes === "fill") {
+                        this.pendingLive.push(...buffered.slice(index));
+                        void this.requestHistory();
+                        return;
+                    }
+                    if (holes === "report") {
+                        this.reportHistoryGap(this.lastSeq + 1, seq - 1, "the server did not answer for them in time");
+                    }
+                }
                 this.lastSeq = seq;
                 this.positioned = true;
+                positioned = true;
             }
             if (event.own) continue;
             this.deliver(event);
