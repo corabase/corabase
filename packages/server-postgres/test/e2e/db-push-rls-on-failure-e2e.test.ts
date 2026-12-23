@@ -6,14 +6,17 @@
  * policies. `cora_user`, the role every authenticated request runs as, holds
  * SELECT/INSERT/UPDATE/DELETE on a new table the moment it is created (the
  * schema's default privileges), and `schema.sql` cannot carry `ENABLE ROW LEVEL
- * SECURITY` because Atlas's free tier neither plans nor reads it. So RLS was
- * switched on by the policies step, last: when the search step refused, a new
- * `secrets` table stayed RLS-off with full DML for every caller until a later
- * push or boot — and with `CORABASE_MIGRATE_ON_BOOT=none`, forever.
+ * SECURITY` because Atlas's free tier neither plans nor reads it. Left to the
+ * policies step, it would come last, and a refusal before it would leave a new
+ * `secrets` table open to every caller. So the plan's own transaction switches
+ * it on for the tables it creates, and the push then for every declared table,
+ * before any step that can refuse.
  *
- * The failure here is deterministic and is one push itself prescribes: a
- * `search` block edited after its column was built is refused by the search
- * step, after Atlas has created the new tables in the same push.
+ * Such a step no longer keeps the policies out, so the push here loses both: a
+ * file in `backend/sql/` defines the function a rule calls, and fails. The
+ * tables are committed, the file is not, and neither is any policy. The file
+ * fails with the tables whose row-level security is off at that moment, so the
+ * order is seen too.
  *
  * Requires Docker.
  */
@@ -32,28 +35,16 @@ const __dirname = path.dirname(__filename);
 const pkgRoot = path.resolve(__dirname, "../..");
 const monorepoRoot = path.resolve(pkgRoot, "../..");
 
-/** `people` reads `name` into its search column; `searchBio` widens the block. */
-function peopleTs(searchBio: boolean): string {
-    const fields = searchBio
-        ? `[{ path: "name", weight: "A" }, { path: "bio", weight: "B" }]`
-        : `[{ path: "name", weight: "A" }]`;
-    return `import { col, defineTable } from "@corabase/types";
-
-export const people = defineTable("people", {
-    columns: {
-        id: col.uuid().primaryKey().defaultRandom(),
-        name: col.text(),
-        bio: col.text()
-    },
-    rls: [
-        { operation: "select", access: "public" }
-    ],
-    search: { fields: ${fields} }
-});
+/** Defines what the rule of `secrets` calls — after it has said which tables are open, and failed. */
+const HELPER_SQL = `CREATE FUNCTION public.may_read_secrets() RETURNS boolean LANGUAGE sql STABLE AS 'SELECT false';
+DO $$ BEGIN
+    RAISE EXCEPTION 'tables without row-level security: [%]', (
+        SELECT coalesce(string_agg(relname, ', ' ORDER BY relname), '') FROM pg_class
+        WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relrowsecurity);
+END $$;
 `;
-}
 
-/** A table whose rows only an admin may read — and a junction to `tags`. */
+/** A table whose rule calls a function of the project's — and a junction to `tags`. */
 const SECRETS_TS = `import { col, defineTable, rel } from "@corabase/types";
 import { tags } from "./tags";
 
@@ -66,7 +57,7 @@ export const secrets = defineTable("secrets", {
         tags: rel.manyToMany(() => tags)
     },
     rls: [
-        { operation: "select", roles: ["admin"] }
+        { operation: "select", using: "public.may_read_secrets()" }
     ]
 });
 `;
@@ -140,37 +131,42 @@ describe("db push that fails after Atlas leaves every managed table RLS-on", () 
         return Object.fromEntries(res.rows.map(r => [r.relname, r.relrowsecurity]));
     }
 
-    it("locks the tables Atlas created when the search step then refuses", async () => {
-        // ── 1. A clean push: `people`, searched on `name` ────────────────
-        fs.writeFileSync(path.join(schemaDir, "people.ts"), peopleTs(false));
-        fs.writeFileSync(path.join(schemaDir, "index.ts"), `export { people } from "./people";\n`);
-        const first = await runPush();
-        expect(first.all ?? "").toMatch(/completed successfully/);
-        expect(first.exitCode).toBe(0);
-
-        // ── 2. New tables + an edited search block, in one push ──────────
-        fs.writeFileSync(path.join(schemaDir, "people.ts"), peopleTs(true));
-        fs.writeFileSync(path.join(schemaDir, "secrets.ts"), SECRETS_TS);
+    it("locks the tables Atlas created when neither the project's SQL nor the policies can follow", async () => {
+        // ── 1. A clean push, which leaves `cora_user` its default privileges ──
         fs.writeFileSync(path.join(schemaDir, "tags.ts"), TAGS_TS);
-        fs.writeFileSync(path.join(schemaDir, "index.ts"),
-            `export { people } from "./people";\nexport { secrets } from "./secrets";\nexport { tags } from "./tags";\n`);
-        const failed = await runPush();
+        fs.writeFileSync(path.join(schemaDir, "index.ts"), `export { tags } from "./tags";\n`);
+        const first = await runPush();
+        expect(first.exitCode, first.all).toBe(0);
 
-        // It failed where the scenario says it does: after Atlas, in search.
-        expect(failed.exitCode).not.toBe(0);
-        expect(failed.all ?? "").toMatch(/search block for public\.people changed/);
+        // ── 2. New tables, one that lost its lock, and a file that fails
+        //       before their policies ──────────────────────────────────────
+        await dbClient.query("ALTER TABLE tags DISABLE ROW LEVEL SECURITY");
+        fs.writeFileSync(path.join(schemaDir, "secrets.ts"), SECRETS_TS);
+        fs.writeFileSync(path.join(schemaDir, "index.ts"),
+            `export { secrets } from "./secrets";\nexport { tags } from "./tags";\n`);
+        fs.mkdirSync(path.join(workDir, "sql"), { recursive: true });
+        fs.writeFileSync(path.join(workDir, "sql", "010_helper.sql"), HELPER_SQL);
+        const failed = await runPush();
+        const output = failed.all ?? "";
+
+        // It failed where the scenario says it does: after Atlas, in the file
+        // and then in the policies.
+        expect(failed.exitCode, output).not.toBe(0);
+        expect(output).toContain("tables without row-level security: []");
+        const policies = await dbClient.query("SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename <> 'tags'");
+        expect(policies.rows, output).toEqual([]);
 
         const rls = await rlsByTable();
-        // Atlas did create them — this is the state the failure leaves behind.
-        expect(Object.keys(rls)).toEqual(expect.arrayContaining(["people", "secrets", "tags"]));
-        const junction = Object.keys(rls).find(t => t !== "people" && t !== "secrets" && t !== "tags");
-        expect(junction).toBeDefined();
-        // Every one of them, the junction included, is RLS-on.
+        // Atlas did create them, the junction included — this is the state the failure leaves behind.
+        expect(Object.keys(rls)).toHaveLength(3);
+        expect(Object.keys(rls)).toEqual(expect.arrayContaining(["secrets", "tags"]));
         expect(rls).toEqual(Object.fromEntries(Object.keys(rls).map(t => [t, true])));
 
         // And what that means to the role every authenticated request runs as:
         // a row the owner wrote is not reachable — RLS with no policy denies.
         await dbClient.query(`INSERT INTO secrets (value) VALUES ('the launch codes')`);
+        const { rows: [{ granted }] } = await dbClient.query("SELECT has_table_privilege('cora_user', 'secrets', 'SELECT') AS granted");
+        expect(granted).toBe(true);
         await dbClient.query("BEGIN");
         try {
             await dbClient.query("SET LOCAL ROLE cora_user");
