@@ -171,6 +171,16 @@ describe("the RPC router", () => {
         expect((await post("get_public_proposal", { token: "x" })).status).toBe(404);
     });
 
+    it.each(["PT101", "PT200", "PT204", "PT304", "PT302"])("answers %s, which is no status of an error, with 400", async (code) => {
+        const { post } = harness([getPublicProposal], (call) => {
+            if (call.query.includes("pg_proc")) return [catalogueRow()];
+            throw Object.assign(new Error("Failed query: …"), { cause: Object.assign(new Error("No such proposal"), { code }) });
+        });
+        const res = await post("get_public_proposal", { token: "x" });
+        expect(res.status).toBe(400);
+        expect((await res.json()).error).toMatchObject({ code: "RPC_EXCEPTION", message: "No such proposal", details: { sqlState: code } });
+    });
+
     it("says to declare write: true when a read-only RPC writes", async () => {
         const { post } = harness([getPublicProposal], (call) => {
             if (call.query.includes("pg_proc")) return [catalogueRow()];

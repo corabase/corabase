@@ -91,8 +91,11 @@ const STALE_SIGNATURE_CODES = new Set(["42883", "42804", "42P13", "42725"]);
  */
 function rpcFailure(def: AnyRpcDef, failure: DatabaseFailure): ApiError | undefined {
     // `RAISE EXCEPTION '…'` is the function author speaking to the caller, and
-    // `RAISE SQLSTATE 'PT404'` sets the status, as in PostgREST.
-    const status = /^PT[1-5]\d\d$/.test(failure.code) ? Number(failure.code.slice(2)) : failure.code === "P0001" ? 400 : undefined;
+    // `RAISE SQLSTATE 'PT404'` sets the status, as in PostgREST. One that is no
+    // error's (`PT200`) says as little about it as `RAISE EXCEPTION` does: a
+    // caller that got a 200 would take the call, which was undone, for done.
+    const status = /^PT[45]\d\d$/.test(failure.code) ? Number(failure.code.slice(2))
+        : failure.code === "P0001" || /^PT[123]\d\d$/.test(failure.code) ? 400 : undefined;
     if (status !== undefined) {
         return new ApiError(status, "RPC_EXCEPTION", failure.message || `${def.name} raised an exception.`, {
             rpc: def.name,
