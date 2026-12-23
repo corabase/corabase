@@ -386,7 +386,12 @@ call's option interfaces against the customization reference.`
         why: `Two places recommended \`@corabase/studio/components/SQLEditor/SQLEditor\`
 as a deep import. That package exports \`.\` and nothing else, so following
 the advice fails with ERR_PACKAGE_PATH_NOT_EXPORTED and there is nothing
-the reader can configure to fix it.`
+the reader can configure to fix it.
+
+It also looks up every name our packages and apps import from one another in
+what the other one publishes: an \`@internal\` export is in the source that
+typecheck and the tests read, and not in the \`.d.ts\` the build reads. Four
+such names passed every gate here and stopped the build of all packages.`
     },
     {
         run: "check:studio-tools",
