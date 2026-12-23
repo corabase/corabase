@@ -84,7 +84,7 @@ const WRITES: Record<string, Write> = {
 let disconnect: () => void;
 let world: OfflineWorld;
 let store: MemoryOfflineStore;
-const open: { offline: { dispose: () => void } }[] = [];
+const open: { offline: { dispose: () => void; sync: () => Promise<unknown> } }[] = [];
 const tab = () => {
     const opened = world.tab({ store, crossTab: true });
     open.push(opened);
@@ -248,6 +248,42 @@ it.each(["online", "queued"] as const)("a count taken before a write made %s cou
     world.state.online = false;
     expect(await count(posts)).toEqual([5, 2]);
     expect(await count(tab().posts)).toEqual([5, 2]);
+});
+
+describe("a tab open beside the one that writes, without realtime", () => {
+    const beside = async () => {
+        const shown: unknown[][] = [];
+        const other = tab();
+        other.posts.observe({ limit: 50 }, ({ data }) => { shown.push(data.map((row) => row.title).sort()); });
+        await settle();
+        return () => shown.at(-1);
+    };
+
+    it("shows a row created there, online and offline", async () => {
+        const { posts } = tab();
+        const shown = await beside();
+        await posts.create(NEW);
+        await settle();
+        expect(shown()).toEqual(["a", "b", "c", "d", "new"]);
+        world.state.online = false;
+        await posts.create({ ...NEW, title: "offline" });
+        await settle();
+        expect(shown()).toEqual(["a", "b", "c", "d", "new", "offline"]);
+    });
+
+    it("shows, and sends, one queued there after that client was closed", async () => {
+        const { posts, offline } = tab();
+        await posts.find();
+        const shown = await beside();
+        world.state.online = false;
+        offline.dispose();
+        await posts.create(NEW);
+        await settle();
+        expect(shown()).toEqual(["a", "b", "c", "d", "new"]);
+        world.state.online = true;
+        await open.at(-1)?.offline.sync();
+        expect([...world.rows("posts").values()].map((row) => row.title)).toEqual(["a", "b", "c", "d", "new"]);
+    });
 });
 
 describe("a page, and what was written since it was read", () => {

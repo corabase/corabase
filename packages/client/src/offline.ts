@@ -1182,6 +1182,12 @@ const SIGNED_OUT_SCOPE = "anon";
 /** The most rows one folded replay sends: the server's default bulk limit. */
 const MAX_REPLAY_BATCH = 1_000;
 
+/**
+ * Named as the database is, which keeps its name from before the rename: a tab
+ * on an older build listens on this one.
+ */
+const CHANNEL_NAME = "rebase-offline";
+
 /** A row before and after a write: `null` is none, `undefined` one that is not known. */
 type RowChange = [before: AnyRow | null | undefined, after: AnyRow | null | undefined];
 
@@ -1410,9 +1416,7 @@ export class OfflineManager {
         this.shared = crossTab || this.store instanceof IndexedDBOfflineStore;
         if (crossTab && typeof BroadcastChannel !== "undefined") {
             try {
-                // Named as the database is, which keeps its name from before the
-                // rename: a tab on an older build listens on this one.
-                this.channel = new BroadcastChannel("rebase-offline");
+                this.channel = new BroadcastChannel(CHANNEL_NAME);
                 this.channel.onmessage = (event: MessageEvent) => this.onBroadcast(event.data);
                 // Node's BroadcastChannel is ref'd, and a script that opened a
                 // client should still be able to exit.
@@ -5751,7 +5755,10 @@ data: u.data as AnyRow })),
     private broadcast(message: { type: "rows"; slugs: string[]; undone?: true } | { type: "queue" }, scope = this.scope): void {
         if (!this.channel) return;
         try {
-            this.channel.postMessage({ ...message, scope, sender: this.tabId, at: Date.now() });
+            // A write made after `close()` is still queued, for whoever is left to send.
+            const channel = this.disposed ? new BroadcastChannel(CHANNEL_NAME) : this.channel;
+            channel.postMessage({ ...message, scope, sender: this.tabId, at: Date.now() });
+            if (this.disposed) channel.close();
         } catch {
             // Structured-clone failures here would only cost cross-tab freshness.
         }

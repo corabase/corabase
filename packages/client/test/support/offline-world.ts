@@ -250,6 +250,7 @@ export function connectTabs(): () => void {
         onmessage: ((event: { data: unknown }) => void) | null = null;
         constructor(readonly name: string) { open.add(this); }
         postMessage(data: unknown): void {
+            if (!open.has(this)) throw new DOMException("Channel is closed", "InvalidStateError");
             for (const other of open) {
                 if (other === this || other.name !== this.name) continue;
                 const copy: unknown = structuredClone(data);
