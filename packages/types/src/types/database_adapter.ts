@@ -137,7 +137,7 @@ export interface DatabaseAdapter {
      * contract, and forward it like the hooks below.
      * @outsidePromise Between the server and its driver.
      */
-    holdProvisioningLock?(driverResult?: InitializedDriver): Promise<() => Promise<void>>;
+    holdProvisioningLock?(driverResult?: InitializedDriver, boot?: object): Promise<() => Promise<void>>;
 
     /**
      * Bring the database's collection tables up to date, additively — the boot

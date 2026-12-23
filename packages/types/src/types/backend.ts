@@ -1704,8 +1704,11 @@ export interface BackendBootstrapper {
      *
      * MUST be released by the database itself when the process dies, and MUST
      * NOT reject: without the lock, boot goes on as it would with no such hook.
+     *
+     * `boot` is one object for every call of one boot, whose data sources can
+     * share a database: a call MUST NOT wait for what that boot holds itself.
      */
-    holdProvisioningLock?(driverResult?: InitializedDriver): Promise<() => Promise<void>>;
+    holdProvisioningLock?(driverResult?: InitializedDriver, boot?: object): Promise<() => Promise<void>>;
 
     /**
      * Bring the database's collection tables up to date, additively.

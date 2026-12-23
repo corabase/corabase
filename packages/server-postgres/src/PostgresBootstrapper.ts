@@ -2701,7 +2701,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
         },
 
         /** One process at a time from here on: see `schema/provisioning-lock.ts`. */
-        async holdProvisioningLock(driverResult?: InitializedDriver): Promise<() => Promise<void>> {
+        async holdProvisioningLock(driverResult?: InitializedDriver, boot?: object): Promise<() => Promise<void>> {
             const none = async (): Promise<void> => undefined;
             const { holdProvisioningLock } = await import("./schema/provisioning-lock");
             // The database itself where a direct URL names it: through a
@@ -2717,7 +2717,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                 ? pool.options
                 : pgConfig.connectionString ? { connectionString: pgConfig.connectionString } : undefined;
             if (!connection) return none;
-            return await holdProvisioningLock(connection, { purpose: "boot", warn: message => logger.warn(`⚠️ [provision] ${message}`) }) ?? none;
+            return await holdProvisioningLock(connection, { purpose: "boot", boot, warn: message => logger.warn(`⚠️ [provision] ${message}`) }) ?? none;
         },
 
         /**

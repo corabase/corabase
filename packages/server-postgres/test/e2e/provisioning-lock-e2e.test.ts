@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { createCorabaseBackend } from "@corabase/server";
 import { col, defineTable } from "@corabase/types";
-import { createPostgresAdapter, createPostgresDatabaseConnection } from "../../src/index.js";
+import { createPostgresAdapter, createPostgresBootstrapper, createPostgresDatabaseConnection } from "../../src/index.js";
 import { holdProvisioningLock, PROVISIONING_LOCK_KEY } from "../../src/schema/provisioning-lock.js";
 import { CliProjects, type CliProject } from "./cli-project.js";
 
@@ -105,6 +105,52 @@ describe("provisioning one database from several processes", () => {
         expect(await holders(project)).toHaveLength(1);
         await release?.();
         expect(await holders(project)).toEqual([]);
+    }, 60_000);
+
+    it("lets a boot in twice, whose two data sources share a database, and nobody else", async () => {
+        const project = await projects.create("shared");
+        const said: string[] = [];
+        const options = { purpose: "boot", warn: (message: string) => said.push(message), timing: { sayAfterMs: 0, giveUpAfterMs: 1_000 } };
+        const connection = { connectionString: project.url };
+        const boot = {};
+        const first = await holdProvisioningLock(connection, { ...options, boot });
+        const second = await holdProvisioningLock(connection, { ...options, boot });
+        expect(said).toEqual([]);
+        await second?.();
+        expect(await holders(project)).toHaveLength(1);
+
+        await holdProvisioningLock(connection, { ...options, boot: {} });
+        expect(said.at(-1)).toContain("Going on without it");
+        await first?.();
+        expect(await holders(project)).toEqual([]);
+        // Let go by that boot, and held by another since: its own no longer.
+        const other = await holdProvisioningLock(connection, options);
+        said.length = 0;
+        await holdProvisioningLock(connection, { ...options, boot });
+        expect(said.at(-1)).toContain("Going on without it");
+        await other?.();
+    }, 60_000);
+
+    it("boots two data sources on one database without waiting for itself", async () => {
+        const project = await projects.create("two_sources");
+        const source = (id: string) => {
+            const { db, pool } = createPostgresDatabaseConnection({ connectionString: project.url });
+            return { pool, bootstrapper: { ...createPostgresBootstrapper({ connection: db, connectionString: project.url }), id, isDefault: id === "(default)" } };
+        };
+        const sources = [source("(default)"), source("analytics")];
+        const booting = createCorabaseBackend({
+            tables: [...tables, defineTable("events", { database: "analytics", columns: { id: col.integer().primaryKey() }, rls: "admin-only" })],
+            provision: true,
+            bootstrappers: sources.map(({ bootstrapper }) => bootstrapper),
+            auth: { jwtSecret: "a-secret-for-this-test-only-a-secret-for-this-test" }
+        });
+        const outcome = await Promise.race([
+            booting.then(backend => backend.shutdown(500)).then(() => "booted"),
+            new Promise(resolve => setTimeout(() => resolve("still waiting"), 30_000))
+        ]);
+        expect(outcome).toBe("booted");
+        expect((await project.client.query("SELECT to_regclass('public.events') IS NOT NULL AS made")).rows).toEqual([{ made: true }]);
+        for (const { pool } of sources) await pool.end();
     }, 60_000);
 
     it("names the holder to a role that may not read how long it has been there", async () => {

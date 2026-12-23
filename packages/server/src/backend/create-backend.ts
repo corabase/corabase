@@ -578,7 +578,7 @@ export function wrapDatabaseAdapter(dbAdapter: DatabaseAdapter): BackendBootstra
             ? (driverResult) => dbAdapter.verifyConnection!(driverResult)
             : undefined,
         holdProvisioningLock: dbAdapter.holdProvisioningLock
-            ? (driverResult) => dbAdapter.holdProvisioningLock!(driverResult)
+            ? (driverResult, boot) => dbAdapter.holdProvisioningLock!(driverResult, boot)
             : undefined,
         ensureTableSchema: dbAdapter.ensureTableSchema
             ? (collections, driverResult, log) =>

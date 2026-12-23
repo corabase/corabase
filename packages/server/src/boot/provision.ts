@@ -236,7 +236,7 @@ export class ProvisioningLocks {
     private readonly held: (() => Promise<void>)[] = [];
 
     async take(target: ProvisionTarget): Promise<void> {
-        const release = await target.bootstrapper.holdProvisioningLock?.(target.driverResult);
+        const release = await target.bootstrapper.holdProvisioningLock?.(target.driverResult, this);
         if (release) this.held.push(release);
     }
 
