@@ -432,6 +432,11 @@ describe("provision", () => {
      */
     async function bootAndWrite(provision: boolean): Promise<string[]> {
         const driver = scopingDriver("(default)");
+        // An empty database: what a statement would create is not there yet.
+        driver.admin.executeSql.mockImplementation(async (sql: string) => {
+            if (/"idempotency_keys" WHERE false$/.test(sql)) throw Object.assign(new Error("no such table"), { code: "42P01" });
+            return /^SELECT 1 FROM pg_(class|attribute|namespace)\b/.test(sql) ? [] : [{ ok: 1 }];
+        });
         const withSweep: BackendBootstrapper = {
             ...bootstrapper(recorder(), { driver }),
             async initializeAuth() {
