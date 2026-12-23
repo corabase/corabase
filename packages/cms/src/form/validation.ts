@@ -264,8 +264,12 @@ function getZodStringSchema({
             (value: unknown) => value == null || (typeof value === "string" && value.length >= validation.min!),
             message(t, "validation_min_length", { field: fieldLabel(property, t, name), min: validation.min })
         );
+        // The length of a `varchar(n)` arrives as `max`, and Postgres counts an
+        // emoji as one character. A smaller `max` stated beside it counts two,
+        // and the server says so.
+        const inCharacters = property.columnType === "varchar" || property.columnType === "char";
         if (validation.max || validation.max === 0) schema = schema.refine(
-            (value: unknown) => value == null || (typeof value === "string" && value.length <= validation.max!),
+            (value: unknown) => value == null || (typeof value === "string" && (inCharacters ? Array.from(value) : value).length <= validation.max!),
             message(t, "validation_max_length", { field: fieldLabel(property, t, name), max: validation.max })
         );
         if (validation.matches) {

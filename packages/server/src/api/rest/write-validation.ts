@@ -630,6 +630,8 @@ interface ScalarRules {
     integer?: boolean;
     /** The longest text accepted. */
     maxLength?: number;
+    /** `maxLength` is the column type's own, which counts characters as Postgres does: an emoji is one. */
+    maxInCharacters?: boolean;
 }
 
 /** The scalar rules of a value of `type`, with the rules that came with it. */
@@ -707,8 +709,9 @@ function collectScalarViolations(key: string, rules: ScalarRules, value: unknown
                 into.push({ field: key, code: "min_length", message: `'${key}' must be at least ${min} character${min === 1 ? "" : "s"} long (received ${value.length}).` });
             }
             const max = rules.maxLength;
-            if (max !== undefined && value.length > max) {
-                into.push({ field: key, code: "max_length", message: `'${key}' must be at most ${max} character${max === 1 ? "" : "s"} long (received ${value.length}).` });
+            const length = rules.maxInCharacters ? Array.from(value).length : value.length;
+            if (max !== undefined && length > max) {
+                into.push({ field: key, code: "max_length", message: `'${key}' must be at most ${max} character${max === 1 ? "" : "s"} long (received ${length}).` });
             }
             const pattern = validationPattern(validate);
             // The value is not echoed: a pattern usually guards an identifier,
@@ -911,7 +914,9 @@ function collectColumnViolations(column: ColumnDescriptor, key: string, value: u
         if (shape) collectJsonViolations(key, shape, value, into);
         return;
     }
-    collectScalarViolations(key, scalarRulesOf(type, column, textMaxLength(column)), value, into);
+    const rules = scalarRulesOf(type, column, textMaxLength(column));
+    rules.maxInCharacters = typeof column.validate?.max !== "number";
+    collectScalarViolations(key, rules, value, into);
 }
 
 /**
