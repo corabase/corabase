@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
 import { withheldTablesIn } from "@corabase/common";
 import { logger } from "@corabase/server";
-import { appRoleSetupInstructions, ensureAppRole, ensureAppRoleGrants, findExposedInternalTables, type RawSqlRunner } from "../src/security/rls-enforcement";
+import { appRoleSetupInstructions, describeOpenFrameworkTables, ensureAppRole, ensureAppRoleGrants, findExposedInternalTables, findOpenFrameworkTables, type RawSqlRunner } from "../src/security/rls-enforcement";
 import { preflightDatabase } from "../src/security/database-preflight";
 import { cliRlsSettings } from "../src/security/rls-settings";
 
@@ -83,6 +83,58 @@ describe("framework tables an older release left open", () => {
         } finally {
             warn.mockRestore();
         }
+    });
+
+    it("are closed whatever the grant came from, and what is Corabase's to take back is said to be taken", async () => {
+        const { run, pg } = await openedDatabase();
+        await pg.exec(`
+            CREATE ROLE operator;
+            GRANT USAGE ON SCHEMA cora TO operator;
+            GRANT SELECT ON cora.webhooks TO operator WITH GRANT OPTION;
+            GRANT SELECT ON cora.api_keys TO PUBLIC;
+            GRANT SELECT (value) ON cora.refresh_tokens TO PUBLIC;
+            GRANT UPDATE (value) ON cora.roles TO cora_user;
+            SET ROLE operator;
+            GRANT SELECT ON cora.webhooks TO PUBLIC, cora_user;
+            RESET ROLE;
+        `);
+        const warn = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
+        try {
+            await ensureAppRoleGrants(run, ["cora"], { role: "cora_user" });
+            expect(await findOpenFrameworkTables(run, ["cora"], "cora_user")).toEqual([]);
+            expect(warn.mock.calls.map(([message]) => String(message))).toEqual([expect.stringMatching(/every role.*: cora\.api_keys, cora\.refresh_tokens, cora\.webhooks/)]);
+            // The other grantor keeps what it was given.
+            const [operator] = await run("SELECT has_table_privilege('operator', 'cora.webhooks', 'SELECT WITH GRANT OPTION') AS ok, current_user AS now");
+            expect(operator).toEqual({ ok: true, now: "postgres" });
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
+    it.each([
+        ["another grantor made it", "GRANT SELECT ON cora.webhooks TO operator WITH GRANT OPTION; SET ROLE operator; GRANT SELECT ON cora.webhooks TO PUBLIC; RESET ROLE;", "few_rights", /this connection may not/i, /^SET ROLE operator; REVOKE ALL ON cora\.webhooks FROM PUBLIC; RESET ROLE;$/m],
+        ["it is another role's, which the request role inherits", "GRANT operator TO cora_user WITH INHERIT TRUE; GRANT SELECT ON cora.webhooks TO operator;", "postgres", /through "operator".*does not take back/, /^REVOKE ALL ON cora\.webhooks FROM operator;$/m],
+        ["it comes with a membership", "GRANT pg_read_all_data TO cora_user WITH INHERIT TRUE;", "postgres", /through "pg_read_all_data"/, /^REVOKE pg_read_all_data FROM cora_user;$/m]
+    ])("say truly why one stays open, with SQL that closes it: %s", async (_why, open, as, reason, sql) => {
+        const { run, pg } = await openedDatabase();
+        await ensureAppRoleGrants(run, ["cora"], { role: "cora_user" });
+        await pg.exec(`CREATE ROLE operator; CREATE ROLE few_rights; GRANT USAGE ON SCHEMA cora TO operator, few_rights; ${open} SET ROLE ${as};`);
+        await ensureAppRoleGrants(run, ["cora"], { role: "cora_user" });
+        const said = describeOpenFrameworkTables(await findOpenFrameworkTables(run, ["cora"], "cora_user"), "cora_user", "schema");
+        expect(said).toHaveLength(1);
+        expect(said[0].reason).toMatch(reason);
+        expect(said[0].statements.join("\n")).toMatch(sql);
+        await pg.exec(`RESET ROLE; ${said[0].statements.join("\n")}`);
+        expect(await findOpenFrameworkTables(run, ["cora"], "cora_user")).toEqual([]);
+    });
+
+    it("are left to the operator, in those words, where the operator makes the grants", async () => {
+        const { run } = await openedDatabase();
+        await ensureAppRoleGrants(run, ["cora"], { role: "cora_user", mode: "none" });
+        const said = describeOpenFrameworkTables(await findOpenFrameworkTables(run, ["cora"], "cora_user"), "cora_user", "none");
+        expect(said).toHaveLength(1);
+        expect(said[0].reason).toContain('rls.grants is "none"');
+        expect(said[0].statements).toContain("REVOKE ALL ON cora.webhooks FROM cora_user;");
     });
 
     it("are not opened by the SQL an administrator is asked to run", async () => {

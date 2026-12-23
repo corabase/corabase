@@ -789,35 +789,38 @@ async function dbCommand(subcommand: string, rawArgs: string[]): Promise<void> {
 }
 
 /** Framework tables a push or a migrate could not close, over every database it acted on. */
-const leftOpen: { database: string; name: string; revoke: string[] }[] = [];
+const leftOpen: { database: string; names: string[]; reasons: { reason: string; statements: string[] }[] }[] = [];
 
 /** Adds to {@link leftOpen} what the request roles can still reach in this database; answers whether that is anything. */
 async function noteTablesLeftOpen(target: DatabaseTarget, databaseUrl: string, schemaDir: string): Promise<boolean> {
-    const { findOpenFrameworkTables, readRecordedRequestRoles } = await import("./security/rls-enforcement");
+    const { describeOpenFrameworkTables, findOpenFrameworkTables, readRecordedRequestRoles } = await import("./security/rls-enforcement");
     const { cliRlsSettings } = await import("./security/rls-settings");
     const { loadTables } = await import("./schema/load-tables");
     const declared = (await loadTables(schemaDir)).map(({ descriptor }) => ({ schema: descriptor.schema, table: descriptor.table }));
-    const open = await withAppClient(databaseUrl, async client => {
+    return withAppClient(databaseUrl, async client => {
         const run = async (text: string) => (await client.query(text)).rows as Record<string, unknown>[];
-        const found = [];
-        for (const role of cliRlsSettings(await readRecordedRequestRoles(run)).roles) {
-            found.push(...await findOpenFrameworkTables(run, ["public", "cora"], role, declared));
+        const settings = cliRlsSettings(await readRecordedRequestRoles(run));
+        let found = false;
+        for (const role of settings.roles) {
+            const open = await findOpenFrameworkTables(run, ["public", "cora"], role, declared);
+            if (open.length === 0) continue;
+            found = true;
+            leftOpen.push({ database: target.key, names: open.map(({ name }) => name), reasons: describeOpenFrameworkTables(open, role, settings.grants) });
         }
         return found;
     });
-    leftOpen.push(...open.map(each => ({ database: target.key, ...each })));
-    return open.length > 0;
 }
 
 /** The end of a run that applied everything and leaves a secret readable: exit 1, and the SQL is the last thing said. */
 function stopWithTablesLeftOpen(subcommand: string): never {
     const databases = new Set(leftOpen.map(({ database }) => database));
     outError(chalk.red(`\n  ✗ cora db ${subcommand} applied everything, but the SQL of any caller can still reach tables that are Corabase's own:`));
-    outError(`       ${[...new Set(leftOpen.map(({ name }) => name))].join(", ")}`);
-    outError("    This connection may not take that back. Run this as their owner or a superuser:\n");
-    for (const database of databases) {
-        if (databases.size > 1) outError(`    -- in the database "${database}"`);
-        for (const statement of new Set(leftOpen.filter(each => each.database === database).flatMap(({ revoke }) => revoke))) outError(`    ${statement}`);
+    outError(`       ${[...new Set(leftOpen.flatMap(({ names }) => names))].join(", ")}`);
+    for (const { database, reasons } of leftOpen) {
+        for (const { reason, statements } of reasons) {
+            outError(`    ${databases.size > 1 ? `In the database "${database}": ` : ""}${reason}\n`);
+            for (const statement of statements) outError(`    ${statement}`);
+        }
     }
     throw new CommandStopped("Framework tables are open to callers.");
 }

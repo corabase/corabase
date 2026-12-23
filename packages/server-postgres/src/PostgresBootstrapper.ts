@@ -53,7 +53,7 @@ import { buildBaasSchema, readCatalogueSchema } from "./schema/catalogue-schema"
 import { diffGeneratedSchemaAgainstCatalogue, warnOnGeneratedSchemaDrift } from "./schema/generated-schema-diff";
 import type { TableMeta } from "./schema/introspect-db-logic";
 import { describeSuperseded, describeUnconfirmed, findServedTableProtection, warnNarrowedTables, warnServedUnprotectedTables, withholdNamesakes, withholdUnprotectedTables } from "./security/served-table-protection";
-import { assertAppRoleRestricted, assertRecordedRequestRoles, detectConnectionPosture, ensureAppRole, ensureAppRoleGrants, ensureConnectionInheritsAdminRole, findExposedInternalTables, findOtherRoleMembers, findUngrantableTables, proveRoleSwitch, readRecordedRequestRoles, recordRequestRoles, revokeUserRoleSql, roleHoldsTableGrants, settleAdminSwitch, validatePolicyPgRoles, warnOnAnonymousGrants, warnOnLegacyRlsFunctions, warnOnRoleSchemaCollision, CORABASE_USER_ROLE, type ManagedTable, type RawSqlRunner, type UnprotectedTable } from "./security/rls-enforcement";
+import { assertAppRoleRestricted, assertRecordedRequestRoles, detectConnectionPosture, ensureAppRole, ensureAppRoleGrants, describeOpenFrameworkTables, ensureConnectionInheritsAdminRole, findExposedInternalTables, findOpenFrameworkTables, findOtherRoleMembers, findUngrantableTables, proveRoleSwitch, readRecordedRequestRoles, recordRequestRoles, revokeUserRoleSql, roleHoldsTableGrants, settleAdminSwitch, validatePolicyPgRoles, warnOnAnonymousGrants, warnOnLegacyRlsFunctions, warnOnRoleSchemaCollision, CORABASE_USER_ROLE, type ManagedTable, type RawSqlRunner, type UnprotectedTable } from "./security/rls-enforcement";
 import { planTablePolicies } from "./schema/generate-postgres-ddl-logic";
 import { resolveRlsSettings, rlsConfigFromEnv, rlsHandoverNotes, type PostgresRlsConfig, type RlsSettings } from "./security/rls-settings";
 import { CDC_CHANNEL, installedCdcChannel, provisionTriggerCdc, settleInstalledCapture, type CdcTableRef } from "./services/cdc/trigger-cdc";
@@ -274,6 +274,8 @@ export interface PostgresDriverInternals {
      * @outsidePromise What the driver keeps for its own boot.
      */
     exposedInternalTables?: string[];
+    /** The SQL that closes them. */
+    exposedInternalRevokes?: string[];
     /**
      * Withhold every declared table of this source the database does not
      * protect — RLS off, RLS on without any of its declared policies, or
@@ -1272,6 +1274,7 @@ async function openDriver(
     // isolated fails the boot rather than serving unenforced requests.
     let rlsEnforcement: string | undefined;
     let exposedInternalTables: string[] | undefined;
+    let exposedInternalRevokes: string[] | undefined;
     /** Set where the admin switch is settled; see {@link PostgresDriverInternals.adminPoliciesLive}. */
     let adminPoliciesLive = false;
     /** Set where the admin switch is settled; see {@link PostgresDriverInternals.adminRequestPoliciesLive}. */
@@ -1389,6 +1392,8 @@ async function openDriver(
                         const exposed = await findExposedInternalTables(runSql, managedSchemas, role, managedTables());
                         if (exposed.length === 0) continue;
                         exposedInternalTables = [...(exposedInternalTables ?? []), ...exposed];
+                        const open = (await findOpenFrameworkTables(runSql, managedSchemas, role, managedTables())).filter(({ name }) => exposed.includes(name));
+                        exposedInternalRevokes = [...(exposedInternalRevokes ?? []), ...describeOpenFrameworkTables(open, role, rls.grants).flatMap(({ statements }) => statements)];
                         logger.warn(
                             `⚠️ RLS enforcement: the request role "${role}" can reach framework tables no ` +
                             `user should: ${exposed.join(", ")}. A provisioning boot revokes this; ` +
@@ -2308,6 +2313,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         managedTables,
         rlsEnforcement,
         exposedInternalTables,
+        exposedInternalRevokes,
         provisionCdcForTables,
         withholdUnprotectedTables: ({ compareDefinitions } = {}) => withholdUnprotectedIn(registry, compareDefinitions)
     };
@@ -2547,9 +2553,9 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
                 throw new Error(
                     `The request role ${(opened.internals.rls?.roles ?? [CORABASE_USER_ROLE]).map((r) => `"${r}"`).join(", ")} can read or write framework tables that hold sessions, ` +
                     `key hashes and job payloads: ${exposed.join(", ")}.\n` +
-                    "A provisioning boot revokes this, and this backend changes nothing in its database " +
-                    "(provisioning is off). Revoke it as part of your change process:\n" +
-                    exposed.map(table => `  REVOKE ALL ON ${table.split(".").map(part => `"${part}"`).join(".")} FROM ${(opened.internals.rls?.roles ?? [CORABASE_USER_ROLE]).join(", ")};`).join("\n")
+                    "This backend changes nothing in its database (provisioning is off). " +
+                    "Take that back as part of your change process:\n" +
+                    [...new Set(opened.internals.exposedInternalRevokes)].map(statement => `  ${statement}`).join("\n")
                 );
             }
             return opened;

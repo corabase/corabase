@@ -165,6 +165,29 @@ describe("the request role and the framework's tables", () => {
         expect(closed.exitCode, closed.output).toBe(0);
     });
 
+    it("takes back what PUBLIC holds and what a third role granted, and leaves another role's grant with the true reason", async () => {
+        const { client, url, cli, tryCli, held } = await project("withheld_grantors");
+        await cli("db", "push");
+        await client.query(`CREATE ROLE reporting; GRANT USAGE ON SCHEMA cora TO reporting; GRANT SELECT ON cora.sql_files TO reporting WITH GRANT OPTION;
+            SET ROLE reporting; GRANT SELECT ON cora.sql_files TO PUBLIC, cora_user; RESET ROLE`);
+        expect(await held()).toEqual(["sql_files"]);
+        const push = await tryCli(url, "db", "push");
+        expect(push.exitCode, push.output).toBe(0);
+        expect(push.output).toContain("Took back a grant to PUBLIC");
+        expect(await held()).toEqual([]);
+
+        await client.query("GRANT reporting TO cora_user WITH INHERIT TRUE");
+        const left = await tryCli(url, "db", "push");
+        expect(left.exitCode, left.output).toBe(1);
+        const end = left.output.slice(left.output.indexOf("applied everything, but"));
+        expect(end).toContain('"cora_user" reaches them through "reporting"');
+        expect(end).not.toContain("This connection may not");
+        const last = left.output.trim().split("\n").at(-1)?.trim() ?? "";
+        expect(last).toBe("REVOKE ALL ON cora.sql_files FROM reporting;");
+        await client.query(last);
+        expect(await held()).toEqual([]);
+    });
+
     it("holds nothing after a migrate, which also closes a database left open", async () => {
         const { client, cli, boot, held } = await project("withheld_migrate");
         await cli("db", "generate", "init");

@@ -1,7 +1,9 @@
 import {
     appRoleSetupInstructions,
     assertAppRoleRestricted,
+    describeOpenFrameworkTables,
     findExposedInternalTables,
+    findOpenFrameworkTables,
     findOtherRoleMembers,
     readRecordedRequestRoles,
     type ManagedTable,
@@ -111,18 +113,18 @@ export async function preflightDatabase(
         // 0.43 left the catalog tables (webhooks with their secrets) this way.
         const exposed = await findExposedInternalTables(run, [...schemas], role, options.managedTables);
         if (exposed.length > 0) {
-            const revoke = exposed.map((name) => {
-                const [schema, ...table] = name.split(".");
-                return `REVOKE ALL ON ${quoteIdent(schema)}.${quoteIdent(table.join("."))} FROM ${quoteIdent(role)};`;
-            });
+            const open = (await findOpenFrameworkTables(run, [...schemas], role, options.managedTables)).filter(({ name }) => exposed.includes(name));
+            const ours = open.every(({ grants }) => grants.every(({ how, may }) => how === "direct" && may));
             findings.push({
                 level: "fail",
                 check: `Framework tables open to "${role}"`,
                 detail: `SQL run by any caller can read or write ${exposed.join(", ")}. ` +
                     (settings.grants === "none"
                         ? "rls.grants is \"none\", so Corabase does not take that back."
-                        : "`cora db push`, or a boot that provisions, takes that back; so does the SQL below."),
-                sql: revoke.join("\n")
+                        : ours
+                            ? "`cora db push`, or a boot that provisions, takes that back; so does the SQL below."
+                            : "This connection cannot take all of it back, so neither `cora db push` nor a boot does; the SQL below does."),
+                sql: describeOpenFrameworkTables(open, role, settings.grants).flatMap(({ statements }) => statements).join("\n")
             });
         }
 
