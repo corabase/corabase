@@ -1,6 +1,6 @@
 import { MiddlewareHandler, Context } from "hono";
 import { accessTokenRefusalError, judgeAccessToken, type AccessJudgeRepository } from "./token-revocation";
-import { ANONYMOUS_USER_ID, DataDriver, isAnonymousUid, isPublicStorageKey } from "@corabase/types";
+import { ANONYMOUS_USER_ID, DataDriver, isPublicStorageKey } from "@corabase/types";
 import { jwtOf, processJwtService, AccessTokenPayload, type DownloadTokenPayload, type JwtService } from "./jwt";
 import type { HonoEnv } from "../api/types";
 import { ApiError, isDatabaseUnreachable } from "../api/errors";
@@ -355,11 +355,11 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions): Middleware
                     // again — so the `userId` the type advertised had already
                     // stopped working here while still being documented.
                     const id = "uid" in authResult ? authResult.uid : undefined;
-                    // `default` may be answered: it is what `true` stands for.
+                    // Nothing trusts the other names that are no account's.
                     if (id === SERVICE_IDENTITY.uid) {
                         return refuse(c, ApiError.unauthorized(`The user id "${id}" is reserved, so no session can act as it.`));
                     }
-                    if (id && !isAnonymousUid(id)) {
+                    if (id) {
                         const roles = authResult.roles || [];
                         credential = "session";
                         c.set("user", { uid: id,

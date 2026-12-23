@@ -11,7 +11,7 @@ import { ANONYMOUS_USER_IDS } from "../types/policy";
  * to tell it by. So the name is kept: no account is created under one of these
  * ({@link reservedUserIdProblem}), and no token or session of an account acts
  * under one ({@link isReservedUserId}). A custom auth adapter or validator may
- * still answer `default`, which nothing trusts.
+ * still answer any of them but `service`: nothing trusts the others.
  */
 const RESERVED_USER_IDS: ReadonlySet<string> = new Set(["service", "default", ...ANONYMOUS_USER_IDS]);
 

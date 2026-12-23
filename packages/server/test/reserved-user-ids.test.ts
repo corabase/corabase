@@ -23,10 +23,11 @@ import { initializeCorabaseBackend } from "../src/init";
 import { fakeDataDriver } from "./helpers/server-a-fakes";
 
 /**
- * Nothing but the service key acts as `service`, and no session acts as
- * `anonymous` or `anon`, whatever an identity provider outside says: hooks,
- * policies and the server trust those names. `default` is no account's id, and
- * an adapter or a validator may answer with it: it gains nothing.
+ * Nothing but the service key acts as `service`, whatever an identity provider
+ * outside says: hooks, policies and the server trust that name. `anonymous`,
+ * `anon` and `default` are no account's id either, and an adapter or a
+ * validator may answer with one: a guest, or the one user of an app. It gains
+ * nothing by it.
  */
 
 const KEY = "adapter-service-key-0123456789";
@@ -67,7 +68,7 @@ const ADAPTERS: Record<string, (serviceKey?: string) => AuthAdapter> = {
     "a class": serviceKey => new ClassAdapter(serviceKey)
 };
 
-async function boot(auth: AuthAdapter) {
+async function boot(auth: AuthAdapter, requireAuth?: boolean) {
     const app = new Hono<HonoEnv>();
     const backend = await initializeCorabaseBackend({
         app,
@@ -75,27 +76,29 @@ async function boot(auth: AuthAdapter) {
         tables: [defineTable("notes", { columns: { id: col.text().primaryKey() }, rls: [{ operation: "select", access: "authenticated" }] })],
         bootstrappers: [bootstrapper],
         cronPersistence: false,
-        auth
+        auth,
+        ...(requireAuth === undefined ? {} : { requireAuth })
     });
-    const ask = async (token: string, path: string) => (await app.request(path, { headers: { authorization: `Bearer ${token}` } })).status;
+    const ask = async (token: string | undefined, path: string, headers: Record<string, string> = {}) =>
+        (await app.request(path, { headers: { ...(token === undefined ? {} : { authorization: `Bearer ${token}` }), ...headers } })).status;
     return { backend, ask };
 }
 
 describe.each(Object.keys(ADAPTERS))("an outside identity from %s", name => {
-    it.each(["service", "anonymous", "anon"])("is not let in with the subject %s", async subject => {
+    it("is not let in with the subject service", async () => {
         const { backend, ask } = await boot(ADAPTERS[name]());
         for (const path of ["/api/data/notes", "/api/schema/tables"]) {
-            expect([path, await ask(`sub:${subject}`, path)]).toEqual([path, 401]);
+            expect([path, await ask("sub:service", path)]).toEqual([path, 401]);
         }
-        expect(await backend.verifyCredential(`sub:${subject}`)).toBeNull();
+        expect(await backend.verifyCredential("sub:service")).toBeNull();
         expect(await ask("sub:ann", "/api/data/notes")).toBe(200);
     });
 
-    it("may be default, which an adapter with one user answers with", async () => {
+    it.each(["default", "anonymous", "anon"])("may be %s, and keeps the roles it was given", async subject => {
         const { backend, ask } = await boot(ADAPTERS[name]());
-        expect(await ask("sub:default", "/api/data/notes")).toBe(200);
-        expect(await ask("sub:default", "/api/schema/tables")).toBe(200);
-        expect(await backend.verifyCredential("sub:default")).toMatchObject({ uid: "default", roles: ["admin"], kind: "session" });
+        expect(await ask(`sub:${subject}`, "/api/data/notes")).toBe(200);
+        expect(await ask(`sub:${subject}`, "/api/schema/tables")).toBe(200);
+        expect(await backend.verifyCredential(`sub:${subject}`)).toMatchObject({ uid: subject, roles: ["admin"], kind: "session" });
     });
 
     it("is let in as service with the service key the adapter was given", async () => {
@@ -104,6 +107,14 @@ describe.each(Object.keys(ADAPTERS))("an outside identity from %s", name => {
         expect(await backend.verifyCredential(KEY)).toMatchObject({ uid: "service", kind: "service-key" });
         expect(await ask("sub:service", "/api/data/notes")).toBe(401);
     });
+});
+
+it.each([undefined, false])("a guest an adapter answers with is let in with a token and without (requireAuth: %s)", async requireAuth => {
+    for (const uid of ["anonymous", "anon"]) {
+        const guest: AuthenticatedUser = { uid, email: "", roles: ["guest"], isAdmin: false, isAnonymous: true };
+        const { ask } = await boot(createCustomAuthAdapter({ verifyRequest: async () => guest }), requireAuth);
+        expect([uid, await ask(undefined, "/api/data/notes"), await ask("guest", "/api/data/notes")]).toEqual([uid, 200, 200]);
+    }
 });
 
 describe("createAuthMiddleware", () => {
@@ -116,12 +127,12 @@ describe("createAuthMiddleware", () => {
         return { status: response.status, body: await response.json() };
     }
 
-    it.each(["service", "anonymous", "anon"])("refuses a validator that answers with the uid %s", async uid => {
-        expect((await ask({ validator: async () => ({ uid, roles: ["admin"] }) })).status).toBe(401);
+    it("refuses a validator that answers with the uid service", async () => {
+        expect((await ask({ validator: async () => ({ uid: "service", roles: ["admin"] }) })).status).toBe(401);
     });
 
-    it("lets a validator answer with the uid default", async () => {
-        expect(await ask({ validator: async () => ({ uid: "default", roles: ["admin"] }) })).toEqual({ status: 200, body: { uid: "default", serviceKey: false } });
+    it.each(["default", "anonymous", "anon"])("lets a validator answer with the uid %s", async uid => {
+        expect(await ask({ validator: async () => ({ uid, roles: ["admin"] }) })).toEqual({ status: 200, body: { uid, serviceKey: false } });
     });
 
     it("keeps `true` as the uid default, and marks the service key alone", async () => {
