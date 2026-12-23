@@ -793,6 +793,10 @@ describe("isDowngrade", () => {
         expect(isDowngrade("0.22.0", "0.21.0")).toBe(true);
         expect(isDowngrade("^0.19.1", "^0.21.0")).toBe(false);
         expect(isDowngrade("0.21.0", "0.21.0-canary.1")).toBe(true);
+        // As a pin from before the rename is written: with the name it had.
+        expect(isDowngrade("@rebasepro/server@^0.38.1", "0.38.0")).toBe(true);
+        expect(isDowngrade("0.43.0", "@rebasepro/server@0.38.1")).toBe(true);
+        expect(prereleaseChannel(["@rebasepro/server@0.38.2-canary.g1", "@rebasepro/cli@0.38.2-canary.g1"])).toBe("canary");
         expect(isDowngrade("0.21.0-canary.1", "0.21.0")).toBe(false);
         expect(isDowngrade("0.21.1-canary.10", "0.21.1-canary.9")).toBe(true);
         expect(isDowngrade("0.21.0", "0.21.0")).toBe(false);

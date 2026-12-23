@@ -26,6 +26,7 @@ import {
     findLegacyRuntimeVersionPins,
     installCommand,
     isDowngrade,
+    pinnedVersion,
     isExactVersion,
     pinsNotInstalled,
     planUpgrade,
@@ -281,7 +282,7 @@ export function npmFailure(err: unknown): string {
  * A range's `^`/`~` is not part of it: `upgrade --to` keeps each pin's operator.
  */
 function previousRelease(plan: UpgradePlan): string | null {
-    const versions = new Set(plan.changed.map(pin => pin.from.replace(/^[\^~]/, "")));
+    const versions = new Set(plan.changed.map(pin => pinnedVersion(pin.from)));
     if (versions.size !== 1) return null;
     const [version] = versions;
     return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version) ? version : null;
@@ -363,7 +364,7 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
     let downgradeRefusal: UpgradeRefusal | null = null;
     if (backwards.length > 0 && !exactRequest && flags["--allow-downgrade"] !== true) {
         const tag = requested?.trim() ?? "latest";
-        const current = [...new Set(backwards.map(pin => pin.from.replace(/^[\^~]/, "")))].join(", ");
+        const current = [...new Set(backwards.map(pin => pinnedVersion(pin.from)))].join(", ");
         downgradeRefusal = {
             code: "downgrade_refused",
             message: `\`${tag}\` is ${plan.target}, older than this project's ${current}: ` +

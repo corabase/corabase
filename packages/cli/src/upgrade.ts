@@ -1292,6 +1292,12 @@ function firstLine(text: string): string {
 }
 
 /**
+ * The version of a pin: `0.38.1` for `^0.38.1`, and for
+ * `@rebasepro/server@^0.38.1`, as a pin from before the rename is reported.
+ */
+export const pinnedVersion = (pin: string): string => pin.replace(/^@[^@]+@/, "").replace(/^[\^~]/, "");
+
+/**
  * Whether moving from `from` to `to` goes backwards — the note the summary
  * prints, and what `cora upgrade` refuses without `--allow-downgrade`.
  *
@@ -1305,8 +1311,8 @@ function firstLine(text: string): string {
  * build, is the only thing that knows.
  */
 export function isDowngrade(from: string, to: string): boolean {
-    const a = SEMVER.exec(from.replace(/^[\^~]/, ""));
-    const b = SEMVER.exec(to.replace(/^[\^~]/, ""));
+    const a = SEMVER.exec(pinnedVersion(from));
+    const b = SEMVER.exec(pinnedVersion(to));
     if (!a || !b) return false;
     for (let i = 1; i <= 3; i++) {
         const diff = Number(a[i]) - Number(b[i]);
@@ -1350,7 +1356,7 @@ export function isDowngrade(from: string, to: string): boolean {
 export function prereleaseChannel(versions: readonly string[]): string | null {
     const channels = new Set<string>();
     for (const version of versions) {
-        const prerelease = SEMVER.exec(version.replace(/^[\^~]/, ""))?.[4];
+        const prerelease = SEMVER.exec(pinnedVersion(version))?.[4];
         const channel = prerelease?.split(".")[0];
         if (channel && /^[A-Za-z][0-9A-Za-z-]*$/.test(channel)) channels.add(channel);
     }

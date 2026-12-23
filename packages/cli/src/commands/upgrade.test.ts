@@ -1039,6 +1039,17 @@ describe("the names 0.43 removed", () => {
         ]);
     });
 
+    it("are listed on the first run from a release published as @rebasepro too, whose factories took positional arguments", async () => {
+        onTheOldAnswers();
+        for (const file of ["package.json", "backend/package.json"]) write(file, read(file).replace("@corabase/", "@rebasepro/").replace("0.43.0", "0.38.1"));
+        write("backend/src/db.ts", "import { createPostgresDatabaseConnection } from \"@rebasepro/server-postgres\";\nexport const connection = createPostgresDatabaseConnection(process.env.DATABASE_URL!, { max: 5 });\n");
+        expect(await run(["--to", "1.0.0", "--json"], io())).toBe(0);
+        expect(JSON.parse(stdout.join("\n")).nameLeftovers.map((left: { file: string; line: number }) => `${left.file}:${left.line}`)).toEqual([
+            ...[4, 6, 7, 8].map(line => `frontend/src/Account.tsx:${line}`), "package.json:3", "scripts/api.sh:3"
+        ]);
+        expect(read("backend/src/db.ts")).toContain("createPostgresDatabaseConnection({");
+    });
+
     it("lists those once: not on a project already there, nor on a move to a release before", async () => {
         onTheOldAnswers();
         expect(await run(["--to", "0.43.1", "--json"], io())).toBe(0);
