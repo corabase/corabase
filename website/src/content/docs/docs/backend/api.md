@@ -294,10 +294,11 @@ body.
 | 400 | `BAD_REQUEST`, `INVALID_INPUT`, `INVALID_LIMIT`, `INVALID_OFFSET`, `INVALID_PAGE` | The request is malformed or asks for something impossible |
 | 401 | `UNAUTHORIZED` | No credential, or one that identifies nobody |
 | 403 | `FORBIDDEN`, `SCOPE_MISSING`, `WRITE_DENIED` | A credential that identifies somebody without the right |
-| 404 | `NOT_FOUND` | The thing addressed does not exist |
+| 404 | `NOT_FOUND`, `TABLE_NOT_FOUND` | The row, or the table, does not exist |
 | 409 | `CONFLICT` | The state conflicts — a duplicate key, a dirty tree |
 | 501 | varies | The surface exists but is **not configured** on this deployment |
-| 503 | `SERVICE_UNAVAILABLE` | A dependency is down; the request never reached it |
+| 503 | `SERVICE_UNAVAILABLE`, `DATABASE_UNAVAILABLE` | A dependency is down or cannot serve the request now. Nothing was stored; send it again |
+| 504 | `WRITE_OUTCOME_UNKNOWN` | The connection to the database was lost while a write was being committed. It may have been stored |
 
 A surface that is absent because this deployment did not enable it answers 501
 with a code and a reason, not 404 — an unexplained 404 on a route the UI just
@@ -419,7 +420,7 @@ Request ──► BEGIN ──► beforeSave/beforeDelete ──► DB operation
 Every hook is awaited, and a throw from any of them undoes the whole write:
 
 1. **`beforeSave`, `beforeDelete`** run before the write. They can change the incoming values, validate, or refuse the request by throwing — the caller gets **400 `CALLBACK_REJECTED`** and nothing is written.
-2. **`afterSave`, `afterDelete`** run after the write but *before* the commit. A throw rolls the row back and answers the same 400, with `details.stage` naming the hook. They hold the transaction open while they run, which makes them the wrong place for a webhook or any other network call — [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) says where that work goes.
+2. **`afterSave`, `afterDelete`** run after the write but *before* the commit. A throw rolls the row back and answers the same 400, with `details.stage` naming the hook. (A [database failure](/docs/backend/hooks#blocking-vs-async-semantics) inside a hook keeps its own code.) They hold the transaction open while they run, which makes them the wrong place for a webhook or any other network call — [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) says where that work goes.
 
 ## System endpoints
 

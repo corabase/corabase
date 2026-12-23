@@ -164,6 +164,12 @@ been holding a database transaction open for the length of an HTTP round trip,
 and rolling the row back whenever the remote end was down.
 :::
 
+A database failure inside a hook is not the hook's refusal. If the database goes
+away, a statement times out or a constraint refuses something the hook wrote, the
+write is rolled back and the caller gets that failure's own answer
+(`503 DATABASE_UNAVAILABLE`, `409 PG_23505`), so a client that retries an outage
+still does. Catch the error and throw your own to answer `CALLBACK_REJECTED`.
+
 ### When `afterSaveError` runs
 
 It reports a save that failed **at the database or after it** — from the
