@@ -234,6 +234,20 @@ describe("a session of before the upgrade", () => {
         expect(await browser.load()).toMatchObject(VICTIM);
     });
 
+    it("goes on when the database failed while the browser answered the question", async () => {
+        const w = await world();
+        const browser = w.browser();
+        browser.receive(`${LEGACY}=${await w.older(w.victim.user.uid)}; Path=/; HttpOnly; Secure`);
+        browser.answeredBy = url => {
+            if (url.includes("?")) jest.spyOn(w.repository, "getUserById").mockRejectedValueOnce(new Error("connection reset"));
+            return undefined;
+        };
+        expect((await browser.load()).status).toBeGreaterThanOrEqual(500);
+        browser.answeredBy = () => undefined;
+        for (let i = 0; i < 2; i++) expect(await browser.load()).toMatchObject(VICTIM);
+        expect(browser.jar.map(cookie => cookie.name).sort()).toEqual(["__Host-corabase_refresh", LEGACY]);
+    });
+
     it("goes on for a program that keeps cookies and names no origin", async () => {
         const w = await world();
         const program = w.browser();

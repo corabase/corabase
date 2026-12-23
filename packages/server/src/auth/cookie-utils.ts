@@ -184,7 +184,10 @@ export function setRefreshCookie(c: Context<HonoEnv>, refreshToken: string, cook
     const value = encodeURIComponent(refreshToken);
     const hostName = hostCookieName(config);
     writePlainCookie(c, config, value, maxAgeSeconds);
-    if (hostName) writeHostCookie(c, config, hostName, value, maxAgeSeconds);
+    if (hostName) {
+        writeHostCookie(c, config, hostName, value, maxAgeSeconds);
+        forgetQuestion(c, config, hostName);
+    }
 }
 
 /** Set the cookie under its configured name and attributes, or clear it with a `maxAgeSeconds` of 0. */
@@ -210,7 +213,22 @@ export function clearRefreshCookie(c: Context<HonoEnv>, cookieAuth: CookieAuthCo
 
     const hostName = hostCookieName(config);
     writePlainCookie(c, config, "", 0);
-    if (hostName) writeHostCookie(c, config, hostName, "", 0);
+    if (hostName) {
+        writeHostCookie(c, config, hostName, "", 0);
+        forgetQuestion(c, config, hostName);
+    }
+}
+
+/** The cookie that holds the note of {@link askWhoSetIt}. */
+const trialCookieName = (hostName: string) => `${hostName}_trial`;
+
+/**
+ * Clear that note with the cookie it was about, and not before: a refresh that
+ * fails on the way leaves the browser with both, to answer again.
+ */
+function forgetQuestion(c: Context<HonoEnv>, config: CookieAuthConfig, hostName: string): void {
+    const name = trialCookieName(hostName);
+    if (cookieValues(c, name).length > 0) writeHostCookie(c, config, name, "", 0);
 }
 
 /**
@@ -339,14 +357,14 @@ export async function presentedRefreshToken(
     const otherwise = { token: trusted ?? (couldBeForged(c) ? undefined : body.refreshToken || undefined) };
     if (couldBeForged(c)) return otherwise;
 
-    const trialName = `${hostName}_trial`;
+    const trialName = trialCookieName(hostName);
     const trial = cookieValues(c, trialName)[0]?.split("!");
     // Without the value written to ask, an older server has answered in our
     // place since, or a sign-in there: what the trial noted is out of date.
     if (trial && plain.includes(trial[0])) {
-        writeHostCookie(c, config, trialName, "", 0);
         const ours = whichWasOurs(trial, plain);
         if (ours && (!trustedRow || replacesTrusted(await look(ours)))) return { token: ours };
+        forgetQuestion(c, config, hostName);
         writePlainCookie(c, config, "", 0);
         return otherwise;
     }
