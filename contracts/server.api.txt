@@ -144,6 +144,7 @@ function isSchemaLoadError
 function isTableDef
 function isViewDef
 function lazyResource
+function leavesUnanswered
 function listBackupObjects
 function listenWithPortRetry
 function loadBackendSchema
@@ -623,6 +624,7 @@ function isPublicStoragePath
 function isRedactedSecurityRule
 function isRelationAggregateSort
 function isRelationDef
+function isReservedUserId
 function isResourceHandle
 function isRpcDef
 function isSQLAdmin
@@ -663,6 +665,7 @@ function readUiTablePreferences
 function registerDataSourceCapabilities
 function registerResourceKind
 function reservedPrefixFor
+function reservedUserIdProblem
 function resetDeclaredQueueConsumers
 function resetDeclaredResources
 function resetDeclaredSubscriptions
@@ -1680,6 +1683,7 @@ function toPascalCase
 function toSafeIdentifier
 function toTableAccessor
 function toVectorSearchParams
+function uncodedConnectionFailure
 function unknownAggregateField
 function unknownFilterField
 function unknownIncludeRelation
@@ -2034,6 +2038,7 @@ function isAuthTable
 function isConcurrentDdlRace
 function isDatabaseUnreachable
 function isDuplicateObjectRace
+function leavesUnanswered
 function loadBackendSchema
 function rawQueryLoggingEnabled
 function resolveBatchRefs

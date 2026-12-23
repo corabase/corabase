@@ -308,6 +308,7 @@ topLevelIncludeNames
 toSafeIdentifier
 toTableAccessor
 toVectorSearchParams
+uncodedConnectionFailure
 unknownAggregateField
 unknownFilterField
 UnknownFilterOperatorError
@@ -545,6 +546,7 @@ isUncountedPath
 isViewDef
 json
 lazyResource
+leavesUnanswered
 LEGACY_ENV_PREFIX
 LEGACY_PROBE_HEADER
 LEGACY_WEBHOOK_DELIVERY_TASK
@@ -774,6 +776,7 @@ isAuthTable
 isConcurrentDdlRace
 isDatabaseUnreachable
 isDuplicateObjectRace
+leavesUnanswered
 loadBackendSchema
 logger
 rawQueryLoggingEnabled
