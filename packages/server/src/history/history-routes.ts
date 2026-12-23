@@ -15,7 +15,7 @@ import {
     securityRuleToConditions,
     tableEffectiveRules
 } from "@corabase/common";
-import { SERVICE_IDENTITY } from "../auth/rls-scope";
+import { isServiceKeyCaller } from "../auth/rls-scope";
 import { requestViewer } from "../api/rest/field-access-query";
 import { assertNoClosedFields } from "../api/rest/write-validation";
 import { updatingAuthTableUsers } from "../api/rest/auth-table-writes";
@@ -327,7 +327,7 @@ function isPlainValues(value: unknown): value is Record<string, unknown> {
 async function readsEveryRow(c: Context<HonoEnv>, table: TableDescriptor, hooked: boolean, asDeclared: () => Promise<boolean>): Promise<boolean> {
     const user = c.get("user");
     if (!user || typeof user !== "object" || !hasAdminRole(user.roles)) return false;
-    if (user.uid === SERVICE_IDENTITY.uid && !c.get("scopes")) return true;
+    if (isServiceKeyCaller(c) && !c.get("scopes")) return true;
     if (hooked || table.hooks?.beforeQuery) return false;
     const caller = { uid: user.uid, roles: [...user.roles ?? []], isAnonymous: "isAnonymous" in user && user.isAnonymous === true, row: null };
     const admits = (rule: SecurityRule): boolean => {

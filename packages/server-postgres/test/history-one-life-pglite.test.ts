@@ -15,6 +15,7 @@ import { Hono } from "hono";
 import { col, defineTable, type SecurityRule, type User } from "@corabase/types";
 import { compileSchema } from "@corabase/common";
 import { createHistoryRoutes, type HonoEnv } from "@corabase/server";
+import { markServiceKeyCaller } from "../../server/src/auth/rls-scope";
 
 import { HistoryService, PRUNE_BATCH_SIZE } from "../src/history/HistoryService";
 import { policyStampSql } from "../src/schema/ensure-policies";
@@ -97,6 +98,8 @@ async function ask(user: User, path: string, method = "GET", scopes?: string[]):
     const app = new Hono<HonoEnv>();
     app.use("/*", async (c, next) => {
         c.set("user", user);
+        // As the auth middleware notes the request that presented the key.
+        if (user === SERVICE) markServiceKeyCaller(c);
         c.set("driver", await s.driver.withAuth(user));
         if (scopes) c.set("scopes", scopes);
         await next();
@@ -323,6 +326,9 @@ describe("who is served every life", () => {
         const named = testUser({ uid: "service", roles: ["user"] });
         await create(named, "diaries", { slug: "salary", owner: "service", body: "mine" });
         expect(await seen(named, "diaries/salary")).toEqual(["create mine"]);
+        // An administrator of that name did not present the key either.
+        expect(await seen({ ...SERVICE }, "diaries/salary")).toEqual(["create mine"]);
+        expect((await seen(SERVICE, "diaries/salary")).length).toBeGreaterThan(1);
         const narrowed = await ask(SERVICE, "diaries/salary/history", "GET", ["data:read"]);
         expect(narrowed.data.map(e => e.action)).toEqual(["create"]);
     });
