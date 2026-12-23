@@ -142,6 +142,14 @@ describe("a column the database has and the table does not declare", () => {
         expect(rows).toEqual([{ id: 1, name: "green", category_id: 1 }]);
     });
 
+    // This database does not say which table a result column came from.
+    it("costs a function or an alias no column of that name", async () => {
+        const caller = await s.driver.withAuth(PLAIN);
+        await s.rows("CREATE FUNCTION suppliers() RETURNS TABLE (supplier text) LANGUAGE sql AS $$ SELECT 'made' $$");
+        expect(await caller.sql!("SELECT * FROM suppliers()")).toEqual([{ supplier: "made" }]);
+        expect(await caller.sql!("SELECT count(*)::int AS cost_price FROM reviews")).toEqual([{ cost_price: 2 }]);
+    });
+
     it("keeps its value, and is still read by a scan for the files rows name", async () => {
         expect(await s.rows("SELECT cost_price, supplier FROM products WHERE id = 1")).toEqual([{ cost_price: 4, supplier: "hidden-supplier" }]);
         const seen: unknown[] = [];

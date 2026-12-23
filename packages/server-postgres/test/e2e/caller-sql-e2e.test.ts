@@ -9,6 +9,8 @@
  *   insert/update policies;
  * - the statements that could change whose rows these are — `RESET ROLE`,
  *   `set_config`, a second statement — are refused before they run;
+ * - a column its table has and does not declare comes out, and a column of
+ *   that name from anywhere else stays;
  * - the owner-level `sql` beside it still sees everything.
  *
  * Requires Docker.
@@ -71,6 +73,13 @@ async function provision(url: string, collections: LegacyCollectionConfig[]): Pr
         await bootstrapper.ensureRlsRuntime!(driverResult);
         await bootstrapper.ensureTablePolicies!(tablesFromCollections(collections).tables, driverResult);
         await bootstrapper.finalizeSecurityPosture!(driverResult);
+        // Columns the database alone has, there before the tables are read.
+        // `artist` is one that `songs` declares.
+        await conn.pool.query(`
+            ALTER TABLE public.people ADD COLUMN artist text DEFAULT 'undeclared', ADD COLUMN total int DEFAULT 9;
+            CREATE FUNCTION public.artists() RETURNS TABLE (artist text, total int) LANGUAGE sql STABLE AS $$ SELECT 'made', 2 $$;
+            CREATE VIEW public.artist_totals WITH (security_invoker = true) AS SELECT artist, count(*)::int AS total FROM public.songs GROUP BY artist;
+            GRANT SELECT ON public.artist_totals TO cora_user;`);
     } finally {
         await conn.pool.end();
     }
@@ -107,6 +116,19 @@ describe("SQL as the caller (E2E)", () => {
         const ada = await corabase.withAuth({ uid: "ada", roles: ["user"] });
         const [row] = await ada.sql("SELECT timestamptz '2026-11-18 10:52:23.5+00' AS seen, 'x'::text AS label, 42::bigint AS n, 9007199254740993::bigint AS big");
         expect(row).toEqual({ seen: "2026-11-18T10:52:23.500Z", label: "x", n: 42, big: "9007199254740993" });
+    });
+
+    it("returns no column its table does not declare, and one of that name from anywhere else", async () => {
+        const ada = await corabase.withAuth({ uid: "ada", roles: ["user"] });
+        expect(await ada.sql("SELECT * FROM people")).toEqual([{ id: 1, name: "Ada" }]);
+        expect(await ada.sql("SELECT artist AS a, total AS t, name FROM people")).toEqual([{ name: "Ada" }]);
+        const joined = "FROM songs s CROSS JOIN people p WHERE s.artist = 'Björk'";
+        expect(await ada.sql(`SELECT s.artist, p.name ${joined}`)).toEqual([{ artist: "Björk", name: "Ada" }]);
+        expect(await ada.sql(`SELECT p.artist, s.artist ${joined}`)).toEqual([{ artist: "Björk" }]);
+        expect(await ada.sql(`SELECT s.artist, p.artist ${joined}`)).toEqual([{}]);
+        expect(await ada.sql("SELECT count(*)::int AS total FROM people")).toEqual([{ total: 1 }]);
+        expect(await ada.sql("SELECT * FROM artists()")).toEqual([{ artist: "made", total: 2 }]);
+        expect(await ada.sql("SELECT * FROM artist_totals WHERE artist = 'Björk'")).toEqual([{ artist: "Björk", total: 1 }]);
     });
 
     it("sees only the caller's rows, whatever the query asks for", async () => {

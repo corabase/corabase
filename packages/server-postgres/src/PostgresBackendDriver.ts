@@ -4399,7 +4399,8 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 new Map((this.delegate.registry?.tables() ?? []).flatMap(({ descriptor, pg }) => {
                     const columns = undeclaredColumnsOf(pg);
                     return columns.size > 0 ? [[`${descriptor.schema || "public"}.${descriptor.table}`, columns.values()]] : [];
-                }))
+                })),
+                query
             );
         }, { accessMode: options?.write ? "read write" : "read only" });
     }

@@ -78,6 +78,44 @@ describe("withoutUnreadableColumns, from the descriptors", () => {
         expect(rows).toEqual([{ name: "Band" }]);
     });
 
+    describe("a column its table has and does not declare", () => {
+        const undeclared = new Map([["public.bands", ["cost", "name", "salary", "total"]]]);
+        const kept = async (row: Record<string, unknown>, fields: ResultField[], query: string, catalogue = noCatalogue, roles = ["staff"]) => {
+            const [left] = await withoutUnreadableColumns([row], fields, { roles }, tables, new ColumnOrigins(), catalogue, undeclared, query);
+            return left;
+        };
+
+        it("without origins, is dropped from a statement that names the table", async () => {
+            for (const query of ["SELECT * FROM bands", "select b.* from public.\"Bands\" b", "UPDATE bands SET id = 1 RETURNING *"]) {
+                expect(await kept({ id: 1, cost: 4 }, byName(["id", "cost"]), query)).toEqual({ id: 1 });
+            }
+        });
+
+        it("without origins, is kept when another table declares the name, unless its rules refuse it", async () => {
+            const query = "SELECT * FROM staff JOIN bands ON true";
+            const row = { id: 1, name: "Ann", salary: 100 };
+            expect(await kept({ ...row }, byName(["id", "name", "salary"]), query)).toEqual({ id: 1, name: "Ann" });
+            expect(await kept({ ...row }, byName(["id", "name", "salary"]), query, noCatalogue, ["hr"])).toEqual(row);
+        });
+
+        it("without origins, is no reason to drop an alias, a view's column or a function's", async () => {
+            for (const query of ["SELECT count(*) AS total FROM staff", "SELECT * FROM bands_summary", "SELECT * FROM list_bands($1)"]) {
+                expect(await kept({ total: 3 }, byName(["total"]), query)).toEqual({ total: 3 });
+            }
+        });
+
+        it("with origins, is judged by the column whose value the row holds", async () => {
+            const catalogue = async (): Promise<Record<string, unknown>[]> => [
+                { oid: 10, schema: "public", name: "staff", attnum: 2, column: "name" },
+                { oid: 20, schema: "public", name: "bands", attnum: 2, column: "name" }
+            ];
+            const [ofStaff, ofBands] = [{ name: "name", tableID: 10, columnID: 2 }, { name: "name", tableID: 20, columnID: 2 }];
+            expect(await kept({ name: "Ann" }, [ofBands, ofStaff], "", catalogue)).toEqual({ name: "Ann" });
+            expect(await kept({ name: "Band" }, [ofStaff, ofBands], "", catalogue)).toEqual({});
+            expect(await kept({ total: 3 }, [{ name: "total", tableID: 0, columnID: 0 }], "", catalogue)).toEqual({ total: 3 });
+        });
+    });
+
     it("costs nothing when no served table has a rule", async () => {
         const plain = compileSchema([bands]).map(table => table.descriptor);
         const rows = [{ id: 1, name: "x" }];

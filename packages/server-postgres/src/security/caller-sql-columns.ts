@@ -22,9 +22,11 @@
  * `caller-sql.ts`).
  *
  * A driver that reports no origins at all (PGlite) has its result columns
- * matched by name instead, against every such column of every
- * table: it may drop a column of the same name from another table, never
- * keep one it should drop.
+ * matched by name instead. A name some table's rules refuse is dropped, though
+ * it may be another table's column. A name some table only has and does not
+ * declare is common (`created_at`, `metadata`), so it is dropped only when the
+ * query names that table, as a column with an origin comes from a table the
+ * query names, and no served table declares a readable column of that name.
  */
 import { hasColumnAccessRules, restrictedKeys, type FieldViewer } from "@corabase/common";
 import type { TableDescriptor } from "@corabase/types";
@@ -98,6 +100,15 @@ export class ColumnOrigins {
     }
 }
 
+/** A table as the catalogue names it: `schema.table`. */
+const nameOf = (table: TableDescriptor): string => `${table.schema || "public"}.${table.table}`;
+
+/** Whether the statement names the table `schema.table`, quoted or not. */
+function names(query: string, table: string): boolean {
+    const name = table.slice(table.indexOf(".") + 1).toLowerCase().replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+    return new RegExp(`(?<![\\w$])${name}(?![\\w$])`, "u").test(query.toLowerCase());
+}
+
 /**
  * `rows` without the columns `viewer` may not read, by the origins `fields`
  * describe. The rows are changed in place and returned.
@@ -111,7 +122,9 @@ export async function withoutUnreadableColumns(
     origins: ColumnOrigins,
     run: CatalogueRunner,
     /** The columns each table has and does not declare, by `schema.table`: SQL names. */
-    undeclared: ReadonlyMap<string, Iterable<string>> = new Map()
+    undeclared: ReadonlyMap<string, Iterable<string>> = new Map(),
+    /** The statement the rows came from. */
+    query = ""
 ): Promise<Record<string, unknown>[]> {
     const restricted = tables.filter(hasColumnAccessRules);
     if ((restricted.length === 0 && undeclared.size === 0) || rows.length === 0 || fields.length === 0) return rows;
@@ -121,22 +134,35 @@ export async function withoutUnreadableColumns(
         // `refused` holds the keys and the SQL names: the catalogue answers
         // with the SQL name, which is the one that matters here.
         const { refused } = restrictedKeys(table, viewer, "read");
-        if (refused.size > 0) refusedBy.set(`${table.schema || "public"}.${table.table}`, refused);
+        if (refused.size > 0) refusedBy.set(nameOf(table), refused);
     }
-    for (const [table, columns] of undeclared) refusedBy.set(table, new Set([...refusedBy.get(table) ?? [], ...columns]));
-    if (refusedBy.size === 0) return rows;
+    if (refusedBy.size === 0 && undeclared.size === 0) return rows;
+    const undeclaredIn = new Map([...undeclared].map(([table, columns]) => [table, new Set(columns)]));
 
     const drop = new Set<string>();
     if (fields.every(field => field.tableID === undefined)) {
         const everyRefused = new Set([...refusedBy.values()].flatMap(names => [...names]));
+        const readable = new Set(tables.flatMap(table => table.columns
+            .map(({ column }) => column)
+            .filter(column => !refusedBy.get(nameOf(table))?.has(column))));
+        for (const [table, columns] of undeclaredIn) {
+            if (!names(query, table)) continue;
+            for (const column of columns) if (!readable.has(column)) everyRefused.add(column);
+        }
         for (const field of fields) if (everyRefused.has(field.name)) drop.add(field.name);
     } else {
         const fromTables = fields.filter(field => field.tableID && field.columnID);
         const relations = await origins.describe(fromTables.map(field => field.tableID!), run);
+        // Of several result columns with one name, a row holds the last.
+        const held = new Map(fields.map(field => [field.name, field]));
         for (const field of fromTables) {
             const relation = relations.get(field.tableID!);
             const column = relation?.columns.get(field.columnID!);
-            if (relation && column && refusedBy.get(`${relation.schema}.${relation.name}`)?.has(column)) drop.add(field.name);
+            if (!relation || !column) continue;
+            const table = `${relation.schema}.${relation.name}`;
+            if (refusedBy.get(table)?.has(column) || (held.get(field.name) === field && undeclaredIn.get(table)?.has(column))) {
+                drop.add(field.name);
+            }
         }
     }
     if (drop.size === 0) return rows;
