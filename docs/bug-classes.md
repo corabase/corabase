@@ -4412,6 +4412,46 @@ is gone. The guards are the pinned list in `saas/backend/src/env-vars.test.ts`
 (every `REBASE_` name the runtime carries is pinned, reserved or listed as open)
 and `bothSpellings` in `packages/cli/src/utils/legacy-env.ts`.
 
+## 77. A client of somebody else's server
+
+When our code connects to a server it does not run, that server decides what is
+sent, how much, and when it ends. A client written and tested against a server
+that behaves reads until the end, and waits for the end. So one that stops
+half-way, never stops, or sends what the parser did not expect takes our process
+with it. It happens without malice too: a restarted database is such a server for
+a second.
+
+Three shapes, all seen in this round:
+
+- **An `error` event nobody hears.** Node ends the process for it. A `pg` client
+  or pool, a socket and a response stream each emit one after the call that made
+  them has returned, so no `try` around that call catches it.
+- **A parser that throws or loops inside a `data` handler.** The throw goes to
+  the process and not to the caller who waits, and a loop stops every other
+  request.
+- **An answer with no limit of size or time.** A read with a time limit on the
+  connection only waits for ever once it is connected. A body that is collected
+  into a string grows until the memory is gone.
+
+| place | result |
+|---|---|
+| a client the pool has handed out | **BUG**: a restart of Postgres ended the backend process ("Connection terminated unexpectedly", 0.43.0), because `pg-pool` takes its own listener off a client while somebody uses it. Every pool of the server listens on each client it hands out. `connection-lost-e2e.test.ts`. |
+| a transaction on a connection that never answers `BEGIN` | **BUG**: the pool never got the client back (0.43.0). The client is closed and its place freed. `pool-client-returned.test.ts`. |
+| the `pg` clients made one by one, by the CLI, the backup and the server (36) | **BUG**: some had no listener, others set it after they had connected. Each sets it first (`2ab8e5bc91`). |
+| a webhook's receiver | **BUG**: a response cut off while it arrived crashed the server, and one that began and never ended held a job slot. The deadline covers the body too. |
+| a storage provider | **BUG**: one that hung used up every connection until a restart. A call without progress for 30 s is a 503. |
+| the SDK's socket on Node 22 | **BUG**: a refused dial reports an error and never a close, and the client waited for the close. Each attempt has 30 s. |
+
+**Sweep:** list every place that dials an address: `new Client(`, `new Pool(`,
+`fetch(`, `new WebSocket(`, `http.request`, a spawned program that talks to one.
+For each, answer four questions. Who hears its `error` event, from before it
+connects until after it is closed? What is the most it may send? How long may it
+be silent, after it connected too? What happens to the caller who waits when a
+handler throws? Test it with a server of ten lines that closes the socket
+half-way through an answer, one that never answers, and one that never stops. If
+a customer chooses the address, do not parse the answer in the process that
+serves everybody else.
+
 ### Sweep — 2026-12-08, OSS and Cloud after the rename
 
 Hunters by system, each confirming a failure scenario before reporting; then
@@ -4495,15 +4535,16 @@ several instances; tenancy over a real OAuth MCP session.
 
 ### Audit — 2026-12-22, the hardening round before 1.0
 
-Two findings of this round were a shape worth looking for again. The rest are in
+Three findings of this round were a shape worth looking for again. The rest are in
 the changelog of the release, each with its test.
 
 | finding | class | fix |
 |---|---|---|
 | The auth code declared its time columns `timestamp` and the DDL that made them said `timestamptz`. Postgres's text of the value carries the session's offset, and the reader for the declared type drops it: a session's times moved by the database's offset from UTC, and an expired one refreshed for hours. Every suite ran on a UTC database. | 69 (an encoder and its decoder written apart) | One module, `packages/server-postgres/src/auth/instants.ts`, decides how an auth time is written and read. `auth-schema-column-zones.test.ts` compares the declarations with the DDL; `auth-times-session-zone.test.ts` runs with the session's zone away from UTC. |
 | A saved app's content policy refused every request, and the test asked whether a request had arrived. The browser had looked up the host's name first, and a name can carry data. | 8 (a security-labelled test watching the wrong mechanism) | The app cannot navigate, create a frame or name hosts for the browser to look up, and is closed when it tries to open another site. Chromium still looks up the hosts of that one attempt, 200 at most. Test such a policy with a log of DNS queries, not with a server that waits for a request. |
+| A restart of the database ended the backend process, and cost the pool places it never got back. The loss came between two statements, where nobody was listening. | 77 (a client of somebody else's server) | Every client has an `error` listener from before it connects, and one that stays silent is closed. |
 
-**Sweep:** for the first, run any suite about time once with `TimeZone` set to
+**Sweep:** for the third, see class 77. For the first, run any suite about time once with `TimeZone` set to
 something other than UTC, in the database and in the process. For the second,
 list what happens before the check that refuses, and ask what each step already
 tells the outside.
