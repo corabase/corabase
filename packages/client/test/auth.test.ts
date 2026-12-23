@@ -618,9 +618,10 @@ user: mockUser }));
             expect(storage.getItem("corabase_auth")).toBeNull();
             expect(transport.setToken).toHaveBeenCalledWith(null);
             expect(listener).toHaveBeenCalledWith("SIGNED_OUT", null);
+            // The access token says which session it is when the refresh token no longer can.
             expect(mockFetch).toHaveBeenCalledWith("http://localhost/api/v1/auth/logout", {
                 method: "POST",
-                headers: { "Content-Type": "application/json", [AUTH_FLOW_HEADER]: "json" },
+                headers: { "Content-Type": "application/json", Authorization: "Bearer fake-jwt", [AUTH_FLOW_HEADER]: "json" },
                 body: JSON.stringify({ refreshToken: "fake-refresh" })
             });
         });

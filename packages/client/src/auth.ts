@@ -554,12 +554,17 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
         } catch (e) { /* ignore */ }
     }
 
-    /** POST /logout. Whether the server confirmed it. */
-    async function endServerSession(signal?: AbortSignal): Promise<boolean> {
+    /**
+     * POST /logout. Whether the server confirmed it.
+     *
+     * `accessToken` names the session where the refresh token no longer can:
+     * another tab has renewed it while this request was on its way.
+     */
+    async function endServerSession(signal?: AbortSignal, accessToken?: string): Promise<boolean> {
         try {
             const res = await sessionFetch()(authUrl("/logout"), {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
                 body: refreshTokenBody(),
                 credentials: authFlowMode === "cookie" ? "include" : undefined,
                 ...(signal ? { signal } : {})
@@ -1152,7 +1157,7 @@ redirectUri });
         const epoch = ++accountEpoch;
         if (authFlowMode === "cookie" || currentSession?.refreshToken) {
             const signedOut = rememberSignOut();
-            if (await endServerSession() && signedOut) forgetSignOut(signedOut);
+            if (await endServerSession(undefined, currentSession?.accessToken) && signedOut) forgetSignOut(signedOut);
         }
         // Someone signed in while /logout was out: that session is not the one
         // this call was asked to end.

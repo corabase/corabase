@@ -147,6 +147,7 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
         // the SDK and the CMS send. Read from the bearer token alone, as it
         // was, `afterLogout` never fired for either of them.
         let signedOutUid: string | undefined;
+        let replaced = false;
         for (const refreshToken of readRefreshTokens(c, parsed, config.cookieAuth)) {
             const tokenHash = await hashRefreshToken(refreshToken);
             // Kill the whole sign-in, not just the token that happened to be
@@ -157,6 +158,7 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
             // read which sign-in it is: that fails, and can be tried again.
             const stored = await authRepo.findRefreshTokenByHash(tokenHash);
             signedOutUid ??= stored?.uid;
+            replaced ||= !stored;
             const sessionId = stored?.sessionId;
             if (sessionId && authRepo.revokeRefreshTokenSession) {
                 await authRepo.revokeRefreshTokenSession(sessionId);
@@ -165,18 +167,23 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
             }
         }
 
+        const accessToken = extractBearerToken(c.req.header("authorization"));
+        const caller = accessToken !== undefined && (replaced || (ops.afterLogout && !signedOutUid))
+            ? await jwt.verifyAccessToken(accessToken)
+            : null;
+        // A token with no row: another tab may have renewed the session while
+        // this request was on its way, and the row went with the renewal after.
+        // The access token names the session then. The answer is the same either
+        // way: it is not for whoever holds an old token to learn what it was.
+        if (replaced && caller?.sid) await authRepo.revokeRefreshTokenSession?.(caller.sid);
+
         // Always clear the cookie if in cookie mode
         clearRefreshCookie(c, config.cookieAuth);
 
         // Call afterLogout hook (fire-and-forget). The refresh token's owner,
         // or failing that the access token's.
         if (ops.afterLogout) {
-            if (!signedOutUid) {
-                const accessToken = extractBearerToken(c.req.header("authorization"));
-                if (accessToken !== undefined) {
-                    signedOutUid = (await jwt.verifyAccessToken(accessToken))?.uid;
-                }
-            }
+            signedOutUid ??= caller?.uid;
             if (signedOutUid) {
                 ops.afterLogout(signedOutUid).catch((err: unknown) => {
                     logger.error("[AuthHooks] afterLogout error", {
