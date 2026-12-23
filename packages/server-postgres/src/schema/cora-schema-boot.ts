@@ -1,5 +1,4 @@
 import { logger } from "@corabase/server";
-import { CORABASE_SCHEMA, LEGACY_CORABASE_SCHEMA } from "@corabase/types";
 import { AUTH_SCHEMA_VERSION } from "../auth/schema-version";
 import { assertCoraRequestRoleReachable } from "../security/legacy-roles";
 import type { RawSqlRunner } from "../security/rls-enforcement";
@@ -7,6 +6,7 @@ import type { RlsSettings } from "../security/rls-settings";
 import {
     assertLegacySchemaMovable,
     CoraSchemaConflictError,
+    FOREIGN_SCHEMA_NOTICE,
     LegacySchemaNotMovedError,
     moveLegacySchema,
     readCoraSchemaState,
@@ -55,13 +55,8 @@ export async function prepareCoraSchema(
             await moveTablesBackToCora(session);
             return;
         }
-        // Said once, when `cora` is about to be made beside it.
-        if (facts.state === "fresh" && facts.foreign && options.provision) {
-            logger.info(
-                `This database has a "${LEGACY_CORABASE_SCHEMA}" schema with none of Corabase's tables or functions in it, so it is ` +
-                `taken for another application's and left as it is. Corabase's own schema is "${CORABASE_SCHEMA}".`
-            );
-        }
+        // Said while `cora` is still to be made: from then on it is settled.
+        if (facts.state === "fresh" && facts.foreign) logger.warn(FOREIGN_SCHEMA_NOTICE);
         if (facts.state !== "legacy") return;
         if (!options.provision) throw new LegacySchemaNotMovedError();
         await assertLegacySchemaMovable(session);

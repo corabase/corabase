@@ -126,6 +126,22 @@ describe("db push beside another application's objects", () => {
         }
     }, 300_000);
 
+    it("leaves a `rebase` schema that may be Corabase's own, says so, and takes it once claimed as it says", async () => {
+        const project = await projects.create("shop_claim", { login: "shop_claim_app" });
+        const as = (sql: string) => project.client.query(`SET ROLE shop_claim_app; ${sql}; RESET ROLE`);
+        await as("CREATE SCHEMA rebase; CREATE TABLE rebase.users (id text PRIMARY KEY, email varchar(255) UNIQUE NOT NULL); INSERT INTO rebase.users VALUES ('u1', 'ana@shop.test')");
+        project.schema(`export const orders = defineTable("orders", { columns: { id: col.integer().primaryKey() }, rls: "admin-only" });`);
+        for (const command of [["push", "--dry-run"], ["schema-rename"], ["push"], ["schema-rename"]]) {
+            const said = await project.cora("db", ...command);
+            expect(said).toContain("taken for another application's");
+            expect(said).not.toContain("Nothing to do");
+        }
+        expect((await project.client.query("SELECT email FROM rebase.users")).rows).toEqual([{ email: "ana@shop.test" }]);
+        await as("ALTER SCHEMA cora RENAME TO cora_unused; ALTER SCHEMA rebase RENAME TO cora");
+        await project.cora("db", "push");
+        expect((await project.client.query("SELECT email FROM cora.users")).rows).toEqual([{ email: "ana@shop.test" }]);
+    });
+
     it("are introspected whole or not at all, and the push after it plans nothing", async () => {
         const shop = await projects.create("shop_introspect", { login: "shop_introspect_app" });
         await shop.client.query("DO $$ BEGIN CREATE ROLE crm; EXCEPTION WHEN duplicate_object THEN NULL; END $$");

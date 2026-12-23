@@ -767,7 +767,7 @@ const DB_FLAGS = {
  */
 async function moveToCoraSchemaForCli(databaseUrl: string, options: { dryRun: boolean }): Promise<boolean> {
     const { prepareCoraSchema } = await import("./schema/cora-schema-boot");
-    const { readCoraSchemaState } = await import("./schema/legacy-schema");
+    const { FOREIGN_SCHEMA_NOTICE, readCoraSchemaState } = await import("./schema/legacy-schema");
     const { cliRlsSettings } = await import("./security/rls-settings");
     try {
         return await withAppClient(databaseUrl, async (client) => {
@@ -778,6 +778,7 @@ async function moveToCoraSchemaForCli(databaseUrl: string, options: { dryRun: bo
                     out("");
                     return true;
                 }
+                if (facts.state === "fresh" && facts.foreign) outWarn(chalk.yellow(`  ⚠️  ${FOREIGN_SCHEMA_NOTICE}\n`));
                 const { tablesAreInAbandonedSchema } = await import("./schema/tables-back-to-cora");
                 if (await tablesAreInAbandonedSchema(async (text) => (await client.query(text)).rows as Record<string, unknown>[])) {
                     out(chalk.yellow("  This database's tables are in the corabase schema, where an unreleased build put them: the real push moves them back to cora first."));

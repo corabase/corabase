@@ -2,7 +2,7 @@ import {
     CORABASE_SCHEMA,
     LEGACY_CORABASE_SCHEMA
 } from "@corabase/types";
-import { CORABASE_INTERNAL_TABLES } from "@corabase/common";
+import { CORABASE_INTERNAL_TABLES, CORA_SCHEMA_WITHHELD_TABLES } from "@corabase/common";
 import { logger } from "@corabase/server";
 import type { RawSqlRunner } from "../security/rls-enforcement";
 
@@ -149,21 +149,38 @@ export interface CoraSchemaFacts {
     foreign: boolean;
 }
 
+/** The tables Corabase made by a name anybody gives one. */
+const ANYBODYS_NAMES: readonly string[] = ["branches", "cron_jobs", "jobs", "push_subscriptions", "roles", "user_roles", "users", "webhooks"];
+
 /**
  * Whether the `rebase` schema holds something Corabase made: one of its own
- * tables, or a function of its own by what it reads or is called. Every
- * release that kept its tables there made several of these before anything
- * else. `users`, `jobs` and `branches` are anybody's names: the first two do
- * not count, and `branches` does with the registry's columns.
+ * tables, or a function of its own by what it reads or is called. A table with
+ * one of {@link ANYBODYS_NAMES} is no sign, but for `users` and `branches` with
+ * columns only Corabase's have: a restore of the users alone leaves no other,
+ * and taken for another application's they would seem to have vanished.
  */
 const IS_CORABASES = `(EXISTS (
-        SELECT 1 FROM pg_class c WHERE c.relnamespace = to_regnamespace('${LEGACY_CORABASE_SCHEMA}') AND c.relkind IN ('r', 'p')
-          AND (c.relname IN (${CORABASE_INTERNAL_TABLES.filter(name => name !== "jobs" && name !== "branches").map(name => `'${name}'`).join(", ")})
-            OR (c.relname = 'branches' AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'db_name')))
+        SELECT 1 FROM pg_class c
+        CROSS JOIN LATERAL (SELECT array_agg(a.attname::text) AS names FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0) columns
+        WHERE c.relnamespace = to_regnamespace('${LEGACY_CORABASE_SCHEMA}') AND c.relkind IN ('r', 'p')
+          AND (c.relname IN (${[...CORABASE_INTERNAL_TABLES, ...CORA_SCHEMA_WITHHELD_TABLES].filter(name => !ANYBODYS_NAMES.includes(name)).map(name => `'${name}'`).join(", ")})
+            OR (c.relname = 'branches' AND columns.names @> '{db_name}')
+            OR (c.relname = 'users' AND columns.names @> '{password_hash,is_anonymous}'))
     ) OR EXISTS (
         SELECT 1 FROM pg_proc p WHERE p.pronamespace = to_regnamespace('${LEGACY_CORABASE_SCHEMA}')
           AND (p.prosrc LIKE '%current_setting(''app.%' OR p.proname LIKE 'rebase\\_cdc\\_%')
     ))`;
+
+/**
+ * What to say of a `rebase` that is not taken for Corabase's, for whoever
+ * knows better: nothing in the database settles it.
+ */
+export const FOREIGN_SCHEMA_NOTICE =
+    `This database has a "${LEGACY_CORABASE_SCHEMA}" schema with none of the tables or functions Corabase made there before 0.40, ` +
+    "so it is taken for another application's: Corabase leaves it as it is and reads nothing from it. " +
+    `If it is Corabase's, with your users in it, make it "${CORABASE_SCHEMA}" with SQL and run this again:\n` +
+    `    ALTER SCHEMA ${CORABASE_SCHEMA} RENAME TO ${CORABASE_SCHEMA}_unused;  -- only if there is one, new and without users\n` +
+    `    ALTER SCHEMA ${LEGACY_CORABASE_SCHEMA} RENAME TO ${CORABASE_SCHEMA};`;
 
 /** One catalogue read: which of the two schemas exist, and what `rebase` is. */
 export async function readCoraSchemaState(run: RawSqlRunner): Promise<CoraSchemaFacts> {

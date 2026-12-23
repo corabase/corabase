@@ -3,8 +3,9 @@
  * it to `cora`. Another application may have a schema of that name too: it is
  * moved, or complained about, only when something in it is Corabase's.
  */
-import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
+import { logger } from "@corabase/server";
 import { prepareCoraSchema } from "../src/schema/cora-schema-boot";
 import { cliRlsSettings } from "../src/security/rls-settings";
 import { readCoraSchemaState, revertCoraSchema, syncCompatSchema } from "../src/schema/legacy-schema";
@@ -46,6 +47,22 @@ describe("a `rebase` schema nothing of Corabase's is in", () => {
         expect(await revertCoraSchema(run)).toMatchObject({ reverted: false });
     });
 
+    it("is said to be taken for another's while `cora` is made beside it, with the way to claim it", async () => {
+        const warned = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
+        try {
+            await pg.exec(THEIRS);
+            await prepareCoraSchema(pg, { provision: true, rls });
+            await prepareCoraSchema(pg, { provision: false, rls });
+            expect(warned).toHaveBeenCalledTimes(2);
+            expect(warned.mock.calls[0][0]).toMatch(/taken for another application's.*ALTER SCHEMA rebase RENAME TO cora/s);
+            await pg.exec("CREATE SCHEMA cora");
+            await prepareCoraSchema(pg, { provision: true, rls });
+            expect(warned).toHaveBeenCalledTimes(2);
+        } finally {
+            warned.mockRestore();
+        }
+    });
+
     it("is left alone when it is empty", async () => {
         await pg.exec("CREATE SCHEMA rebase");
         expect(await readCoraSchemaState(run)).toEqual({ state: "fresh", compat: false, foreign: true });
@@ -54,6 +71,8 @@ describe("a `rebase` schema nothing of Corabase's is in", () => {
 
 it.each([
     ["the auth tables of 0.10", "CREATE TABLE rebase.users (id text); CREATE TABLE rebase.user_identities (id text)"],
+    ["the users alone, as a restore of one table leaves it", "CREATE TABLE rebase.users (id text, email text, password_hash text, is_anonymous boolean)"],
+    ...["table_meta", "storage_policies", "mcp_confirmations", "oauth_clients"].map(name => [name, `CREATE TABLE rebase.${name} (id text)`]),
     ["the schema stamp", "CREATE TABLE rebase.schema_meta (key text)"],
     ["Atlas's revisions", "CREATE TABLE rebase.atlas_schema_revisions (version text)"],
     ["the branch registry", "CREATE TABLE rebase.branches (name text, db_name text, parent_db text)"],
