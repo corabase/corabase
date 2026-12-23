@@ -79,6 +79,7 @@
 - **`VirtualTable` calls `onEndReached` without a scroll when its rows do not fill the view,** so that a short first page is followed by the next.
 - **The Markdown editor writes code fences with backticks** when a text is edited, whichever fence it was opened with.
 - **`corabase_project_switch` and `corabase_project_remove` answer an unknown project as an MCP error** (`isError`), where they answered a success.
+- **An app built with Vite that does not use offline no longer downloads the offline store.** It used to come with the client, although nothing ran it. The exports of `@corabase/client` are the same.
 
 ### Deprecated
 
@@ -98,7 +99,7 @@
 ### Fixed
 
 - **A server with a relation to a `defineView` starts,** and filters and sorts through that relation work.
-- **A timestamp in the years 1 to 99 keeps its year,** where 0050 was served as 1950, and a listing sorted by `NaN` or a very far date pages to its end.
+- **A timestamp in the years 1 to 99 keeps its year,** where 0099 was served as 1999, and a listing sorted by `NaN` or a very far date pages to its end.
 - **`include` through several tables returns each row once,** and its `limit` counts rows, not the ways to reach them.
 - **`findById("count")`, and any other key that is the name of a route, is refused with `INVALID_ID`** by the SDK, which returned the table's count as if it were a row. Read such a row with a filter: `?id=eq.count`.
 - **A `?` or `#` in the key of a nested path no longer cuts the address short.**
