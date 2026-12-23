@@ -1,0 +1,87 @@
+---
+slug: docs/upgrading/0-43-to-1-0-before
+title: Before you upgrade to 1.0
+sidebar_label: Before 1.0
+description: What to check before you move an app from 0.43 to 1.0 — the one command to run, what stops a server, what signs people out, what fails a deploy, and what starts by itself.
+---
+
+# Before you upgrade to 1.0
+
+This page takes three minutes. The details of each point are in
+[Upgrading 0.43 → 1.0](/docs/upgrading/0-43-to-1-0/).
+
+## The one command
+
+```bash
+pnpm dlx @corabase/cli upgrade
+```
+
+Run it in your project, on a branch. It does this for you:
+
+- moves every `@corabase` package to the new release and installs it
+- renames in your code what has a new name
+- updates the agent skills you installed
+
+It does not touch your database and deploys nothing. When it ends with `✓`, your code is
+done. When it ends with `⚠`, it lists each place that is left to you, by file and line, with
+what to write.
+
+The points below it cannot do for you. Go through them before you deploy.
+
+## What stops a server
+
+- **You run with `CORABASE_PROVISION=false`.** The new server may refuse to start until
+  you have run `cora db push` with the new CLI, as the role that owns the tables in the
+  `cora` schema. Do that before you deploy
+  ([section 198](/docs/upgrading/0-43-to-1-0/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push)).
+  With provisioning on, the default, there is nothing to do.
+- **You use a captcha.** Check that `CAPTCHA_SECRET` is set, and that `CAPTCHA_ROUTES` has
+  only `register`, `login`, `forgotPassword`, `magicLink` and `emailOtp`. Anything else
+  stops the start.
+
+## What signs people out
+
+- **A proxy or CDN in front of your API forwards cookies by name.** Add
+  `__Host-corabase_refresh` and `__Host-corabase_refresh_trial` to its list before you
+  upgrade. Without them, everybody is signed out at each reload.
+- **You change the cookie settings.** Turning off `cookieAuth.domain` or `secure: false`, or
+  changing `cookieAuth.path`, signs browsers out once.
+- **`SHOW timezone` in your database does not say `UTC`.** Sign everybody out once after the
+  upgrade, on purpose: the start times of the open sessions are wrong
+  ([how](/docs/upgrading/0-43-to-1-0/#a-database-whose-time-zone-is-not-utc)).
+
+If none of these is you, people stay signed in.
+
+## What fails a deploy
+
+- **`cora db push` or `cora db migrate` runs as a role that does not own the tables in the
+  `cora` schema.** It can apply everything and still end with exit code 1. Its last lines
+  are SQL. Run that once as the owner, and later deploys pass.
+- **CI runs `cora doctor --policies` or `rls-check --fail-on`.** Both find more than they
+  did. Run them on your branch first.
+- **You have a `defineView` that is not materialized, on PostgreSQL 14 or older.** It needs
+  PostgreSQL 15. Corabase itself is tested on 18.
+- **Your tests build a `corabase` object by hand.** The type now needs every member that a
+  server has.
+
+## What starts by itself
+
+- **Webhooks on "All tables" send.** Until now they never did. Open Webhooks in Studio and
+  disable the ones you had given up on, before you deploy.
+
+## What people notice in your app
+
+- **Your own account screens need the current password** to change an email address, turn on
+  two-factor authentication, link a provider or create an API key. Until you add the field,
+  people see an error there. Signing in is unchanged, and so are the panel's own screens.
+- **A many-to-many link is a change of the row that owns it.** If a hook on the linked table
+  reacts to links, move it to the owner.
+
+## The order
+
+1. Run the command and finish what it lists.
+2. Check the points above.
+3. Try it on a copy of your database, or on a preview.
+4. Change the proxy and the webhooks. Run `cora db push` if provisioning is off.
+5. Deploy, and look at `/health`.
+6. If your app works offline, ask people to reload tabs that were open.

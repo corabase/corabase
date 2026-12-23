@@ -7,38 +7,24 @@ description: The breaking changes 1.0 carries for an app on 0.43 — a server th
 
 # Upgrading 0.43 → 1.0
 
-No name you import changes and no route moves. What changes is behaviour, and most of it
-is about accounts and hooks. Before you upgrade:
+Read [Before you upgrade to 1.0](/docs/upgrading/0-43-to-1-0-before/) first. It is short,
+and says what to check before you deploy. This page has the details: what changed, how you
+would notice, and what to do.
 
-1. If your servers run with `CORABASE_PROVISION=false`, do section 198 **before** you
-   roll out. Without it the new version does not start.
-2. Check `CAPTCHA_PROVIDER` and `CAPTCHA_ROUTES` (section 199), and the webhooks in Studio
-   that were set to "All tables" (section 200). These two act as soon as the new version
-   runs, before anybody has touched your code.
-3. If a proxy or a CDN in front of your API forwards cookies by name, add the
-   [new sign-in cookies](#sign-in-sets-a-second-cookie) to its list first. Without them
-   every page reload is signed out.
-4. If you built your own account screens, plan sections 201 to 204 with the upgrade. An
-   app you do not change keeps working for sign-in, and shows an error when somebody
-   changes their email, turns on two-factor authentication or links a provider.
-5. If a table hook reacts to a many-to-many link, read section 205.
-
-The admin panel's own screens already do what this page asks for. A server that provisions
-its database, which is the default, needs no migration: it makes its few changes at the
-first start.
-
----
+No import stops working and no route moves. What changes is behaviour, most of it about
+accounts and hooks. The numbered sections ask something of you, or change what your app
+does. The smaller changes follow after them.
 
 ## 198. With provisioning off, a server may refuse to start until you push
 
 **Who this hits:** a deployment that sets `CORABASE_PROVISION=false` (or `provision: false`)
-on a database that `cora db push` of 0.40 to 0.43 has written to.
+on a database that `cora db push` of 0.40 to 0.43 has written to. With provisioning on, the
+server puts this right by itself when it starts.
 
 **What changed:** those pushes gave signed-in callers the database privilege to read and
 write some of Corabase's own tables: webhooks with their secrets, roles, storage policies,
 scheduled jobs and table settings. The API never offered them, but SQL run as the caller
-could reach them. A server that provisions takes the privilege back when it starts. One
-that may change nothing refuses to start instead.
+could reach them. A server that may change nothing refuses to start on such a database.
 
 **The symptom you would see:** the new version does not come up. Its log says that the
 request role "can read or write framework tables", names them, and prints one `REVOKE` for
@@ -56,7 +42,7 @@ It fails while a table is still open, so run it again to check.
 
 If you once ran the SQL that `cora db provision --print` or `cora doctor --database`
 printed, run `cora db push` once too, with provisioning on or off. That SQL opened the same
-tables.
+tables, and the stored rows of materialized views.
 
 The release also adds one index, `idx_jobs_runnable_task` on `cora.jobs`. Your
 [provisioning run](/docs/deployment/self-hosting/#the-provisioning-run) makes it. Without it
@@ -281,267 +267,192 @@ cora functions invoke create-order --field quantity=2 --raw-field sku=00123
 
 ---
 
-The rest is smaller. Read it if the "Who this hits" line is about you.
-
-### A table the server does not serve is `TABLE_NOT_FOUND`
-
-**Who this hits:** code that compares an error's `code`, or that uses `findById()` on a
-table that may be missing.
-
-**What changed:** a request for a table the server does not serve answers `404
-TABLE_NOT_FOUND`. It used to be `NOT_FOUND`, the code of a missing row, and in a `_batch`
-it was `400 INVALID_BATCH_BODY`. A missing row is still `NOT_FOUND`.
-
-**The symptom you would see:** `findById()` throws where it returned `undefined`, when the
-table itself is not there: a typo, or a frontend that is ahead of its backend.
-
-**What to do:** where you handled a missing table by its code, compare with
-`TABLE_NOT_FOUND`.
-
-### Database trouble has codes of its own
-
-**Who this hits:** a client that is not the SDK, and alerts that count 500s.
-
-**What changed:** a database that is read-only, full, or gave up on a lock, a statement or a
-deadlock answers 503 with a `DATABASE_…` code and `Retry-After`, where most of these were a
-500. When the connection is lost while a write is being committed, the answer is `504
-WRITE_OUTCOME_UNKNOWN`: the write may have been stored. A database failure inside a table
-hook keeps its own code, where it was the hook's `400 CALLBACK_REJECTED`.
-
-**The symptom you would see:** 503 and 504 where a dashboard expected 500 or 400.
-
-**What to do:** retry a 503. After a 504, send the write again only with the same
-`Idempotency-Key`, or look first whether it was stored. The codes are in
-[Error codes](/docs/backend/errors/).
+The rest is smaller. Read the headings and stop where one is about you.
 
 ### Sign-in sets a second cookie
 
 **Who this hits:** a browser app in cookie mode, the default, that has a proxy or a CDN in
-front of its API, or that signs in with its own `fetch` from another origin. Also every
-deployment with other apps on hosts under the same domain.
+front of its API, that signs in with its own `fetch` from another origin, or that shares
+its domain with other apps.
 
-**What changed:** the refresh token is also set in `__Host-corabase_refresh`, a cookie that
-no other host can set, and the server goes by that one first. An app on a neighbouring host
-could set the old cookie, and so sign a visitor in to an account of its own. For a browser
-that has only the old cookie, `POST /api/auth/refresh` may answer one `307` to its own
-address, which browsers follow by themselves.
+The refresh token is also set in `__Host-corabase_refresh`. No other host can set that
+cookie, and the server goes by it first. Before, an app on a neighbouring host could sign a
+visitor in to an account of its own.
 
-A sign-in from another origin has to say that its body is JSON. The SDK always did.
-
-**The symptom you would see:** behind a proxy that forwards cookies by name, everybody is
-signed out at each reload. A hand-written sign-in without the content type answers `403
-CSRF_REFUSED`.
-
-**What to do:**
-
-- Before you upgrade, add `__Host-corabase_refresh` and `__Host-corabase_refresh_trial` to
-  the cookies your proxy forwards. With a `cookieName` of your own, they are `__Host-` and
-  that name.
-- Send `Content-Type: application/json` with a sign-in of your own.
-- Leave `cookieAuth.domain` unset unless you trust every app under that domain. With it, or
-  with `secure: false`, there is no second cookie. Turning either off, or changing
+- **A proxy that forwards cookies by name** must let `__Host-corabase_refresh` and
+  `__Host-corabase_refresh_trial` through before you upgrade, or every reload is signed
+  out. If you set a `cookieName`, the names are `__Host-` and yours.
+- **A sign-in of your own from another origin** has to send `Content-Type:
+  application/json`, or it answers `403 CSRF_REFUSED`. The SDK does.
+- **`cookieAuth.domain` and `secure: false`** mean there is no second cookie. Leave `domain`
+  unset unless you trust every app under that domain. Turning either off, or changing
   `cookieAuth.path`, signs browsers out once.
+- **A browser that has only the old cookie** gets one or two `307`s from `POST
+  /api/auth/refresh`, to the same address. Browsers follow them by themselves.
 
-The protection is complete once the refresh tokens issued by 0.43 have expired, which is 30
-days after the upgrade unless you set `JWT_REFRESH_EXPIRES_IN`. To have it at once, revoke
-the open sessions, as in
-[A database whose time zone is not UTC](#a-database-whose-time-zone-is-not-utc).
-
-### Links and codes that were mailed end with the sessions
-
-**Who this hits:** people who change their password or sign out everywhere while a mail
-from you is still in their inbox.
-
-**What changed:** a password change or reset and "sign out everywhere" also end the magic
-links and email codes that are waiting, and "sign out everywhere" ends reset links too.
-A sign-in that was under way while the password changed answers 401.
-
-With `requireEmailVerification`, registering an address again mails its link at most once
-a minute, and too many requests for one address answer 429.
-
-**The symptom you would see:** a link that says it is no longer valid.
-
-**What to do:** nothing in most apps. Give 429 a message in your registration form.
-
-### Offline: queued writes wait longer
-
-**Who this hits:** an app with `offline` on.
-
-**What changed:** a queued write is no longer given up on because the server was
-unavailable, read-only or not set up right, however long that lasts. A 500 counts towards
-`maxRetries` only when the server answers something else right after it. A 401 keeps the
-write until its author signs in, and `onSyncError` is not called for it. A write to a table
-the server does not serve waits up to a week.
-
-**The symptom you would see:** entries that stay in `pending()` with a `lastError`, where
-they used to disappear with a call to `onSyncError`.
-
-**What to do:** show people how many writes are waiting, if you do not yet. Ask them to
-reload tabs that were open during the upgrade: a tab still on 0.43 shares the queue and
-keeps the old rules. See [When the server cannot say](/docs/sdk/offline/#when-the-server-cannot-say).
-
-### Types: what the server always has is no longer optional
-
-**Who this hits:** tests and helpers that build a `corabase` object by hand, in TypeScript.
-
-**What changed:** `functions`, `storage`, `rpc`, `admin`, `cron` and the other members a
-server always has are required in the types of `corabase`, of a hook's `context.client` and
-of a queue handler's context. Your `?.` still compiles.
-
-**The symptom you would see:** a type error in a stand-in that has only some of them.
-
-**What to do:** add the missing members. For a hook, `createCallContext()` from
-`@corabase/server` builds a whole context.
-
-### `cora doctor --policies` compares what a policy says
-
-**Who this hits:** a CI job that runs it, on a database where somebody edited a policy by
-hand.
-
-**What changed:** it compared the policy's name, roles and command. It now compares the
-condition too, and shows both.
-
-**The symptom you would see:** a check that passed fails, and names a policy.
-
-**What to do:** run `cora db push` to put the declared rule back, or write the condition
-into the table's `rls`.
-
-### Your own auth repository or device store
-
-**Who this hits:** a backend that implements one of these interfaces itself.
-
-**What changed:** `updatePassword` gets a third argument, `replacing`: write the new hash
-only while that one is still stored, and resolve `false` when it is not. The `decide` of a
-device sign-in store may get `at`, the time to date the approval by. Both still work when
-you ignore them; honour them to close the race they are for.
-
-### A running server stays healthy when the auth schema is newer
-
-**Who this hits:** a monitor or a script that reads the body of `/health`, or that
-counted on a 503 there to take old instances out during an upgrade.
-
-**What changed:** when a newer release moves the auth schema, the instances that are
-already running go on serving, and `/health` now says so: 200, with
-`"notices": ["auth_schema_newer"]` in the body and one warning in the log. It used to
-answer 503, so a load balancer dropped every old instance at once. An old release
-that **starts** on a newer database still refuses.
-
-This is in the process that runs, not in the one that arrives. While you upgrade
-**from** 0.43, the old instances still answer 503 if the auth schema moves. From 1.0
-on they do not.
-
-**The symptom you would see:** none in the app. Old instances stay in rotation until you
-stop them.
-
-**What to do:** nothing, unless your deploy waited for the 503. Then stop the old
-instances yourself once the new ones answer 200, and watch `notices` if you want to know
-that one was left running.
-
-### `cora upgrade` ends in ✓ only when nothing is left to do
-
-**Who this hits:** a script that runs `cora upgrade` and looks for `✓ Moved`, or that
-reads its `--json` output.
-
-**What changed:** the command renames everything 0.43 removed, where it only renamed part
-of it. When it leaves something to you, the first line of the result starts with `⚠`, and
-the last lines list each place as `file:line` with what to write. The exit code is 0 in
-both cases. `--json` has two more keys: `removedNames`, the files it changed, and
-`nameLeftovers`, the places it left (`file`, `line`, `message`).
-
-**The symptom you would see:** `⚠ Moved 14 entries …` where you expected a `✓`.
-
-**What to do:** finish the places it lists and run it again. In a script, fail when
-`nameLeftovers` or `slotLeftovers` is not empty.
-
-### `cora doctor` says what to do about a rule that lets everyone in
-
-**Who this hits:** a project where `cora doctor --policies` or `cora db push` warns that
-a policy is `uid() IS NOT NULL`, which is true for signed-out visitors too.
-
-**What changed:** the advice was always to run `cora db push` again. When the table's own
-`rls` has that raw SQL, a push writes the same policy and the warning comes back. Now the
-warning says which case you are in: change the rule, push, or change by hand a policy
-that no table declares.
-
-**The symptom you would see:** the same warning, with a different second half.
-
-**What to do:** where it says to change the rule, replace the raw SQL with the condition
-that means signed in, then push:
-
-```typescript no-verify
-rls: [{ operation: "select", condition: policy.authenticated() }]
-```
-
-### Signing in through a provider no longer changes a name or photo
-
-**Who this hits:** an app that relied on Google, GitHub or another provider to keep names
-and photos current.
-
-**What changed:** the provider fills a name or photo that is empty. It used to put its own
-back at every sign-in, over what the person had chosen.
-
-**The symptom you would see:** a new photo at the provider does not show in your app.
-
-**What to do:** nothing in most apps. The person can change both in their account.
-
-### An administrator who changes an email starts the new address from nothing
-
-**Who this hits:** anybody who corrects a user's address in Studio, with `cora users update`
-or over the API.
-
-**What changed:** the new address is unverified unless the same request says
-`emailVerified: true`. Invitations, reset links and codes mailed to the old address stop
-working, and provider sign-ins that the old address vouched for are detached. Sessions stay.
-
-**The symptom you would see:** the person cannot use the invitation they have, or signs in
-with a provider and is not recognized.
-
-**What to do:** send the invitation again after you correct an address. With
-`requireEmailVerification`, set `emailVerified` in the same request if you know the address
-is theirs.
-
-### Hooks: a write that is refused is undone whole
-
-**Who this hits:** a table hook that catches the error of a `context.data` write and goes
-on, and code that writes through `backend.driver` or `openPostgresDriver`.
-
-**What changed:** when the inner write is refused, its row, history, jobs, webhooks and
-realtime events are all undone. The refused row used to stay. A write on `backend.driver` is
-one transaction with its hooks, so an `afterSave` that throws takes the row with it.
-
-**The symptom you would see:** a row that used to survive a caught error is gone, or
-`TRANSACTION_ABORTED` when a hook on `backend.driver` catches a failed query and goes on
-writing.
-
-**What to do:** do what must survive in `afterCommit`. Let the error of a failed query
-through instead of catching it.
+The protection is complete when the refresh tokens of 0.43 have expired: 30 days after the
+upgrade, unless you set `JWT_REFRESH_EXPIRES_IN`. To have it at once, revoke the open
+sessions as in the next section.
 
 ### A database whose time zone is not UTC
 
 **Who this hits:** a database where `SHOW timezone` does not say `UTC`.
 
-**What changed:** session times were read with the database's offset. Sessions could outlive
-"sign out everywhere", or end early. New ones are right.
-
-**The symptom you would see:** none. The start times already stored keep the old offset.
-
-**What to do:** revoke the open sessions once after you upgrade. People sign in again within the
-hour, when the access token they hold runs out.
+Session times were read with the database's offset, so sessions could outlive "sign out
+everywhere", or end early. New sessions are right. The start times already stored are not:
+revoke the open sessions once after you upgrade. People sign in again within the hour, when
+their access token runs out.
 
 ```sql
 UPDATE cora.refresh_tokens SET revoked = true WHERE NOT revoked;
 ```
 
+### Mailed links and codes end with the sessions
+
+A password change or reset and "sign out everywhere" also end the magic links, email codes
+and reset links that are waiting in an inbox. A sign-in that was under way while the
+password changed answers 401.
+
+With `requireEmailVerification`, registering an address again mails its link at most once a
+minute, and too many requests for one address answer 429. Give 429 a message in your form.
+
+### A wrong password takes at least a second
+
+It is refused after the same time whether or not the address has an account. Tests that
+sign in with a wrong password get slower. `POST /api/auth/login` can answer 429 while many
+imported passwords wait to be checked.
+
+### A provider no longer changes a name or photo
+
+Google, GitHub and the others fill a name or photo that is empty, and never overwrite one.
+Before, every sign-in put the provider's back over what the person had chosen.
+
+### An administrator who changes an email starts the new address from nothing
+
+The new address is unverified unless the same request says `emailVerified: true`.
+Invitations, reset links and codes mailed to the old address stop working, and provider
+sign-ins that the old address vouched for are detached. Sessions stay. Send the invitation
+again after you correct an address.
+
+### Your own auth repository or device store
+
+`updatePassword` gets a third argument, `replacing`: write the new hash only while that one
+is still stored, and resolve `false` when it is not. `decide` of a device sign-in store may
+get `at`, the time to date the approval by. Both work when you ignore them, but then two
+changes at the same moment can undo each other.
+
+### A table the server does not serve is `TABLE_NOT_FOUND`
+
+It was `NOT_FOUND`, the code of a missing row, and `400 INVALID_BATCH_BODY` in a `_batch`.
+`findById()` now throws when the table is not there, where it returned `undefined`. If you
+handled a missing table by its code, compare with `TABLE_NOT_FOUND`.
+
+### Database trouble has codes of its own
+
+**Who this hits:** a client that is not the SDK, and alerts that count 500s.
+
+A database that is read-only, full, or gave up on a lock, a statement or a deadlock answers
+503 with a `DATABASE_…` code and `Retry-After`. Most of these were a 500. Try again later.
+
+When the connection is lost while a write is being committed, the answer is `504
+WRITE_OUTCOME_UNKNOWN`: the write may have been stored. Send it again only with the same
+`Idempotency-Key`, or look first. The codes are in [Error codes](/docs/backend/errors/).
+
+### A `bigint` past 2^53 is a string
+
+**Who this hits:** a `col.bigint({ mode: "number" })` column with values above
+9,007,199,254,740,991.
+
+Such a value was rounded, so two ids could read the same. It is now a string of its digits,
+and is accepted back as one. Smaller values are numbers as before. The generated type still
+says `number`, so check with `typeof` before you do arithmetic, or read it with
+`BigInt(value)`.
+
+### Settings of a table your code does not declare
+
+`/api/admin/db/tables` answers 409 to a request that saves settings of a table, in a project
+that declares its tables in code. It used to save settings that nothing read. Declare the
+table in `backend/schema`.
+
+### `/health` stays 200 when a newer release has moved the auth schema
+
+A running server answers 200 with `"notices": ["auth_schema_newer"]`, where it answered 503
+and left the load balancer. This starts with 1.0: while you upgrade **from** 0.43, the old
+instances still answer 503. If your deploy waited for the 503, stop the old instances
+yourself once the new ones answer 200.
+
+### Offline: queued writes wait longer
+
+**Who this hits:** an app with `offline` on.
+
+A queued write is no longer given up on because the server was unavailable, read-only or not
+set up right. A 401 keeps it until its author signs in. These writes stay in `pending()` with
+a `lastError`, where they used to disappear with a call to `onSyncError`, so show people how
+many are waiting. Ask them to reload tabs that were open during the upgrade: a tab on 0.43
+shares the queue and keeps the old rules. See
+[When the server cannot say](/docs/sdk/offline/#when-the-server-cannot-say).
+
+### Offline: rows stored under a temporary key
+
+**Who this hits:** an app with `offline` on, and a table with a `bigint` identity key.
+
+Up to 0.43, a row created offline in such a table could be stored under a temporary negative
+key. Find them with this, where `made_at` is when the row was made:
+
+```sql
+select id, to_timestamp(-id / 1e6) as made_at from orders where id < -1e15;
+```
+
+An `integer` key cannot hold such a value. Negative keys of your own are far smaller: leave
+those alone.
+
+In one transaction, give each row a number from
+`nextval(pg_get_serial_sequence('orders', 'id'))`: insert a copy under the new key, point the
+referencing columns at it, and delete the old row. If the table has other unique columns,
+update the key itself instead, with the foreign keys set to `ON UPDATE CASCADE`.
+
+### `cora db push` and `cora db migrate` fail in two more cases
+
+**Who this hits:** a deploy that runs them as a role that does not own the tables.
+
+- **Callers can still reach Corabase's own tables**, as in section 198, and the role may not
+  close them. Everything is applied, and the command ends with exit code 1. Run the SQL of
+  its last lines once, as the owner.
+- **The policy of a rule you edited, renamed or removed cannot be dropped.** `cora db push`
+  applies no policies and exits 1, where it warned and exited 0. Until the policy is gone it
+  grants what the old rule did. Drop it as its owner and run the command again.
+
+`cora db migrate` also applies the access rules only once the last migration is in, and exits
+1 when a table did not get them.
+
+### `cora doctor --policies` compares what a policy says
+
+It compared the policy's name, roles and command. It now compares the condition too, so a
+check in CI can fail on a policy that somebody edited by hand. Run `cora db push` to put the
+declared rule back, or write the condition into the table's `rls`.
+
+When it warns that a policy is `uid() IS NOT NULL`, which is true for signed-out visitors too,
+it now says what to change. If the rule is yours, replace the raw SQL and push:
+
+```typescript no-verify
+rls: [{ operation: "select", condition: policy.authenticated() }]
+```
+
+### Views need PostgreSQL 15
+
+A `defineView` that is not materialized never worked on an older server: a push failed
+half-way. It is now refused before anything is applied. Upgrade PostgreSQL, or declare the
+view `materialized: true`. Corabase is tested on PostgreSQL 18.
+
+### Postgres connections
+
+A process that runs only functions or only jobs holds one more connection, to hear about
+changes to roles, policies and webhooks. Count it if you are near your limit.
+
 ### Docker Compose: give the server time to stop
 
-**Who this hits:** a project that deploys with its own `docker-compose.yml`.
-
-**What changed:** new projects give the server 20 seconds to finish what it is doing. Docker
-gives 10 by default.
-
-**The symptom you would see:** webhooks and requests cut off at a deploy.
-
-**What to do:** add one line to the server in `docker-compose.yml`:
+Docker stops a server after 10 seconds, which can cut off webhooks and requests. New projects
+give it 20. Add the line to yours:
 
 ```yaml
 services:
@@ -549,49 +460,46 @@ services:
     stop_grace_period: 20s
 ```
 
-### A `bigint` past 2^53 is a string
+### Hooks: a write that is refused is undone whole
 
-**Who this hits:** a table with a `col.bigint({ mode: "number" })` column that holds values
-above 9,007,199,254,740,991: ids from another system, or counters in nanoseconds.
+**Who this hits:** a table hook that catches the error of a `context.data` write and goes on,
+and code that writes through `backend.driver` or `openPostgresDriver`.
 
-**What changed:** such a value was rounded to the nearest number JavaScript can hold, so
-two ids could read the same. It is now served as a string of its digits, and accepted back
-as one. Smaller values are numbers as before.
+The row, history, jobs, webhooks and realtime events of the refused write are all undone. The
+row used to stay. A write on `backend.driver` is one transaction with its hooks, so an
+`afterSave` that throws takes the row with it, and a hook that catches a failed query and goes
+on writing gets `TRANSACTION_ABORTED`. Do what must survive in `afterCommit`, and let the error
+of a failed query through.
 
-**The symptom you would see:** a string where the generated type says `number`, such as
-`"9007199254740993"`. Adding 1 to it appends a `1`.
+### Types: what the server always has is no longer optional
 
-**What to do:** nothing, when no value is that large. Otherwise check with `typeof` before
-you do arithmetic, or read it with `BigInt(value)`.
+**Who this hits:** tests and helpers that build a `corabase` object by hand.
 
-### Policies: a push that cannot drop an old one fails
+`functions`, `storage`, `rpc`, `admin`, `cron` and the other members a server always has are
+required in the types of `corabase`, of a hook's `context.client` and of a queue handler's
+context. Your `?.` still compiles. Add the missing members to a stand-in; for a hook,
+`createCallContext()` from `@corabase/server` builds a whole context.
 
-**Who this hits:** a deployment that runs `cora db push` or `cora db migrate` as a role
-that does not own the tables.
+### Names with a successor
 
-**What changed:** the policy of a rule you edited, renamed or removed is dropped by a push,
-a migrate and a start. When it cannot be dropped, `cora db push` applies no policies and
-exits 1, where it printed a warning and exited 0. `cora db migrate` also applies the rules
-once the last migration is in, and exits 1 when a table did not get them.
+Old names keep working and warn once. `cora upgrade` rewrites those of the admin panel, with
+one exception.
 
-**The symptom you would see:** a deploy step that fails and names a policy.
+- `entity` is `adminRow` in the panel's components, slots and hooks: the record as the panel
+  holds it, `{ id, path, values }`. `row` is always the row the server sends.
+- `entityId` is `rowId`, `parentEntityIds` is `parentRowIds`, and `highlightedEntities` is
+  `highlightedRows`. The [changelog](/docs/changelog/) lists the rest.
+- `onEntityClick(entity)` is `onRowClick(row, id)`. **This one is yours to change**, because
+  the arguments differ.
+- A wrapper that overrides only the old name, such as `<OriginalComponent {...props}
+  entity={x} />`, no longer has an effect. Override the new one.
 
-**What to do:** drop that policy as its owner, or run the command as the owner, and run it
-again. Until then the old policy still grants what the old rule did.
+### `cora upgrade` ends in ✓ only when nothing is left to do
 
-### Postgres connections
-
-**Who this hits:** a database near its connection limit, where functions or jobs run in a
-process of their own.
-
-**What changed:** each such process holds one more connection, to hear about changes to
-roles, policies and webhooks. It used to learn of them at a restart.
-
-**The symptom you would see:** `too many connections` from Postgres, if you were at the limit.
-
-**What to do:** count one more per process.
+When something is left to you, the result starts with `⚠` and the last lines list each place
+as `file:line` with what to write. The exit code is 0 in both cases. A script that looks for
+`✓ Moved` should read `--json` and fail when `nameLeftovers` or `slotLeftovers` is not empty.
 
 See [`cora upgrade`](/docs/cli/#cora-upgrade) and [`cora doctor`](/docs/cli/) for the
-commands, [Row-level security](/docs/collections/security-rules/) for the conditions a
-rule can take, and [Troubleshooting](/docs/troubleshooting/) for what `/health` and
-`/livez` answer.
+commands, [Row-level security](/docs/collections/security-rules/) for the conditions a rule
+can take, and [Troubleshooting](/docs/troubleshooting/) for what `/health` and `/livez` answer.
