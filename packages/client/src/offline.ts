@@ -1350,11 +1350,13 @@ export class OfflineManager {
      * what is held is not taken over it, and is asked for again.
      *
      * In epoch milliseconds, so that another tab's word can be placed in it,
-     * and always moving, so that no two moments are the same.
+     * and always moving, so that no two moments are the same. The outcome of a
+     * write counts from the end of its millisecond: which came first within
+     * one, two tabs cannot tell, and a read must not claim a write it lacks.
      */
     private clock = 0;
-    private tick(): number {
-        this.clock = Math.max(this.clock + 0.001, Date.now());
+    private tick(ofWrite = false): number {
+        this.clock = Math.max(this.clock + 0.001, Date.now() + (ofWrite ? 0.999 : 0));
         return this.clock;
     }
     private readonly repeatTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -3226,7 +3228,7 @@ data: u.data as AnyRow })),
         id: string | number,
         ticket: ScopeTicket,
         known = false,
-        asOf = this.tick(),
+        asOf = this.tick(true),
         before: AnyRow | null | undefined = this.collections.get(slug)?.rows.get(String(id))?.row
     ): void {
         if (!this.isCurrent(ticket)) return;
@@ -3345,7 +3347,7 @@ data: u.data as AnyRow })),
         projection = false
     ): Promise<boolean> {
         if (rows.length === 0 || !this.isCurrent(ticket) || ticket.unverified) return false;
-        const asOf = "read" in source ? source.read : this.tick();
+        const asOf = "read" in source ? source.read : this.tick("write" in source);
         let doubted = false;
         const state = await this.ensureCollection(slug);
         if (!this.isCurrent(ticket)) return false;
@@ -5413,7 +5415,7 @@ data: u.data as AnyRow })),
         if (!this.isCurrent(ticket)) return;
         const key = String(id);
         this.noteETag(state, key, row);
-        const asOf = this.tick();
+        const asOf = this.tick(true);
         const confirmed = this.noteConfirmed(slug, state, key, asOf, before);
         void this.writeCache(confirmed.key, confirmed.entry.value);
         const merged = this.applyPendingToRow(slug, key, { ...row }, op.mutationId);

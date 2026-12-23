@@ -6,7 +6,7 @@
  * failed, a saved row left the list, an edited one went back into a list it had
  * left, or to its old values, and a deleted one was there again.
  */
-import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { FindParams } from "@corabase/types";
 import type { LiveResult } from "../src/offline";
 import { runLocalQuery } from "../src/offline-query";
@@ -391,6 +391,29 @@ describe("a count over a range, taken before writes that are queued", () => {
         const { before, posts } = await start(params);
         expect(await posts.count(params)).toBe(before);
     });
+});
+
+it("a read served before another tab's write, in the same millisecond, does not undo it", async () => {
+    const [reader, writer] = [tab(), tab()];
+    const columns: FindParams<Row> = { fields: ["title"] };
+    await writer.posts.find();
+    const now = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 1_000);
+    try {
+        for (let i = 0; i < 5; i++) await reader.posts.find();
+        let answer: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => { answer = resolve; });
+        world.state.answerGate = ({ op }) => op === "find" ? held : undefined;
+        const read = reader.posts.find(columns);
+        await settle();
+        await writer.posts.update(1, { title: "written" });
+        await settle();
+        answer();
+        await read;
+        world.state.online = false;
+        expect((await reader.posts.find(columns)).data.map((row) => row.title)).toEqual(["written", "b", "c", "d"]);
+    } finally {
+        now.mockRestore();
+    }
 });
 
 /**
