@@ -149,3 +149,42 @@ test("an integer a number cannot hold is shown and saved digit for digit", () =>
     pause();
     expect(saved).toEqual(["9007199254740995", 12]);
 });
+
+/**
+ * A long number arrives already rounded to a double, so the text in the cell is
+ * all that says whether anybody edited it. Read back as digits it no longer
+ * equalled the number, and one click on the cell stored the rounded value.
+ */
+describe.each([
+    ["a numeric past 2^53", 1234567890123456800],
+    ["a numeric rounded to an integer", 9007199254740994],
+    ["a double", 1e18],
+    ["a long fraction", 0.12345678901234568],
+    ["digits", "9007199254740993"]
+])("%s", (_name, value) => {
+    const cell = (saved: unknown[], focused: boolean) => <VirtualTableNumberInput value={value}
+        focused={focused}
+        disabled={false}
+        updateValue={(next, digits) => { saved.push(digits ?? next); }}/>;
+
+    test("clicked and left saves nothing", () => {
+        const saved: unknown[] = [];
+        const { rerender } = render(cell(saved, true));
+        pause();
+        rerender(cell(saved, false));
+        pause();
+        expect(saved).toEqual([]);
+    });
+
+    test("typed over and put back to the text it had saves nothing", () => {
+        const saved: unknown[] = [];
+        const { rerender } = render(cell(saved, true));
+        const text = input().value;
+        type("1");
+        fireEvent.change(input(), { target: { value: text } });
+        pause();
+        rerender(cell(saved, false));
+        pause();
+        expect(saved).toEqual([]);
+    });
+});

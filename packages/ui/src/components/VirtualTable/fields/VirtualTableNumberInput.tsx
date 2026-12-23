@@ -39,6 +39,10 @@ export function VirtualTableNumberInput(props: {
     }, [value]);
 
     const doUpdate = React.useCallback(() => {
+        // The text decides whether anything was edited. A numeric or a double
+        // past 2^53 comes here rounded, and its text read back as digits is not
+        // the number again: one click on the cell stored the rounded value.
+        if ((internalValue ?? "") === propStringValue) return;
         const typed = parseText(internalValue);
         if (Number.isNaN(typed) || typed === propValue) return;
         // The value coming back is this one: more may have been typed by then.
