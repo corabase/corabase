@@ -227,7 +227,7 @@ export function missingImports(file, text, missing) {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     const found = [];
     const namespaces = new Map();
-    const use = (node, name, specifier) => {
+    const note = (node, name, specifier) => {
         const cause = missing(specifier).get(name);
         if (cause) found.push({ line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, name, specifier, cause });
     };
@@ -237,21 +237,21 @@ export function missingImports(file, text, missing) {
             const specifier = specifierOf(node.moduleSpecifier);
             const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
             if (specifier && bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings))) {
-                for (const one of bindings.elements) use(one, (one.propertyName ?? one.name).text, specifier);
+                for (const one of bindings.elements) note(one, (one.propertyName ?? one.name).text, specifier);
             } else if (specifier && bindings && ts.isNamespaceImport(bindings)) namespaces.set(bindings.name.text, specifier);
         } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
             const name = node.qualifier && (ts.isQualifiedName(node.qualifier) ? undefined : node.qualifier.text);
             const specifier = specifierOf(node.argument.literal);
-            if (name && specifier) use(node, name, specifier);
+            if (name && specifier) note(node, name, specifier);
         } else if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer) {
             // `const { a } = await import("…")`
             const awaited = ts.isAwaitExpression(node.initializer) ? node.initializer.expression : undefined;
             const specifier = awaited && ts.isCallExpression(awaited) && awaited.expression.kind === ts.SyntaxKind.ImportKeyword ? specifierOf(awaited.arguments[0]) : undefined;
-            if (specifier) for (const one of node.name.elements) if (ts.isIdentifier(one.propertyName ?? one.name)) use(one, (one.propertyName ?? one.name).text, specifier);
+            if (specifier) for (const one of node.name.elements) if (ts.isIdentifier(one.propertyName ?? one.name)) note(one, (one.propertyName ?? one.name).text, specifier);
         } else if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && namespaces.has(node.expression.text)) {
-            use(node, node.name.text, namespaces.get(node.expression.text));
+            note(node, node.name.text, namespaces.get(node.expression.text));
         } else if (ts.isQualifiedName(node) && ts.isIdentifier(node.left) && namespaces.has(node.left.text)) {
-            use(node, node.right.text, namespaces.get(node.left.text));
+            note(node, node.right.text, namespaces.get(node.left.text));
         }
         ts.forEachChild(node, visit);
     };
