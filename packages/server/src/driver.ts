@@ -40,6 +40,7 @@ export {
     isConcurrentDdlRace,
     isDatabaseUnreachable,
     isDuplicateObjectRace,
+    leavesUnanswered,
     loadBackendSchema,
     logger,
     rawQueryLoggingEnabled,
