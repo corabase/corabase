@@ -78,6 +78,24 @@ describe("a queued write", () => {
         expect(world.rows("posts").get("1")).toMatchObject({ title: "new" });
     });
 
+    it("is sent when its user was signed in anew while a replay was running", async () => {
+        const { offline, posts } = tab();
+        offline.setScope("ann");
+        await posts.find();
+        world.state.online = false;
+        await posts.create({ title: "first" }, "1");
+        world.state.online = true;
+        world.state.gate = () => new Promise((resolve) => setTimeout(resolve, 100));
+        void offline.api.sync();
+        await jest.advanceTimersByTimeAsync(10);
+        await posts.create({ title: "second" }, "2");
+        // A session that is restored again, say.
+        offline.holdScope();
+        offline.setScope("ann");
+        await jest.advanceTimersByTimeAsync(3 * MINUTE);
+        expect([...world.rows("posts").keys()].sort()).toEqual(["1", "2"]);
+    });
+
     it("is sent when it joined the queue as the user's data was cleared", async () => {
         const { offline, posts } = tab();
         await posts.find();

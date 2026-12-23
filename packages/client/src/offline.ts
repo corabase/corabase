@@ -1294,8 +1294,8 @@ export class OfflineManager {
     /** Whether another tab may be writing to the same store. */
     private readonly shared: boolean;
     private flushPromise?: Promise<{ flushed: number; remaining: number }>;
-    /** The user {@link flushPromise} replays for, once that is known. */
-    private flushScope?: string;
+    /** The {@link scopeEpoch} that {@link flushPromise} replays for, once its user is known. */
+    private flushEpoch?: number;
     private queueListeners = new Set<(count: number) => void>();
     private statusListeners = new Set<(status: OfflineStatus) => void>();
     private observers = new Map<string, Set<Observer>>();
@@ -4178,15 +4178,17 @@ data: u.data as AnyRow })),
     sync(): Promise<{ flushed: number; remaining: number }> {
         if (this.flushPromise) {
             // One still running for a user who has since signed out says
-            // nothing about the queue of the one signed in now.
-            if (this.flushScope === undefined || this.flushScope === this.scope) return this.flushPromise;
+            // nothing about the queue of the one signed in now, and the same
+            // user signed in anew has theirs still to be read.
+            if (this.flushEpoch === undefined || this.flushEpoch === this.scopeEpoch) return this.flushPromise;
             const next = () => this.sync();
             return this.flushPromise.then(next, next);
         }
         this.connectivity.retryStarted();
         // The lock is per user, so it is taken once the user is known.
         const run = () => {
-            const scope = this.flushScope = this.scope;
+            const { scope } = this;
+            this.flushEpoch = this.scopeEpoch;
             // Another user by the time the lock is ours has a lock of their
             // own, which another tab may hold; their sign-in asked for a
             // replay, and it runs next.
@@ -4201,7 +4203,7 @@ data: u.data as AnyRow })),
             })
             .finally(() => {
                 this.flushPromise = undefined;
-                this.flushScope = undefined;
+                this.flushEpoch = undefined;
                 this.ensureReplay();
             });
         return this.flushPromise;
@@ -4213,9 +4215,10 @@ data: u.data as AnyRow })),
      * retry is scheduled. This is the one place that holds it, so it is called
      * wherever either half can have changed: a read failed, a write joined the
      * queue, a replay ended (whatever it did, and whatever joined meanwhile),
-     * the queue was read from the store, the connection was found back. A replay that is asked for takes the place of the retry that was
-     * waiting, and may end without having sent anything, so "offline" does not
-     * mean that a retry is on its way.
+     * the queue was read from the store, the connection was found back. A
+     * replay that is asked for takes the place of the retry that was waiting,
+     * and may end without having sent anything, so "offline" does not mean that
+     * a retry is on its way.
      */
     private ensureReplay(): void {
         if (!this.autoSync || this.disposed || this.flushPromise) return;
