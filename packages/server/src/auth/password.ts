@@ -1,5 +1,6 @@
 import { scrypt, randomBytes, timingSafeEqual, type ScryptOptions } from "crypto";
 import { promisify } from "util";
+import { checkImportedHash } from "./imported-hash-check";
 
 // `promisify` resolves to the 4-argument overload of `scrypt`, which has no
 // options parameter — so passing one is a type error, and that is exactly why
@@ -87,13 +88,11 @@ export function isBcryptHash(storedHash: string): boolean {
  * bcryptjs is loaded the first time a bcrypt hash is checked, so a server
  * whose accounts were never imported with one never loads it. A server that
  * has them upgrades each to scrypt at its first sign-in (the login route), so
- * the bcrypt path is one each account takes once.
+ * the bcrypt path is one each account takes once. See `imported-hash-check.ts`
+ * for where the check runs.
  */
 export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
-    if (isBcryptHash(storedHash)) {
-        const { compare } = await import("bcryptjs");
-        return compare(password, storedHash);
-    }
+    if (isBcryptHash(storedHash)) return checkImportedHash(password, storedHash);
     const [saltHex, hashHex] = storedHash.split(":");
     if (!saltHex || !hashHex) {
         return false;

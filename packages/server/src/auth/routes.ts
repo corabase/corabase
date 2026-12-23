@@ -9,6 +9,8 @@ import { extractBearerToken } from "./bearer-token";
 import type { AuthHooks } from "./auth-hooks";
 import { resolveAuthHooks } from "./auth-hooks";
 import { hashPassword as builtinHashPassword, isBcryptHash, verifyPassword as builtinVerifyPassword } from "./password";
+import { lastChance } from "./imported-hash-check";
+import { rateLimitAddress } from "./rate-limit-address";
 import { createRequireAuth } from "./middleware";
 import { assertNotEndedMeanwhile, cancelEmailChange, judgeAccessToken, rehashUserPassword, replaceUserPassword } from "./token-revocation";
 import { EmailService, EmailConfig, resolveEmailLinkBase } from "../email";
@@ -964,24 +966,29 @@ displayName: user.displayName });
         } else {
             // Default: email lookup + password hash verification
             user = await authRepo.getUserByEmail(email);
-            if (!user || !user.passwordHash) {
-                // One key derivation either way, so the time to answer does
-                // not say whether the address has an account. Refusing before
-                // any hash work answered an unknown address ~15× faster than a
-                // wrong password, which is the question every other route that
-                // takes an address is careful not to answer.
-                await ops.verifyPassword(password, await dummyPasswordHash());
-                throw ApiError.unauthorized("Invalid email or password", "INVALID_CREDENTIALS");
-            }
-
-            const isValidPassword = await ops.verifyPassword(password, user.passwordHash);
-            if (!isValidPassword) {
-                logger.warn("[Security Audit] Auth login failure", {
-                    eventType: "auth.login.failure",
-                    email,
-                    uid: user.id
-                });
-                throw ApiError.unauthorized("Invalid email or password", "INVALID_CREDENTIALS");
+            // One key derivation whoever it is, so the time to answer does not
+            // say whether the address has an account. Refusing before any hash
+            // work answered an unknown address ~15× faster than a wrong
+            // password, which is the question every other route that takes an
+            // address is careful not to answer. An imported hash is checked
+            // after it, and `lastChance` hides that it was. A project with its
+            // own `verifyPassword` may keep bcrypt hashes for good: those are
+            // its ordinary ones.
+            const dummyHash = await dummyPasswordHash();
+            const stored = user?.passwordHash;
+            const imported = stored && isBcryptHash(stored) && ops.verifyPassword === builtinVerifyPassword ? stored : undefined;
+            const derived = await ops.verifyPassword(password, stored && !imported ? stored : dummyHash);
+            const matches = (derived && stored && !imported)
+                || await lastChance(rateLimitAddress(requestClientAddress(c)), imported ? () => ops.verifyPassword(password, imported) : undefined);
+            if (!user || !user.passwordHash || !matches) {
+                if (user?.passwordHash) {
+                    logger.warn("[Security Audit] Auth login failure", {
+                        eventType: "auth.login.failure",
+                        email,
+                        uid: user.id
+                    });
+                }
+                throw refusal();
             }
             await upgradeImportedPasswordHash(user.id, user.passwordHash, password);
             stillAccepted = passwordStillAccepted(user.id, user.passwordHash, password, refusal);
