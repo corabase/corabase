@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzleNodePg } from "drizzle-orm/node-postgres";
 import { Client, Pool } from "pg";
 
+import { VALUE_FORMATS_STATEMENT } from "../src/connection";
 import { PostgresBackendDriver } from "../src/PostgresBackendDriver";
 import { PostgresTableRegistry } from "../src/model/PostgresTableRegistry";
 import { FixtureTableRegistry } from "./helpers/tables";
@@ -111,7 +112,8 @@ describe("on a pool", () => {
         await driver.executeSql("SET ROLE cora_user", { isolateSession: true });
 
         expect(statements[0]).toBe("SET ROLE cora_user");
-        expect(statements.slice(1)).toEqual(["SET SESSION AUTHORIZATION DEFAULT", "RESET ALL"]);
+        // Reset, and told again what every connection is told when it is new.
+        expect(statements.slice(1)).toEqual(["SET SESSION AUTHORIZATION DEFAULT", "RESET ALL", VALUE_FORMATS_STATEMENT]);
         expect(connection.release).toHaveBeenCalledTimes(1);
         expect(connection.release.mock.calls[0][0]).toBeFalsy();
     });
@@ -150,7 +152,8 @@ describe("on a pool", () => {
             "BEGIN; UPDATE accounts SET balance = 0",
             "ROLLBACK",
             "SET SESSION AUTHORIZATION DEFAULT",
-            "RESET ALL"
+            "RESET ALL",
+            VALUE_FORMATS_STATEMENT
         ]);
         expect(connection.release.mock.calls[0][0]).toBeFalsy();
     });
@@ -207,7 +210,8 @@ describe("on a pool", () => {
             "SET ROLE \"probe_role\"",
             "SELECT 1; COMMIT; CREATE TABLE x (id int)",
             "SET SESSION AUTHORIZATION DEFAULT",
-            "RESET ALL"
+            "RESET ALL",
+            VALUE_FORMATS_STATEMENT
         ]);
     });
 });

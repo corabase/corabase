@@ -1,10 +1,11 @@
-import { Pool, PoolConfig, type ClientBase, type PoolClient } from "pg";
+import { Pool, PoolConfig, type ClientBase, type PoolClient, type QueryConfig } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { uncodedConnectionFailure } from "@corabase/common";
 import { logger } from "@corabase/server";
 
 import { reportPoolError } from "./pool-disconnects";
 import { serverKeyOf, trackConnectionDemand } from "./connection-budget";
+import { connectionLossOf, writeNotServed } from "./lost-connection";
 import { returnClientsOfTransactions } from "./transaction-clients";
 
 /**
@@ -160,28 +161,74 @@ export const VALUE_FORMATS: readonly (readonly [setting: string, value: string])
 export const VALUE_FORMATS_STATEMENT =
     `SELECT ${VALUE_FORMATS.map(([setting, value]) => `set_config('${setting}', '${value}', false)`).join(", ")}`;
 
-/** A pool's `onConnect`. pg-pool waits for it before it hands the connection out, though its type does not say so. */
-export const setValueFormats = async (client: Pick<ClientBase, "query">): Promise<void> => {
-    await client.query(VALUE_FORMATS_STATEMENT);
-};
+/**
+ * Send {@link VALUE_FORMATS_STATEMENT} on a connection nobody has used yet: one
+ * round trip per connection, not per statement. It is part of connecting, so
+ * it may take as long as that, and a connection lost under it is a database
+ * that could not be reached: nothing of the caller's was sent.
+ */
+async function setValueFormats(client: Pick<ClientBase, "query">, connectionTimeoutMillis: number | undefined): Promise<void> {
+    const statement: QueryConfig & { query_timeout: number } = {
+        text: VALUE_FORMATS_STATEMENT,
+        query_timeout: connectionTimeoutMillis || DEFAULT_POOL.connectionTimeoutMillis
+    };
+    try {
+        await client.query(statement);
+    } catch (error) {
+        throw connectionLossOf(error) ? writeNotServed(error) : error;
+    }
+}
+
+type OnConnect = NonNullable<PoolConfig["onConnect"]>;
+const settingHooks = new WeakSet<OnConnect>();
+
+/**
+ * The `onConnect` of a pool this package opens, with the `pg` it depends on.
+ * pg-pool waits for it before it hands the connection out, though its type does
+ * not say so, and closes a connection it fails on.
+ */
+export function valueFormatsOnConnect(connectionTimeoutMillis: number | undefined): OnConnect {
+    const hook: OnConnect = (client) => setValueFormats(client, connectionTimeoutMillis);
+    settingHooks.add(hook);
+    return hook;
+}
+
+const spelledPools = new WeakSet<object>();
 
 /**
  * Have the connections of a pool the application made spell values as the
- * ones of this module's pools do: those it opens, and those it holds idle.
- * Not behind a transaction-mode pooler, where each transaction sets them.
+ * ones of this package's pools do: each is told when it is next taken, the ones
+ * it had already opened included. By its `connect`, which its `query` calls
+ * too: a pg-pool before 3.13 (`pg` 8.20) ignores `onConnect` without a word.
+ * Not behind a transaction-mode pooler, whose sessions other programs get next.
  */
-export async function setValueFormatsOnPool(pool: Pool): Promise<void> {
-    if (!isPoolEmitter(pool) || !pool.options || isPooledPool(pool)) return;
-    const own = pool.options.onConnect;
-    if (own === setValueFormats) return;
-    pool.options.onConnect = async (client) => {
-        await setValueFormats(client);
-        await own?.(client);
+export function setValueFormatsOnPool(pool: Pool): void {
+    if (!isPoolEmitter(pool) || !pool.options || typeof pool.connect !== "function" || isPooledPool(pool) || spelledPools.has(pool)) return;
+    if (pool.options.onConnect && settingHooks.has(pool.options.onConnect)) return;
+    spelledPools.add(pool);
+    const told = new WeakSet<PoolClient>();
+    const own: () => Promise<PoolClient> = pool.connect.bind(pool);
+    const take = async (): Promise<PoolClient> => {
+        const client = await own();
+        if (told.has(client)) return client;
+        try {
+            await setValueFormats(client, pool.options.connectionTimeoutMillis);
+        } catch (error) {
+            client.release(true);
+            throw error;
+        }
+        told.add(client);
+        return client;
     };
-    await Promise.all(Array.from({ length: pool.idleCount }, async () => {
-        const client = await pool.connect();
-        await setValueFormats(client).then(() => client.release(), (error: unknown) => client.release(error instanceof Error ? error : true));
-    }));
+    const connect = (callback?: (error: Error | undefined, client: PoolClient | undefined, done: (release?: Error | boolean) => void) => void) => {
+        if (!callback) return take();
+        void take().then(
+            (client) => callback(undefined, client, (release) => client.release(release)),
+            (error: Error) => callback(error, undefined, () => undefined)
+        );
+        return undefined;
+    };
+    Object.defineProperty(pool, "connect", { value: connect, configurable: true, writable: true });
 }
 
 /**
@@ -191,6 +238,15 @@ export async function setValueFormatsOnPool(pool: Pool): Promise<void> {
  */
 export function pooledTransactionSettings(pool: unknown): PooledTransactionSettings | undefined {
     return pool !== null && typeof pool === "object" ? pooledPools.get(pool) : undefined;
+}
+
+/**
+ * Note that a pool the application made reaches its database through a
+ * transaction-mode pooler. Its `search_path` and `statement_timeout` stay what
+ * the application gave it.
+ */
+export function servePooled(pool: object): void {
+    if (!isPooledPool(pool)) pooledPools.set(pool, { searchPath: false, statementTimeoutMs: 0 });
 }
 
 /** Whether `pool` reaches its database through a transaction-mode pooler. */
@@ -261,7 +317,7 @@ function poolOptions(
         idleTimeoutMillis: opts.idleTimeoutMillis,
         connectionTimeoutMillis: opts.connectionTimeoutMillis,
         query_timeout: opts.queryTimeout,
-        ...(opts.pooled ? {} : { statement_timeout: opts.statementTimeout, onConnect: setValueFormats }),
+        ...(opts.pooled ? {} : { statement_timeout: opts.statementTimeout, onConnect: valueFormatsOnConnect(opts.connectionTimeoutMillis) }),
         keepAlive: opts.keepAlive,
         keepAliveInitialDelayMillis: 0
     };

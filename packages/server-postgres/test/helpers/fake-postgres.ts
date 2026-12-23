@@ -4,11 +4,15 @@
  * to a connection, which a real database cannot be made to do on cue.
  */
 import net from "node:net";
+import { VALUE_FORMATS_STATEMENT } from "../../src/connection";
 
 /** How a connection fails: its socket reset, its session ended by the server, or no answer, the socket left open. */
 export type Failure = "reset" | "ended" | "silent";
-/** Where: before the login is answered, or at a statement that starts with this. */
-export type FailurePoint = "connecting" | "begin" | "select" | "commit" | "rollback";
+/**
+ * Where: before the login is answered, at what a new connection is told before
+ * it is used, or at a statement of its user's that starts with this.
+ */
+export type FailurePoint = "connecting" | "settings" | "begin" | "select" | "commit" | "rollback";
 
 const message = (type: string, body: Buffer = Buffer.alloc(0)) => {
     const head = Buffer.alloc(5);
@@ -22,6 +26,8 @@ const SHUTDOWN = message("E", Buffer.concat(["SFATAL", "VFATAL", "C57P01", "Mter
 
 export interface FakePostgres {
     url: string;
+    /** Every statement it was sent, on whichever connection. */
+    received: string[];
     /** Fail every connection that gets to `at`, until told otherwise. */
     fail(at: FailurePoint, how: Failure): void;
     heal(): void;
@@ -33,6 +39,7 @@ export interface FakePostgres {
 export async function fakePostgres(): Promise<FakePostgres> {
     let fault: { at: FailurePoint; how: Failure } | undefined;
     let delay = 0;
+    const received: string[] = [];
     const sockets = new Set<net.Socket>();
 
     const server = net.createServer((socket) => {
@@ -45,7 +52,9 @@ export async function fakePostgres(): Promise<FakePostgres> {
 
         /** Whether the connection fails here. */
         const fails = (point: string): boolean => {
-            if (!fault || !point.toLowerCase().startsWith(fault.at)) return false;
+            if (point !== "connecting") received.push(point);
+            const settings = point === VALUE_FORMATS_STATEMENT;
+            if (!fault || (settings ? fault.at !== "settings" : !point.toLowerCase().startsWith(fault.at))) return false;
             if (fault.how === "reset") socket.resetAndDestroy();
             else if (fault.how === "ended") socket.end(SHUTDOWN);
             silent = true;
@@ -107,6 +116,7 @@ export async function fakePostgres(): Promise<FakePostgres> {
 
     return {
         url: `postgresql://u:p@127.0.0.1:${address.port}/db`,
+        received,
         fail: (at, how) => { fault = { at, how }; },
         heal: () => { fault = undefined; },
         slow: (ms) => { delay = ms; },

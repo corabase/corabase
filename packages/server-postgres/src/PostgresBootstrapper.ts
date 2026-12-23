@@ -66,7 +66,7 @@ import type { RuntimeTable } from "./model/runtime-table";
 import { createChannelBus, resolveChannelBusSetting } from "./services/channel-bus";
 import { CORABASE_SCHEMA, declaredDatabaseRls, declaredRlsPolicyShape, isChannelBusInstance } from "@corabase/types";
 import { configureUnknownFilterFields, type UnknownFilterFieldsMode } from "./utils/drizzle-conditions";
-import { isPooledPool, closeWithPool, keepPoolThroughLostConnections, setValueFormatsOnPool } from "./connection";
+import { isPooledPool, closeWithPool, keepPoolThroughLostConnections, servePooled, setValueFormatsOnPool } from "./connection";
 import { returnClientsOfTransactions } from "./transaction-clients";
 import { labelConnectionDemand, readConnectionLimits, watchConnectionBudget } from "./connection-budget";
 import { ReadRouter, readReplicaLagMs, readRoutingOptionsFromEnv, sameDatabaseTarget, type ReadRoutingOptions } from "./read-routing";
@@ -879,7 +879,8 @@ async function openDriver(
         : connection) as import("pg").Pool;
     // The application may have made this pool, and the handle on it, itself.
     keepPoolThroughLostConnections(rawClient);
-    await setValueFormatsOnPool(rawClient);
+    if (pgConfig.pooled && rawClient && typeof rawClient === "object") servePooled(rawClient);
+    setValueFormatsOnPool(rawClient);
     returnClientsOfTransactions(connection);
 
     // ── 0.40: the `rebase` schema becomes `cora` ──────────────────────
