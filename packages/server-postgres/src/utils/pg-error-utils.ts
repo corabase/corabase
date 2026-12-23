@@ -550,13 +550,13 @@ export function pgErrorToFriendlyMessage(
             };
         case "22001": // string_data_right_truncation (value too long)
             return {
-                message: `Value too long for column "${column ?? "unknown"}" in "${tableRef}"${said}.${suffix}`,
+                message: `Value too long for ${column ? `column "${column}" in` : "a column of"} "${tableRef}"${said}.${suffix}`,
                 code,
                 violations
             };
         case "22003": // numeric_value_out_of_range
             return {
-                message: `Numeric value out of range for column "${column ?? "unknown"}" in "${tableRef}"${said}.${suffix}`,
+                message: `Numeric value out of range for ${column ? `column "${column}" in` : "a column of"} "${tableRef}"${said}.${suffix}`,
                 code,
                 violations
             };

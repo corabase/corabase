@@ -239,6 +239,18 @@ describe("pg-error-utils", () => {
         });
     });
 
+    describe("a value the column cannot hold", () => {
+        // Postgres names the column of neither.
+        it.each([
+            ["22001", "value too long for type character varying(5)", "Value too long for a column of \"prices\""],
+            ["22003", "numeric field overflow", "Numeric value out of range for a column of \"prices\""]
+        ])("%s names no column that nobody knows", (code, message, said) => {
+            const friendly = pgErrorToFriendlyMessage(Object.assign(new Error(message), { code }), "prices");
+            expect(JSON.stringify(friendly)).not.toContain("unknown");
+            expect(JSON.stringify(friendly)).toContain(JSON.stringify(said).slice(1, -1));
+        });
+    });
+
     describe("sanitizeErrorForClient", () => {
         // What REST answers 503 for, in the same words and codes.
         it.each([
