@@ -37,6 +37,7 @@ import {
     getUnusedTypeExcludes,
     readRemovedVectors,
     readTakenNames,
+    readTypesInUse,
     sparingDeclaredColumns,
     readOutOfScopeStatements,
     getForeignIndexExcludes,
@@ -80,7 +81,7 @@ import type { GrantsMode } from "./security/rls-settings";
 import { ADMIN_POLICY_ROLE_SQL, dropLegacyAuthSchema, RLS_BOOTSTRAP_SQL, REQUEST_ROLE_FUNCTION_SQL } from "./schema/rls-bootstrap-sql";
 import { declaredRlsPolicyShape, CORABASE_ADMIN_ROLE } from "@corabase/types";
 
-import { addToPlan, describeDestructiveFindings, detectDestructiveStatements, decidePushSafety, extractPlanStatements, renamedColumnHint, YES_DOES_NOT_APPROVE_DESTRUCTIVE, type DestructiveStatement, type ExistingColumnType } from "./schema/destructive-sql";
+import { amendPlan, describeDestructiveFindings, detectDestructiveStatements, decidePushSafety, extractPlanStatements, renamedColumnHint, YES_DOES_NOT_APPROVE_DESTRUCTIVE, type DestructiveStatement, type ExistingColumnType } from "./schema/destructive-sql";
 import type { LegacyRename } from "./schema/push-legacy-renames";
 import { declaredIndexesIfNotExists, indexAdoptionStatement, type IndexAdoption } from "./schema/index-adoption";
 import {
@@ -662,6 +663,21 @@ async function refuseTakenNames(databaseUrl: string, schemaDir: string): Promise
     for (const line of taken) outError(`    ${line}`);
     outError("    Rename or drop what is there if it is yours, or give the declared one another name.");
     throw new CommandStopped("A declared name is taken.");
+}
+
+/**
+ * Atlas's plan with what it cannot know about: the drop of a vector column
+ * (`schema/removed-vectors.ts`), and a type that stays because an undeclared
+ * table is of it too.
+ */
+async function planAmended(databaseUrl: string, schemaDir: string, plan: string): Promise<string> {
+    const { removedVectorDrops } = await import("./schema/removed-vectors");
+    const inUse = await readTypesInUse(databaseUrl, schemaDir, extractPlanStatements(plan));
+    for (const { type, tables } of inUse) {
+        out(chalk.gray(`  The type ${type} stays: ${tables.map(name => name.replace(/^public\./, "")).join(", ")}, which this project does not declare, uses it.`));
+    }
+    const { gone } = await readRemovedVectors(databaseUrl, schemaDir);
+    return amendPlan(plan, { without: inUse.map(({ statement }) => statement), add: removedVectorDrops(gone) });
 }
 
 /** Stop, before anything is written, over a vector column declared as another type. See `schema/removed-vectors.ts`. */
@@ -1329,9 +1345,7 @@ async function dbSchemaCommand(
                 schemaDir,
                 { captureStdout: true }
             );
-            // Atlas cannot plan the drop of a vector column: see `schema/removed-vectors.ts`.
-            const { removedVectorDrops } = await import("./schema/removed-vectors");
-            const plan = databaseUrl ? addToPlan(atlasPlan, removedVectorDrops((await readRemovedVectors(databaseUrl, schemaDir)).gone)) : atlasPlan;
+            const plan = databaseUrl ? await planAmended(databaseUrl, schemaDir, atlasPlan) : atlasPlan;
             // The columns' current types, because an `ALTER COLUMN … TYPE`
             // loses data or does not depending on what the column is now.
             // Without them every type change is gated. And the CHECK and

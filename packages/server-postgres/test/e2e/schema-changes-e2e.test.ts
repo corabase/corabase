@@ -135,6 +135,21 @@ it("keeps the storage parameters somebody tuned a table and its indexes with", a
     expect((await client.query("SELECT 1 FROM pg_attribute WHERE attrelid = 'items'::regclass AND attname = 'c'")).rows).toHaveLength(1);
 });
 
+it("leaves an enum another application's table is of, when the last column of ours goes", async () => {
+    const project = await projects.create("shared_enum", { login: "shared_enum_app" });
+    project.schema(items(`${ID}, title: col.text(), mood: col.enum(["ok", "bad"])`, `"admin-only"`));
+    await project.cora("db", "push");
+    const { rows: [{ type }] } = await project.client.query("SELECT atttypid::regtype::text AS type FROM pg_attribute WHERE attrelid = 'items'::regclass AND attname = 'mood'");
+    await project.client.query(`CREATE TABLE crm (mood ${type}, moods ${type}[]); INSERT INTO crm VALUES ('ok', '{bad}')`);
+    project.schema(items(`${ID}, title: col.text(), note: col.text()`, `"admin-only"`));
+    const pushed = await project.cora("db", "push", "--allow-destructive");
+    expect(pushed).toContain(`"public"."${type}" stays: crm`);
+    expect(pushed).not.toContain("DROP TYPE");
+    expect((await project.client.query(`SELECT mood::text, moods::text, (SELECT string_agg(attname, ',' ORDER BY attnum) FROM pg_attribute
+        WHERE attrelid = 'items'::regclass AND attnum > 0 AND NOT attisdropped) AS ours FROM crm`)).rows).toEqual([{ mood: "ok", moods: "{bad}", ours: "id,title,note" }]);
+    expect(await project.cora("db", "push", "--dry-run")).toContain("No changes");
+});
+
 describe("a vector column that is no longer declared", () => {
     let withVector: CliProjects;
     beforeAll(async () => { withVector = await CliProjects.start({ image: PGVECTOR_IMAGE }); }, 60_000);

@@ -209,14 +209,16 @@ export function extractPlanStatements(plan: string): string[] {
 }
 
 /**
- * `plan` with `statements` of Corabase's own after Atlas's, in the shape
- * {@link readPlan} reads. A plan that could not be read in full stays as it
- * is, for the gate to say so.
+ * `plan` with what Corabase changes in it: `without` some of Atlas's
+ * statements, and `add`ing its own after them, in the shape {@link readPlan}
+ * reads. A plan that could not be read in full stays as it is, for the gate to
+ * say so.
  */
-export function addToPlan(plan: string, statements: readonly string[]): string {
+export function amendPlan(plan: string, { without = [], add = [] }: { without?: readonly string[]; add?: readonly string[] }): string {
     const read = readPlan(plan);
-    if (statements.length === 0 || (read.announced !== undefined && read.announced !== read.statements.length)) return plan;
-    const all = [...read.statements, ...statements];
+    if ((without.length === 0 && add.length === 0) || (read.announced !== undefined && read.announced !== read.statements.length)) return plan;
+    const all = [...read.statements.filter(statement => !without.includes(statement)), ...add];
+    if (all.length === 0) return "Schema is synced, no changes to be made\n";
     return [
         `Planning migration statements (${all.length} in total):`,
         "",

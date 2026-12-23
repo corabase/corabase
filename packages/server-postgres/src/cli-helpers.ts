@@ -1205,6 +1205,26 @@ export async function getUnusedTypeExcludes(databaseUrl: string, schemaDir: stri
     }
 }
 
+/** The planned `DROP TYPE`s of a type an undeclared table is of too. See `droppedType` in `schema/plan-scope.ts`. */
+export async function readTypesInUse(databaseUrl: string, schemaDir: string, statements: readonly string[]): Promise<{ statement: string; type: string; tables: string[] }[]> {
+    const { droppedType, TABLES_OF_TYPE_SQL } = await import("./schema/plan-scope");
+    const drops = statements.flatMap(statement => {
+        const type = droppedType(statement);
+        return type === undefined ? [] : [{ statement, type }];
+    });
+    if (drops.length === 0) return [];
+    const declared = await getTableIncludes(schemaDir);
+    return withAppClient(databaseUrl, async client => {
+        const inUse: { statement: string; type: string; tables: string[] }[] = [];
+        for (const drop of drops) {
+            const { rows } = await client.query<{ name: string }>(TABLES_OF_TYPE_SQL, [drop.type]);
+            const tables = rows.map(row => row.name).filter(name => !declared.includes(name));
+            if (tables.length > 0) inUse.push({ ...drop, tables });
+        }
+        return inUse;
+    });
+}
+
 /** The vector columns the declared tables lost: see `schema/removed-vectors.ts`. */
 export async function readRemovedVectors(databaseUrl: string, schemaDir: string): Promise<RemovedVectors> {
     const { LIVE_VECTOR_COLUMNS_SQL, removedVectors } = await import("./schema/removed-vectors");

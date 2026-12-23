@@ -174,3 +174,22 @@ export function outOfScopeStatements(
             && (!known.has(key("sequence", ...named(targets.sequence))) || owned("SEQUENCE", targets.sequence));
     }));
 }
+
+/** The tables, and the composite types, with a column of the type `$1` or an array of it, as `schema.table`. */
+export const TABLES_OF_TYPE_SQL = `
+    SELECT DISTINCT n.nspname || '.' || c.relname AS name
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid AND c.relkind IN ('r', 'p', 'f', 'c')
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_type col ON col.oid = a.atttypid
+    WHERE a.attnum > 0 AND NOT a.attisdropped AND to_regtype($1) IN (col.oid, NULLIF(col.typelem, 0))
+    ORDER BY 1
+`;
+
+/**
+ * The type a planned `DROP TYPE` is of, quoted. The last column of ours of an
+ * enum goes with the enum in Atlas's plan, which reads the type of a column
+ * whatever it is told to leave out, and does not see that an undeclared table
+ * is of it too.
+ */
+export const droppedType = (statement: string): string | undefined => /^DROP TYPE ((?:"(?:[^"]|"")+"\.)?"(?:[^"]|"")+")$/i.exec(statement.trim())?.[1];
