@@ -18,8 +18,10 @@
  *
  * What it cannot see is a value Postgres reports no origin for, or another one:
  * an expression over the column (`md5(hash)`, a cast), a whole row
- * (`SELECT u FROM users u`, `to_jsonb(u)`), a `UNION`, and what a view or a
- * function returns. That is the query text's business, and the query text is
+ * (`SELECT u FROM users u`, `to_jsonb(u)`), a `UNION`, the merged column of a
+ * `FULL JOIN … USING (hash)`, what a view or a function returns, and a
+ * partition or an inheriting child read by its own name, which is a table no
+ * declaration speaks of. That is the query text's business, and the query text is
  * the application's (see `caller-sql.ts`).
  *
  * The columns served are an allow list: a column added to the table while the

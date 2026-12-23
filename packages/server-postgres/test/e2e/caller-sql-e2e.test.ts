@@ -202,6 +202,21 @@ describe("SQL as the caller (E2E)", () => {
         expect((await corabase.sql("SELECT password_hash FROM people"))[0]).toEqual({ password_hash: "h4sh" });
     });
 
+    it("answers what Postgres gives another origin, or none: the query's to leave out", async () => {
+        await corabase.sql("CREATE TABLE people_archive () INHERITS (people)");
+        await corabase.sql("INSERT INTO people_archive (id, name, salary) VALUES (9, 'Old', 70)");
+        await corabase.sql("GRANT SELECT ON people_archive TO cora_user");
+        const ada = await corabase.withAuth({ uid: "ada", roles: ["user"] });
+        try {
+            expect(await ada.sql("SELECT salary FROM people WHERE name = 'Ada'")).toEqual([{}]);
+            expect(await ada.sql("SELECT salary FROM people a JOIN people b USING (salary) WHERE a.name = 'Ada'")).toEqual([{}]);
+            expect(await ada.sql("SELECT salary FROM people a FULL JOIN people b USING (salary) WHERE a.name = 'Ada'")).toEqual([{ salary: "100" }]);
+            expect(await ada.sql("SELECT name, salary FROM people_archive")).toEqual([{ name: "Old", salary: "70" }]);
+        } finally {
+            await corabase.sql("DROP TABLE people_archive");
+        }
+    });
+
     it("cannot move a row to another tenant, unless the caller may", async () => {
         const member = await corabase.withAuth({ uid: "ada", roles: ["user"], claims: { org_id: "a" } });
         expect((await member.sql("SELECT body FROM notes")).map(row => row.body)).toEqual(["first"]);
