@@ -652,6 +652,8 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     private presenceSweepInterval?: ReturnType<typeof setInterval>;
     /** The next try at a roster table the database did not answer about. */
     private presenceRetry?: ReturnType<typeof setTimeout>;
+    /** The next try at the tables of the retained channels, likewise. */
+    private channelHistoryRetry?: ReturnType<typeof setTimeout>;
 
     /**
      * The clients that have tracked presence through this instance — the only
@@ -700,7 +702,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     private static readonly PRESENCE_TIMEOUT_MS = 30000; // 30s
     /** How often stale roster rows from other instances are reaped. */
     private static readonly PRESENCE_SWEEP_INTERVAL_MS = 10000; // 10s
-    private static readonly PRESENCE_RETRY_MS = 5000; // 5s
+    private static readonly UNANSWERED_RETRY_MS = 5000; // 5s
     private dataService: DataService;
     /**
      * Every subscription, by {@link subscriptionKey} — the client's own id
@@ -3523,7 +3525,7 @@ roles: ["anon"] };
                 this.openPresenceStore(store, options).then(() => this.shareLocalPresence()).catch((error: unknown) => {
                     logger.warn("⚠️ [ChannelBus] Presence rosters only list clients connected to this instance", { error });
                 });
-            }, RealtimeService.PRESENCE_RETRY_MS);
+            }, RealtimeService.UNANSWERED_RETRY_MS);
             unref(this.presenceRetry);
             return;
         }
@@ -3836,9 +3838,33 @@ roles: ["anon"] };
         // *publishes* to a retained channel, and a function handler publishes as
         // readily as a websocket client does. Only the DDL is owned.
         this.channelHistory = new ChannelHistoryStore(this.db, rules ?? []);
+        clearTimeout(this.channelHistoryRetry);
+        this.channelHistoryRetry = undefined;
         if (!this.channelHistory.enabled) return;
         if (options?.provision === false) return;
-        await this.channelHistory.ensureTables();
+        await this.openChannelHistory(this.channelHistory);
+    }
+
+    /** Make `store`'s tables, asking a database that did not answer again until it does. */
+    private async openChannelHistory(store: ChannelHistoryStore): Promise<void> {
+        const retry = this.channelHistoryRetry;
+        await store.ensureTables();
+        // Stopped, or configured anew, meanwhile.
+        if (this.channelHistoryRetry !== retry || this.channelHistory !== store) return;
+        this.channelHistoryRetry = undefined;
+        if (!store.unanswered) return;
+        if (!retry) {
+            logger.warn(
+                "⚠️ [ChannelHistory] The database did not answer about the tables of the retained channels. " +
+                "If they are still to be made, broadcasts on those channels fail until it does."
+            );
+        }
+        this.channelHistoryRetry = setTimeout(() => {
+            this.openChannelHistory(store).catch((error: unknown) => {
+                logger.warn("⚠️ [ChannelHistory] Could not prepare the tables of the retained channels", { error });
+            });
+        }, RealtimeService.UNANSWERED_RETRY_MS);
+        unref(this.channelHistoryRetry);
     }
 
     /** Whether any channel is configured to retain messages. */
@@ -4309,6 +4335,8 @@ lastSeen: Date.now() });
         }
         clearTimeout(this.presenceRetry);
         this.presenceRetry = undefined;
+        clearTimeout(this.channelHistoryRetry);
+        this.channelHistoryRetry = undefined;
         if (this.presenceSweepInterval) {
             clearInterval(this.presenceSweepInterval);
             this.presenceSweepInterval = undefined;
