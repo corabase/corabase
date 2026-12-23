@@ -317,6 +317,21 @@ export interface LiveResult<M extends Record<string, unknown>> extends FindResul
     error?: Error;
 }
 
+/**
+ * `onError` for a query that is both read and subscribed to. A caller neither
+ * may serve is refused twice for one reason, and is told once.
+ */
+export function onePerRefusal(onError: ((error: Error) => void) | undefined) {
+    let told: { half: "read" | "live"; code: string | undefined } | undefined;
+    const tell = (half: "read" | "live") => (error: Error): void => {
+        const code = error instanceof CorabaseApiError ? error.code : undefined;
+        const again = told !== undefined && told.half !== half && code !== undefined && told.code === code;
+        told = again ? undefined : { half, code };
+        if (!again) onError?.(error);
+    };
+    return { read: tell("read"), live: tell("live"), answered: () => { told = undefined; } };
+}
+
 /** Snapshot metadata for a single observed row. */
 export interface RowSnapshotMeta {
     fromCache: boolean;
@@ -884,9 +899,11 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             // that ordering every time.
             let liveDelivered = false;
             let signature: string | undefined;
+            const failed = onePerRefusal(onError);
 
             const deliver = (result: FindResult<M>, fromLive: boolean) => {
                 if (closed) return;
+                failed.answered();
                 // Once the socket has spoken, the fetch issued alongside it is
                 // older news — delivering it would move the app backwards.
                 if (fromLive) liveDelivered = true;
@@ -927,11 +944,11 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             // count for it. Only when the socket has nothing yet does the fetch
             // go out, as the fast path to a first answer.
             const live = wantsLive
-                ? client.listen(params, (result) => deliver(result, true), onError)
+                ? client.listen(params, (result) => deliver(result, true), failed.live)
                 : undefined;
             if (!liveDelivered) {
                 client.find(params).then((result) => deliver(result, false)).catch((error) => {
-                    if (!closed) onError?.(error as Error);
+                    if (!closed) failed.read(error as Error);
                 });
             }
             return () => {
@@ -949,10 +966,12 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             let closed = false;
             let liveDelivered = false;
             let signature: string | undefined;
+            const failed = onePerRefusal(onError);
 
             // Same ordering and de-duplication rules as `observe`, for one row.
             const deliver = (row: M | undefined, fromLive: boolean) => {
                 if (closed) return;
+                failed.answered();
                 if (fromLive) liveDelivered = true;
                 else if (liveDelivered) return;
                 const next = row === undefined ? "\u0000missing" : JSON.stringify(row);
@@ -964,11 +983,11 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             // Subscribe first, for the reason `observe` does: a replayed row
             // makes the fetch one whose answer would be dropped.
             const live = options?.realtime !== false && !isUnsupported(client.listenById)
-                ? client.listenById(id, (row) => deliver(row, true), onError, byIdRead(options))
+                ? client.listenById(id, (row) => deliver(row, true), failed.live, byIdRead(options))
                 : undefined;
             if (!liveDelivered) {
                 client.findById(id, byIdRead(options)).then((row) => deliver(row, false)).catch((error) => {
-                    if (!closed) onError?.(error as Error);
+                    if (!closed) failed.read(error as Error);
                 });
             }
             return () => {

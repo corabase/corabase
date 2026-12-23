@@ -687,16 +687,14 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
                     // the socket rather than re-authenticate it: a new socket
                     // starts with nothing on the server, authenticates as this
                     // account on open, and re-sends every live subscription and
-                    // channel as it. Only when there was a socket, for the same
-                    // reason as below.
-                    const switched = realtimeUid !== null;
-                    realtimeUid = uid;
-                    const hadSocket = ws.hasSocket;
-                    ws.disconnect();
+                    // channel as it. Not without a socket and anything listened
+                    // to, for the same reason as below.
+                    //
                     // What was asked before anyone was known to be signed in
                     // (a page load, the session still being restored) waits on.
-                    if (switched) ws.refuseQueuedRequests();
-                    if (hadSocket) ws.ensureConnected();
+                    if (realtimeUid !== null) ws.refuseQueuedRequests();
+                    realtimeUid = uid;
+                    ws.changeIdentity();
                     return;
                 }
                 // Only re-authenticate a socket that already exists. Signing in
@@ -843,14 +841,12 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
      * token does not say whose it is, and a new socket carries nothing the
      * previous identity held — on the server or in this client's cache. It
      * authenticates on open with the token HTTP now sends and re-sends every
-     * live subscription and channel as it. With no socket there is nothing to
-     * do: one opened later authenticates itself.
+     * live subscription and channel as it. With no socket and nothing listened
+     * to there is nothing to do: one opened later authenticates itself.
      */
     function credentialChanged(): void {
         offlineManager?.credentialsChanged();
-        if (!ws?.hasSocket) return;
-        ws.disconnect();
-        ws.ensureConnected();
+        ws?.changeIdentity();
     }
 
     const tableClients = new Map<string, TableClient<Record<string, unknown>>>();

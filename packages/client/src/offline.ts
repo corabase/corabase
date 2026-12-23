@@ -2,7 +2,7 @@ import { buildQueryString, FindParams, CorabaseApiError, accountChangedError, is
 import { FindAllParams, FindResult, IterateParams, LogicalCondition, SDKTableClient, WhereFilterOp, WhereValueFor, WriteOptions, hasFieldOperation, isUnsupported, type ByIdReadOptions, type FilteredWriteParams, type PaginationMeta, type UpdateValues, type UpsertOptions } from "@corabase/types";
 import { collectAllPages, normalizeOrderBy, paginateFind, withETag } from "@corabase/common";
 import { forApp, type QueuedMutation } from "./queued-mutation";
-import { TableClient, LiveResult, ObserveOptions, RowSnapshotMeta, byIdRead, etagOf, invalidBulkBody, type ObserveByIdOptions, type RestoreOptions, type TrashClient } from "./table";
+import { TableClient, LiveResult, ObserveOptions, RowSnapshotMeta, byIdRead, etagOf, invalidBulkBody, onePerRefusal, type ObserveByIdOptions, type RestoreOptions, type TrashClient } from "./table";
 import { SDKQueryBuilder } from "./sdk_query_builder";
 import { dehydrateMutation, dehydrateRow, hydrateMutation, hydrateRow, setOwn } from "./offline-codec";
 import { CorabaseClientError, isTableNotServed } from "./errors";
@@ -2612,6 +2612,7 @@ data: u.data as AnyRow })),
         let closed = false;
         const asked = params;
         let unlisten: (() => void) | undefined;
+        const failed = onePerRefusal(onError);
 
         const observer: Observer = {
             slug,
@@ -2653,7 +2654,7 @@ data: u.data as AnyRow })),
                 // A read that found nothing locally has nothing to emit, so the
                 // failure is all the app gets.
                 if (!observer.settled) {
-                    onError?.(error as Error);
+                    failed.read(error as Error);
                     return;
                 }
             }
@@ -2662,13 +2663,14 @@ data: u.data as AnyRow })),
 
         if (options?.realtime !== false && !isUnsupported(inner.listen)) {
             unlisten = this.follow(asked, (params) => this.withCurrentIds(params), (params) => inner.listen(params, (response) => {
+                failed.answered();
                 // Whose rows these are is not known yet — or not confirmed,
                 // and the socket has no credentials. The observer reads the
                 // query itself once it is.
                 const ticket = this.ticket();
                 if (!ticket || ticket.unverified) return;
                 void this.takePage(slug, params, response, ticket).then(() => this.notifyCollection(slug, false));
-            }, onError));
+            }, failed.live));
         }
 
         return () => {
@@ -2691,6 +2693,7 @@ data: u.data as AnyRow })),
         const read = byIdRead(options);
         let closed = false;
         let unlisten: (() => void) | undefined;
+        const failed = onePerRefusal(onError);
         const asked = id;
         /** The server's row when it has no `id` to be kept under (see {@link hasId}). */
         let unkept: { row: M; ticket: ScopeTicket } | undefined;
@@ -2743,7 +2746,7 @@ data: u.data as AnyRow })),
             } catch (error) {
                 if (closed) return;
                 if (!observer.settled) {
-                    onError?.(error as Error);
+                    failed.read(error as Error);
                     return;
                 }
             }
@@ -2752,6 +2755,7 @@ data: u.data as AnyRow })),
 
         if (options?.realtime !== false && !isUnsupported(inner.listenById)) {
             unlisten = this.follow(asked, (id) => this.currentId(slug, id), (id) => inner.listenById(id, (row) => {
+                failed.answered();
                 // As in `observe`: before the scope is known, the observer's
                 // own read is what fills it in.
                 const ticket = this.ticket();
@@ -2774,7 +2778,7 @@ data: u.data as AnyRow })),
                     this.notifyCollection(slug, false);
                     if (inDoubt) this.askAgain(slug);
                 });
-            }, onError, read));
+            }, failed.live, read));
         }
 
         return () => {

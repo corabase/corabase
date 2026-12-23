@@ -567,6 +567,20 @@ export class CorabaseWebSocketClient {
         return this.ws !== null;
     }
 
+    /**
+     * Start over as somebody else: nothing the old socket held carries over,
+     * and what is still listened to is opened again on the new one. With
+     * nothing listened to and no socket, none is opened: signing in is not a
+     * request for realtime.
+     *
+     * @internal
+     */
+    public changeIdentity(): void {
+        const wasOpen = this.hasSocket;
+        this.disconnect();
+        if (wasOpen || this.hasRegistrations()) this.ensureConnected();
+    }
+
     /** So the "no WebSocket in this environment" warning is said once, not per call. */
     private warnedNoWebSocket = false;
 
@@ -687,6 +701,8 @@ export class CorabaseWebSocketClient {
          * initial payload would otherwise hang the subscription indefinitely.
          */
         subscribeTimeout?: ReturnType<typeof setTimeout>;
+        /** Refused as whoever `token` names, and waiting for somebody else: see {@link askRefusedAgain}. */
+        refusedTo?: { token: string | undefined };
         /**
          * The key columns of this collection, as told by the server on a patch.
          * Rows are columns only, and the SDK holds no collection config, so
@@ -708,6 +724,7 @@ export class CorabaseWebSocketClient {
         /** See the collection subscription counterparts. */
         subscribeInFlight?: boolean;
         subscribeTimeout?: ReturnType<typeof setTimeout>;
+        refusedTo?: { token: string | undefined };
     }>();
 
     // Maps to quickly find subscription by backend subscription ID
@@ -751,6 +768,14 @@ export class CorabaseWebSocketClient {
     private reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
 
     private isAuthenticated = false;
+    /** The token the socket was last asked to take, since the last {@link disconnect}. */
+    private shownToken: string | undefined;
+    /**
+     * What each listener's `onError` was last told, until its next rows or
+     * session: a refused subscription asked for again, by a reconnect or
+     * another listener, is refused the same way.
+     */
+    private told = new WeakMap<object, string>();
     private authPromise: Promise<void> | null = null;
     private WebSocketConstructor: RealtimeSocketConstructor | undefined;
     public onUnauthorized?: () => Promise<boolean>;
@@ -986,6 +1011,7 @@ export class CorabaseWebSocketClient {
     }
 
     async authenticate(token: string): Promise<void> {
+        this.shownToken = token;
         return new Promise((resolve, reject) => {
             // Random suffix, like every other request id here. Two auth
             // attempts started in the same millisecond produced the same id,
@@ -1006,6 +1032,7 @@ export class CorabaseWebSocketClient {
                 resolve: () => {
                     clearTimeout(timeout);
                     this.isAuthenticated = true;
+                    this.askRefusedAgain(token);
                     resolve();
                 },
                 reject: (error) => {
@@ -1050,6 +1077,10 @@ export class CorabaseWebSocketClient {
         this.isAuthenticated = false;
         this.authPromise = null;
         this.refusedSession = null;
+        // Whoever the next socket is for has been told nothing, and refused nothing.
+        this.shownToken = undefined;
+        this.told = new WeakMap();
+        for (const sub of [...this.collectionSubscriptions.values(), ...this.singleSubscriptions.values()]) sub.refusedTo = undefined;
         if (this.reconnectTimeout) {
             clearTimeout(this.reconnectTimeout);
             this.reconnectTimeout = null;
@@ -1248,12 +1279,11 @@ export class CorabaseWebSocketClient {
                 this.emit(wasReconnect ? "reconnect" : "connect");
                 this.processMessageQueue(wasReconnect);
 
-                // Re-subscribe all active subscriptions after reconnect.
                 // The server-side subscription state was lost when the connection dropped,
-                // so we need to re-register every active subscription.
-                if (wasReconnect) {
-                    this.resubscribeAll();
-                }
+                // so we need to re-register every active subscription. On a first
+                // connection too: one that was let go of before it opened has
+                // left registrations behind that no queued frame asks for.
+                this.resubscribeAll();
 
                 // Subscribes requested while offline have just gone out; they
                 // could not be watchdogged at request time.
@@ -1482,6 +1512,7 @@ export class CorabaseWebSocketClient {
             registration.subscribeInFlight = false;
             return false;
         }
+        registration.subscribeInFlight = true;
         return true;
     }
 
@@ -1539,10 +1570,10 @@ export class CorabaseWebSocketClient {
     /**
      * Whether anything depends on the socket coming back: a subscription, a
      * joined channel, or a request whose caller is still waiting for a socket.
+     * Not a refused subscription, which waits for a session.
      */
     private hasRegistrations(): boolean {
-        return this.collectionSubscriptions.size > 0
-            || this.singleSubscriptions.size > 0
+        return [...this.collectionSubscriptions.values(), ...this.singleSubscriptions.values()].some(sub => !sub.refusedTo)
             || this.channelHandlers.size > 0
             || this.messageQueue.some(frame => typeof frame._queuedReject === "function");
     }
@@ -1565,11 +1596,8 @@ export class CorabaseWebSocketClient {
         this.outageReported = true;
         this.setState("disconnected");
         const error = realtimeLostError(refusal);
-        for (const subscription of this.collectionSubscriptions.values()) {
-            this.notifyError(subscription.callbacks, error);
-        }
-        for (const subscription of this.singleSubscriptions.values()) {
-            this.notifyError(subscription.callbacks, error);
+        for (const subscription of [...this.collectionSubscriptions.values(), ...this.singleSubscriptions.values()]) {
+            if (!subscription.refusedTo) this.notifyError(subscription.callbacks, error);
         }
         for (const handler of [...this.connectionLostHandlers]) {
             try {
@@ -1589,6 +1617,14 @@ export class CorabaseWebSocketClient {
                 console.error("Error in subscription error callback:", callbackError);
             }
         }
+    }
+
+    /** {@link notifyError} for a subscription's own failure, which is told to each listener once. */
+    private notifyFailure(callbacks: Map<string, { onError?: (error: Error) => void }>, error: Error): void {
+        const said = `${error instanceof CorabaseApiError ? error.code : ""}|${error.message}`;
+        const untold = new Map([...callbacks].filter(([, callback]) => this.told.get(callback) !== said));
+        for (const callback of untold.values()) this.told.set(callback, said);
+        this.notifyError(untold, error);
     }
 
     /**
@@ -1684,22 +1720,11 @@ export class CorabaseWebSocketClient {
                 return;
             }
 
-            // The refresh did not produce usable credentials. Report the original
-            // error and drop the registration, so a later mount can try again
-            // rather than attaching to a subscription that will never load.
-            const error = frameError(message);
-            if (messageType === "subscribe_collection") {
-                this.failCollectionSubscription(subscriptionKey, error);
-            } else {
-                this.failEntitySubscription(subscriptionKey, error);
-            }
+            // The refresh did not produce usable credentials. Report the
+            // original error; the subscription waits for a session that does.
+            this.failSubscription(subscription, frameError(message), true);
         }).catch(err => {
-            const error = err instanceof Error ? err : new Error(String(err));
-            if (messageType === "subscribe_collection") {
-                this.failCollectionSubscription(subscriptionKey, error);
-            } else {
-                this.failEntitySubscription(subscriptionKey, error);
-            }
+            this.failSubscription(subscription, err instanceof Error ? err : new Error(String(err)), true);
         });
     }
 
@@ -1818,6 +1843,7 @@ export class CorabaseWebSocketClient {
 
                     // Notify all callbacks for this subscription
                     collectionSub.callbacks.forEach(callback => {
+                        this.told.delete(callback);
                         try {
                             callback.onUpdate(rows, collectionSub.latestMeta);
                         } catch (error) {
@@ -1866,6 +1892,7 @@ export class CorabaseWebSocketClient {
 
                     // Notify all callbacks for this subscription
                     entitySub.callbacks.forEach(callback => {
+                        this.told.delete(callback);
                         try {
                             callback.onUpdate(row);
                         } catch (error) {
@@ -1918,7 +1945,7 @@ export class CorabaseWebSocketClient {
 
                     // Each listener told in turn: one whose handler throws
                     // must not leave the ones after it waiting.
-                    this.notifyError(collectionSub.callbacks, frameError(message));
+                    this.notifyFailure(collectionSub.callbacks, frameError(message));
                     return;
                 }
             }
@@ -1947,7 +1974,7 @@ export class CorabaseWebSocketClient {
 
                     // Each listener told in turn: one whose handler throws
                     // must not leave the ones after it waiting.
-                    this.notifyError(entitySub.callbacks, frameError(message));
+                    this.notifyFailure(entitySub.callbacks, frameError(message));
                     return;
                 }
             }
@@ -2645,7 +2672,7 @@ onError });
                     if (existingSubscription.subscribeTimeout) clearTimeout(existingSubscription.subscribeTimeout);
                     this.collectionSubscriptions.delete(subscriptionKey);
                     this.backendToCollectionKey.delete(existingSubscription.backendSubscriptionId);
-                    if (this.isConnected && this.ws) {
+                    if (this.isConnected && this.ws && !existingSubscription.refusedTo) {
                         this.sendMessage({
                             type: "unsubscribe",
                             payload: { subscriptionId: existingSubscription.backendSubscriptionId }
@@ -2688,7 +2715,7 @@ onError });
                     if (subscription.subscribeTimeout) clearTimeout(subscription.subscribeTimeout);
                     this.collectionSubscriptions.delete(subscriptionKey);
                     this.backendToCollectionKey.delete(subscription.backendSubscriptionId);
-                    if (this.isConnected && this.ws) {
+                    if (this.isConnected && this.ws && !subscription.refusedTo) {
                         this.sendMessage({
                             type: "unsubscribe",
                             payload: { subscriptionId: subscription.backendSubscriptionId }
@@ -2747,7 +2774,7 @@ onError });
                     // No more callbacks, unsubscribe from backend
                     this.singleSubscriptions.delete(subscriptionKey);
                     this.backendToEntityKey.delete(existingSubscription.backendSubscriptionId);
-                    if (this.isConnected && this.ws) {
+                    if (this.isConnected && this.ws && !existingSubscription.refusedTo) {
                         this.sendMessage({
                             type: "unsubscribe",
                             payload: { subscriptionId: existingSubscription.backendSubscriptionId }
@@ -2788,7 +2815,7 @@ onError });
                 if (callbacks.size === 0) {
                     this.singleSubscriptions.delete(subscriptionKey);
                     this.backendToEntityKey.delete(subscription.backendSubscriptionId);
-                    if (this.isConnected && this.ws) {
+                    if (this.isConnected && this.ws && !subscription.refusedTo) {
                         this.sendMessage({
                             type: "unsubscribe",
                             payload: { subscriptionId: subscription.backendSubscriptionId }
@@ -2805,7 +2832,7 @@ onError });
      *
      * Every path that registers a collection subscription goes through here, so
      * that a subscribe which never lands — a rejected send, or a server that
-     * never answers — always ends up in `failCollectionSubscription` rather than
+     * never answers — always ends up in `failSubscription` rather than
      * leaving the entry parked with `isInitialDataReceived === false` forever.
      */
     private sendCollectionSubscribe(subscriptionKey: string): void {
@@ -2814,6 +2841,7 @@ onError });
 
         const backendSubscriptionId = subscription.backendSubscriptionId;
         subscription.subscribeInFlight = true;
+        subscription.refusedTo = undefined;
 
         if (subscription.subscribeTimeout) clearTimeout(subscription.subscribeTimeout);
         subscription.subscribeTimeout = undefined;
@@ -2834,10 +2862,7 @@ onError });
         }).catch(error => {
             const current = this.collectionSubscriptions.get(subscriptionKey);
             if (!current || current.backendSubscriptionId !== backendSubscriptionId) return;
-            this.failCollectionSubscription(
-                subscriptionKey,
-                error instanceof Error ? error : new Error(String(error))
-            );
+            this.failSubscription(current, error instanceof Error ? error : new Error(String(error)), isSessionRefusal(error));
         });
     }
 
@@ -2848,6 +2873,7 @@ onError });
 
         const backendSubscriptionId = subscription.backendSubscriptionId;
         subscription.subscribeInFlight = true;
+        subscription.refusedTo = undefined;
 
         if (subscription.subscribeTimeout) clearTimeout(subscription.subscribeTimeout);
         subscription.subscribeTimeout = undefined;
@@ -2867,62 +2893,38 @@ onError });
         }).catch(error => {
             const current = this.singleSubscriptions.get(subscriptionKey);
             if (!current || current.backendSubscriptionId !== backendSubscriptionId) return;
-            this.failEntitySubscription(
-                subscriptionKey,
-                error instanceof Error ? error : new Error(String(error))
-            );
+            this.failSubscription(current, error instanceof Error ? error : new Error(String(error)), isSessionRefusal(error));
         });
     }
 
     /**
-     * Report a subscribe failure to every listener and drop the registration.
+     * Report a subscribe failure to every listener, and leave the registration idle.
      *
-     * Dropping it is the point: the callbacks stay live (their components are
-     * still mounted and have been told), but the next `listenCollection` for
-     * these params finds no entry and issues a fresh subscribe instead of
-     * silently attaching to a dead one.
+     * Its listeners are still mounted, so it stays theirs: the next one for
+     * these params issues a fresh subscribe instead of silently attaching to a
+     * dead one, and so does the next socket — or, where the server `refused`
+     * whoever this is, the next session.
      */
-    private failCollectionSubscription(subscriptionKey: string, error: Error): void {
-        const subscription = this.collectionSubscriptions.get(subscriptionKey);
-        if (!subscription) return;
-
+    private failSubscription(subscription: {
+        callbacks: Map<string, { onError?: (error: Error) => void }>;
+        subscribeInFlight?: boolean;
+        subscribeTimeout?: ReturnType<typeof setTimeout>;
+        isInitialDataReceived?: boolean;
+        refusedTo?: { token: string | undefined };
+    }, error: Error, refused: boolean): void {
         if (subscription.subscribeTimeout) clearTimeout(subscription.subscribeTimeout);
+        subscription.subscribeTimeout = undefined;
         subscription.subscribeInFlight = false;
-
-        this.collectionSubscriptions.delete(subscriptionKey);
-        this.backendToCollectionKey.delete(subscription.backendSubscriptionId);
-
-        subscription.callbacks.forEach(callback => {
-            if (callback.onError) {
-                try {
-                    callback.onError(error);
-                } catch (callbackError) {
-                    console.error("Error in table subscription error callback:", callbackError);
-                }
-            }
-        });
+        subscription.isInitialDataReceived = false;
+        if (refused) subscription.refusedTo = { token: this.shownToken };
+        this.notifyFailure(subscription.callbacks, error);
     }
 
-    /** The `listenOne` counterpart of {@link failCollectionSubscription}. */
-    private failEntitySubscription(subscriptionKey: string, error: Error): void {
-        const subscription = this.singleSubscriptions.get(subscriptionKey);
-        if (!subscription) return;
-
-        if (subscription.subscribeTimeout) clearTimeout(subscription.subscribeTimeout);
-        subscription.subscribeInFlight = false;
-
-        this.singleSubscriptions.delete(subscriptionKey);
-        this.backendToEntityKey.delete(subscription.backendSubscriptionId);
-
-        subscription.callbacks.forEach(callback => {
-            if (callback.onError) {
-                try {
-                    callback.onError(error);
-                } catch (callbackError) {
-                    console.error("Error in row subscription error callback:", callbackError);
-                }
-            }
-        });
+    /** Have what was refused for want of a session asked for again, now that `token` was taken. */
+    private askRefusedAgain(token: string): void {
+        const isWaiting = (sub: { refusedTo?: { token: string | undefined } }) => sub.refusedTo !== undefined && sub.refusedTo.token !== token;
+        for (const [key, sub] of this.collectionSubscriptions) if (isWaiting(sub)) this.sendCollectionSubscribe(key);
+        for (const [key, sub] of this.singleSubscriptions) if (isWaiting(sub)) this.sendEntitySubscribe(key);
     }
 
     /**
@@ -2988,7 +2990,7 @@ onError });
             if (!current.subscribeInFlight) return;
             const error = new CorabaseApiError("Subscription timed out", { code: "SUBSCRIPTION_TIMEOUT" });
             if (current.latestData === undefined) {
-                this.failCollectionSubscription(subscriptionKey, error);
+                this.failSubscription(current, error, false);
                 return;
             }
             // One that has had rows keeps its place: its listeners were loaded,
@@ -2996,7 +2998,7 @@ onError });
             current.subscribeTimeout = undefined;
             current.subscribeInFlight = false;
             current.isInitialDataReceived = false;
-            this.notifyError(current.callbacks, error);
+            this.notifyFailure(current.callbacks, error);
         }, this.subscriptionTimeoutMs);
     }
 
@@ -3010,14 +3012,14 @@ onError });
             if (!current.subscribeInFlight) return;
             const error = new CorabaseApiError("Subscription timed out", { code: "SUBSCRIPTION_TIMEOUT" });
             if (current.latestData === undefined) {
-                this.failEntitySubscription(subscriptionKey, error);
+                this.failSubscription(current, error, false);
                 return;
             }
             // As for a collection: what had loaded keeps its place.
             current.subscribeTimeout = undefined;
             current.subscribeInFlight = false;
             current.isInitialDataReceived = false;
-            this.notifyError(current.callbacks, error);
+            this.notifyFailure(current.callbacks, error);
         }, this.subscriptionTimeoutMs);
     }
 
@@ -3038,7 +3040,7 @@ onError });
 
         // Re-subscribe collection subscriptions
         for (const [key, sub] of this.collectionSubscriptions.entries()) {
-            if (sub.subscribeInFlight) continue;
+            if (sub.subscribeInFlight || sub.refusedTo) continue;
             // Generate a fresh backend ID since the old one is no longer valid on the server
             const oldBackendId = sub.backendSubscriptionId;
             const newBackendId = `collection_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
@@ -3053,7 +3055,7 @@ onError });
 
         // Re-subscribe row subscriptions
         for (const [key, sub] of this.singleSubscriptions.entries()) {
-            if (sub.subscribeInFlight) continue;
+            if (sub.subscribeInFlight || sub.refusedTo) continue;
             const oldBackendId = sub.backendSubscriptionId;
             const newBackendId = `entity_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
             sub.backendSubscriptionId = newBackendId;
