@@ -287,7 +287,8 @@ const MAX_LOOKUPS = 5;
 
 /**
  * The refresh token a refresh goes by: the `__Host-` cookie's, or, where that
- * one opens nothing any more, the plain cookie's once it is known to be ours.
+ * one opens nothing any more or an older server has since written over the plain
+ * one beside it, the plain cookie's once it is known to be ours.
  *
  * The plain cookie is ours when it carries on the session the `__Host-` cookie
  * names, as an older server beside this one leaves it. Otherwise the browser is
@@ -310,20 +311,25 @@ export async function presentedRefreshToken(
     const hostName = config && hostCookieName(config);
     if (!config || !hostName) return { token: readRefreshToken(c, body, cookieAuth) };
 
-    const trusted = decodeCookieValue(cookieValues(c, hostName)[0] ?? "") || undefined;
+    const own = cookieValues(c, hostName)[0] ?? "";
+    const trusted = decodeCookieValue(own) || undefined;
     const plain = [...new Set(cookieValues(c, getCookieSettings(config).name))];
     const origin = c.req.header("origin");
     const asked = origin !== undefined && !isLocalHttp(origin);
 
     const trustedRow = trusted ? await look(trusted) : null;
-    if (trusted && trustedRow?.usable) return { token: trusted };
+    // The two are written together, and no other host can take ours away.
+    if (trusted && trustedRow?.usable && (plain.length === 0 || plain.includes(own))) return { token: trusted };
     if (trusted) {
+        let another = false;
         for (const value of plain.slice(0, MAX_LOOKUPS)) {
             const token = decodeCookieValue(value);
             const row = token ? await look(token) : null;
             const carriesOn = trustedRow?.sessionId !== undefined && row?.sessionId === trustedRow.sessionId;
             if (row?.usable && (carriesOn || !asked)) return { token };
+            another ||= row?.usable === true;
         }
+        if (trustedRow?.usable && !another) return { token: trusted };
     }
     if (!asked) return { token: readRefreshToken(c, body, cookieAuth) };
 
@@ -337,7 +343,7 @@ export async function presentedRefreshToken(
     if (trial && plain.includes(trial[0])) {
         writeHostCookie(c, config, trialName, "", 0);
         const ours = whichWasOurs(trial, plain);
-        if (ours) return { token: ours };
+        if (ours && (!trustedRow?.usable || (await look(ours))?.usable)) return { token: ours };
         writePlainCookie(c, config, "", 0);
         return otherwise;
     }

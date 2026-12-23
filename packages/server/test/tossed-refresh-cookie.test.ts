@@ -298,6 +298,29 @@ describe("an older server beside this one", () => {
         expect(await browser.load()).toMatchObject(VICTIM);
     });
 
+    it.each([[false], [true]])("signs in to another account over a session of this one, a cookie tossed: %s", async tossed => {
+        const w = await world();
+        const browser = w.browser();
+        await w.signIn(browser, "mallory@corp.com");
+        browser.receive(`${LEGACY}=${await w.older(w.victim.user.uid)}; Path=/; HttpOnly; Secure`);
+        if (tossed) browser.toss(LEGACY, await w.older(w.mallory.user.uid), "/auth");
+        for (let i = 0; i < 3; i++) expect(await browser.load()).toMatchObject(VICTIM);
+    });
+
+    it("does not lose the session to a question that arrives after it was renewed", async () => {
+        const w = await world();
+        const browser = w.browser();
+        const token = await w.older(w.victim.user.uid);
+        browser.receive(`${LEGACY}=${token}; Path=/; HttpOnly; Secure`);
+        const late = await w.app.request(`https://${HOST}/auth/refresh`, {
+            method: "POST", headers: { "content-type": "application/json", origin: `https://${HOST}`, cookie: `${LEGACY}=${token}` }, body: "{}"
+        });
+        expect(await browser.load()).toMatchObject(VICTIM);
+        for (const line of late.headers.getSetCookie()) browser.receive(line);
+        for (const kept of w.store.refreshTokens) if (kept.rotatedAt) kept.rotatedAt = new Date(Date.now() - 60_000);
+        for (let i = 0; i < 2; i++) expect(await browser.load()).toMatchObject(VICTIM);
+    });
+
     it("opens a session after one this server had ended", async () => {
         const w = await world();
         const browser = w.browser();
