@@ -1199,7 +1199,7 @@ is the final word. `packages/app/src` is clean by construction: it contains no
 `navigate` call at all.
 
 **Watch for:** a caller-supplied callback counting as a navigation. `onUpdate`,
-`onSaved`, `onClose`, `onEntityClick` — a component cannot see what these do,
+`onSaved`, `onClose`, `onRowClick` — a component cannot see what these do,
 so a handler that invokes one and then navigates has *already* raced, whether or
 not today's callers navigate. `EditViewBinding.onSaved` fans out to two of them
 (`onSaved` and `formProps.onSaved`) with no in-repo caller for the second; that
@@ -1747,7 +1747,7 @@ caller-supplied callback.
 | checked | result |
 |---|---|
 | the premise itself, before sweeping for it | **the stated mechanism was wrong**, and the sweep would have been aimed at the wrong thing. "The router silently drops the second navigation" does not happen: in a data router the *last* call wins, in all six shapes tried. Pinned in `router_two_navigations_one_handler.test.tsx`, because a react-router upgrade that flips it changes which panels close. |
-| `SidePanelBinding.onUpdate` | **BUG, fixed** — three navigation-capable calls in one body. On "save and close" of an existing record the close was last and won, so it worked. In the reference picker's "add new", the caller's `onUpdate` closes the panel *first* (`SelectionTableBinding.onEntityClick` → `sideDialogContext.close(false)`) and the `status !== "existing"` branch replaced it after — so the close lost, the new-entity panel stayed open, and the `replace` landed in the picker's slot and destroyed it. Now: one navigation, closing wins over replacing, and `props.onUpdate` runs last. Primitives pinned in `side_dialogs_close_then_replace.test.tsx`. |
+| `SidePanelBinding.onUpdate` | **BUG, fixed** — three navigation-capable calls in one body. On "save and close" of an existing record the close was last and won, so it worked. In the reference picker's "add new", the caller's `onUpdate` closes the panel *first* (`SelectionTableBinding.onRowClick` → `sideDialogContext.close(false)`) and the `status !== "existing"` branch replaced it after — so the close lost, the new-entity panel stayed open, and the `replace` landed in the picker's slot and destroyed it. Now: one navigation, closing wins over replacing, and `props.onUpdate` runs last. Primitives pinned in `side_dialogs_close_then_replace.test.tsx`. |
 | `EditViewBinding`'s `onSaved` fan-out | seam, not reachable in-repo — it calls `onSaved?.()` and `formProps?.onSaved?.()`, both caller-supplied and both free to navigate. No caller in the workspace passes `formProps.onSaved`. Reachable by an embedder; the ordering is now stated in a comment rather than left to whoever edits the block next. |
 | `SplitListView`, `CorabaseRoute`, `DetailViewBinding`, `CollectionViewStartActions`, the two `RouterCollection*StudioView`s, `ConfigControllerProvider`, `DefaultAppBar`, `DefaultDrawer`, `FavouritesView`, `NavigationCardBinding` | clean — one navigation per handler, and the delete action's two are a genuine `if`/`else` on `openEntityMode`. |
 | `AdminModeSyncer`, the one component whose job is to react to a URL | clean — it only calls `setMode`; the drawer's mode buttons navigate and it does not, so a mode switch stays one navigation. |
