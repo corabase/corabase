@@ -650,6 +650,8 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
 
     /** Sweeps roster rows left behind by instances that stopped heartbeating. */
     private presenceSweepInterval?: ReturnType<typeof setInterval>;
+    /** The next try at a roster table the database did not answer about. */
+    private presenceRetry?: ReturnType<typeof setTimeout>;
 
     /**
      * The clients that have tracked presence through this instance — the only
@@ -698,6 +700,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     private static readonly PRESENCE_TIMEOUT_MS = 30000; // 30s
     /** How often stale roster rows from other instances are reaped. */
     private static readonly PRESENCE_SWEEP_INTERVAL_MS = 10000; // 10s
+    private static readonly PRESENCE_RETRY_MS = 5000; // 5s
     private dataService: DataService;
     /**
      * Every subscription, by {@link subscriptionKey} — the client's own id
@@ -3474,16 +3477,7 @@ roles: ["anon"] };
         // Presence needs shared *state*, not just shared fan-out — see
         // `channel-presence.ts`. It comes up with the bus and only with it.
         try {
-            const store = new ChannelPresenceStore(this.db, this.instanceId);
-            const ready = await store.ensureTables({ provision: options.provision });
-            if (!ready && options.provision === false) {
-                throw new Error(
-                    "cora.channel_presence does not exist, and this backend changes nothing in its database. " +
-                    "A provisioning run with the same channel bus configured creates it."
-                );
-            }
-            this.presenceStore = store;
-            this.ensurePresenceSweep();
+            await this.openPresenceStore(new ChannelPresenceStore(this.db, this.instanceId), options);
         } catch (error) {
             logger.warn(
                 "⚠️ [ChannelBus] Could not create the shared presence table — presence rosters will only list " +
@@ -3496,6 +3490,53 @@ roles: ["anon"] };
         logger.info(
             `📡 [ChannelBus] Cross-instance channels active via ${bus.kind} (instanceId: ${this.instanceId}).`
         );
+    }
+
+    /**
+     * Share this instance's roster through `store`'s table. A database that did
+     * not answer has not said that there is none, so it is asked again until
+     * it answers, and rosters are this instance's own meanwhile.
+     */
+    private async openPresenceStore(store: ChannelPresenceStore, options: { provision?: boolean }): Promise<void> {
+        const retry = this.presenceRetry;
+        const ready = await store.ensureTables({ provision: options.provision });
+        // Stopped meanwhile.
+        if (this.presenceRetry !== retry) return;
+        this.presenceRetry = undefined;
+        if (!ready && store.unanswered) {
+            if (!retry) {
+                logger.warn(
+                    "⚠️ [ChannelBus] The database did not answer about the shared presence table — presence rosters " +
+                    "only list clients connected to this instance until it does."
+                );
+            }
+            this.presenceRetry = setTimeout(() => {
+                this.openPresenceStore(store, options).then(() => this.shareLocalPresence()).catch((error: unknown) => {
+                    logger.warn("⚠️ [ChannelBus] Presence rosters only list clients connected to this instance", { error });
+                });
+            }, RealtimeService.PRESENCE_RETRY_MS);
+            unref(this.presenceRetry);
+            return;
+        }
+        if (!ready && options.provision === false) {
+            throw new Error(
+                "cora.channel_presence does not exist, and this backend changes nothing in its database. " +
+                "A provisioning run with the same channel bus configured creates it."
+            );
+        }
+        this.presenceStore = store;
+        this.ensurePresenceSweep();
+    }
+
+    /** Put who came while there was no shared roster in it, and send the members here the whole of it. */
+    private async shareLocalPresence(): Promise<void> {
+        if (!this.presenceStore) return;
+        for (const [channel, clients] of this.presence) {
+            for (const [clientId, { state }] of clients) {
+                void this.presenceStoreOp(clientId, store => store.track(channel, clientId, state), "track");
+            }
+        }
+        for (const [channel, members] of [...this.channels]) await this.resendRoster(channel, members);
     }
 
     /** Which transport is in use — `"memory"` means per-instance only. */
@@ -4257,6 +4298,8 @@ lastSeen: Date.now() });
             clearInterval(this.presenceInterval);
             this.presenceInterval = undefined;
         }
+        clearTimeout(this.presenceRetry);
+        this.presenceRetry = undefined;
         if (this.presenceSweepInterval) {
             clearInterval(this.presenceSweepInterval);
             this.presenceSweepInterval = undefined;

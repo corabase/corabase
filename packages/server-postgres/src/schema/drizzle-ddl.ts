@@ -18,16 +18,24 @@ import type { PgSqlDatabase } from "../interfaces";
  *
  * @param db    the Drizzle handle the calling store already holds
  * @param scope log prefix identifying the caller, e.g. `"channel-presence"`
+ * @param onFailure told of each statement that failed: the bootstrapper logs
+ * a failure and answers "not there" for it, whatever its cause
  */
 export function drizzleDdlBootstrapper(
     db: PgSqlDatabase<Record<string, unknown>>,
-    scope: string
+    scope: string,
+    onFailure?: (error: unknown) => void
 ): DdlBootstrapper {
     return createDdlBootstrapper(async (statement: string) => {
         // `sql.raw`, because everything reaching this path is DDL assembled from
         // identifiers that were validated before they got here — there is no
         // parameter to bind, and Drizzle's tagged template would treat the whole
         // statement as one.
-        return sqlRows(await db.execute(sql.raw(statement)));
+        try {
+            return sqlRows(await db.execute(sql.raw(statement)));
+        } catch (error) {
+            onFailure?.(error);
+            throw error;
+        }
     }, scope);
 }

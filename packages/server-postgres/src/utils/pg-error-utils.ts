@@ -205,6 +205,15 @@ export function databaseStateRefusal(error: unknown): ApiError | undefined {
     }
 }
 
+/**
+ * Whether a statement failed for a reason that passes: the database could not
+ * be reached, or could not take it just then. It says nothing about what the
+ * statement asked.
+ */
+export function gotNoAnswer(error: unknown): boolean {
+    return isDatabaseUnreachable(error) || databaseStateRefusal(error) !== undefined;
+}
+
 // In its own module so the driver CLI can use it without loading the server
 // (this file imports `@corabase/server`).
 export { extractCauseMessage };
