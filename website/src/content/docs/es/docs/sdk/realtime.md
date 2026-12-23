@@ -1,5 +1,5 @@
 ---
-sourceHash: 160856df2bca465a
+sourceHash: 42602a9d5aafecd1
 title: Suscripciones en tiempo real
 sidebar_label: Tiempo real
 description: Suscríbase a los cambios de datos en vivo con el SDK tipado de Corabase mediante listeners en tiempo real basados en WebSocket.
@@ -203,10 +203,10 @@ useEffect(() => {
 
 El cliente WebSocket gestiona la autenticación automáticamente:
 
-- Al **iniciar sesión** o **actualizar el token**, un socket ya abierto adopta la nueva credencial. Una actualización, o un inicio de sesión con la misma cuenta que ya posee, envía el token en un mensaje de `authenticate`; un inicio de sesión con una cuenta diferente — incluido un visitante que inicia sesión — reconstruye el socket, que se autentica como esa cuenta y vuelve a enviar cada suscripción y canal activos. Si no hay ninguno abierto, no ocurre nada — iniciar sesión no es una solicitud de tiempo real, y un socket abierto más tarde se autentica a sí mismo.
-- Al **cerrar sesión**, la conexión WebSocket se desconecta. El cliente sigue siendo utilizable; una suscripción posterior se reconecta de forma anónima.
+- Al **iniciar sesión** o **actualizar el token**, un socket ya abierto adopta la nueva credencial. Una actualización, o un inicio de sesión con la misma cuenta que ya posee, envía el token en un mensaje de `authenticate`; un inicio de sesión con una cuenta diferente — incluido un visitante que inicia sesión — reconstruye el socket, que se autentica como esa cuenta y vuelve a enviar cada suscripción y canal activos. Si no hay ninguno abierto, solo se abre uno cuando todavía se mantiene una suscripción o un canal al que se haya unido; estos se abren de nuevo como la cuenta nueva.
+- Al **cerrar sesión**, la conexión WebSocket se desconecta. El cliente sigue siendo utilizable; una suscripción posterior se reconecta de forma anónima. Las suscripciones que aún se mantengan se abren de nuevo en el siguiente inicio de sesión.
 - Si la conexión se cae, el cliente **se reconecta automáticamente** y restablece todas las suscripciones activas. Nunca deja de intentarlo mientras exista una suscripción o un canal al que se haya unido; la demora entre intentos aumenta como máximo a 30 segundos.
-- Si el servidor finaliza la sesión del socket — el usuario cerró sesión en todas partes, esta sesión fue revocada, la cuenta fue eliminada o el token expiró antes de que una actualización llegara al socket — cierra el socket con el código `4001`. El cliente se reconecta como después de cualquier caída, autenticándose con la sesión que posea en ese momento (actualizada si es posible) o de forma anónima cuando no haya ninguna. La revocación de un rol no cierra el socket: se aplica a partir del siguiente frame. Consulte [Autenticación y RLS](/docs/backend/realtime/#authentication--rls).
+- Si el servidor finaliza la sesión del socket — el usuario cerró sesión en todas partes, esta sesión fue revocada, la cuenta fue eliminada o el token expiró antes de que una actualización llegara al socket — cierra el socket con el código `4001`. El cliente se reconecta como después de cualquier caída, autenticándose con la sesión que posea en ese momento (actualizada si es posible) o de forma anónima cuando no haya ninguna. La revocación de un rol no cierra el socket: se aplica a partir del siguiente frame de datos. Consulte [Autenticación y RLS](/docs/backend/realtime/#authentication--rls).
 - Si la conexión permanece caída durante más de unos 15 segundos, se llama **una vez** al `onError` de cada suscripción (y al `onError` de cada canal al que se haya unido) con un `CorabaseApiError` cuyo `code` es `CONNECTION_LOST`. La suscripción no se finaliza: continúe mostrando lo que tiene, márquelo como posiblemente desactualizado y espere. Cuando el socket regrese, el próximo `onUpdate` de la suscripción traerá todo lo escrito mientras tanto.
 - `client.ws.state` es el estado de la conexión — `idle`, `connecting`, `connected`, `reconnecting`, `disconnected` o `closed` — y a `client.ws.onStateChange(listener)` se le notifica cada cambio. `disconnected` es el estado en el que se ha reportado `CONNECTION_LOST`.
 - Las solicitudes enviadas a través del socket son de tipo **a lo sumo una vez (at-most-once)**. Una solicitud que se envió cuando se cayó la conexión falla con `CONNECTION_LOST` y nunca se vuelve a enviar, ya que es posible que el servidor ya la haya ejecutado. Una que aún esté esperando un socket después de 30 segundos falla con `REQUEST_TIMEOUT` sin haber sido enviada.
@@ -265,12 +265,12 @@ await channel.join();                             // socket opens here
 
 Esto es importante para aplicaciones con un tráfico significativo de usuarios no autenticados — páginas de marketing, vistas públicas de solo lectura, herramientas anónimas por defecto — que anteriormente asumían el coste de una conexión en cada carga de página simplemente para tener el tiempo real disponible.
 
-Una suscripción a una tabla necesita un usuario autenticado (basta con un inicio de sesión anónimo). A un visitante sin sesión se le rechaza con `Authentication required`, incluso en una tabla cuyas filas `find()` también le devuelve. Los canales no lo necesitan.
+Una suscripción a una tabla necesita un usuario autenticado (basta con un inicio de sesión anónimo). A un visitante sin sesión se le rechaza con `Authentication required`, incluso en una tabla cuyas filas `find()` también le devuelve: `onError` recibe un único aviso, y la suscripción se abre en el siguiente inicio de sesión. Los canales no lo necesitan.
 
 Dos comportamientos relacionados:
 
 - `realtime: false` sigue siendo una exclusión total: nunca habrá un socket, y `client.realtime.channel()` arroja un error. Lo mismo ocurre con `listen()` y `listenById()` — siempre están disponibles para ser llamados, y en un cliente sin socket arrojan un `CorabaseClientError` indicando la opción que los habilitaría. `observe()` no lo hace: se degrada a un solo fetch.
-- `client.close()` es definitivo. Libera el socket y su temporizador de reconexión, y nada de lo que se ponga en cola posteriormente volverá a conectarse. En Node, un socket abierto mantiene activo el bucle de eventos (event loop), por lo que un script que nunca lo llame no terminará por sí solo.
+- `client.close()` es definitivo. Libera el socket y su temporizador de reconexión, y nada de lo que se ponga en cola posteriormente volverá a conectarse. En Node, un socket abierto mantiene activo el bucle de eventos (event loop), y también una suscripción o un canal al que se haya unido durante una interrupción, por lo que un script que nunca lo llame no terminará por sí solo.
 
 ### Mantener un grupo en una sola instancia
 
@@ -429,7 +429,7 @@ También gestiona dos detalles del protocolo en los que es fácil equivocarse al
 - **La lista de participantes no se envía automáticamente al unirse.** El primer `presence_diff` de un cliente que se une solo se contiene a sí mismo; la lista de participantes existente debe solicitarse explícitamente. `join()` hace esto por usted.
 - **La presencia expira después de 30 segundos.** `track()` no es un registro duradero — sin un reenvío periódico, usted desaparece silenciosamente de la lista de todos los demás mientras sigue conectado y en la página. El SDK envía latidos (heartbeats) cada 20 s y se detiene al ejecutar `untrack()` / `leave()`.
 
-Una reconexión también elimina la membresía del canal y la presencia en el lado del servidor; el SDK vuelve a unirse, vuelve a solicitar la lista y reactiva el seguimiento de presencia automáticamente.
+Una reconexión también elimina la membresía del canal y la presencia en el lado del servidor; el SDK vuelve a unirse, vuelve a solicitar la lista y reactiva el seguimiento de presencia automáticamente. Sin embargo, `track()` termina con la sesión: llámelo de nuevo tras un cierre de sesión o un inicio de sesión como otra persona.
 
 ## Cuándo usar tiempo real
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 40560723b17e92fe
+sourceHash: 847772942ec9751b
 title: Sincronização Offline e Local-First
 sidebar_label: Offline
 description: Ative o motor de sincronização local-first do SDK tipado do Corabase — um banco de dados local de linhas, gravações offline instantâneas com reversão e consultas reativas em tempo real.
@@ -105,7 +105,7 @@ Cada resultado carrega o que uma interface precisa para se descrever:
 | `data`, `meta` | O mesmo formato retornado por `find()` |
 | `fromCache` | As linhas vieram do banco de dados local, não de uma requisição concluída |
 | `hasPendingWrites` | Pelo menos uma linha aqui possui uma gravação que o servidor ainda não aceitou |
-| `partial` | O banco de dados local pode não conter todas as linhas correspondentes — trate como melhor esforço |
+| `partial` | O banco de dados local pode não conter todas as linhas correspondentes, ou uma página limitada pode ficar sem uma linha depois de uma gravação local — trate como melhor esforço |
 | `error` | A última revalidação falhou |
 
 `observeById()` faz o mesmo para uma única linha, e passa `undefined` quando ela é excluída. Aceita `include` da mesma forma que `findById()`, e cada emissão traz essas relações:
@@ -144,7 +144,7 @@ const { online, pending, syncing, lastSyncedAt, lastError } = client.offline!.st
 | `sync()` | Reproduz a fila agora — resolve com `{ flushed, remaining }` |
 | `clear()` | Descarta as gravações enfileiradas **e** as linhas locais do usuário atual. `clear({ orphaned: true })`: em vez disso, descarta as que foram enfileiradas enquanto desconectado |
 
-A reprodução ocorre automaticamente: quando a página carrega, quando o navegador dispara o evento `online`, quando o usuário faz login, cerca de um minuto depois que outra aba enfileira algo e em recuo exponencial (exponential backoff de um segundo, dobrando até um minuto) enquanto houver itens enfileirados. `sync()` serve para um botão de "tentar novamente agora".
+A reprodução ocorre automaticamente: quando a página carrega, quando o navegador dispara o evento `online`, quando o usuário faz login, cerca de um minuto depois que outra aba enfileira algo e em recuo exponencial (exponential backoff de um segundo, dobrando até um minuto) enquanto houver itens enfileirados ou uma lista na tela esperar por uma leitura bem-sucedida. `sync()` serve para um botão de "tentar novamente agora".
 
 ## Quando o servidor recusa
 
@@ -192,7 +192,9 @@ A versão contra a qual uma edição é feita é aquela informada na última lei
 
 ### Quando o servidor não consegue responder
 
-Um servidor indisponível não disse não. Depois de uma queda de conexão, de um 408, 425, 429, 502, 503 ou 504, de um banco de dados que fica um tempo somente leitura, ou de uma página que não é da API (a página de login de um hotel, o erro de um proxy), uma gravação continua na fila pelo tempo que for preciso, mesmo entre recargas. Ela é tentada de novo com uma espera crescente de até um minuto, ou quando o `Retry-After` indicar. Tudo o que está na fila atrás dela espera junto.
+Um servidor indisponível não disse não. Depois de uma queda de conexão, de um 408, 425, 429, 502, 503 ou 504, de um banco de dados que fica um tempo somente leitura, ou de uma página que não é da API (a página de login de um hotel, o erro de um proxy), uma gravação continua na fila pelo tempo que for preciso, mesmo entre recargas. Ela é tentada de novo com uma espera crescente de até um minuto, ou quando o `Retry-After` indicar. Tudo o que está na fila atrás dela espera junto. Se um hook de servidor da gravação usar uma transação própria, [esse hook pode rodar duas vezes](/docs/backend/writes/#idempotency).
+
+Se um `deleteMany` na fila citar uma linha que não existe mais, as outras linhas são excluídas uma a uma.
 
 Uma gravação para a qual o servidor não tem tempo continua na fila e é tentada de novo. É a que recebe como resposta `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_DEADLOCK` ou `DATABASE_SERIALIZATION_FAILURE`. Enquanto isso, as gravações que não dependem dela são enviadas. As da mesma linha, ou que fazem referência a ela, esperam.
 
@@ -277,7 +279,7 @@ Se o servidor responder a uma delas com um 401, ela é mantida e tentada de novo
 
 No modo de cookie, nada referente à sessão é armazenado no dispositivo, de modo que uma recarga que não alcance o servidor não terá nenhum usuário associado. Por padrão, ela é tratada como desconectada: as linhas locais do usuário são ocultadas e as gravações feitas nesse momento entram na fila como sendo do usuário desconectado.
 
-`keepLastUser: true` altera esse comportamento. O cliente memoriza o último usuário autenticado no dispositivo (apenas seu ID), e uma recarga offline abre o banco de dados local daquele usuário. As gravações feitas então entram na fila como sendo dele, mas nenhuma é reproduzida até que a sessão seja confirmada: quando a conexão voltar, o cliente atualiza a sessão, e um login também a confirma. Se o servidor recusar a sessão, ou se outra pessoa se autenticar, o dispositivo alterna de usuário e as gravações enfileiradas permanecem com seu autor original até que ele faça login novamente. Enquanto isso, `status().unverifiedUser` é `true`, o que também é válido online: até que a atualização responda, as gravações são enfileiradas em vez de saírem sem credenciais, e as leituras são respondidas a partir das linhas locais do usuário. O que o servidor retorna a uma requisição sem sessão é o que um chamador desconectado tem permissão de ver, portanto isso não é retido.
+`keepLastUser: true` altera esse comportamento. O cliente memoriza o último usuário autenticado no dispositivo (apenas seu ID), e uma recarga offline abre o banco de dados local daquele usuário. As gravações feitas então entram na fila como sendo dele, mas nenhuma é reproduzida até que a sessão seja confirmada: quando a conexão voltar, o cliente atualiza a sessão, e um login também a confirma. Uma atualização que falha é tentada de novo com o mesmo recuo das gravações na fila. Se o servidor recusar a sessão, ou se outra pessoa se autenticar, o dispositivo alterna de usuário e as gravações enfileiradas permanecem com seu autor original até que ele faça login novamente. Enquanto isso, `status().unverifiedUser` é `true`, o que também é válido online: até que a atualização responda, as gravações são enfileiradas em vez de saírem sem credenciais, e as leituras são respondidas a partir das linhas locais do usuário. O que o servidor retorna a uma requisição sem sessão é o que um chamador desconectado tem permissão de ver, portanto isso não é retido.
 
 ```typescript
 createCorabaseClient({
@@ -334,7 +336,7 @@ O cliente não é uma réplica integral do seu banco de dados, nem finge ser:
 
 - **Apenas linhas lidas ou gravadas pelo aplicativo estão disponíveis localmente.** Uma consulta que o cliente nunca enviou ainda pode ser respondida a partir do que ele possui, mas a resposta pode não conter linhas que o servidor teria retornado. Resultados em tempo real informam isso por meio da flag `partial`.
 - **`findAll()` e `iterate()` leem apenas páginas respondidas pelo servidor neste dispositivo.** Uma iteração continua enquanto cada página indicar que há mais itens, e apenas o servidor pode fornecer essa informação. Offline, uma iteração que exija uma página nunca obtida por este dispositivo falha com o erro `OFFLINE` (`isOfflineError`) em vez de retornar parte da tabela como se fosse sua totalidade.
-- **`count()` offline depende de uma contagem fornecida pelo servidor a este dispositivo para a mesma consulta.** Gravações enfileiradas desde então alteram esse valor: criações, edições que incluam ou retirem uma linha do filtro e exclusões. Sem uma contagem prévia, falha com o erro `OFFLINE` em vez de contar as linhas que o dispositivo porventura possui.
+- **`count()` offline depende de uma contagem fornecida pelo servidor a este dispositivo para a mesma consulta.** Gravações enfileiradas desde então alteram esse valor: criações, edições que incluam ou retirem uma linha do filtro e exclusões. Um intervalo (`<`, `<=`, `>`, `>=`) só altera esse valor para números, booleanos, timestamps e datas. O texto é ordenado conforme a collation do banco de dados, que o cliente não conhece, então ali a contagem continua sendo o último número do servidor. Sem uma contagem prévia, falha com o erro `OFFLINE` em vez de contar as linhas que o dispositivo porventura possui.
 - **`searchString` é uma aproximação**, consistindo em uma varredura de substring que não diferencia maiúsculas de minúsculas sobre campos de texto em cache. O servidor executa busca textual completa (full-text search) real sobre as colunas configuradas da tabela.
 - **Relações incluídas via `include` não podem ser avaliadas localmente** — as linhas relacionadas residem em tabelas que a consulta original não carregou. Uma consulta desse tipo é sempre marcada como `partial` quando respondida a partir do cache.
 - **Conflitos são resolvidos com a vitória da última gravação (last-writer-wins), por campo, a menos que você passe `onConflict`.** Um `update` reproduzido envia os campos alterados pelo usuário e nada mais; portanto, campos não tocados por ele mantêm os valores que o servidor já possui. Para um campo que ele *de fato* alterou, uma modificação feita por outra pessoa no servidor enquanto ele esteve offline é sobrescrita quando a fila é reproduzida, e nenhum dos usuários é notificado. Com [`onConflict`](#conflitos), uma edição cuja versão de linha seja conhecida é verificada contra a do servidor, e o aplicativo toma a decisão. Criações, exclusões e gravações em lote nunca são verificadas.

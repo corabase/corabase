@@ -1,5 +1,5 @@
 ---
-sourceHash: 40560723b17e92fe
+sourceHash: 847772942ec9751b
 title: Offline- & Local-First-Synchronisation
 sidebar_label: Offline
 description: Aktivieren Sie die Local-First-Sync-Engine des typisierten Corabase SDKs – eine lokale Zeilen-Datenbank, sofortige Offline-Schreibvorgänge mit Rollback und reaktive Live-Queries.
@@ -105,7 +105,7 @@ Jedes Ergebnis enthält alles, was eine Benutzeroberfläche zur Selbstdarstellun
 | `data`, `meta` | Dieselbe Struktur, die `find()` zurückgibt |
 | `fromCache` | Die Zeilen stammen aus der lokalen Datenbank, nicht aus einer abgeschlossenen Anfrage |
 | `hasPendingWrites` | Mindestens eine Zeile hier enthält einen Schreibvorgang, den der Server noch nicht akzeptiert hat |
-| `partial` | Die lokale Datenbank enthält möglicherweise nicht jede passende Zeile – als Best-Effort behandeln |
+| `partial` | Die lokale Datenbank enthält möglicherweise nicht jede passende Zeile, oder einer begrenzten Seite fehlt nach einem lokalen Schreibvorgang vielleicht eine – als Best-Effort behandeln |
 | `error` | Die letzte Revalidierung ist fehlgeschlagen |
 
 `observeById()` tut dasselbe für eine einzelne Zeile und übergibt `undefined`, wenn diese gelöscht wird. Es akzeptiert `include` wie `findById()`, und jede Emission enthält diese Relationen:
@@ -144,7 +144,7 @@ const { online, pending, syncing, lastSyncedAt, lastError } = client.offline!.st
 | `sync()` | Jetzt erneut abspielen – löst mit `{ flushed, remaining }` auf |
 | `clear()` | Die eingereihten Schreibvorgänge **und** lokalen Zeilen des aktuellen Benutzers verwerfen. `clear({ orphaned: true })`: stattdessen diejenigen, die im abgemeldeten Zustand eingereiht wurden |
 
-Das erneute Abspielen geschieht automatisch: wenn die Seite lädt, wenn der Browser das `online`-Ereignis auslöst, wenn sich der Benutzer anmeldet, etwa eine Minute nachdem ein anderer Tab etwas eingereiht hat, und über einen exponentiellen Backoff (eine Sekunde, verdoppelnd bis zu einer Minute), solange sich etwas in der Warteschlange befindet. `sync()` ist für eine Schaltfläche „Jetzt wiederholen“ gedacht.
+Das erneute Abspielen geschieht automatisch: wenn die Seite lädt, wenn der Browser das `online`-Ereignis auslöst, wenn sich der Benutzer anmeldet, etwa eine Minute nachdem ein anderer Tab etwas eingereiht hat, und über einen exponentiellen Backoff (eine Sekunde, verdoppelnd bis zu einer Minute), solange sich etwas in der Warteschlange befindet oder eine angezeigte Liste auf einen gelungenen Lesevorgang wartet. `sync()` ist für eine Schaltfläche „Jetzt wiederholen“ gedacht.
 
 ## Wenn der Server ablehnt
 
@@ -192,7 +192,9 @@ Die Version, auf deren Basis eine Bearbeitung erfolgt, ist diejenige, die beim l
 
 ### Wenn der Server es nicht sagen kann
 
-Ein Server, der nicht verfügbar ist, hat nicht Nein gesagt. Nach einer unterbrochenen Verbindung, einem 408, 425, 429, 502, 503 oder 504, einer Datenbank, die eine Zeit lang schreibgeschützt ist, oder einer Seite, die nicht von der API stammt (die Anmeldeseite eines Hotels, der Fehler eines Proxys), bleibt ein Schreibvorgang so lange in der Warteschlange, wie es dauert, auch über ein Neuladen hinweg. Er wird mit wachsender Wartezeit von bis zu einer Minute erneut versucht, oder dann, wenn `Retry-After` es vorgibt. Alles, was dahinter in der Warteschlange steht, wartet mit.
+Ein Server, der nicht verfügbar ist, hat nicht Nein gesagt. Nach einer unterbrochenen Verbindung, einem 408, 425, 429, 502, 503 oder 504, einer Datenbank, die eine Zeit lang schreibgeschützt ist, oder einer Seite, die nicht von der API stammt (die Anmeldeseite eines Hotels, der Fehler eines Proxys), bleibt ein Schreibvorgang so lange in der Warteschlange, wie es dauert, auch über ein Neuladen hinweg. Er wird mit wachsender Wartezeit von bis zu einer Minute erneut versucht, oder dann, wenn `Retry-After` es vorgibt. Alles, was dahinter in der Warteschlange steht, wartet mit. Verwendet ein Server-Hook des Schreibvorgangs eine eigene Transaktion, [kann dieser Hook zweimal laufen](/docs/backend/writes/#idempotency).
+
+Nennt ein eingereihtes `deleteMany` eine Zeile, die bereits weg ist, werden die übrigen Zeilen einzeln gelöscht.
 
 Ein Schreibvorgang, für den der Server keine Zeit hat, bleibt in der Warteschlange und wird erneut versucht. Das ist einer, der mit `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_DEADLOCK` oder `DATABASE_SERIALIZATION_FAILURE` beantwortet wird. In der Zwischenzeit werden die Schreibvorgänge gesendet, die nicht von ihm abhängen. Solche an derselben Zeile oder solche, die auf sie verweisen, warten.
 
@@ -277,7 +279,7 @@ Beantwortet der Server einen davon mit einem 401, bleibt er erhalten und wird er
 
 Im Cookie-Modus wird nichts über die Sitzung auf dem Gerät gespeichert, sodass ein Neuladen ohne Verbindung zum Server keinen Benutzer hat. Standardmäßig wird dies wie abgemeldet behandelt: Die lokalen Zeilen des Benutzers werden ausgeblendet, und Schreibvorgänge, die dann getätigt werden, werden für den abgemeldeten Benutzer eingereiht.
 
-`keepLastUser: true` ändert dies. Der Client merkt sich den letzten Benutzer, der sich auf dem Gerät angemeldet hat (nur dessen ID), und ein Offline-Neuladen öffnet stattdessen die lokale Datenbank dieses Benutzers. Schreibvorgänge, die dann getätigt werden, werden diesem Benutzer zugeordnet, aber keiner wird erneut abgespielt, bevor die Sitzung bestätigt ist: Sobald die Verbindung wiederhergestellt ist, aktualisiert der Client die Sitzung, und auch eine Anmeldung bestätigt sie. Lehnt der Server die Sitzung ab oder meldet sich jemand anderes an, wechselt das Gerät den Benutzer, und die eingereihten Schreibvorgänge verbleiben bei ihrem Autor, bis sich dieser erneut anmeldet. In der Zwischenzeit ist `status().unverifiedUser` auf `true` gesetzt, und das gilt auch online: Bis die Antwort auf den Refresh vorliegt, werden Schreibvorgänge eingereiht, anstatt ohne Anmeldedaten gesendet zu werden, und Lesezugriffe werden aus den lokalen Zeilen des Benutzers beantwortet. Was der Server auf eine Anfrage ohne Sitzung antwortet, entspricht dem, was ein abgemeldeter Aufrufer sehen darf, und wird daher nicht behalten.
+`keepLastUser: true` ändert dies. Der Client merkt sich den letzten Benutzer, der sich auf dem Gerät angemeldet hat (nur dessen ID), und ein Offline-Neuladen öffnet stattdessen die lokale Datenbank dieses Benutzers. Schreibvorgänge, die dann getätigt werden, werden diesem Benutzer zugeordnet, aber keiner wird erneut abgespielt, bevor die Sitzung bestätigt ist: Sobald die Verbindung wiederhergestellt ist, aktualisiert der Client die Sitzung, und auch eine Anmeldung bestätigt sie. Eine Aktualisierung, die fehlschlägt, wird mit demselben Backoff wie eingereihte Schreibvorgänge erneut versucht. Lehnt der Server die Sitzung ab oder meldet sich jemand anderes an, wechselt das Gerät den Benutzer, und die eingereihten Schreibvorgänge verbleiben bei ihrem Autor, bis sich dieser erneut anmeldet. In der Zwischenzeit ist `status().unverifiedUser` auf `true` gesetzt, und das gilt auch online: Bis die Antwort auf den Refresh vorliegt, werden Schreibvorgänge eingereiht, anstatt ohne Anmeldedaten gesendet zu werden, und Lesezugriffe werden aus den lokalen Zeilen des Benutzers beantwortet. Was der Server auf eine Anfrage ohne Sitzung antwortet, entspricht dem, was ein abgemeldeter Aufrufer sehen darf, und wird daher nicht behalten.
 
 ```typescript
 createCorabaseClient({
@@ -334,7 +336,7 @@ Der Client ist kein vollständiges Replikat Ihrer Datenbank und gibt dies auch n
 
 - **Nur Zeilen, die die App gelesen oder geschrieben hat, sind lokal vorhanden.** Eine Abfrage, die der Client noch nie gesendet hat, kann dennoch aus dem vorhandenen Bestand beantwortet werden, doch der Antwort fehlen möglicherweise Zeilen, die der Server zurückgegeben hätte. Live-Ergebnisse weisen über `partial` darauf hin.
 - **`findAll()` und `iterate()` lesen nur Seiten, die der Server auf diesem Gerät beantwortet hat.** Ein Durchlauf wird so lange fortgesetzt, wie jede Seite angibt, dass weitere Daten vorhanden sind, und nur der Server kann dies mitteilen. Offline schlägt ein Durchlauf, der eine von diesem Gerät noch nie abgerufene Seite benötigt, mit dem Fehler `OFFLINE` (`isOfflineError`) fehl, anstatt nur einen Teil der Tabelle so zurückzugeben, als wäre es die gesamte.
-- **`count()` benötigt offline eine Anzahl, die der Server diesem Gerät für dieselbe Abfrage geliefert hat.** Seitdem eingereihte Schreibvorgänge verändern diesen Wert: Erstellungen, Bearbeitungen, die eine Zeile in den Filter hinein- oder herausbewegen, sowie Löschungen. Liegt kein solcher Wert vor, schlägt der Aufruf mit dem Fehler `OFFLINE` fehl, anstatt einfach die Zeilen zu zählen, die dieses Gerät zufällig vorhält.
+- **`count()` benötigt offline eine Anzahl, die der Server diesem Gerät für dieselbe Abfrage geliefert hat.** Seitdem eingereihte Schreibvorgänge verändern diesen Wert: Erstellungen, Bearbeitungen, die eine Zeile in den Filter hinein- oder herausbewegen, sowie Löschungen. Ein Bereich (`<`, `<=`, `>`, `>=`) verändert ihn nur bei Zahlen, Booleans, Zeitstempeln und Daten. Text wird nach der Kollation der Datenbank sortiert, die der Client nicht kennt, daher bleibt die Anzahl dort die letzte Zahl des Servers. Liegt kein solcher Wert vor, schlägt der Aufruf mit dem Fehler `OFFLINE` fehl, anstatt einfach die Zeilen zu zählen, die dieses Gerät zufällig vorhält.
 - **`searchString` wird angenähert** als Substring-Suche ohne Berücksichtigung der Groß-/Kleinschreibung über zwischengespeicherte String-Felder. Der Server führt eine echte Volltextsuche über die konfigurierten Spalten der Tabelle durch.
 - **Eingebundene Relationen (`include`) können lokal nicht ausgewertet werden** – die zugehörigen Zeilen befinden sich in Tabellen, die die Abfrage nie geladen hat. Eine solche Abfrage wird immer als `partial` markiert, wenn sie aus dem Cache beantwortet wird.
 - **Konflikte werden feldweise nach dem Prinzip „Last Writer Wins“ aufgelöst, sofern Sie nicht `onConflict` übergeben.** Ein erneut abgespieltes `update` sendet nur die vom Benutzer geänderten Felder und nichts weiter; nicht berührte Felder behalten also den Zustand auf dem Server. Wurde ein Feld jedoch geändert, wird eine Änderung, die jemand anderes während der Offline-Zeit auf dem Server vorgenommen hat, beim Replay der Warteschlange überschrieben, ohne dass einer der Benutzer benachrichtigt wird. Mit [`onConflict`](#konflikte) wird eine Bearbeitung, deren Zeilenversion bekannt ist, mit der Version des Servers abgeglichen, und die Anwendung entscheidet. Erstellungen, Löschungen und Bulk-Schreibvorgänge werden nie geprüft.

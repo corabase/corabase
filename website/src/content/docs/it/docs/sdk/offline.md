@@ -1,5 +1,5 @@
 ---
-sourceHash: 40560723b17e92fe
+sourceHash: 847772942ec9751b
 title: Sincronizzazione offline e local-first
 sidebar_label: Offline
 description: "Abilita il motore di sincronizzazione local-first dell'SDK tipizzato di Corabase: un database locale di righe, scritture offline istantanee con rollback e live query reattive."
@@ -105,7 +105,7 @@ Ciascun risultato include ciò di cui una UI ha bisogno per descriversi:
 | `data`, `meta` | La stessa struttura restituita da `find()` |
 | `fromCache` | Le righe provengono dal database locale, non da una richiesta completata |
 | `hasPendingWrites` | Almeno una riga qui contiene una scrittura non ancora accettata dal server |
-| `partial` | Il database locale potrebbe non contenere tutte le righe corrispondenti; da considerare come best-effort |
+| `partial` | Il database locale potrebbe non contenere tutte le righe corrispondenti, o a una pagina limitata potrebbe mancarne una dopo una scrittura locale; da considerare come best-effort |
 | `error` | L'ultima riconvalida è fallita |
 
 `observeById()` fa lo stesso per una singola riga e passa `undefined` quando viene eliminata. Accetta `include` come fa `findById()`, e ogni emissione include tali relazioni:
@@ -144,7 +144,7 @@ const { online, pending, syncing, lastSyncedAt, lastError } = client.offline!.st
 | `sync()` | Riesegue ora la sincronizzazione — si risolve con `{ flushed, remaining }` |
 | `clear()` | Elimina le scritture in coda dell'utente corrente **e** le righe locali. `clear({ orphaned: true })`: quelle accodate mentre non si era autenticati |
 
-La riesecuzione (replay) avviene automaticamente: quando la pagina si carica, quando il browser genera l'evento `online`, quando l'utente effettua l'accesso, circa un minuto dopo che un'altra scheda ha accodato qualcosa e con un backoff esponenziale (un secondo, raddoppiando fino a un minuto) finché c'è qualcosa in coda. `sync()` è pensato per un pulsante "riprova ora".
+La riesecuzione (replay) avviene automaticamente: quando la pagina si carica, quando il browser genera l'evento `online`, quando l'utente effettua l'accesso, circa un minuto dopo che un'altra scheda ha accodato qualcosa e con un backoff esponenziale (un secondo, raddoppiando fino a un minuto) finché c'è qualcosa in coda o un elenco a schermo attende una lettura riuscita. `sync()` è pensato per un pulsante "riprova ora".
 
 ## Quando il server dice di no
 
@@ -192,7 +192,9 @@ La versione rispetto alla quale viene effettuata una modifica è quella riportat
 
 ### Quando il server non può rispondere
 
-Un server non disponibile non ha detto di no. Dopo una connessione interrotta, un 408, 425, 429, 502, 503 o 504, un database che per un po' è di sola lettura, o una pagina che non è dell'API (la pagina di accesso di un hotel, l'errore di un proxy), una scrittura resta in coda per tutto il tempo necessario, anche dopo un ricaricamento. Viene ritentata con un'attesa crescente, fino a un minuto, o quando lo indica `Retry-After`. Tutto ciò che è in coda dietro di essa attende con essa.
+Un server non disponibile non ha detto di no. Dopo una connessione interrotta, un 408, 425, 429, 502, 503 o 504, un database che per un po' è di sola lettura, o una pagina che non è dell'API (la pagina di accesso di un hotel, l'errore di un proxy), una scrittura resta in coda per tutto il tempo necessario, anche dopo un ricaricamento. Viene ritentata con un'attesa crescente, fino a un minuto, o quando lo indica `Retry-After`. Tutto ciò che è in coda dietro di essa attende con essa. Se un hook del server della scrittura usa una transazione propria, [quell'hook può essere eseguito due volte](/docs/backend/writes/#idempotency).
+
+Se un `deleteMany` in coda nomina una riga che non c'è più, le altre righe vengono eliminate una per una.
 
 Una scrittura per cui il server non ha tempo resta in coda e viene ritentata. È quella a cui viene risposto `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_DEADLOCK` o `DATABASE_SERIALIZATION_FAILURE`. Nel frattempo vengono inviate le scritture che non dipendono da essa. Quelle sulla stessa riga, o che vi fanno riferimento, attendono.
 
@@ -277,7 +279,7 @@ Se il server risponde a una di esse con un 401, questa viene conservata e ritent
 
 In modalità cookie non viene memorizzato alcun dato sulla sessione sul dispositivo, pertanto un ricaricamento che non riesce a raggiungere il server non ha alcun utente associato. Per impostazione predefinita viene trattato come non autenticato: le righe locali dell'utente vengono nascoste e le scritture effettuate in quel momento vengono accodate come appartenenti all'utente non autenticato.
 
-`keepLastUser: true` cambia questo comportamento. Il client ricorda l'ultimo utente che ha effettuato l'accesso sul dispositivo (solo il suo ID) e un ricaricamento offline apre invece il database locale di quell'utente. Le scritture effettuate in tale stato vengono accodate a suo nome, ma nessuna viene rieseguita finché la sessione non è confermata: quando la connessione viene ripristinata, il client aggiorna la sessione e anche un nuovo accesso la conferma. Se il server rifiuta la sessione, o se qualcun altro effettua l'accesso, il dispositivo cambia utente e le scritture in coda rimangono associate al rispettivo autore finché questi non effettua nuovamente l'accesso. Nel frattempo `status().unverifiedUser` è `true`, e questo vale anche online: fino alla risposta del refresh, le scritture vengono accodate anziché essere inviate senza credenziali, e le letture ricevono risposta dalle righe locali dell'utente. Ciò che il server restituisce a una richiesta priva di sessione è quanto un chiamante non autenticato può visualizzare, pertanto non viene conservato.
+`keepLastUser: true` cambia questo comportamento. Il client ricorda l'ultimo utente che ha effettuato l'accesso sul dispositivo (solo il suo ID) e un ricaricamento offline apre invece il database locale di quell'utente. Le scritture effettuate in tale stato vengono accodate a suo nome, ma nessuna viene rieseguita finché la sessione non è confermata: quando la connessione viene ripristinata, il client aggiorna la sessione e anche un nuovo accesso la conferma. Un refresh che fallisce viene ritentato con lo stesso backoff delle scritture in coda. Se il server rifiuta la sessione, o se qualcun altro effettua l'accesso, il dispositivo cambia utente e le scritture in coda rimangono associate al rispettivo autore finché questi non effettua nuovamente l'accesso. Nel frattempo `status().unverifiedUser` è `true`, e questo vale anche online: fino alla risposta del refresh, le scritture vengono accodate anziché essere inviate senza credenziali, e le letture ricevono risposta dalle righe locali dell'utente. Ciò che il server restituisce a una richiesta priva di sessione è quanto un chiamante non autenticato può visualizzare, pertanto non viene conservato.
 
 ```typescript
 createCorabaseClient({
@@ -334,7 +336,7 @@ Il client non è una replica del tuo database e non pretende di esserlo:
 
 - **Solo le righe lette o scritte dall'app sono presenti localmente.** Una query che il client non ha mai inviato può comunque ricevere risposta da ciò che è presente in locale, ma la risposta potrebbe non includere righe che il server avrebbe restituito. I risultati live lo segnalano tramite `partial`.
 - **`findAll()` e `iterate()` leggono solo le pagine che il server ha restituito su questo dispositivo.** L'iterazione prosegue finché ogni pagina indica che ce ne sono altre, e solo il server può determinarlo. Offline, un'iterazione che necessita di una pagina mai recuperata da questo dispositivo fallisce con l'errore `OFFLINE` (`isOfflineError`) anziché restituire una parte della tabella come se fosse completa.
-- **`count()` offline necessita di un conteggio fornito dal server a questo dispositivo per la stessa query.** Le scritture accodate da quel momento in poi lo modificano: creazioni, modifiche che includono o escludono una riga dal filtro ed eliminazioni. Senza di esso, l'operazione fallisce con l'errore `OFFLINE` anziché limitarsi a contare le righe presenti per caso sul dispositivo.
+- **`count()` offline necessita di un conteggio fornito dal server a questo dispositivo per la stessa query.** Le scritture accodate da quel momento in poi lo modificano: creazioni, modifiche che includono o escludono una riga dal filtro ed eliminazioni. Un intervallo (`<`, `<=`, `>`, `>=`) lo modifica solo per numeri, booleani, timestamp e date. Il testo è ordinato secondo la collation del database, che il client non conosce, quindi lì il conteggio resta l'ultimo numero del server. Senza di esso, l'operazione fallisce con l'errore `OFFLINE` anziché limitarsi a contare le righe presenti per caso sul dispositivo.
 - **`searchString` è approssimato** come una ricerca di sottostringhe case-insensitive sui campi di testo in cache. Il server esegue una vera ricerca full-text sulle colonne configurate della tabella.
 - **Le relazioni in `include` non possono essere valutate localmente**: le righe correlate risiedono in tabelle mai caricate dalla query. Una query di questo tipo viene sempre contrassegnata come `partial` quando la risposta proviene dalla cache.
 - **I conflitti seguono la logica last-writer-wins, per singolo campo, a meno che non si passi `onConflict`.** Un'`update` rieseguita invia solo i campi modificati dall'utente e nient'altro, quindi i campi non toccati mantengono qualsiasi valore presente sul server. Per un campo effettivamente modificato, un cambiamento apportato da qualcun altro sul server mentre l'utente era offline viene sovrascritto al momento della riesecuzione della coda, senza alcuna notifica a nessuno dei due utenti. Con [`onConflict`](#conflitti), una modifica di cui è nota la versione della riga viene confrontata con quella del server e l'app decide come procedere. Creazioni, eliminazioni e scritture massive non vengono mai verificate.

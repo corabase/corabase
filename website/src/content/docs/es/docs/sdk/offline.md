@@ -1,5 +1,5 @@
 ---
-sourceHash: 40560723b17e92fe
+sourceHash: 847772942ec9751b
 title: Sincronización offline y local-first
 sidebar_label: Offline
 description: Habilite el motor de sincronización local-first del SDK tipado de Corabase — una base de datos local de filas, escrituras offline instantáneas con rollback y consultas en vivo reactivas.
@@ -105,7 +105,7 @@ Cada resultado contiene lo que una interfaz de usuario necesita para describirse
 | `data`, `meta` | La misma estructura que devuelve `find()` |
 | `fromCache` | Las filas provienen de la base de datos local, no de una petición completada |
 | `hasPendingWrites` | Al menos una fila aquí contiene una escritura que el servidor aún no ha aceptado |
-| `partial` | La base de datos local puede no contener todas las filas coincidentes; trátese como el mejor esfuerzo posible (*best effort*) |
+| `partial` | La base de datos local puede no contener todas las filas coincidentes, o a una página limitada puede faltarle una fila tras una escritura local; trátese como el mejor esfuerzo posible (*best effort*) |
 | `error` | La última revalidación falló |
 
 `observeById()` hace lo mismo para una sola fila y pasa `undefined` cuando se elimina. Acepta `include` al igual que `findById()`, y cada emisión incluye esas relaciones:
@@ -144,7 +144,7 @@ const { online, pending, syncing, lastSyncedAt, lastError } = client.offline!.st
 | `sync()` | Reproducir ahora — se resuelve con `{ flushed, remaining }` |
 | `clear()` | Descarta las escrituras en cola del usuario actual **y** las filas locales. `clear({ orphaned: true })`: las encoladas mientras la sesión estaba cerrada |
 
-La reproducción ocurre por sí sola: cuando se carga la página, cuando el navegador dispara el evento `online`, cuando el usuario inicia sesión, cerca de un minuto después de que otra pestaña encole algo y con un retroceso exponencial (*exponential backoff*, un segundo, duplicándose hasta un minuto) mientras haya algo en cola. `sync()` es para un botón de "reintentar ahora".
+La reproducción ocurre por sí sola: cuando se carga la página, cuando el navegador dispara el evento `online`, cuando el usuario inicia sesión, cerca de un minuto después de que otra pestaña encole algo y con un retroceso exponencial (*exponential backoff*, un segundo, duplicándose hasta un minuto) mientras haya algo en cola o una lista en pantalla espere una lectura correcta. `sync()` es para un botón de "reintentar ahora".
 
 ## Cuando el servidor dice que no
 
@@ -192,7 +192,9 @@ La versión sobre la que se realiza una edición es la que reportó la última l
 
 ### Cuando el servidor no puede responder
 
-Un servidor que no está disponible no ha dicho que no. Tras una conexión caída, un 408, 425, 429, 502, 503 o 504, una base de datos que está un rato en solo lectura, o una página que no es de la API (la página de acceso de un hotel, el error de un proxy), una escritura sigue en cola todo el tiempo que haga falta, también tras recargas. Se intenta de nuevo con una espera creciente de hasta un minuto, o cuando lo indique `Retry-After`. Todo lo que está en cola detrás espera con ella.
+Un servidor que no está disponible no ha dicho que no. Tras una conexión caída, un 408, 425, 429, 502, 503 o 504, una base de datos que está un rato en solo lectura, o una página que no es de la API (la página de acceso de un hotel, el error de un proxy), una escritura sigue en cola todo el tiempo que haga falta, también tras recargas. Se intenta de nuevo con una espera creciente de hasta un minuto, o cuando lo indique `Retry-After`. Todo lo que está en cola detrás espera con ella. Si un hook de servidor de la escritura usa una transacción propia, [ese hook puede ejecutarse dos veces](/docs/backend/writes/#idempotency).
+
+Si un `deleteMany` en cola nombra una fila que ya no existe, las demás filas se borran una a una.
 
 Una escritura para la que el servidor no tiene tiempo sigue en cola y se intenta de nuevo. Es la que recibe como respuesta `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_DEADLOCK` o `DATABASE_SERIALIZATION_FAILURE`. Mientras tanto se envían las escrituras que no dependen de ella. Las de la misma fila, o las que hacen referencia a ella, esperan.
 
@@ -277,7 +279,7 @@ Si el servidor responde a una de ellas con un 401, se conserva y se intenta de n
 
 En el modo cookie, nada relativo a la sesión se almacena en el dispositivo, por lo que una recarga que no pueda comunicarse con el servidor no tiene ningún usuario. Por defecto se trata como una sesión cerrada: las filas locales del usuario se ocultan y las escrituras realizadas en ese momento se ponen en cola como pertenecientes al usuario sin sesión.
 
-`keepLastUser: true` cambia ese comportamiento. El cliente recuerda al último usuario que inició sesión en el dispositivo (únicamente su id), y una recarga offline abre en su lugar la base de datos local de ese usuario. Las escrituras realizadas entonces se ponen en cola como suyas, pero ninguna se reproduce hasta que se confirme la sesión: cuando se restablece la conexión, el cliente actualiza la sesión, y un inicio de sesión también la confirma. Si el servidor rechaza la sesión, o si otra persona inicia sesión, el dispositivo cambia de usuario y las escrituras en cola permanecen vinculadas a su autor hasta que vuelva a iniciar sesión. Mientras tanto, `status().unverifiedUser` es `true`, y esto también aplica online: hasta que la actualización de la sesión responda, las escrituras se ponen en cola en lugar de enviarse sin credenciales, y las lecturas se responden a partir de las filas locales del usuario. Lo que el servidor devuelve a una petición sin sesión es lo que un usuario no autenticado podría ver, por lo que no se conserva.
+`keepLastUser: true` cambia ese comportamiento. El cliente recuerda al último usuario que inició sesión en el dispositivo (únicamente su id), y una recarga offline abre en su lugar la base de datos local de ese usuario. Las escrituras realizadas entonces se ponen en cola como suyas, pero ninguna se reproduce hasta que se confirme la sesión: cuando se restablece la conexión, el cliente actualiza la sesión, y un inicio de sesión también la confirma. Una actualización que falla se intenta de nuevo con el mismo retroceso que las escrituras en cola. Si el servidor rechaza la sesión, o si otra persona inicia sesión, el dispositivo cambia de usuario y las escrituras en cola permanecen vinculadas a su autor hasta que vuelva a iniciar sesión. Mientras tanto, `status().unverifiedUser` es `true`, y esto también aplica online: hasta que la actualización de la sesión responda, las escrituras se ponen en cola en lugar de enviarse sin credenciales, y las lecturas se responden a partir de las filas locales del usuario. Lo que el servidor devuelve a una petición sin sesión es lo que un usuario no autenticado podría ver, por lo que no se conserva.
 
 ```typescript
 createCorabaseClient({
@@ -334,7 +336,7 @@ El cliente no es una réplica de su base de datos, y no pretende serlo:
 
 - **Solo las filas que la aplicación ha leído o escrito son locales.** Una consulta que el cliente nunca ha enviado aún puede responderse a partir de lo que contiene, pero la respuesta podría carecer de filas que el servidor habría devuelto. Los resultados en vivo lo indican mediante `partial`.
 - **`findAll()` e `iterate()` leen únicamente las páginas que el servidor respondió en este dispositivo.** Un recorrido continúa mientras cada página indique que hay más contenido, y solo el servidor puede determinar eso. En modo offline, un recorrido que necesita una página que este dispositivo nunca obtuvo falla con el error `OFFLINE` (`isOfflineError`) en lugar de devolver parte de la tabla como si fuera la totalidad.
-- **`count()` en modo offline necesita un recuento que el servidor haya proporcionado a este dispositivo para la misma consulta.** Las escrituras puestas en cola desde entonces lo modifican: creaciones, ediciones que incluyen o excluyen una fila del filtro y eliminaciones. Sin este recuento previo, falla con el error `OFFLINE` en lugar de contar simplemente las filas que este dispositivo contiene en ese momento.
+- **`count()` en modo offline necesita un recuento que el servidor haya proporcionado a este dispositivo para la misma consulta.** Las escrituras puestas en cola desde entonces lo modifican: creaciones, ediciones que incluyen o excluyen una fila del filtro y eliminaciones. Un rango (`<`, `<=`, `>`, `>=`) solo lo modifica con números, booleanos, marcas de tiempo y fechas. El texto se ordena según la intercalación de la base de datos, que el cliente no conoce, así que ahí el recuento sigue siendo el último número del servidor. Sin este recuento previo, falla con el error `OFFLINE` en lugar de contar simplemente las filas que este dispositivo contiene en ese momento.
 - **`searchString` se aproxima** como un escaneo de subcadenas que no distingue entre mayúsculas y minúsculas sobre los campos de texto en caché. El servidor ejecuta una búsqueda de texto completo (*full-text search*) real sobre las columnas configuradas de la tabla.
 - **Las relaciones en `include` no se pueden evaluar localmente** —las filas relacionadas residen en tablas que la consulta nunca cargó. Dicha consulta siempre se marca como `partial` cuando se responde desde la caché.
 - **Los conflictos se resuelven mediante el principio de que la última escritura gana (*last-writer-wins*), por campo, a menos que pase `onConflict`.** Un `update` reproducido envía los campos que el usuario modificó y nada más, por lo que los campos que no modificó conservan lo que tenga el servidor. Para un campo que *sí* modificó, cualquier cambio que otra persona haya hecho en el servidor mientras estaba offline se sobrescribirá cuando la cola se reproduzca, sin notificar a ninguno de los dos usuarios. Con [`onConflict`](#conflictos), una edición cuya versión de fila se conoce se compara contra la del servidor, y la aplicación decide. Las creaciones, eliminaciones y escrituras por lotes nunca se comprueban.

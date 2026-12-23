@@ -1,5 +1,5 @@
 ---
-sourceHash: 40560723b17e92fe
+sourceHash: 847772942ec9751b
 title: Synchronisation hors ligne et « Local-First »
 sidebar_label: Hors ligne
 description: Activez le moteur de synchronisation local-first du SDK typé Corabase — une base de données locale de lignes, des écritures hors ligne instantanées avec rollback et des requêtes réactives en direct.
@@ -105,7 +105,7 @@ Chaque résultat contient ce dont une interface utilisateur a besoin pour se dé
 | `data`, `meta` | Le même format que celui renvoyé par `find()` |
 | `fromCache` | Les lignes proviennent de la base de données locale, pas d'une requête aboutie |
 | `hasPendingWrites` | Au moins une ligne ici comporte une écriture que le serveur n'a pas encore acceptée |
-| `partial` | La base de données locale peut ne pas contenir toutes les lignes correspondantes — à considérer au mieux |
+| `partial` | La base de données locale peut ne pas contenir toutes les lignes correspondantes, ou il peut manquer une ligne à une page limitée après une écriture locale — à considérer au mieux |
 | `error` | La dernière revalidation a échoué |
 
 `observeById()` fait de même pour une seule ligne, et transmet `undefined` lorsqu'elle est supprimée. Elle accepte `include` tout comme `findById()`, et chaque émission inclut ces relations :
@@ -144,7 +144,7 @@ const { online, pending, syncing, lastSyncedAt, lastError } = client.offline!.st
 | `sync()` | Rejouer maintenant — se résout avec `{ flushed, remaining }` |
 | `clear()` | Abandonner les écritures en attente de l'utilisateur actuel **et** les lignes locales. `clear({ orphaned: true })` : celles mises en attente pendant la déconnexion à la place |
 
-Le rejeu s'effectue automatiquement : au chargement de la page, lorsque le navigateur émet l'événement `online`, lorsque l'utilisateur se connecte, environ une minute après qu'un autre onglet a mis quelque chose en file, et selon un intervalle exponentiel (une seconde, doublant jusqu'à une minute) tant que des éléments sont en attente. `sync()` est prévu pour un bouton « réessayer maintenant ».
+Le rejeu s'effectue automatiquement : au chargement de la page, lorsque le navigateur émet l'événement `online`, lorsque l'utilisateur se connecte, environ une minute après qu'un autre onglet a mis quelque chose en file, et selon un intervalle exponentiel (une seconde, doublant jusqu'à une minute) tant que des éléments sont en attente ou qu'une liste à l'écran attend une lecture réussie. `sync()` est prévu pour un bouton « réessayer maintenant ».
 
 ## Quand le serveur dit non
 
@@ -192,7 +192,9 @@ La version sur laquelle se base une modification est celle rapportée par la der
 
 ### Quand le serveur ne peut pas répondre
 
-Un serveur indisponible n'a pas dit non. Après une coupure de connexion, un 408, 425, 429, 502, 503 ou 504, une base de données en lecture seule pour un moment, ou une page qui ne vient pas de l'API (la page de connexion d'un hôtel, l'erreur d'un proxy), une écriture reste en file d'attente aussi longtemps qu'il le faut, même après un rechargement. Elle est réessayée avec une attente croissante, d'une minute au plus, ou au moment qu'indique `Retry-After`. Tout ce qui est en file derrière elle attend avec elle.
+Un serveur indisponible n'a pas dit non. Après une coupure de connexion, un 408, 425, 429, 502, 503 ou 504, une base de données en lecture seule pour un moment, ou une page qui ne vient pas de l'API (la page de connexion d'un hôtel, l'erreur d'un proxy), une écriture reste en file d'attente aussi longtemps qu'il le faut, même après un rechargement. Elle est réessayée avec une attente croissante, d'une minute au plus, ou au moment qu'indique `Retry-After`. Tout ce qui est en file derrière elle attend avec elle. Si un hook serveur de l'écriture utilise une transaction à lui, [ce hook peut s'exécuter deux fois](/docs/backend/writes/#idempotency).
+
+Si un `deleteMany` en file nomme une ligne qui a déjà disparu, les autres lignes sont supprimées une par une.
 
 Une écriture pour laquelle le serveur n'a pas le temps reste en file d'attente et est réessayée. C'est le cas quand la réponse est `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_DEADLOCK` ou `DATABASE_SERIALIZATION_FAILURE`. Pendant ce temps, les écritures qui ne dépendent pas d'elle sont envoyées. Celles qui portent sur la même ligne, ou qui y font référence, attendent.
 
@@ -277,7 +279,7 @@ Si le serveur répond à l'une d'elles par un 401, elle est conservée et réess
 
 En mode cookie, aucune information sur la session n'est stockée sur l'appareil, de sorte qu'un rechargement qui ne peut joindre le serveur n'a pas d'utilisateur. Par défaut, il est traité comme déconnecté : les lignes locales de l'utilisateur sont masquées, et les écritures effectuées à ce moment-là sont mises en file d'attente au nom de l'utilisateur déconnecté.
 
-`keepLastUser: true` change ce comportement. Le client mémorise le dernier utilisateur connecté sur l'appareil (son identifiant uniquement), et un rechargement hors ligne ouvre la base de données locale de cet utilisateur à la place. Les écritures effectuées à ce moment-là sont mises en file d'attente en son nom, mais aucune n'est rejouée tant que la session n'est pas confirmée : lorsque la connexion revient, le client rafraîchit la session, et une connexion la confirme également. Si le serveur refuse la session, ou si quelqu'un d'autre se connecte, l'appareil change d'utilisateur, et les écritures en attente restent associées à leur auteur jusqu'à ce qu'il se reconnecte. Pendant ce temps, `status().unverifiedUser` est à `true`, et cela s'applique également en ligne : jusqu'à ce que le rafraîchissement réponde, les écritures sont mises en attente plutôt que de partir sans identifiants, et les lectures reçoivent une réponse à partir des lignes locales de l'utilisateur. Ce que le serveur renvoie à une requête sans session correspond à ce qu'un appelant déconnecté peut voir, et n'est donc pas conservé.
+`keepLastUser: true` change ce comportement. Le client mémorise le dernier utilisateur connecté sur l'appareil (son identifiant uniquement), et un rechargement hors ligne ouvre la base de données locale de cet utilisateur à la place. Les écritures effectuées à ce moment-là sont mises en file d'attente en son nom, mais aucune n'est rejouée tant que la session n'est pas confirmée : lorsque la connexion revient, le client rafraîchit la session, et une connexion la confirme également. Un rafraîchissement qui échoue est retenté avec le même intervalle exponentiel que les écritures en file. Si le serveur refuse la session, ou si quelqu'un d'autre se connecte, l'appareil change d'utilisateur, et les écritures en attente restent associées à leur auteur jusqu'à ce qu'il se reconnecte. Pendant ce temps, `status().unverifiedUser` est à `true`, et cela s'applique également en ligne : jusqu'à ce que le rafraîchissement réponde, les écritures sont mises en attente plutôt que de partir sans identifiants, et les lectures reçoivent une réponse à partir des lignes locales de l'utilisateur. Ce que le serveur renvoie à une requête sans session correspond à ce qu'un appelant déconnecté peut voir, et n'est donc pas conservé.
 
 ```typescript
 createCorabaseClient({
@@ -334,7 +336,7 @@ Le client n'est pas un réplica de votre base de données, et ne prétend pas l'
 
 - **Seules les lignes que l'application a lues ou écrites sont locales.** Une requête que le client n'a jamais envoyée peut toujours recevoir une réponse à partir de ce qu'il détient, mais la réponse peut omettre des lignes que le serveur aurait renvoyées. Les résultats en direct l'indiquent via `partial`.
 - **`findAll()` et `iterate()` ne lisent que les pages auxquelles le serveur a répondu sur cet appareil.** Un parcours se poursuit tant que chaque page indique qu'il y a d'autres éléments, et seul le serveur peut l'indiquer. Hors ligne, un parcours nécessitant une page que cet appareil n'a jamais récupérée échoue avec l'erreur `OFFLINE` (`isOfflineError`) au lieu de renvoyer une partie de la table comme s'il s'agissait de l'intégralité.
-- **`count()` hors ligne nécessite un décompte que le serveur a fourni à cet appareil pour la même requête.** Les écritures mises en attente depuis lors le font évoluer : les créations, les modifications qui font entrer ou sortir une ligne du filtre, et les suppressions. Sans cela, l'opération échoue avec l'erreur `OFFLINE` plutôt que de compter les lignes que cet appareil détient par hasard.
+- **`count()` hors ligne nécessite un décompte que le serveur a fourni à cet appareil pour la même requête.** Les écritures mises en attente depuis lors le font évoluer : les créations, les modifications qui font entrer ou sortir une ligne du filtre, et les suppressions. Une plage (`<`, `<=`, `>`, `>=`) ne le fait évoluer que pour les nombres, les booléens, les horodatages et les dates. Le texte est trié selon la collation de la base de données, que le client ne connaît pas : le décompte y reste donc le dernier nombre du serveur. Sans cela, l'opération échoue avec l'erreur `OFFLINE` plutôt que de compter les lignes que cet appareil détient par hasard.
 - **`searchString` est une approximation** effectuée sous la forme d'une recherche insensible à la casse de sous-chaînes sur les champs textuels en cache. Le serveur exécute une véritable recherche plein texte sur les colonnes configurées de la table.
 - **Les relations spécifiées dans `include` ne peuvent pas être évaluées localement** — les lignes associées résident dans des tables que la requête n'a jamais chargées. Une telle requête est toujours marquée comme `partial` lorsqu'une réponse est apportée à partir du cache.
 - **Les conflits sont résolus selon la règle du dernier rédacteur (last-writer-wins), champ par champ, sauf si vous transmettez `onConflict`.** Un `update` rejoué envoie uniquement les champs modifiés par l'utilisateur et rien d'autre, de sorte que les champs auxquels il n'a pas touché conservent les valeurs du serveur. Pour un champ qu'il a *effectivement* modifié, une modification effectuée par un tiers sur le serveur pendant qu'il était hors ligne est écrasée lors du rejeu de la file d'attente, sans qu'aucun des utilisateurs n'en soit averti. Avec [`onConflict`](#conflits), une modification dont la version de ligne est connue est comparée à celle du serveur, et l'application décide. Les créations, suppressions et écritures en masse ne sont jamais vérifiées.
