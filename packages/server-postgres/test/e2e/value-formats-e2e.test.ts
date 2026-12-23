@@ -48,6 +48,9 @@ const STORED = "SELECT to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.MS'
     "ratio = 0.1::float8 + 0.2::float8 AS ratio, encode(data, 'hex') AS data FROM readings WHERE id = 1";
 const SAME = { at: "2026-01-02 03:04:05.123", day: "2026-02-03", ratio: true, data: "5c00ff" };
 
+/** `text` as one statement of the extended protocol; pg's own type does not list the option. */
+const extended = (text: string, values?: unknown[]): pg.QueryConfig & { queryMode: "extended" } => ({ text, values, queryMode: "extended" });
+
 /** What `DateStyle` a session says it has, and what `03/02/2026` is a day of there. */
 const DAY_FIRST = "SELECT current_setting('DateStyle') AS style, extract(month FROM '03/02/2026'::date)::int AS month";
 
@@ -187,10 +190,9 @@ describe.each([
         });
 
         it("a statement keeps the protocol it asks for", async () => {
-            const extended = (text: string, more: object = {}) => pool.query({ text, queryMode: "extended", ...more });
-            expect((await extended(TEXTS)).rows).toEqual([AS_TEXT]);
-            expect((await extended(TEXTS, { values: [] })).rows).toEqual([AS_TEXT]);
-            await expect(extended(`${TEXTS}; SELECT 1`)).rejects.toMatchObject({ code: "42601" });
+            expect((await pool.query(extended(TEXTS))).rows).toEqual([AS_TEXT]);
+            expect((await pool.query(extended(TEXTS, []))).rows).toEqual([AS_TEXT]);
+            await expect(pool.query(extended(`${TEXTS}; SELECT 1`))).rejects.toMatchObject({ code: "42601" });
         });
 
         it.each([
@@ -212,7 +214,7 @@ describe.each([
                 await client.query("ROLLBACK");
                 await expect(client.query("begin; select 1 from nowhere")).rejects.toMatchObject({ code: "42P01", position: "22" });
                 await client.query("ROLLBACK");
-                expect(await client.query({ text: "begin", queryMode: "extended" })).toMatchObject({ command: "BEGIN" });
+                expect(await client.query(extended("begin"))).toMatchObject({ command: "BEGIN" });
                 expect((await client.query(TEXTS)).rows).toEqual([AS_TEXT]);
             } finally {
                 await client.query("ROLLBACK");
