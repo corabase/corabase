@@ -69,7 +69,7 @@ const drafts = await client.data.posts.where("status", "==", "draft").find();
 
 Rows created offline get a client-generated id, in the type the table's ids already have: a **negative integer** where they are numbers, a UUID string where they are strings. The sign is the tell — a real key is never negative — so a row that has not reached the server yet is recognisable without a lookup, and `id` still typechecks as whatever the generated `Row` says it is. On a table this device has never read there is nothing local to read the type off, and the id is a UUID.
 
-If the server assigns its own on replay, the local row and any queued writes still pointing at the temporary id are moved to the real one, in every table: a post queued with `author_id` set to an author created offline is sent with the id the server gave the author. If the server refuses the author instead, writes that reference it are discarded with it and reported as `DEPENDENCY_REJECTED` (see [When the server says no](#when-the-server-says-no)). Until then, do not persist a temporary id anywhere outside the offline database — a foreign key or a bookmarked URL holding one points at a row that is about to be renumbered.
+If the server assigns its own on replay, the local row and any queued writes still pointing at the temporary id are moved to the real one, in every table: a post queued with `author_id` set to an author created offline is sent with the id the server gave the author. If the server refuses the author instead, writes that reference it are discarded with it and reported as `DEPENDENCY_REJECTED` (see [When the server says no](#when-the-server-says-no)). In your app, a temporary id goes on working after the row is sent: reads, edits, deletes, filters and references that use it reach the row under its real id, in other tabs and after a reload too. The device remembers a replaced id for 7 days. So do not keep one anywhere else, such as in a bookmarked URL or another system.
 
 Writes replay in the order you made them, across tables — so a create in one table still lands before the row in another that references it.
 
@@ -197,7 +197,9 @@ The version an edit is made against is the one the row's last read reported: `fi
 
 ### When the server cannot say
 
-A server that is unavailable has not said no. After a dropped connection, a 408, 425, 429, 502, 503 or 504, a database that is read-only for a while, or a page that is not the API's (a hotel's sign-in page, a proxy's error), a write stays queued for as long as it takes, across reloads. It is tried again with a growing wait of up to a minute, or when `Retry-After` says. Meanwhile, writes that do not depend on it are sent. Those to the same row, or that refer to it, wait.
+A server that is unavailable has not said no. After a dropped connection, a 408, 425, 429, 502, 503 or 504, a database that is read-only for a while, or a page that is not the API's (a hotel's sign-in page, a proxy's error), a write stays queued for as long as it takes, across reloads. It is tried again with a growing wait of up to a minute, or when `Retry-After` says. Everything queued behind it waits with it.
+
+A write the server has no time for stays queued and is tried again. That is one answered with `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_DEADLOCK` or `DATABASE_SERIALIZATION_FAILURE`. Meanwhile, the writes that do not depend on it are sent. Those to the same row, or that refer to it, wait.
 
 These answers do not reject a write either:
 
@@ -208,6 +210,34 @@ These answers do not reject a write either:
 | A 401 | It stays in `pending()` with the reason in `lastError`. It is sent again when its author signs in, you set another token or call `sync()`, or the page is loaded again |
 | `TABLE_NOT_FOUND` | The server does not serve the table, as after a rollback. The write waits, with the reason in `lastError`. If the table is still gone a week after the first such answer, the write is rolled back and reported |
 | `CSRF_REFUSED`, `SIMULATION_READ_ONLY` | It waits until it is sent from an allowed origin, or the simulation ends |
+
+To show people what is waiting, and why, list `pending()`. Offer `sync()` as a "retry now" button:
+
+```tsx
+import React from "react";
+import type { CreateCorabaseClientResult, QueuedMutation } from "@corabase/client";
+
+export function WaitingWrites({ client }: { client: CreateCorabaseClientResult }) {
+    const offline = client.offline!;
+    const [waiting, setWaiting] = React.useState<QueuedMutation[]>([]);
+    React.useEffect(() => {
+        const read = () => void offline.pending().then(setWaiting);
+        read();
+        return offline.onStatusChange(read);
+    }, [offline]);
+
+    if (waiting.length === 0) return null;
+    return <div>
+        <ul>
+            {waiting.map((write) => <li key={write.mutationId}>
+                {write.table}, {new Date(write.queuedAt).toLocaleString()}
+                {write.lastError ? `: ${write.lastError}` : null}
+            </li>)}
+        </ul>
+        <button onClick={() => void offline.sync()}>Retry now</button>
+    </div>;
+}
+```
 
 ## Multiple tabs
 
