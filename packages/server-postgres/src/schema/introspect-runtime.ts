@@ -13,6 +13,7 @@
  */
 import type { CompiledTable, TableDescriptor } from "@corabase/types";
 import { compileDescribedTables, isSchemaDefinitionError } from "@corabase/common";
+import { CATALOGUE_FOREIGN_KEYS } from "./catalogue-columns";
 
 import {
     TableRow,
@@ -52,6 +53,9 @@ export async function introspectSchema(
      */
     options: { views?: boolean } = {}
 ): Promise<IntrospectedSchema> {
+    // The tables and columns from information_schema on purpose: what this login
+    // may use is what can be served. The keys from the catalogue: a foreign key
+    // is in information_schema only for the owner of the table it points at.
     const { rows: tables } = await client.query<TableRow>(
         `SELECT table_name
          FROM information_schema.tables
@@ -134,18 +138,12 @@ export async function introspectSchema(
 
     const { rows: fks } = await client.query<ForeignKeyRow>(
         `SELECT
-            tc.table_name,
-            kcu.column_name,
-            ccu.table_name AS foreign_table_name,
-            ccu.column_name AS foreign_column_name
-         FROM information_schema.table_constraints AS tc
-         JOIN information_schema.key_column_usage AS kcu
-           ON tc.constraint_name = kcu.constraint_name
-           AND tc.table_schema = kcu.table_schema
-         JOIN information_schema.constraint_column_usage AS ccu
-           ON ccu.constraint_name = tc.constraint_name
-           AND ccu.table_schema = tc.table_schema
-         WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = $1`,
+            fk.table_name,
+            fk.column_name,
+            fk.foreign_table_name,
+            fk.foreign_column_name
+         FROM ${CATALOGUE_FOREIGN_KEYS} fk
+         WHERE fk.table_schema = $1 AND fk.foreign_table_schema = $1`,
         [pgSchema]
     );
 

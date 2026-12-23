@@ -317,12 +317,15 @@ const DEFERRED_INDEX_BUILD_DELAY_MS = 5_000;
  * Views as well as tables: a view collection serves a view of its own name (a
  * materialized one, a plain view over its stored rows), and reading only base
  * tables reported every one of them as missing on every boot.
+ *
+ * From `pg_class`: `information_schema` leaves out a table this login was not
+ * granted, and "missing, run `cora db push`" is no answer to that.
  */
 export const DRIFT_CHECK_RELATIONS_SQL = `
-    SELECT table_name, table_schema
-    FROM information_schema.tables
-    WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
-      AND table_type IN ('BASE TABLE', 'VIEW')
+    SELECT c.relname AS table_name, n.nspname AS table_schema
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+      AND c.relkind IN ('r', 'p', 'v')
 `;
 
 /**

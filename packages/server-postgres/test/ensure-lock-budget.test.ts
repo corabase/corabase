@@ -30,7 +30,7 @@ function db(fail: (text: string, n: number) => Error | undefined = () => undefin
     const ran: string[] = [];
     const client: Queryable = {
         async query<T>(text: string): Promise<{ rows: T[] }> {
-            if (/information_schema\.columns/i.test(text)) {
+            if (/AS udt_name/i.test(text)) {
                 return {
                     // `Queryable.query<T>` lets its caller name the row type, which only a real database can honour; this fake answers the one catalogue shape the read asks for.
                     rows: [{ table_schema: "public", table_name: "posts", column_name: "id", is_nullable: "NO", udt_name: "uuid" }] as T[]

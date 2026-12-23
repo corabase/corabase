@@ -13,6 +13,7 @@ import path from "path";
 import { pathToFileURL } from "url";
 import chalk from "chalk";
 import { DEFAULT_DATA_SOURCE_KEY, LEGACY_SCHEMA_VERSION_PREFIX, type ColumnDescriptor, type ColumnType, type CompiledTable, type TableDescriptor } from "@corabase/types";
+import { CATALOGUE_COLUMNS, CATALOGUE_FOREIGN_KEYS } from "./catalogue-columns";
 import { generateSchema } from "./generate-drizzle-schema-logic";
 import { compareGeneratedDeclarations, describeDeclarationDifferences } from "./generated-schema-staleness";
 import { describeSchemaDifference, readGeneratedSchemaDrift, type SchemaDifference } from "./generated-schema-diff";
@@ -669,11 +670,12 @@ export async function checkTablesVsDatabase(
     const schemas = Array.from(new Set(["public", "cora", ...descriptors.map(d => d.schema)]));
 
     try {
-        // Fetch all tables in the defined schemas
+        // Fetch all tables in the defined schemas, from the catalogue: a table
+        // this login was not granted is not one a push has to create.
         const tablesResult = await pool.query<{ table_schema: string; table_name: string }>(
-            `SELECT table_schema, table_name 
-             FROM information_schema.tables 
-             WHERE table_schema = ANY($1) AND table_type = 'BASE TABLE'`,
+            `SELECT n.nspname AS table_schema, c.relname AS table_name
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = ANY($1) AND c.relkind IN ('r', 'p')`,
             [schemas]
         );
         const existingTables = new Set(tablesResult.rows.map((r) =>
@@ -713,7 +715,7 @@ export async function checkTablesVsDatabase(
         // Fetch all columns in the defined schemas
         const columnsResult = await pool.query<DbColumn>(
             `SELECT table_schema, table_name, column_name, data_type, is_nullable, udt_name
-             FROM information_schema.columns
+             FROM ${CATALOGUE_COLUMNS} c
              WHERE table_schema = ANY($1)
              ORDER BY table_schema, table_name, ordinal_position`,
             [schemas]
@@ -775,20 +777,7 @@ export async function checkTablesVsDatabase(
             foreign_table_name: string;
             foreign_column_name: string;
         }>(
-            `SELECT
-                tc.constraint_name,
-                tc.table_schema,
-                tc.table_name,
-                kcu.column_name,
-                ccu.table_schema AS foreign_table_schema,
-                ccu.table_name AS foreign_table_name,
-                ccu.column_name AS foreign_column_name
-             FROM information_schema.table_constraints AS tc
-             JOIN information_schema.key_column_usage AS kcu
-                 ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-             JOIN information_schema.constraint_column_usage AS ccu
-                 ON ccu.constraint_name = tc.constraint_name AND ccu.constraint_schema = tc.constraint_schema
-             WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = ANY($1)`,
+            `SELECT * FROM ${CATALOGUE_FOREIGN_KEYS} fk WHERE fk.table_schema = ANY($1)`,
             [schemas]
         );
         const fksByTable = new Map<string, typeof fksResult.rows>();

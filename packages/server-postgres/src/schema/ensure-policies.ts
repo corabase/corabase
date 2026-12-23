@@ -569,20 +569,19 @@ export async function probePolicies(
  * table names were used — and it carries the one fact that lets a boot leave an
  * already-locked table alone: `relrowsecurity`.
  *
- * Presence is still decided by `information_schema.columns`, as it was: the
- * same relations (views included, which have no RLS and are closed by revoking,
- * exactly as before) and the same privilege filter.
+ * Tables and views (which have no RLS and are closed by revoking). From the
+ * catalogue: `information_schema` lists only what this login was granted, and a
+ * declared table the request role reaches and this login does not was reported
+ * as absent, not as open.
  */
 async function readTableSecurity(client: Queryable, schemas: string[]): Promise<Map<string, { rls: boolean }>> {
     const tables = new Map<string, { rls: boolean }>();
     if (schemas.length === 0) return tables;
     const inList = schemas.map(schema => `'${assertSafeIdentifier(schema, "schema name")}'`).join(", ");
     const { rows } = await client.query<{ table_schema: string; table_name: string; rls: boolean | null }>(
-        `SELECT t.table_schema, t.table_name, c.relrowsecurity AS rls
-         FROM (SELECT DISTINCT table_schema, table_name FROM information_schema.columns
-               WHERE table_schema IN (${inList})) t
-         JOIN pg_namespace n ON n.nspname = t.table_schema
-         JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = t.table_name`
+        `SELECT n.nspname AS table_schema, c.relname AS table_name, c.relrowsecurity AS rls
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE c.relkind IN ('r', 'p', 'v', 'f') AND n.nspname IN (${inList})`
     );
     for (const row of rows) tables.set(`${row.table_schema}.${row.table_name}`, { rls: row.rls === true });
     return tables;

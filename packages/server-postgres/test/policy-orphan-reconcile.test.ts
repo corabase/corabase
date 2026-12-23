@@ -31,7 +31,7 @@ describe("ensureTablePolicies drops orphaned generated policies", () => {
         const ran: string[] = [];
         const queryable: Queryable = {
             async query<T>(text: string): Promise<{ rows: T[] }> {
-                if (/information_schema\.columns/i.test(text)) {
+                if (/nspname AS table_schema/i.test(text)) {
                     // `Queryable.query<T>` lets its caller name the row type, which only a real database can honour; this fake answers the one catalogue shape the read asks for.
                     return { rows: [{ table_schema: "public", table_name: "customers", column_name: "id" }] as T[] };
                 }

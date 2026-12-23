@@ -28,6 +28,7 @@ import {
     type TableDescriptor
 } from "@corabase/types";
 import { logger, isConcurrentDdlRace, isDuplicateObjectRace } from "@corabase/server";
+import { CATALOGUE_COLUMNS } from "./catalogue-columns";
 import { SEARCH_STAMP_PREFIX } from "./search-column";
 import { vectorExtensionHint } from "./vector-index";
 import { planJunctionTables, quoteSqlLiteral } from "./generate-postgres-ddl-logic";
@@ -260,13 +261,8 @@ export async function readExistingSchema(
         // `numeric`, where the modifier changes what a value *is*; a `varchar`
         // width is a limit on the same family and `typesAgree` ignores it.
         `SELECT table_schema, table_name, column_name, is_nullable, udt_name, column_default,
-                numeric_precision, numeric_scale, is_generated,
-                (SELECT format_type(a.atttypid, a.atttypmod)
-                 FROM pg_catalog.pg_attribute a
-                 JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
-                 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-                 WHERE n.nspname = table_schema AND c.relname = table_name AND a.attname = column_name) AS formatted_type
-         FROM information_schema.columns
+                numeric_precision, numeric_scale, is_generated, formatted_type
+         FROM ${CATALOGUE_COLUMNS} c
          WHERE table_schema IN (${inList})`
     );
     for (const row of columns) {
@@ -316,16 +312,17 @@ export async function readExistingSchema(
     // estimate is not good enough. `EXISTS … LIMIT 1` stops at the first row,
     // which makes the true cost one page read per table.
     //
-    // Restricted to ordinary and partitioned tables: `information_schema.columns`
-    // also lists views and materialized views, and probing those runs whatever
+    // Restricted to ordinary and partitioned tables: the columns above are
+    // also those of views and foreign tables, and probing those runs whatever
     // query defines them.
     //
     // Indexes come back from the same read: an index already in the catalogue
     // under its planned name is not planned again (see `diffPlanAgainstCatalogue`).
     const populatedTables = new Set<string>();
     const indexes = new Set<string>();
-    const { rows: relations } = await client.query<{ schema: string; name: string; kind: string }>(
-        `SELECT n.nspname AS schema, c.relname AS name, c.relkind::text AS kind
+    const { rows: relations } = await client.query<{ schema: string; name: string; kind: string; readable?: boolean }>(
+        `SELECT n.nspname AS schema, c.relname AS name, c.relkind::text AS kind,
+                c.relkind IN ('r', 'p') AND has_any_column_privilege(c.oid, 'SELECT') AS readable
          FROM pg_class c
          JOIN pg_namespace n ON c.relnamespace = n.oid
          WHERE c.relkind IN ('r', 'p', 'i', 'I') AND n.nspname IN (${inList})`
@@ -337,14 +334,12 @@ export async function readExistingSchema(
     // Only the tables the caller will ask about; every other one reads as
     // holding rows — see `ReadSchemaOptions.probeTables`.
     const wanted = options.probeTables ? new Set(options.probeTables(tables)) : undefined;
-    const realTables = wanted
-        ? allRealTables.filter(row => wanted.has(`${row.schema}.${row.name}`))
-        : allRealTables;
-    if (wanted) {
-        for (const row of allRealTables) {
-            const key = `${row.schema}.${row.name}`;
-            if (!wanted.has(key)) populatedTables.add(key);
-        }
+    // So does one this login may not read: the probe would refuse the boot.
+    const probed = (row: (typeof relations)[number]): boolean =>
+        row.readable !== false && (!wanted || wanted.has(`${row.schema}.${row.name}`));
+    const realTables = allRealTables.filter(probed);
+    for (const row of allRealTables) {
+        if (!probed(row)) populatedTables.add(`${row.schema}.${row.name}`);
     }
     // The names come from `pg_class`, not from the configuration, so on an
     // adopted database they include tables nobody declared — `2024_archive`,
