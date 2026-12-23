@@ -13,6 +13,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { SchemaModuleImporter } from "@corabase/server";
+import { readProjectPaths, writePathsConfig } from "./project-paths";
 
 /**
  * An importer for the modules of the project at `root`.
@@ -22,6 +23,9 @@ import type { SchemaModuleImporter } from "@corabase/server";
  * new importer sees the files as they are now: what an earlier importer
  * evaluated under `root` is dropped from Node's shared module cache first —
  * a command may write a module and read it back in one process.
+ *
+ * The project's own path aliases (`@lib/*` in `backend/tsconfig.json`) resolve,
+ * as they do for `tsc` and for the server under `cora dev`.
  *
  * @param root the project root, absolute
  * @param aliases module specifiers mapped to files. A user's project resolves
@@ -33,12 +37,14 @@ export async function createSchemaModuleImporter(root: string, aliases: Record<s
     const prefix = path.resolve(root) + path.sep;
     for (const key of Object.keys(cache)) if (key.startsWith(prefix)) delete cache[key];
     const { createJiti } = await import("jiti");
+    const projectPaths = await readProjectPaths(root);
     const jiti = createJiti(pathToFileURL(path.join(root, "__corabase_import__.ts")).href, {
         alias: aliases,
         interopDefault: true,
         moduleCache: true,
         fsCache: false,
-        jsx: true
+        jsx: true,
+        tsconfigPaths: projectPaths ? writePathsConfig(projectPaths) : false
     });
     return async (file: string) => {
         const loaded: unknown = await jiti.import(file);
