@@ -9,7 +9,7 @@
  *
  * Requires Docker.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createServer } from "node:http";
 import pg from "pg";
 import { Hono } from "hono";
@@ -21,6 +21,7 @@ import { createPostgresAdapter } from "../../src/PostgresAdapter.js";
 import { createPostgresDatabaseConnection } from "../../src/connection.js";
 import { announceSchemaChange } from "../../src/schema/announce-schema-change.js";
 import { initializeCorabaseBackend, _resetCorabaseMock } from "../../../server/src/index.js";
+import { generateAccessToken } from "../../../server/src/auth/jwt.js";
 import type { HonoEnv } from "../../../server/src/api/types.js";
 
 const SERVICE_KEY = "declared-schema-changed-e2e-service-key-0123456789abcdef";
@@ -111,6 +112,94 @@ describe("a declared server whose database changes under it", () => {
         await announceSchemaChange((text, values) => admin.query(text, values), "cora db push");
         await expect.poll(async () => (await send("GET", "/data/products/1")).json, { timeout: 5_000 }).toEqual({ id: 1, name: "tea" });
         expect((await send("GET", "/data/makers/1")).json).toEqual({ id: 1, name: "acme" });
+    });
+});
+
+/**
+ * The next version's migration replaces a policy under servers of this one. Each
+ * went from serving the table to refusing it, for as long as both ran.
+ */
+describe("a declared server while the next version's policies come in", () => {
+    let container: PgContainer;
+    let admin: pg.Client;
+    let connection: ReturnType<typeof createPostgresDatabaseConnection>;
+    let backend: Awaited<ReturnType<typeof initializeCorabaseBackend>>;
+    let session: string;
+    const app = new Hono<HonoEnv>();
+    const said: string[] = [];
+    const originalNodeEnv = process.env.NODE_ENV;
+    const orders = defineTable("orders", {
+        columns: { id: col.integer().primaryKey(), state: col.text() },
+        rls: [...RLS, { operation: "select", mode: "restrictive", using: "state <> 'draft'" }]
+    });
+    const JWT = "declared-schema-changed-e2e-secret-long-enough-0123456789";
+
+    /** The orders one caller reads: their ids, or the error's code. */
+    const read = async () => {
+        const response = await app.request("/api/data/orders", { headers: { Authorization: `Bearer ${session}` } });
+        const { data, error } = await response.json();
+        return error ? error.code : data.map((row: { id: number }) => row.id).sort();
+    };
+    const policies = async (where: string): Promise<string[]> =>
+        (await admin.query(`SELECT policyname FROM pg_policies WHERE tablename = 'orders' AND ${where}`)).rows.map(row => row.policyname);
+    const drop = (names: string[]) => names.map(name => `DROP POLICY "${name}" ON orders;`).join(" ");
+    /** Until the server has read its tables again. */
+    const reread = async (change: string) => {
+        const times = () => said.filter(line => line.includes("read them again")).length;
+        const before = times();
+        await admin.query(`BEGIN; ${change}; COMMIT`);
+        await expect.poll(times, { timeout: 5_000 }).toBeGreaterThan(before);
+    };
+
+    beforeAll(async () => {
+        process.env.NODE_ENV = "test";
+        for (const level of ["log", "info", "warn", "error"] as const) {
+            vi.spyOn(console, level).mockImplementation((...parts: unknown[]) => { said.push(parts.map(String).join(" ")); });
+        }
+        container = await startPgContainer();
+        admin = new pg.Client({ connectionString: container.connectionString });
+        await admin.connect();
+        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString, poolConfig: { max: 4 }, env: {} });
+        backend = await initializeCorabaseBackend({
+            app, server: createServer(), tables: [orders],
+            database: createPostgresAdapter({ connection: connection.db, connectionString: container.connectionString }),
+            auth: { jwtSecret: JWT, serviceKey: SERVICE_KEY }
+        });
+        await admin.query("INSERT INTO orders VALUES (1, 'open'), (2, 'draft'), (3, 'old')");
+        await admin.query("INSERT INTO cora.users (id, email, roles) VALUES ('ann', 'ann@example.com', '{}')");
+        session = await generateAccessToken("ann", []);
+    }, 180_000);
+
+    afterAll(async () => {
+        vi.restoreAllMocks();
+        await backend?.shutdown(1_000).catch(() => {});
+        _resetCorabaseMock();
+        process.env.NODE_ENV = originalNodeEnv;
+        await connection?.pool.end().catch(() => {});
+        await admin?.end().catch(() => {});
+        await stopPgContainer(container.containerName);
+    });
+
+    it("goes on serving the table under the policies that are there, and says once which is missing", async () => {
+        expect(await read()).toEqual([1, 3]);
+        const [gate] = await policies("permissive = 'RESTRICTIVE'");
+        await reread(`ALTER TABLE orders ADD COLUMN v2 text; ${drop([gate])}
+            CREATE POLICY v2_gate ON orders AS RESTRICTIVE FOR SELECT USING (state NOT IN ('draft', 'old'))`);
+        expect(await read()).toEqual([1]);
+        await reread("ALTER TABLE orders ADD COLUMN v2b text");
+        expect(await read()).toEqual([1]);
+        expect(said.filter(line => line.includes(gate))).toEqual([expect.stringMatching(/WARN.*"orders".*still served/s)]);
+    });
+
+    it("does so when every policy is the next version's", async () => {
+        await reread(`${drop(await policies("true"))} ALTER TABLE orders ADD COLUMN v2c text;
+            CREATE POLICY v2_read ON orders FOR SELECT USING (state = 'old')`);
+        expect(await read()).toEqual([3]);
+    });
+
+    it("refuses it where row-level security is off", async () => {
+        await reread("ALTER TABLE orders DISABLE ROW LEVEL SECURITY, ADD COLUMN v2d text");
+        expect(await read()).toBe("TABLE_WITHHELD");
     });
 });
 

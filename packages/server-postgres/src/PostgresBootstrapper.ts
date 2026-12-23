@@ -53,7 +53,7 @@ import { buildBaasSchema, readCatalogueSchema, type UndeclaredColumns } from "./
 import { authTableOf, describeUndeclaredColumns } from "./schema/undeclared-columns";
 import { diffGeneratedSchemaAgainstCatalogue, warnOnGeneratedSchemaDrift } from "./schema/generated-schema-diff";
 import type { TableMeta } from "./schema/introspect-db-logic";
-import { describeSuperseded, describeUnconfirmed, findServedTableProtection, warnNarrowedTables, warnServedUnprotectedTables, withholdNamesakes, withholdUnprotectedTables } from "./security/served-table-protection";
+import { describeKept, describeSuperseded, describeUnconfirmed, findServedTableProtection, warnNarrowedTables, warnServedUnprotectedTables, withholdNamesakes, withholdUnprotectedTables } from "./security/served-table-protection";
 import { assertAppRoleRestricted, assertRecordedRequestRoles, detectConnectionPosture, ensureAppRole, ensureAppRoleGrants, ensureConnectionInheritsAdminRole, findExposedGrants, findExposedInternalTables, findOtherRoleMembers, findUngrantableTables, openFrameworkTablesSql, proveRoleSwitch, readRecordedRequestRoles, recordRequestRoles, revokeUserRoleSql, roleHoldsTableGrants, settleAdminSwitch, validatePolicyPgRoles, warnOnAnonymousGrants, warnOnLegacyRlsFunctions, warnOnRoleSchemaCollision, CORABASE_USER_ROLE, type ManagedTable, type RawSqlRunner, type UnprotectedTable } from "./security/rls-enforcement";
 import { planTablePolicies } from "./schema/generate-postgres-ddl-logic";
 import { resolveRlsSettings, rlsConfigFromEnv, rlsHandoverNotes, type PostgresRlsConfig, type RlsSettings } from "./security/rls-settings";
@@ -1170,8 +1170,12 @@ async function openDriver(
     // enforces one: see `security/served-table-protection`. Run on the boot's
     // registry after the policies step, and on a refresh's before its swap.
     const readCatalogue: RawSqlRunner = async (text) => (await rawClient.query(text)).rows;
+    const keptSaid = new Set<string>();
     /** Answers the tables the request role is not to be granted. */
-    const withholdUnprotectedIn = async (target: PostgresTableRegistry, compareDefinitions = false): Promise<UnprotectedTable[]> => {
+    const withholdUnprotectedIn = async (
+        target: PostgresTableRegistry,
+        { compareDefinitions, serving }: { compareDefinitions?: boolean; serving?: ReadonlySet<string> } = {}
+    ): Promise<UnprotectedTable[]> => {
         if (introspectedHere) return [];
         const declaredHere = target.tables().filter(table => (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey);
         const here = declaredHere.filter(table => table.pg);
@@ -1181,9 +1185,14 @@ async function openDriver(
             adminRoleAvailable: adminPoliciesLive,
             adminRequestRoleAvailable: adminRequestPoliciesLive,
             schema: declaredHere.map(table => table.compiled),
-            compareDefinitions
+            compareDefinitions,
+            serving
         });
         withholdUnprotectedTables(target, protection.unprotected);
+        for (const line of protection.kept.map(describeKept)) {
+            if (!keptSaid.has(line)) logger.warn(line);
+            keptSaid.add(line);
+        }
         warnNarrowedTables(protection.narrowed);
         for (const found of protection.superseded) logger.warn(describeSuperseded(found));
         for (const line of describeUnconfirmed(protection.unconfirmed)) logger.warn(line);
@@ -1191,9 +1200,9 @@ async function openDriver(
         return protection.ungranted.map(table => ({ ...table, always: true }));
     };
     /** The same tables, asked before anything is withheld or said. */
-    const unprotectedAmong = async (target: readonly RuntimeTable[]): Promise<UnprotectedTable[]> => {
+    const unprotectedAmong = async (target: readonly RuntimeTable[], serving?: ReadonlySet<string>): Promise<UnprotectedTable[]> => {
         if (introspectedHere) return [];
-        const { ungranted } = await findServedTableProtection(readCatalogue, target.map(table => table.compiled));
+        const { ungranted } = await findServedTableProtection(readCatalogue, target.map(table => table.compiled), { serving });
         return ungranted.map(table => ({ ...table, always: true }));
     };
 
@@ -2190,6 +2199,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         // not serve before — before they are served, so the first request
         // finds them reachable and captured.
         const servedBefore = new Set(tablesOnThisSource().map(table => table.slug));
+        const serving = databaseChanged ? servedBefore : undefined;
         const added = next.tables().filter(table => table.pg
             && (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey
             && !servedBefore.has(table.slug));
@@ -2209,7 +2219,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
             // is a view the edit dropped and created again. Reads the
             // catalogue, and writes only what is missing.
             const leftOut = [...internals.unprotectedTables ?? [], ...await unprotectedAmong(next.tables().filter(table =>
-                table.descriptor.kind === "table" && (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey))];
+                table.descriptor.kind === "table" && (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey), serving)];
             const schemas = ["public", "cora", ...next.tables()
                 .map(({ descriptor }) => declaredSchemaOf(descriptor))
                 .filter((s): s is string => typeof s === "string")];
@@ -2251,7 +2261,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
 
         // A table the edit starts serving — an adopted one among them — is
         // held to what boot holds it to: protected by the database, or not served.
-        await withholdUnprotectedIn(next);
+        await withholdUnprotectedIn(next, { serving });
 
         // The swap: synchronous from here to the return.
         const relational = { ...catalogue.tables, ...catalogue.relations };
@@ -2379,7 +2389,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         exposedInternalTables,
         exposedInternalRevokes,
         provisionCdcForTables,
-        withholdUnprotectedTables: ({ compareDefinitions } = {}) => withholdUnprotectedIn(registry, compareDefinitions)
+        withholdUnprotectedTables: ({ compareDefinitions } = {}) => withholdUnprotectedIn(registry, { compareDefinitions })
     };
 
     return {

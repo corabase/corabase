@@ -182,6 +182,31 @@ describe("findUnprotectedServedTables", () => {
     });
 });
 
+describe("a table a running server serves", () => {
+    const serving = new Set(["bare", "gated", "locked", "open_notes", "tagged"]);
+
+    it("is kept while the database has row-level security on and a policy for it, and no other", async () => {
+        const { unprotected, kept, ungranted } = await findServedTableProtection(run, COMPILED, { serving });
+        expect(kept.map(table => table.slug).sort()).toEqual(["gated", "locked"]);
+        expect(unprotected.map(table => table.slug).sort()).toEqual(["bare", "flipped", "open_notes", "tagged"]);
+        expect(ungranted.map(table => table.table)).not.toContain("gated");
+        expect(ungranted.map(table => table.table)).toContain("flipped");
+    });
+
+    it("is not kept for its own policies when its junction has row-level security off", async () => {
+        const [gone] = planned("tagged");
+        await db.exec(`BEGIN; DROP POLICY "${gone.name}" ON tagged; ${planned("tagged").slice(1).map(policy => `DROP POLICY "${policy.name}" ON tagged;`).join(" ")}
+            CREATE POLICY next_version ON tagged FOR SELECT USING (true);`);
+        try {
+            const { unprotected, kept } = await findServedTableProtection(run, COMPILED, { serving });
+            expect(kept.map(table => table.slug)).not.toContain("tagged");
+            expect(unprotected.find(table => table.slug === "tagged")).toMatchObject({ problem: "rls-off", junction: `public.${junctionName()}` });
+        } finally {
+            await db.exec("ROLLBACK");
+        }
+    });
+});
+
 describe("a withheld table in the registry", () => {
     const registry = (): PostgresTableRegistry => {
         const r = new PostgresTableRegistry();

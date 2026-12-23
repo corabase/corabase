@@ -78,6 +78,8 @@ export interface UnprotectedServedTable {
     remediationSql: string;
     /** The declared policies the database does not have as declared, by name. */
     missingPolicies: string[];
+    /** Row-level security is on there, with some policy: what reaches a row is still a policy's to say. */
+    guarded: boolean;
     /**
      * Set when the table is withheld for a table one of its relations reads
      * and writes through, not for itself: that table's `schema.table` — a
@@ -104,6 +106,8 @@ export interface NarrowedServedTable {
 /** What {@link findServedTableProtection} found: tables to withhold, and tables served narrower than declared. */
 export interface ServedTableProtection {
     unprotected: UnprotectedServedTable[];
+    /** The ones left out of {@link unprotected} because they are served already; see `serving`. */
+    kept: UnprotectedServedTable[];
     narrowed: NarrowedServedTable[];
     /**
      * Tables the database does not protect that are served anyway, because
@@ -174,6 +178,13 @@ export interface ServedTableProtectionOptions {
      * them. One that did has compared them already.
      */
     compareDefinitions?: boolean;
+    /**
+     * The slugs of the tables a running server serves. A migration of the next
+     * version replaces policies under the servers of this one, and a table one
+     * of them serves goes on being served while the database guards it: with
+     * row-level security on and a policy. A boot has none.
+     */
+    serving?: ReadonlySet<string>;
 }
 
 /**
@@ -200,13 +211,13 @@ export async function findServedTableProtection(
     options: ServedTableProtectionOptions = {}
 ): Promise<ServedTableProtection> {
     const served = tables.filter(table => table.descriptor.kind === "table");
-    if (served.length === 0) return { unprotected: [], narrowed: [], servedUnprotected: [], superseded: [], ungranted: [], unconfirmed: [] };
+    if (served.length === 0) return { unprotected: [], kept: [], narrowed: [], servedUnprotected: [], superseded: [], ungranted: [], unconfirmed: [] };
     // The tables whose declaration does not require the database to protect
     // them: served whatever the catalogue says, and named.
     const optedOut = new Set(served.filter(({ descriptor }) => !rlsRequiredFor(descriptor)).map(({ descriptor }) => descriptor.slug));
     // Planned with everything a relation may point at: a view, and a table
     // this check does not judge because the database does not have it.
-    const { schema = tables, compareDefinitions = false, ...policyOptions } = options;
+    const { schema = tables, compareDefinitions = false, serving = new Set<string>(), ...policyOptions } = options;
     const planned = planTablePolicies(schema, policyOptions);
     const plans = new Map(planned.map(plan => [plan.qualified, plan]));
     // All planned junctions (including `"external"` and `"unmanaged"` ones that
@@ -306,7 +317,8 @@ export async function findServedTableProtection(
                 qualified,
                 problem: "rls-off",
                 remediationSql: [enable, ...(plan?.policyStatements ?? [])].join("\n"),
-                missingPolicies: declared.map(policy => policy.name)
+                missingPolicies: declared.map(policy => policy.name),
+                guarded: false
             });
             continue;
         }
@@ -339,7 +351,8 @@ export async function findServedTableProtection(
                 qualified,
                 problem: present.length === 0 ? "no-policies" : "restrictive-missing",
                 remediationSql: missing.flatMap(policy => policy.statements).join("\n"),
-                missingPolicies: missing.map(policy => policy.name)
+                missingPolicies: missing.map(policy => policy.name),
+                guarded: existing.size > 0
             });
             continue;
         }
@@ -367,17 +380,29 @@ export async function findServedTableProtection(
         ? optedOut.has(table.slug)
         : [...(usersOf.get(table.qualified) ?? [])].every(slug => optedOut.has(slug)) && (usersOf.get(table.qualified)?.size ?? 0) > 0;
     const failing = unprotected.filter(table => !isOptedOut(table));
-    const withheld = withViaOwners(failing, withJunctionOwners(failing, owners), viaSteps, tableOf);
+    // An owner that opted out is served even through a junction or a `via` that fails.
+    const heldBack = (found: readonly UnprotectedServedTable[]): UnprotectedServedTable[] =>
+        withViaOwners(found, withJunctionOwners(found, owners), viaSteps, tableOf).filter(table => !optedOut.has(table.slug));
+    // Apart, because a table is named with one reason: its own policies, which
+    // do not say that its junction is open.
+    const open = new Map(heldBack(failing.filter(table => !table.guarded)).map(table => [table.slug, table]));
+    const isKept = ({ slug }: UnprotectedServedTable): boolean => serving.has(slug) && !open.has(slug);
+    const withheld = heldBack(failing);
+    const kept = withheld.filter(isKept);
+    const keptSlugs = new Set(kept.map(table => table.slug));
+    /** Whether a table that fails is still reached through one that is kept: itself, or the owner of a junction. */
+    const reached = (table: UnprotectedServedTable): boolean => table.guarded
+        && (table.slug === "" ? [...usersOf.get(table.qualified) ?? []] : [table.slug]).some(slug => keptSlugs.has(slug));
     return {
-        // An owner that opted out is served even through a junction or a `via` that fails.
-        unprotected: withheld.filter(table => !optedOut.has(table.slug)),
+        unprotected: withheld.filter(table => !isKept(table)).map(table => serving.has(table.slug) ? open.get(table.slug) ?? table : table),
+        kept,
         narrowed: narrowed.filter(table => table.slug !== "" && !optedOut.has(table.slug)),
         // What the rule would have withheld, for the boot to name.
         servedUnprotected: withViaOwners(unprotected, withJunctionOwners(unprotected, owners), viaSteps, tableOf)
             .filter(table => optedOut.has(table.slug)),
         superseded,
         unconfirmed,
-        ungranted: failing.map(({ qualified }) => names.get(qualified)).filter(table => table !== undefined)
+        ungranted: failing.filter(table => !reached(table)).map(({ qualified }) => names.get(qualified)).filter(table => table !== undefined)
     };
 }
 
@@ -516,6 +541,15 @@ function existingPolicies(value: unknown): Map<string, ExistingPolicy> {
         });
     }
     return out;
+}
+
+/** The warning for a table of {@link ServedTableProtection.kept}. */
+export function describeKept(table: UnprotectedServedTable): string {
+    const one = table.missingPolicies.length === 1;
+    return `🔐 [rls] ${table.missingPolicies.map(name => `"${name}"`).join(", ")}, which "${table.slug}" declares` +
+        `${table.junction === undefined ? "" : ` (through ${table.junction})`}, ${one ? "is" : "are"} no longer on ${table.qualified} as declared. ` +
+        "The table is still served, under the policies the database has now: this server is of the version before them. " +
+        "A server of this version that starts now does not serve it.";
 }
 
 /** What a caller asking for a withheld table is told: the reason, never the SQL. */
