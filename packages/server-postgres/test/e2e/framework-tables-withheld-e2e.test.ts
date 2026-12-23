@@ -171,12 +171,22 @@ describe("the request role and the framework's tables", () => {
         await client.query(`CREATE ROLE reporting; GRANT USAGE ON SCHEMA cora TO reporting; GRANT SELECT ON cora.sql_files TO reporting WITH GRANT OPTION;
             SET ROLE reporting; GRANT SELECT ON cora.sql_files TO PUBLIC, cora_user; RESET ROLE`);
         expect(await held()).toEqual(["sql_files"]);
+        const dry = await tryCli(url, "db", "push", "--dry-run");
+        expect(dry.exitCode, dry.output).toBe(0);
+        expect(dry.output).toContain("cora.sql_files: what PUBLIC was granted");
+        expect(dry.output).toContain("cora.sql_files: what cora_user was granted");
+        expect(dry.output).not.toMatch(/No changes|ends with exit 1/);
+        expect(await held()).toEqual(["sql_files"]);
         const push = await tryCli(url, "db", "push");
         expect(push.exitCode, push.output).toBe(0);
         expect(push.output).toContain("Took back a grant to PUBLIC");
         expect(await held()).toEqual([]);
 
+        expect((await tryCli(url, "db", "push", "--dry-run")).output).toContain("No changes");
         await client.query("GRANT reporting TO cora_user WITH INHERIT TRUE");
+        const warned = await tryCli(url, "db", "push", "--dry-run");
+        expect(warned.output).toMatch(/ends with exit 1[\s\S]*cora\.sql_files[\s\S]*"cora_user" reaches them through "reporting"[\s\S]*REVOKE ALL ON cora\.sql_files FROM reporting;/);
+        expect(warned.output).not.toMatch(/No changes|would take back/);
         const left = await tryCli(url, "db", "push");
         expect(left.exitCode, left.output).toBe(1);
         const end = left.output.slice(left.output.indexOf("applied everything, but"));

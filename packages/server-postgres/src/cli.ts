@@ -845,6 +845,39 @@ async function noteTablesLeftOpen(target: DatabaseTarget, databaseUrl: string, s
     });
 }
 
+/**
+ * What the push would do about the framework tables callers can reach, for a
+ * dry run: the grants it takes back, and the tables that stay open, over which
+ * it ends with exit 1. Neither is in Atlas's plan, so the dry run said "No
+ * changes" of a push that has both.
+ */
+async function dryRunGrantLines(databaseUrl: string, schemaDir: string): Promise<{ takenBack: string[]; open: string[] }> {
+    const { describeOpenFrameworkTables, findOpenFrameworkTables, readRecordedRequestRoles } = await import("./security/rls-enforcement");
+    const { cliRlsSettings } = await import("./security/rls-settings");
+    const known = await declaredForGrants(schemaDir);
+    return withAppClient(databaseUrl, async client => {
+        const run = async (text: string) => (await client.query(text)).rows as Record<string, unknown>[];
+        const settings = cliRlsSettings(await readRecordedRequestRoles(run));
+        const takenBack = new Set<string>();
+        const open: string[] = [];
+        for (const role of settings.roles) {
+            const stays: Awaited<ReturnType<typeof findOpenFrameworkTables>> = [];
+            for (const table of await findOpenFrameworkTables(run, ["public", "cora"], role, known)) {
+                const goes = (grant: (typeof table.grants)[number]): boolean => grant.swept && settings.grants !== "none";
+                for (const grant of table.grants.filter(goes)) takenBack.add(`${table.name}: what ${grant.holder} was granted`);
+                const grants = table.grants.filter(grant => !goes(grant));
+                if (grants.length > 0) stays.push({ ...table, grants });
+            }
+            if (stays.length === 0) continue;
+            open.push(stays.map(({ name }) => name).join(", "));
+            for (const { reason, statements } of describeOpenFrameworkTables(stays, role, settings.grants)) {
+                open.push(`  ${reason}`, ...statements.map(statement => `    ${statement}`));
+            }
+        }
+        return { takenBack: [...takenBack], open };
+    });
+}
+
 /** The end of a run that applied everything and leaves a secret readable: exit 1, and the SQL is the last thing said. */
 function stopWithTablesLeftOpen(subcommand: string): never {
     const databases = new Set(leftOpen.map(({ database }) => database));
@@ -1364,8 +1397,20 @@ async function dbSchemaCommand(
                     for (const line of rlsChanges) out(chalk.gray(line));
                     out("");
                 }
+                // Not on a database the dry run has not moved: its tables are in `rebase` still.
+                const grants = databaseUrl && !pendingSchemaMove ? await dryRunGrantLines(databaseUrl, schemaDir) : { takenBack: [], open: [] };
+                if (grants.takenBack.length > 0) {
+                    out(chalk.bold("  Grants on Corabase's own tables the push would take back:"));
+                    for (const line of grants.takenBack) out(chalk.gray(`       ${line}`));
+                    out("");
+                }
+                if (grants.open.length > 0) {
+                    outWarn(chalk.yellow("  ⚠️  The real push applies its changes and then ends with exit 1: the SQL of any caller can reach tables that are Corabase's own."));
+                    for (const line of grants.open) outWarn(`       ${line}`);
+                    outWarn("");
+                }
                 if (!schemaChanges && !rlsHeading && changedSearch.length === 0) {
-                    out(chalk.green(policyPlan
+                    out(chalk.green(policyPlan && grants.takenBack.length === 0 && grants.open.length === 0
                         ? "  ✓ No changes: the database already matches these tables."
                         : "  ✓ No schema changes: the tables already match backend/schema."));
                     out("");
