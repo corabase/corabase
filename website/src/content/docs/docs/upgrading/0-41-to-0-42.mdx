@@ -22,7 +22,11 @@ by hand should send `x-corabase-*`; a frontend on another origin with its own
 Anything of yours that listens or notifies on a framework channel moves to
 `cora_cdc`, `cora_schema_changed`, `cora_jobs` and so on, and a translation
 override under `studio_policy_help_role_rebase_user` moves to
-`studio_policy_help_role_cora_user`. The old names all keep working for now.
+`studio_policy_help_role_cora_user`. In 0.42 the old names all keep working.
+
+From 0.43, Corabase announces on the new channels only, so move your own listeners before
+you go there. An instance of 0.41 or older that still runs beside 0.43 or later also misses
+changes ([what to do](/docs/upgrading/0-38-to-0-39/#from-038-to-a-current-release-in-production)).
 
 ---
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: c958d2b4b27206cd
+sourceHash: de4f577120b1fb92
 slug: es/docs/upgrading/0-39-to-0-40
 title: Actualizar de 0.39 a 0.40
 sidebar_label: 0.39 → 0.40
@@ -113,9 +113,9 @@ heredan de `cora_admin` y `cora_admin_request`.
 
 Dos cosas sí cambian para ellos, y las dos te cuestan capacidad si no las prevés:
 
-- **`/health` responde 503** en cada instancia en marcha de la 0.39 o anterior en cuanto la
-  base de datos se ha mudado, aunque siga sirviendo. Un balanceador que comprueba `/health`
-  las retira todas a la vez. Apunta la comprobación de las instancias antiguas a `/livez`
+- **`/health` responde 503** en cada instancia en marcha de la 0.39 o anterior, hasta un
+  minuto después de que la base de datos se haya mudado, aunque siga sirviendo. Un balanceador
+  que comprueba `/health` las retira todas. Apunta la comprobación de las instancias antiguas a `/livez`
   antes de la mudanza.
 - **No pueden arrancar.** Un proceso antiguo que se reinicia sobre la base de datos mudada se
   niega a arrancar, así que detén el autoescalado y los reinicios programados hasta que las

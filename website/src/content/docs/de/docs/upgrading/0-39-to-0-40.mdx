@@ -1,5 +1,5 @@
 ---
-sourceHash: c958d2b4b27206cd
+sourceHash: de4f577120b1fb92
 slug: de/docs/upgrading/0-39-to-0-40
 title: Upgrade von 0.39 auf 0.40
 sidebar_label: 0.39 → 0.40
@@ -114,9 +114,9 @@ Admin-Anfragen die neuen Richtlinien, weil `rebase_admin` und `rebase_admin_requ
 
 Zwei Dinge ändern sich für sie, und beide kosten Sie Kapazität, wenn Sie sie nicht einplanen:
 
-- **`/health` antwortet mit 503** auf jeder laufenden Instanz von 0.39 oder älter, sobald die
-  Datenbank umgezogen ist, obwohl sie weiter bedient. Ein Load Balancer, der `/health` prüft,
-  nimmt sie alle auf einmal heraus. Richten Sie den Check der alten Instanzen vor dem Umzug auf
+- **`/health` antwortet mit 503** auf jeder laufenden Instanz von 0.39 oder älter, bis zu
+  eine Minute nach dem Umzug der Datenbank, obwohl sie weiter bedient. Ein Load Balancer, der
+  `/health` prüft, nimmt sie alle heraus. Richten Sie den Check der alten Instanzen vor dem Umzug auf
   `/livez`.
 - **Sie können nicht booten.** Ein alter Prozess, der auf der umgezogenen Datenbank neu
   startet, verweigert den Start. Stoppen Sie also Autoscaling und geplante Neustarts, bis die

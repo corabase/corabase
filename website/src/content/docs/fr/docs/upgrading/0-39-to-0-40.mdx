@@ -1,5 +1,5 @@
 ---
-sourceHash: c958d2b4b27206cd
+sourceHash: de4f577120b1fb92
 slug: fr/docs/upgrading/0-39-to-0-40
 title: Passer de la 0.39 à la 0.40
 sidebar_label: 0.39 → 0.40
@@ -117,9 +117,9 @@ leurs requêtes d'administration passent les nouvelles politiques, car `rebase_a
 Deux choses changent tout de même pour eux, et les deux vous coûtent de la capacité si vous ne
 les prévoyez pas :
 
-- **`/health` répond 503** sur chaque instance en cours de la 0.39 ou antérieure dès que la base
-  a été déplacée, bien qu'elle continue de servir. Un répartiteur de charge qui vérifie
-  `/health` les retire toutes d'un coup. Dirigez le contrôle des anciennes instances vers
+- **`/health` répond 503** sur chaque instance en cours de la 0.39 ou antérieure, jusqu'à une
+  minute après le déplacement de la base, bien qu'elle continue de servir. Un répartiteur de charge
+  qui vérifie `/health` les retire toutes. Dirigez le contrôle des anciennes instances vers
   `/livez` avant le déplacement.
 - **Ils ne peuvent pas démarrer.** Un ancien processus qui redémarre sur la base déplacée refuse
   de démarrer : arrêtez donc la mise à l'échelle automatique et les redémarrages planifiés

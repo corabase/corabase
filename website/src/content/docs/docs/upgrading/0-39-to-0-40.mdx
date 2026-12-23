@@ -110,9 +110,9 @@ pass the new policies, because `rebase_admin` and `rebase_admin_request` inherit
 
 Two things do change for them, and both cost you capacity if you do not plan for them:
 
-- **`/health` answers 503** on every running instance of 0.39 or older as soon as the
-  database has moved, although it goes on serving. A load balancer that checks
-  `/health` drops them all at once. Point the check of the old instances at `/livez`
+- **`/health` answers 503** on every running instance of 0.39 or older, up to a minute
+  after the database has moved, although it goes on serving. A load balancer that checks
+  `/health` drops them all. Point the check of the old instances at `/livez`
   before the move.
 - **They cannot boot.** An old process that restarts on the moved database refuses to
   start, so stop autoscaling and planned restarts until the new instances are up.

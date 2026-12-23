@@ -1,5 +1,5 @@
 ---
-sourceHash: 22a9829eb236c2c6
+sourceHash: 1e6d1510cbbe0e0d
 slug: es/docs/upgrading/0-41-to-0-42
 title: Actualizar de 0.41 a 0.42
 sidebar_label: 0.41 → 0.42
@@ -23,7 +23,12 @@ cabeceras de identidad deberían enviar `x-corabase-*`; un frontend en otro orig
 Todo lo tuyo que escuche o notifique en un canal del framework pasa a
 `cora_cdc`, `cora_schema_changed`, `cora_jobs` y demás, y una traducción
 sustituida bajo `studio_policy_help_role_rebase_user` pasa a
-`studio_policy_help_role_cora_user`. Todos los nombres antiguos siguen funcionando por ahora.
+`studio_policy_help_role_cora_user`. En la 0.42 todos los nombres antiguos siguen funcionando.
+
+Desde la 0.43, Corabase anuncia solo en los canales nuevos, así que cambia los tuyos antes de
+pasar a ella. Una instancia de la 0.41 o anterior que siga en marcha junto a la 0.43 o posterior
+también se pierde cambios
+([qué hacer](/docs/upgrading/0-38-to-0-39/#from-038-to-a-current-release-in-production)).
 
 ---
 

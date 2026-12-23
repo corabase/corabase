@@ -1,5 +1,5 @@
 ---
-sourceHash: dc8bd780555209dc
+sourceHash: 7e9c413fe6637987
 slug: fr/docs/upgrading/0-38-to-0-39
 title: Mise à niveau de 0.38 à 0.39
 sidebar_label: 0.38 → 0.39
@@ -94,13 +94,14 @@ Ceci concerne un serveur que vous gérez vous-même. Sur Corabase Cloud, vous d�
 d'habitude.
 
 La base de données est déplacée une seule fois, quand la nouvelle version la provisionne pour la
-première fois ([section 144](/docs/upgrading/0-39-to-0-40/)). À ce moment, deux choses arrivent
-aux instances encore en 0.38 :
+première fois ([section 144](/docs/upgrading/0-39-to-0-40/)). À partir de là, deux choses
+changent pour les instances encore en 0.38 :
 
 - Elles continuent de servir. Les lectures, les écritures et la connexion fonctionnent.
-- **Leur `/health` répond 503.** Elles voient un schéma d'authentification plus récent que le
-  leur. Un répartiteur de charge qui vérifie `/health` les retire toutes d'un coup, avant que
-  les nouvelles soient prêtes.
+- **Leur `/health` se met à répondre 503, jusqu'à une minute plus tard.** Elles voient un schéma
+  d'authentification plus récent que le leur, et le vérifient une fois par minute. Un répartiteur
+  de charge qui vérifie `/health` les retire alors toutes, peut-être avant que les nouvelles soient
+  prêtes.
 
 Elles ne peuvent pas non plus redémarrer. Une instance de la 0.38 qui redémarre après le
 déplacement s'arrête sur une erreur.
@@ -122,6 +123,13 @@ Dans cet ordre, il y a toujours quelque chose qui sert :
 6. **Démarrez les nouvelles instances**, avec leur contrôle sur `/health`. Attendez qu'elles
    répondent 200.
 7. **Arrêtez les anciennes instances.**
+
+Ne laissez pas passer trop de temps entre les étapes 6 et 7. Dès qu'une nouvelle instance a
+démarré avec le provisionnement activé, les vues en direct connectées à une ancienne ne reçoivent
+plus les changements écrits par une nouvelle : les changements sont désormais annoncés sur le
+canal `cora_cdc`, et les versions 0.38 à 0.41 écoutent `rebase_cdc`. Terminez vite le déploiement,
+ou gardez `CORABASE_PROVISION=false` sur les nouvelles instances jusqu'à ce que la dernière
+ancienne ait disparu.
 
 Si vous ne pouvez pas modifier le contrôle de santé, il y a une coupure entre l'étape 5 et le
 moment où la première nouvelle instance répond. Ayez les nouvelles instances construites et

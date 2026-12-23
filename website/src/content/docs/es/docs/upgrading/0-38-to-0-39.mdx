@@ -1,5 +1,5 @@
 ---
-sourceHash: dc8bd780555209dc
+sourceHash: 7e9c413fe6637987
 slug: es/docs/upgrading/0-38-to-0-39
 title: Actualización de 0.38 a 0.39
 sidebar_label: 0.38 → 0.39
@@ -93,13 +93,13 @@ primera solicitud.
 Esto es para un servidor que gestionas tú. En Corabase Cloud despliegas como siempre.
 
 La base de datos se muda una sola vez, cuando la versión nueva la aprovisiona por primera vez
-([sección 144](/docs/upgrading/0-39-to-0-40/)). En ese momento les pasan dos cosas a las
+([sección 144](/docs/upgrading/0-39-to-0-40/)). A partir de ahí cambian dos cosas para las
 instancias que siguen en la 0.38:
 
 - Siguen sirviendo. Las lecturas, las escrituras y el inicio de sesión continúan.
-- **Su `/health` responde 503.** Ven un esquema de autenticación más nuevo que el suyo. Un
-  balanceador que comprueba `/health` las retira todas a la vez, antes de que las nuevas
-  estén en marcha.
+- **Su `/health` empieza a responder 503, hasta un minuto después.** Ven un esquema de
+  autenticación más nuevo que el suyo, y lo comprueban una vez por minuto. Un balanceador que
+  comprueba `/health` las retira entonces todas, quizá antes de que las nuevas estén en marcha.
 
 Además, no pueden volver a arrancar. Una instancia de la 0.38 que se reinicia después de la
 mudanza se detiene con un error.
@@ -123,6 +123,13 @@ Hazlo en este orden y siempre habrá algo sirviendo:
 6. **Arranca las instancias nuevas**, con su comprobación en `/health`. Espera a que
    respondan 200.
 7. **Para las instancias antiguas.**
+
+No dejes pasar mucho tiempo entre los pasos 6 y 7. En cuanto arranca una instancia nueva con el
+aprovisionamiento activado, las vistas en vivo conectadas a una antigua dejan de recibir los
+cambios escritos a través de una nueva: los cambios se anuncian ahora en el canal `cora_cdc`, y
+las versiones de la 0.38 a la 0.41 escuchan en `rebase_cdc`. Termina pronto el despliegue, o
+mantén `CORABASE_PROVISION=false` en las instancias nuevas hasta que desaparezca la última
+antigua.
 
 Si no puedes cambiar la comprobación de salud, hay un hueco entre el paso 5 y el momento en
 que responde la primera instancia nueva. Ten las nuevas compiladas y listas para arrancar, y

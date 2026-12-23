@@ -1,5 +1,5 @@
 ---
-sourceHash: 22a9829eb236c2c6
+sourceHash: 1e6d1510cbbe0e0d
 slug: pt/docs/upgrading/0-41-to-0-42
 title: Atualizando da 0.41 para a 0.42
 sidebar_label: 0.41 → 0.42
@@ -23,7 +23,13 @@ publicada. Scripts seus que leem `.rebase-dev-url` ou
 Tudo o que é seu e escuta ou notifica em um canal do framework passa para
 `cora_cdc`, `cora_schema_changed`, `cora_jobs` e assim por diante, e uma tradução
 substituída em `studio_policy_help_role_rebase_user` passa para
-`studio_policy_help_role_cora_user`. Todos os nomes antigos continuam funcionando por enquanto.
+`studio_policy_help_role_cora_user`. Na 0.42, todos os nomes antigos continuam
+funcionando.
+
+A partir da 0.43, o Corabase anuncia só nos canais novos, então mude o que escuta no seu código antes
+de ir para ela. Uma instância da 0.41 ou anterior que ainda rode ao lado da 0.43 ou posterior também
+perde alterações
+([o que fazer](/docs/upgrading/0-38-to-0-39/#from-038-to-a-current-release-in-production)).
 
 ---
 

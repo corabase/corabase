@@ -122,13 +122,13 @@ from the first request on.
 This is for a server you run yourself. On Corabase Cloud you deploy as usual.
 
 The database moves once, when the new release first provisions it
-([section 144](/docs/upgrading/0-39-to-0-40/)). At that moment two things
-happen to the instances that still run 0.38:
+([section 144](/docs/upgrading/0-39-to-0-40/)). From then on, two things are
+different for the instances that still run 0.38:
 
 - They keep serving. Reads, writes and sign-in go on.
-- **Their `/health` answers 503.** They see an auth schema newer than their own.
-  A load balancer that checks `/health` takes all of them out at once, before the
-  new ones are up.
+- **Their `/health` starts to answer 503, up to a minute later.** They see an auth
+  schema newer than their own, and check for it once a minute. A load balancer that
+  checks `/health` then takes all of them out, perhaps before the new ones are up.
 
 They also cannot start again. An instance of 0.38 that restarts after the move stops
 with an error.
@@ -150,6 +150,12 @@ Do it in this order, and there is always something serving:
 6. **Start the new instances**, with their check on `/health`. Wait until they
    answer 200.
 7. **Stop the old instances.**
+
+Do not leave long between steps 6 and 7. Once a new instance has started with
+provisioning on, live views connected to an old one no longer get the changes written
+through a new one: changes are now announced on the channel `cora_cdc`, and releases 0.38
+to 0.41 listen on `rebase_cdc`. Finish the rollout soon, or keep `CORABASE_PROVISION=false` on
+the new instances until the last old one is gone.
 
 If you cannot change the health check, there is a gap between step 5 and the moment
 the first new instance answers. Have the new instances built and ready to start, and do

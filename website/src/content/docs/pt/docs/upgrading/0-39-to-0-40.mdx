@@ -1,5 +1,5 @@
 ---
-sourceHash: c958d2b4b27206cd
+sourceHash: de4f577120b1fb92
 slug: pt/docs/upgrading/0-39-to-0-40
 title: Atualizando da 0.39 para a 0.40
 sidebar_label: 0.39 → 0.40
@@ -111,9 +111,9 @@ herdam de `cora_admin` e `cora_admin_request`.
 
 Duas coisas mudam para eles, e as duas custam capacidade se você não as prever:
 
-- **`/health` responde 503** em toda instância em execução da 0.39 ou anterior assim que o banco é
-  movido, embora ela continue atendendo. Um balanceador de carga que verifica `/health` tira todas de
-  uma vez. Aponte a verificação das instâncias antigas para `/livez` antes da mudança.
+- **`/health` responde 503** em toda instância em execução da 0.39 ou anterior, até um minuto
+  depois de o banco ser movido, embora ela continue atendendo. Um balanceador de carga que verifica
+  `/health` tira todas. Aponte a verificação das instâncias antigas para `/livez` antes da mudança.
 - **Eles não conseguem iniciar.** Um processo antigo que reinicia no banco movido se recusa a subir,
   então pare o autoscaling e os reinícios programados até que as novas instâncias estejam no ar.
 

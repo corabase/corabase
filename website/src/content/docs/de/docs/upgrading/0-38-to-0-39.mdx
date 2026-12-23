@@ -1,5 +1,5 @@
 ---
-sourceHash: dc8bd780555209dc
+sourceHash: 7e9c413fe6637987
 slug: de/docs/upgrading/0-38-to-0-39
 title: Upgrade von 0.38 auf 0.39
 sidebar_label: 0.38 → 0.39
@@ -94,13 +94,13 @@ Server lehnt solche Anfragen von der ersten an ab.
 Das gilt für einen Server, den Sie selbst betreiben. Auf Corabase Cloud deployen Sie wie immer.
 
 Die Datenbank zieht einmal um, wenn das neue Release sie zum ersten Mal provisioniert
-([Abschnitt 144](/docs/upgrading/0-39-to-0-40/)). In diesem Moment passiert den Instanzen, die
-noch auf 0.38 laufen, zweierlei:
+([Abschnitt 144](/docs/upgrading/0-39-to-0-40/)). Ab dann ist für die
+Instanzen, die noch auf 0.38 laufen, zweierlei anders:
 
 - Sie bedienen weiter. Lesen, Schreiben und Anmelden funktionieren.
-- **Ihr `/health` antwortet mit 503.** Sie sehen ein Auth-Schema, das neuer ist als ihr
-  eigenes. Ein Load Balancer, der `/health` prüft, nimmt sie alle auf einmal heraus, bevor die
-  neuen laufen.
+- **Ihr `/health` antwortet bis zu eine Minute später mit 503.** Sie sehen ein Auth-Schema, das
+  neuer ist als ihr eigenes, und prüfen das einmal pro Minute. Ein Load Balancer, der `/health`
+  prüft, nimmt sie dann alle heraus, womöglich bevor die neuen laufen.
 
 Außerdem können sie nicht wieder starten. Eine Instanz von 0.38, die nach dem Umzug neu
 startet, bricht mit einem Fehler ab.
@@ -124,6 +124,13 @@ In dieser Reihenfolge ist immer etwas da, das bedient:
 6. **Starten Sie die neuen Instanzen**, mit ihrem Check auf `/health`. Warten Sie, bis sie mit
    200 antworten.
 7. **Stoppen Sie die alten Instanzen.**
+
+Lassen Sie zwischen den Schritten 6 und 7 nicht viel Zeit. Sobald eine neue Instanz mit
+eingeschalteter Provisionierung gestartet ist, erhalten Live-Ansichten, die mit einer alten
+verbunden sind, keine Änderungen mehr, die über eine neue geschrieben werden: Änderungen werden
+jetzt auf dem Kanal `cora_cdc` gemeldet, und die Releases 0.38 bis 0.41 hören auf `rebase_cdc`.
+Schließen Sie den Rollout bald ab, oder lassen Sie `CORABASE_PROVISION=false` auf den neuen
+Instanzen, bis die letzte alte weg ist.
 
 Wenn Sie den Health-Check nicht ändern können, entsteht eine Lücke zwischen Schritt 5 und dem
 Moment, in dem die erste neue Instanz antwortet. Halten Sie die neuen Instanzen fertig gebaut

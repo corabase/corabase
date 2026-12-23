@@ -1,5 +1,5 @@
 ---
-sourceHash: dc8bd780555209dc
+sourceHash: 7e9c413fe6637987
 slug: it/docs/upgrading/0-38-to-0-39
 title: Aggiornamento da 0.38 a 0.39
 sidebar_label: 0.38 → 0.39
@@ -124,12 +124,13 @@ richiesta.
 Questo vale per un server che gestisci tu. Su Corabase Cloud fai il deploy come sempre.
 
 Il database si sposta una volta sola, quando la nuova versione ne esegue il provisioning per la
-prima volta ([sezione 144](/docs/upgrading/0-39-to-0-40/)). In quel momento alle istanze ancora
-sulla 0.38 succedono due cose:
+prima volta ([sezione 144](/docs/upgrading/0-39-to-0-40/)). Da allora, per le istanze ancora
+sulla 0.38 cambiano due cose:
 
 - Continuano a servire. Letture, scritture e accesso proseguono.
-- **Il loro `/health` risponde 503.** Vedono uno schema di autenticazione più nuovo del proprio. Un
-  load balancer che controlla `/health` le toglie tutte insieme, prima che le nuove siano pronte.
+- **Il loro `/health` comincia a rispondere 503, fino a un minuto dopo.** Vedono uno schema di
+  autenticazione più nuovo del proprio, e lo controllano una volta al minuto. Un load balancer che
+  controlla `/health` allora le toglie tutte, forse prima che le nuove siano pronte.
 
 Inoltre non possono riavviarsi. Un'istanza della 0.38 che si riavvia dopo lo spostamento si ferma
 con un errore.
@@ -150,6 +151,12 @@ In quest'ordine c'è sempre qualcosa che serve:
    con il provisioning attivo.
 6. **Avvia le nuove istanze**, con il loro controllo su `/health`. Aspetta che rispondano 200.
 7. **Ferma le vecchie istanze.**
+
+Non lasciar passare molto tempo tra i passi 6 e 7. Appena una nuova istanza si è avviata con il
+provisioning attivo, le viste in tempo reale collegate a una vecchia non ricevono più le modifiche
+scritte attraverso una nuova: le modifiche vengono ora annunciate sul canale `cora_cdc`, e le
+versioni dalla 0.38 alla 0.41 ascoltano su `rebase_cdc`. Concludi presto il rollout, oppure tieni
+`CORABASE_PROVISION=false` sulle nuove istanze finché l'ultima vecchia non è sparita.
 
 Se non puoi cambiare il controllo di salute, c'è un vuoto tra il passo 5 e il momento in cui
 risponde la prima nuova istanza. Tieni le nuove istanze compilate e pronte a partire, e fallo in

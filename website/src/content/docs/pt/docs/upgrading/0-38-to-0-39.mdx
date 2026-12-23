@@ -1,5 +1,5 @@
 ---
-sourceHash: dc8bd780555209dc
+sourceHash: 7e9c413fe6637987
 slug: pt/docs/upgrading/0-38-to-0-39
 title: Atualizando de 0.38 para 0.39
 sidebar_label: 0.38 → 0.39
@@ -123,12 +123,13 @@ cada chave inclui antes de implantar: o servidor as recusa desde a primeira requ
 Isto é para um servidor que você mesmo opera. No Corabase Cloud você implanta como sempre.
 
 O banco é movido uma única vez, quando a nova versão o provisiona pela primeira vez
-([seção 144](/docs/upgrading/0-39-to-0-40/)). Nesse momento, duas coisas acontecem com as instâncias
-que ainda rodam a 0.38:
+([seção 144](/docs/upgrading/0-39-to-0-40/)). A partir daí, duas coisas mudam para as
+instâncias que ainda rodam a 0.38:
 
 - Elas continuam atendendo. Leituras, escritas e login seguem funcionando.
-- **O `/health` delas responde 503.** Elas veem um schema de autenticação mais novo que o seu. Um
-  balanceador de carga que verifica `/health` tira todas de uma vez, antes de as novas estarem no ar.
+- **O `/health` delas passa a responder 503, até um minuto depois.** Elas veem um schema de
+  autenticação mais novo que o seu, e verificam isso uma vez por minuto. Um balanceador de carga que
+  verifica `/health` então tira todas, talvez antes de as novas estarem no ar.
 
 Elas também não conseguem iniciar de novo. Uma instância da 0.38 que reinicia depois da mudança para
 com um erro.
@@ -150,6 +151,12 @@ Nesta ordem, sempre há algo atendendo:
 6. **Inicie as novas instâncias**, com a verificação delas em `/health`. Espere até que respondam
    200.
 7. **Pare as instâncias antigas.**
+
+Não deixe passar muito tempo entre os passos 6 e 7. Assim que uma instância nova inicia com o
+provisionamento ligado, as visualizações ao vivo conectadas a uma antiga deixam de receber as
+alterações gravadas por uma nova: as alterações agora são anunciadas no canal `cora_cdc`, e as versões
+0.38 a 0.41 escutam em `rebase_cdc`. Termine a implantação logo, ou mantenha
+`CORABASE_PROVISION=false` nas instâncias novas até que a última antiga tenha saído.
 
 Se você não puder mudar a verificação de saúde, há um intervalo entre o passo 5 e o momento em que a
 primeira instância nova responde. Tenha as novas instâncias compiladas e prontas para iniciar, e faça
