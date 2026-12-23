@@ -10,6 +10,7 @@
  * own — it must never `ANALYZE`, create a temp table, or otherwise write.
  */
 import { CORABASE_SCHEMA } from "@corabase/types";
+import { accessibleSql, CATALOGUE_COLUMNS } from "./catalogue-columns";
 import { CDC_TRIGGER_NAMES_SQL } from "../services/cdc/cdc-names";
 import type {
     TableRow,
@@ -100,7 +101,8 @@ export function isUsableFileName(name: string): boolean {
 export const TABLES_QUERY = `
     SELECT c.relname AS table_name,
            c.relkind = 'p' AS is_partitioned,
-           c.relrowsecurity AS rls_enabled
+           c.relrowsecurity AS rls_enabled,
+           ${accessibleSql("c")} AS accessible
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = $1
@@ -118,6 +120,10 @@ export const TABLES_QUERY = `
  * rejects any write, so a form that offers it is offering a field that always
  * errors. `character_maximum_length` is the declared `varchar(n)` bound —
  * already enforced by the database, and free to surface as validation.
+ *
+ * From the catalogue: `information_schema.columns` leaves out what this login
+ * was not granted, and a file without those columns has the next push plan
+ * their drop.
  */
 export const COLUMNS_QUERY = `
     SELECT
@@ -135,17 +141,9 @@ export const COLUMNS_QUERY = `
         c.character_maximum_length,
         c.numeric_precision,
         c.numeric_scale,
-        (SELECT a.atttypmod FROM pg_attribute a
-         JOIN pg_class pc ON a.attrelid = pc.oid
-         WHERE pc.relname = c.table_name
-           AND a.attname = c.column_name
-           AND pc.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = c.table_schema)) as atttypmod,
-        (SELECT format_type(a.atttypid, a.atttypmod) FROM pg_attribute a
-         JOIN pg_class pc ON a.attrelid = pc.oid
-         WHERE pc.relname = c.table_name
-           AND a.attname = c.column_name
-           AND pc.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = c.table_schema)) as formatted_type
-    FROM information_schema.columns c
+        c.atttypmod,
+        c.formatted_type
+    FROM ${CATALOGUE_COLUMNS} c
     WHERE c.table_schema = $1
     ORDER BY c.table_name, c.ordinal_position
 `;

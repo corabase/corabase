@@ -54,6 +54,7 @@ import {
     type TableMeta,
     type TableRow
 } from "./introspect-db-logic";
+import { NOT_GRANTED } from "./catalogue-columns";
 import { readSchemaMetadata, type QueryableClient } from "./introspect-db-queries";
 import type { CheckFactsByTable } from "./introspect-db-constraints";
 import { serialSequenceName } from "./introspect-db-storage";
@@ -207,7 +208,11 @@ export async function introspectTables(
     schema: string,
     options: IntrospectTablesOptions = {}
 ): Promise<IntrospectedTables> {
-    const metadata = await readSchemaMetadata(client, schema);
+    const read = await readSchemaMetadata(client, schema);
+    // A table this login was granted nothing on cannot be served. Described
+    // without its columns, it is left out by the compile, which names it.
+    const closed = new Set(read.tables.filter(row => row.accessible === false).map(row => row.table_name));
+    const metadata = { ...read, columns: read.columns.filter(column => !closed.has(column.table_name)) };
     const { tables, skipped, junctions, unprotected } = describeTables(metadata, { purpose: "serve", ...options });
     return { tables, skipped, junctions, unprotected };
 }
@@ -247,6 +252,10 @@ export async function describeUnmappedTables(
         const row = metadata.tables.find(candidate => candidate.table_name === name);
         const policies = metadata.policies?.filter(policy => policy.table_name === name) ?? [];
         const base = { schema, table: name, rlsEnabled: row?.rls_enabled === true, policies: policies.length };
+        if (row?.accessible === false) {
+            out.push({ ...base, notes: [], unimportable: NOT_GRANTED });
+            continue;
+        }
         if ((tablesMap.get(name)?.pks.length ?? 0) === 0) {
             out.push({
                 ...base,

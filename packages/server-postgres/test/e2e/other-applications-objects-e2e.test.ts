@@ -10,6 +10,8 @@
  * Requires Docker.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import fs from "fs";
+import path from "path";
 import { CliProjects, type CliProject } from "./cli-project.js";
 
 const notes = (columns = "") => `export const notes = defineTable("notes", {
@@ -79,5 +81,22 @@ describe("db push beside another application's objects", () => {
 
         expect(await crmObjects(shop)).toEqual(before);
         expect((await shop.client.query("SELECT count(*)::int AS n FROM public.crm_customers")).rows).toEqual([{ n: 10 }]);
+    }, 300_000);
+
+    it("are introspected whole or not at all, and the push after it plans nothing", async () => {
+        const shop = await projects.create("shop_introspect", { login: "shop_introspect_app" });
+        await shop.client.query("DO $$ BEGIN CREATE ROLE crm; EXCEPTION WHEN duplicate_object THEN NULL; END $$");
+        await shop.client.query(`${TABLE}
+            CREATE TABLE public.crm_readable (id int PRIMARY KEY, status text NOT NULL DEFAULT 'open', secret text);
+            ALTER TABLE public.crm_readable OWNER TO crm;
+            GRANT SELECT (id, status) ON public.crm_readable TO shop_introspect_app;
+        `);
+        shop.schema("");
+        const introspected = await shop.cora("schema", "introspect");
+        expect(introspected).toMatch(/Skipping table "crm_customers": this login neither owns it nor was granted anything on it/);
+        expect(fs.readdirSync(path.join(shop.dir, "schema")).sort()).toEqual(["crm_readable.ts", "index.ts"]);
+        // A column the login was not granted is still a column: left out of the file, the next push plans its drop.
+        expect(fs.readFileSync(path.join(shop.dir, "schema", "crm_readable.ts"), "utf8")).toMatch(/secret: col\.text\(\)/);
+        expect(await shop.cora("db", "push", "--dry-run")).not.toMatch(/Planned changes/);
     }, 300_000);
 });
