@@ -44,11 +44,12 @@ const MARK = "\u0001";
  * @param {{
  *   ours: (file: string) => boolean,
  *   where: (file: string) => string,
- *   entries: { file: string, exports?: string[] }[],
+ *   entries: { file: string, exports?: string[], written?: boolean }[],
  *   rename?: Record<string, string>
  * }} options `ours` tells our declarations from a dependency's, `where` names a
  * file where two types share a name, `entries` are modules with the exports to
- * walk (all of them when not said), `rename` gives a type a plainer name.
+ * walk (all of them when not said) and whether an app writes its types, not
+ * only reads them, `rename` gives a type a plainer name.
  * @returns {{ entryPoints: string[], types: string[], outside: string[] }}
  */
 export function typeSurface(program, { ours, where, entries, rename = {} }) {
@@ -324,7 +325,7 @@ export function typeSurface(program, { ours, where, entries, rename = {} }) {
             line(`${at}[${print(info.keyType, { ...ctx, at: null })}]`, info.type, {}, ctx);
         }
         if (!ctx.input) return;
-        const required = members.filter(member => !(member.flags & S.Optional)).map(memberName).sort();
+        const required = members.filter(member => !(member.flags & S.Optional) && !tagged(member, "outsidePromise")).map(memberName).sort();
         if (required.length) out.add(`${at} requires ${required.join(", ")}`);
     }
 
@@ -380,7 +381,7 @@ export function typeSurface(program, { ours, where, entries, rename = {} }) {
     }
 
     out = entryPoints;
-    for (const { file, exports } of entries) {
+    for (const { file, exports, written = false } of entries) {
         const source = program.getSourceFile(file);
         const module = source && checker.getSymbolAtLocation(source);
         if (!module) throw new Error(`type-surface: ${file} is not a module of the program.`);
@@ -408,7 +409,7 @@ export function typeSurface(program, { ours, where, entries, rename = {} }) {
                     line(name, type, {}, ctx);
                 }
             } else if (symbol.flags & S.Type) {
-                out.add(`type ${mention(symbol, false)}`);
+                out.add(`type ${mention(symbol, written)}`);
             }
         }
     }
@@ -459,7 +460,9 @@ const ENTRIES = {
         {
             file: "packages/server/src/index.ts",
             exports: ["createCorabaseBackend", "initializeCorabaseBackend", "loadEnv", "createCustomAuthAdapter", "createEmailService"]
-        }
+        },
+        // An app writes one and hands it to the driver, whose options are not walked.
+        { file: "packages/types/src/index.ts", exports: ["ChannelBus"], written: true }
     ]
 };
 
@@ -476,7 +479,7 @@ export const surfaceFiles = root => Object.values(ENTRIES).flat().map(({ file })
 export function readTypeSurface(program, root, name) {
     const packages = path.join(root, "packages") + path.sep;
     return typeSurface(program, {
-        entries: ENTRIES[name].map(({ file, exports }) => ({ file: path.join(root, file), exports })),
+        entries: ENTRIES[name].map(entry => ({ ...entry, file: path.join(root, entry.file) })),
         ours: file => file.startsWith(packages) && !file.includes("/node_modules/"),
         where: file => path.relative(packages, file).split(path.sep).join("/").replace("/src/", "/").replace(/\.tsx?$/, ""),
         rename: { CreateCorabaseClientResult: "client" }

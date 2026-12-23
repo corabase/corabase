@@ -16,6 +16,7 @@ import { gotNoAnswer } from "./database-away";
  * Uses the DataDriver's `admin.executeSql` capability. Falls back gracefully if
  * the driver doesn't support SQL (a custom test driver) — in that case, no persistence
  * occurs, and a pause or a trigger's "already executing" is per process.
+ * @outsidePromise The server's own store of cron runs.
  */
 export interface CronStore {
     /**

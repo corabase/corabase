@@ -249,6 +249,7 @@ type AuthTableOptions
 type BackgroundWork
 type BucketHandle
 type BucketOptions
+type ChannelBus
 type CheckRateLimitOptions
 type ColumnAfterReadProps
 type ColumnBeforeSaveProps
@@ -559,24 +560,6 @@ ApiError.code: string (readonly)
 ApiError.details?: unknown (readonly)
 ApiError.expected: boolean (readonly)
 ApiError.statusCode: number (readonly)
-ApiKey requires created_at, created_by, expires_at, id, key_hash, key_prefix, kind, last_used_at, name, owner_uid, rate_limit, revoked_at, roles, scopes, updated_at
-ApiKey.created_at: string
-ApiKey.created_by: string
-ApiKey.expires_at: string | null
-ApiKey.id: string
-ApiKey.key_hash: string
-ApiKey.key_prefix: string
-ApiKey.kind: ApiKeyKind
-ApiKey.last_used_at: string | null
-ApiKey.name: string
-ApiKey.owner_uid: string | null
-ApiKey.rate_limit: number | null
-ApiKey.revoked_at: string | null
-ApiKey.roles: string[]
-ApiKey.scopes: string[]
-ApiKey.updated_at: string
-ApiKeyFilter | { kind: "personal"; owner_uid: string }
-ApiKeyFilter | { kind: "service" }
 ApiKeyKind | "personal"
 ApiKeyKind | "service"
 ApiKeyMasked requires created_at, created_by, expires_at, id, key_prefix, kind, last_used_at, name, owner_uid, rate_limit, revoked_at, roles, scopes, updated_at
@@ -610,15 +593,6 @@ ApiKeysAPI.revokeKey(id: string): Promise<{…}>
 ApiKeysAPI.updateKey() requires key
 ApiKeysAPI.updateKey().key: ApiKeyMasked
 ApiKeysAPI.updateKey(id: string, data: UpdateApiKeyRequest): Promise<{…}>
-ApiKeyStore requires createApiKey, ensureTable, findByKeyHash, getApiKeyById, listApiKeys, revokeApiKey, updateApiKey, updateLastUsed
-ApiKeyStore.createApiKey(key: NewApiKey, createdBy: string): Promise<ApiKeyWithSecret>
-ApiKeyStore.ensureTable(): Promise<void>
-ApiKeyStore.findByKeyHash(hash: string): Promise<ApiKey | null>
-ApiKeyStore.getApiKeyById(id: string): Promise<ApiKeyMasked | null>
-ApiKeyStore.listApiKeys(filter: ApiKeyFilter): Promise<ApiKeyMasked[]>
-ApiKeyStore.revokeApiKey(id: string, owner_uid?: string): Promise<boolean>
-ApiKeyStore.updateApiKey(id: string, updates: UpdateApiKeyRequest): Promise<ApiKeyMasked | null>
-ApiKeyStore.updateLastUsed(id: string): Promise<void>
 ApiKeyWithSecret requires created_at, created_by, expires_at, id, key, key_prefix, kind, last_used_at, name, owner_uid, rate_limit, revoked_at, roles, scopes, updated_at
 ApiKeyWithSecret.created_at: string
 ApiKeyWithSecret.created_by: string
@@ -860,7 +834,6 @@ AuthResult | null
 AuthResult | undefined
 AuthRolesPolicyOperand requires kind
 AuthRolesPolicyOperand.kind: "authRoles"
-AuthSchemaHealth requires healthy, problems
 AuthSchemaHealth.databaseVersion?: number | null
 AuthSchemaHealth.healthy: boolean
 AuthSchemaHealth.problems: string[]
@@ -922,37 +895,6 @@ AuthUserListResult.offset: number
 AuthUserListResult.total: number
 AuthUserListResult.users: AuthUserData[]
 BaasOptions.unprotectedTables?: "exclude" | "serve"
-BackendBootstrapper requires initializeDriver, type
-BackendBootstrapper.defaultAuthTable?: AnyTableDef
-BackendBootstrapper.ensureRlsRuntime?(driverResult?: InitializedDriver): Promise<void>
-BackendBootstrapper.ensureSqlFiles?(dir: string | undefined, driverResult?: InitializedDriver, log?: (message: string) => void): Promise<SqlFilesOutcome>
-BackendBootstrapper.ensureTablePolicies?(tables: readonly CompiledTable[], driverResult?: InitializedDriver, log?: (message: string) => void): Promise<{…}>
-BackendBootstrapper.ensureTablePolicies() requires applied
-BackendBootstrapper.ensureTablePolicies().applied: number
-BackendBootstrapper.ensureTablePolicies().notApplied?: {…}[]
-BackendBootstrapper.ensureTablePolicies().notApplied[] requires error, table
-BackendBootstrapper.ensureTablePolicies().notApplied[].error: string
-BackendBootstrapper.ensureTablePolicies().notApplied[].table: string
-BackendBootstrapper.ensureTableSchema?(tables: readonly CompiledTable[], driverResult?: InitializedDriver, log?: (message: string) => void): Promise<{…}>
-BackendBootstrapper.ensureTableSchema() requires applied
-BackendBootstrapper.ensureTableSchema().applied: number
-BackendBootstrapper.finalizeSecurityPosture?(driverResult: InitializedDriver): Promise<void>
-BackendBootstrapper.getAdmin?(driverResult: InitializedDriver): DatabaseAdmin | undefined
-BackendBootstrapper.holdProvisioningLock?(driverResult?: InitializedDriver): Promise<() => Promise<void>>
-BackendBootstrapper.id?: string
-BackendBootstrapper.initializeAuth?(config: unknown, driverResult: InitializedDriver): Promise<BootstrappedAuth | undefined>
-BackendBootstrapper.initializeDriver(config: unknown): Promise<InitializedDriver>
-BackendBootstrapper.initializeHistory?(config: HistoryConfig, driverResult: InitializedDriver): Promise<{…} | undefined>
-BackendBootstrapper.initializeHistory() requires historyService
-BackendBootstrapper.initializeHistory().historyService: unknown
-BackendBootstrapper.initializeRealtime?(config: unknown, driverResult: InitializedDriver): Promise<RealtimeProvider | undefined>
-BackendBootstrapper.initializeWebsockets?(server: unknown, realtimeService: RealtimeProvider, driver: DataDriver, config?: unknown, authAdapter?: AuthAdapter, limits?: RealtimeSocketOptions): Promise<void> | void
-BackendBootstrapper.isDefault?: boolean
-BackendBootstrapper.readTablesSchemaVersion?(driverResult?: InitializedDriver): Promise<string | null>
-BackendBootstrapper.runMigrations?(config: unknown, driverResult: InitializedDriver): Promise<void>
-BackendBootstrapper.stampTablesSchemaVersion?(version: string, driverResult?: InitializedDriver): Promise<void>
-BackendBootstrapper.type: string
-BackendBootstrapper.verifyConnection?(driverResult?: InitializedDriver): Promise<void>
 BackendMountOptions.basePath?: string
 BackendServices requires access, authLimiters, jwt, tables
 BackendServices.access: AccessControl
@@ -1057,7 +999,6 @@ BelongsToOptions.private?: boolean
 BelongsToOptions.unique?: boolean
 BigintConfig requires mode
 BigintConfig.mode: "Corabase serves bigint as a JSON number, and past 2^53 as a string of its digits: write `{ mode: \"number\" }`. For a value that is always text write `col.text()`." | "number"
-BootstrappedAuth requires userService
 BootstrappedAuth.authRepository?: unknown
 BootstrappedAuth.emailService?: unknown
 BootstrappedAuth.schemaHealthCheck?(): Promise<AuthSchemaHealth>
@@ -1193,9 +1134,6 @@ BuilderKind | "timestamptz"
 BuilderKind | "uuid"
 BuilderKind | "varchar"
 BuilderKind | "vector"
-BuiltInTableSpec.noun: string
-BuiltInTableSpec.remedy: string
-BuiltInTableSpec.table: CompiledTable
 ByIdReadOptions.include?: Inc
 ByIdReadOptions<Inc = IncludeSpec>
 CallerCredential requires id, kind, name
@@ -1227,6 +1165,18 @@ CaptchaVerifyResult.errorCodes?: string[]
 CaptchaVerifyResult.success: boolean
 CaseFoldedFieldPath | `lower(${string})`
 CaseFoldedFieldPath | `upper(${string})`
+ChannelBus requires kind, maxFrameBytes, publish, start, stop
+ChannelBus.kind: string (readonly)
+ChannelBus.maxFrameBytes: number (readonly)
+ChannelBus.publish(frame: ChannelBusFrame): Promise<void>
+ChannelBus.publishesOnDemand?: boolean (readonly)
+ChannelBus.start(handler: ChannelBusHandler): Promise<void>
+ChannelBus.stop(): Promise<void>
+ChannelBusFrame | { add?: string[]; channel: string; done?: boolean; hello?: boolean; kind: "channels"; list?: string[]; sid: string }
+ChannelBusFrame | { channel: string; event: string; from?: string; kind: "broadcast"; payload: unknown; seq?: number; sid: string }
+ChannelBusFrame | { channel: string; from?: string; kind: "broadcast_ref"; seq: number; sid: string }
+ChannelBusFrame | { channel: string; joins: Record<string, Record<string, unknown>>; kind: "presence_diff"; leaves: Record<string, Record<string, unknown>>; sid: string }
+ChannelBusHandler(frame: ChannelBusFrame): Promise<void> | void
 CheckedAccessSecurityRule requires access, check
 CheckedAccessSecurityRule.access: SecurityRuleAccess
 CheckedAccessSecurityRule.check: PolicyCondition
@@ -1245,23 +1195,6 @@ CheckRateLimitOptions.key?: string
 CheckRateLimitOptions.limit: number
 CheckRateLimitOptions.name: string
 CheckRateLimitOptions.windowMs: number
-ClassifiedSchemaChanges requires applicable, changes, verdict
-ClassifiedSchemaChanges.applicable: boolean
-ClassifiedSchemaChanges.changes: SchemaChange[]
-ClassifiedSchemaChanges.verdict: SchemaChangeVerdict
-CollectionSubscriptionConfig requires clientId, path
-CollectionSubscriptionConfig.clientId: string
-CollectionSubscriptionConfig.databaseId?: string
-CollectionSubscriptionConfig.filter?: unknown
-CollectionSubscriptionConfig.limit?: number
-CollectionSubscriptionConfig.logical?: LogicalCondition
-CollectionSubscriptionConfig.offset?: number
-CollectionSubscriptionConfig.order?: "asc" | "desc"
-CollectionSubscriptionConfig.orderBy?: OrderByTuple[] | string
-CollectionSubscriptionConfig.path: string
-CollectionSubscriptionConfig.searchExplain?: boolean
-CollectionSubscriptionConfig.searchString?: string
-CollectionSubscriptionConfig.startAfter?: unknown
 ColumnAccess.mask?: ColumnMask
 ColumnAccess.read?: readonly string[]
 ColumnAccess.write?: readonly string[]
@@ -1469,7 +1402,6 @@ ComparePolicyExpression.op: PolicyCompareOperator
 ComparePolicyExpression.right: PolicyOperand
 CompiledAuthHooks.onCreateUser?(values: Record<string, unknown>, ctx: AuthCollectionContext): Promise<AuthCollectionCreateResult>
 CompiledAuthHooks.onResetPassword?(uid: string, ctx: AuthCollectionContext): Promise<AuthCollectionResetResult>
-CompiledTable requires def, descriptor
 CompiledTable.auth?: CompiledAuthHooks
 CompiledTable.def: AnyTableDef | AnyViewDef
 CompiledTable.descriptor: TableDescriptor
@@ -1884,21 +1816,11 @@ CronJobLogEntry.manual?: boolean
 CronJobLogEntry.result?: unknown
 CronJobLogEntry.startedAt: string
 CronJobLogEntry.success: boolean
-CronJobPersistedState requires enabled
-CronJobPersistedState.enabled: boolean | null
-CronJobPersistedState.runningBy?: string
 CronJobRunState | "disabled"
 CronJobRunState | "error"
 CronJobRunState | "idle"
 CronJobRunState | "running"
 CronJobRunState | "success"
-CronJobRunSummary requires totalFailures, totalRuns
-CronJobRunSummary.lastDurationMs?: number
-CronJobRunSummary.lastError?: string
-CronJobRunSummary.lastRunAt?: string
-CronJobRunSummary.lastSuccess?: boolean
-CronJobRunSummary.totalFailures: number
-CronJobRunSummary.totalRuns: number
 CronJobStarted requires accepted, job, startedAt
 CronJobStarted.accepted: true
 CronJobStarted.job: CronJobStatus
@@ -1916,11 +1838,6 @@ CronJobStatus.schedule: string
 CronJobStatus.state: CronJobRunState
 CronJobStatus.totalFailures: number
 CronJobStatus.totalRuns: number
-CronLogSweep requires counted, deleted
-CronLogSweep.counted: number
-CronLogSweep.deleted: number
-CronRunLease | { acquired: false; holder?: string }
-CronRunLease | { acquired: true }
 CronScheduler.fetchJob(id: string): Promise<CronJobStatus | undefined>
 CronScheduler.fetchJobs(): Promise<CronJobStatus[]>
 CronScheduler.getJob(id: string): CronJobStatus | undefined
@@ -1941,23 +1858,6 @@ CronScheduler.stop(timeoutMs?: number): Promise<void>
 CronScheduler.triggerJob(id: string): Promise<CronJobLogEntry | undefined>
 CronScheduler.unregisterJob(id: string): boolean
 CronsRecord[string]: CronJobDefinition<unknown>
-CronStore requires ensureTable, fetchJobStats, fetchLogs, insertLog
-CronStore.ensureTable(): Promise<void>
-CronStore.fetchJobStates?(jobIds: readonly string[]): Promise<Map<string, CronJobPersistedState>>
-CronStore.fetchJobStats() requires totalFailures, totalRuns
-CronStore.fetchJobStats(): Promise<Map<string, {…}>>
-CronStore.fetchJobStats().lastRunAt?: string
-CronStore.fetchJobStats().totalFailures: number
-CronStore.fetchJobStats().totalRuns: number
-CronStore.fetchLogs(jobId: string, limit?: number): Promise<CronJobLogEntry[]>
-CronStore.fetchRunSummaries?(jobIds: readonly string[]): Promise<Map<string, CronJobRunSummary>>
-CronStore.insertLog(entry: CronJobLogEntry): Promise<void>
-CronStore.releaseRunLease?(jobId: string, holder: string): Promise<void>
-CronStore.saveEnabledOverride?(jobId: string, enabled: boolean | null, updatedBy?: string): Promise<void>
-CronStore.sweepClaims?(): Promise<number>
-CronStore.sweepLogs?(): Promise<CronLogSweep>
-CronStore.tryAcquireRunLease?(jobId: string, holder: string, ttlSeconds: number): Promise<CronRunLease>
-CronStore.tryClaimRun?(jobId: string, slot: string): Promise<boolean>
 CtxLike | Context<any, any, {}>
 CtxLike | Context<HonoEnv, any, {}>
 CursorSpec | { direction?: "asc" | "desc"; field: Extract<keyof M, string> }
@@ -1972,53 +1872,12 @@ CustomAuthAdapterOptions.verifyRequest(request: Request): Promise<AuthenticatedU
 CustomAuthAdapterOptions.verifyToken?(token: string): Promise<AuthenticatedUser | null>
 CustomConfig requires dataType
 CustomConfig.dataType: string
-DatabaseAdapter requires initializeDriver, type
-DatabaseAdapter.defaultAuthTable?: AnyTableDef
-DatabaseAdapter.destroy?(): Promise<void>
-DatabaseAdapter.ensureRlsRuntime?(driverResult?: InitializedDriver): Promise<void>
-DatabaseAdapter.ensureSqlFiles?(dir: string | undefined, driverResult?: InitializedDriver, log?: (message: string) => void): Promise<SqlFilesOutcome>
-DatabaseAdapter.ensureTablePolicies?(tables: readonly CompiledTable[], driverResult?: InitializedDriver, log?: (message: string) => void): Promise<{…}>
-DatabaseAdapter.ensureTablePolicies() requires applied
-DatabaseAdapter.ensureTablePolicies().applied: number
-DatabaseAdapter.ensureTablePolicies().notApplied?: {…}[]
-DatabaseAdapter.ensureTablePolicies().notApplied[] requires error, table
-DatabaseAdapter.ensureTablePolicies().notApplied[].error: string
-DatabaseAdapter.ensureTablePolicies().notApplied[].table: string
 DatabaseAdapter.ensureTableSchema?(tables: readonly CompiledTable[], driverResult?: InitializedDriver, log?: (message: string) => void): Promise<{…}>
 DatabaseAdapter.ensureTableSchema() requires applied
 DatabaseAdapter.ensureTableSchema().applied: number
-DatabaseAdapter.finalizeSecurityPosture?(driverResult: InitializedDriver): Promise<void>
-DatabaseAdapter.getAdmin?(driverResult: InitializedDriver): DatabaseAdmin | undefined
-DatabaseAdapter.holdProvisioningLock?(driverResult?: InitializedDriver): Promise<() => Promise<void>>
-DatabaseAdapter.initializeAuth?(config: unknown, driverResult: InitializedDriver): Promise<BootstrappedAuth | undefined>
-DatabaseAdapter.initializeDriver(config: DatabaseAdapterInitConfig): Promise<InitializedDriver>
-DatabaseAdapter.initializeHistory?(config: HistoryConfig, driverResult: InitializedDriver): Promise<{…} | undefined>
-DatabaseAdapter.initializeHistory() requires historyService
-DatabaseAdapter.initializeHistory().historyService: unknown
-DatabaseAdapter.initializeRealtime?(driverResult: InitializedDriver): Promise<RealtimeProvider | undefined>
-DatabaseAdapter.initializeWebsockets?(server: unknown, realtimeService: RealtimeProvider, driver: DataDriver, config?: unknown, adapter?: AuthAdapter, limits?: RealtimeSocketOptions): Promise<void> | void
-DatabaseAdapter.readTablesSchemaVersion?(driverResult?: InitializedDriver): Promise<string | null>
-DatabaseAdapter.stampTablesSchemaVersion?(version: string, driverResult?: InitializedDriver): Promise<void>
-DatabaseAdapter.type: string (readonly)
-DatabaseAdapter.verifyConnection?(driverResult?: InitializedDriver): Promise<void>
-DatabaseAdapterInitConfig.baas?: {…}
-DatabaseAdapterInitConfig.baas.unprotectedTables?: "exclude" | "serve"
-DatabaseAdapterInitConfig.builtInTables?: readonly BuiltInTableSpec[]
-DatabaseAdapterInitConfig.dataSourceKey?: string
-DatabaseAdapterInitConfig.introspectCollections?: boolean
-DatabaseAdapterInitConfig.provision?: boolean
-DatabaseAdapterInitConfig.realtime?: false | {…}
-DatabaseAdapterInitConfig.realtime.provision: boolean
-DatabaseAdapterInitConfig.realtime.subscribe: boolean
-DatabaseAdapterInitConfig.schemaProvisioning?: {…}
-DatabaseAdapterInitConfig.schemaProvisioning.attempted: boolean
-DatabaseAdapterInitConfig.schemaProvisioning.reason?: string
-DatabaseAdapterInitConfig.tables?: CompiledTable[]
-DatabaseAdmin.aroundSchemaChange?<T>(work: () => Promise<T>): Promise<T>
 DatabaseAdmin.createBranch?(name: string, options?: {…}): Promise<BranchInfo>
 DatabaseAdmin.createBranch(options).source?: string
 DatabaseAdmin.deleteBranch?(name: string): Promise<void>
-DatabaseAdmin.describeUnmappedTables?(schema: string, mapped: ReadonlySet<string>): Promise<UnmappedTable[]>
 DatabaseAdmin.diffBranch?(name: string, options?: BranchDiffOptions): Promise<BranchDiff>
 DatabaseAdmin.executeSql?(sql: string, options?: {…}): Promise<Record<string, unknown>[]>
 DatabaseAdmin.executeSql(options).database?: string
@@ -2026,40 +1885,9 @@ DatabaseAdmin.executeSql(options).isolateSession?: boolean
 DatabaseAdmin.executeSql(options).maxResultBytes?: number
 DatabaseAdmin.executeSql(options).params?: unknown[]
 DatabaseAdmin.executeSql(options).role?: string
-DatabaseAdmin.executeSqlTransaction?(statements: readonly string[]): Promise<void>
-DatabaseAdmin.fetchApplicationRoles?(): Promise<string[]>
-DatabaseAdmin.fetchAvailableDatabases?(): Promise<string[]>
-DatabaseAdmin.fetchAvailableRoles?(): Promise<string[]>
-DatabaseAdmin.fetchCurrentDatabase?(): Promise<string | undefined>
-DatabaseAdmin.fetchTableMetadata?(tableName: string): Promise<unknown>
-DatabaseAdmin.fetchUnmappedTables?(mappedPaths?: string[]): Promise<string[]>
 DatabaseAdmin.getBranchInfo?(name: string): Promise<BranchInfo | undefined>
 DatabaseAdmin.listBranches?(): Promise<BranchInfo[]>
-DatabaseAdmin.listen?(channel: string, onNotify: (payload: string) => void, options?: {…}): Promise<() => Promise<void>>
-DatabaseAdmin.listen(options).onReconnect?(): void
 DatabaseAdmin.mergeBranch?(name: string, options: BranchMergeOptions): Promise<BranchMergeResult>
-DatabaseAdmin.openSqlCursor?(sql: string, options?: {…}): Promise<SqlCursor>
-DatabaseAdmin.openSqlCursor(options).batchSize?: number
-DatabaseAdmin.openSqlCursor(options).database?: string
-DatabaseAdmin.openSqlCursor(options).role?: string
-DatabaseAdmin.planSchemaChange?(before: readonly CompiledTable[], after: readonly CompiledTable[], options?: {…}): Promise<SchemaChangePlan>
-DatabaseAdmin.planSchemaChange(options).paths?: Partial<SchemaCommitPaths>
-DatabaseAdmin.planSchemaChange(options).sourceOnly?: boolean
-DatabaseAdmin.planSchemaReconcile?(tables: readonly CompiledTable[], options?: {…}): Promise<SchemaReconcilePlan>
-DatabaseAdmin.planSchemaReconcile(options).drop?: string[]
-DatabaseAdmin.poolStats?(): DatabasePoolStats[]
-DatabaseAdmin.probe?(timeoutMs: number): Promise<void | {…}>
-DatabaseAdmin.probe().readOnly?: boolean
-DatabaseAdmin.runSqlScript?(sql: string, options?: {…}): Promise<SqlScriptResult>
-DatabaseAdmin.runSqlScript(options).database?: string
-DatabaseAdmin.runSqlScript(options).role?: string
-DatabaseAdmin.runSqlScript(options).signal?: AbortSignal
-DatabaseAdmin.sampleHealth?(): Promise<DatabaseHealthSample>
-DatabaseAdmin.syncCompatibilitySchema?(): Promise<void>
-DatabaseConnection requires type
-DatabaseConnection.close?(): Promise<void>
-DatabaseConnection.isConnected?: boolean (readonly)
-DatabaseConnection.type: string (readonly)
 DatabaseHandle.engine: string
 DatabaseHandle.key: string
 DatabaseHandle.kind: string
@@ -2068,10 +1896,6 @@ DatabaseHandle.options: Readonly<Record<string, unknown>>
 DatabaseHandle.toString(): string
 DatabaseHandle.transport: ResourceTransport
 DatabaseHandle.usedBy?: readonly string[]
-DatabaseHealthSample.connections?: Record<string, number>
-DatabaseHealthSample.maxConnections?: number
-DatabaseHealthSample.replicaLagSeconds?: number
-DatabaseHealthSample.sizeBytes?: number
 DatabaseOf = { [T in TableExportsOf<M> as TableAccessorOf<TableSlugOf<T>>]: TableEntryOf<T> }
 DatabaseOf<M>
 DatabaseOptions.databaseId?: string
@@ -2082,11 +1906,6 @@ DatabaseOptions.migrations?: string
 DatabaseOptions.rls?: DatabaseRlsOptions
 DatabaseOptions.transport?: ResourceTransport
 DatabaseOptions[string]: unknown
-DatabasePoolStats requires idle, pool, total, waiting
-DatabasePoolStats.idle: number
-DatabasePoolStats.pool: string
-DatabasePoolStats.total: number
-DatabasePoolStats.waiting: number
 DatabaseRlsOptions.adminPolicies?: "adminRole" | "public"
 DatabaseRlsOptions.defaultPolicies?: boolean
 DatabaseRlsOptions.grants?: "managed" | "none" | "schema"
@@ -2100,21 +1919,13 @@ DatabaseRlsOptions.requestRole.anonymous: string
 DatabaseRlsOptions.requestRole.signedIn: string
 DatabaseRlsOptions.required?: boolean
 DatabaseRlsOptions.sharedRole?: "ignore" | "refuse" | "warn"
-DataDriver requires checkUniqueField, delete, fetchCollection, fetchOne, save
+DataDriver requires fetchCollection, fetchOne, save
 DataDriver.admin?: DatabaseAdmin
 DataDriver.fetchCollection<M extends Record<string, unknown> = Record<string, unknown>>(props: FetchCollectionProps<M>): Promise<Record<string, unknown>[]>
 DataDriver.fetchOne<M extends Record<string, unknown> = Record<string, unknown>>(props: FetchOneProps<M>): Promise<Record<string, unknown> | undefined>
 DataDriver.save<M extends Record<string, unknown> = Record<string, unknown>>(props: SaveProps<M>): Promise<Record<string, unknown>>
 DataOf = C extends ColumnBuilder<infer D, BuilderKind, ColumnFlags> ? D : never
 DataOf<C>
-DataRateLimitCaller requires header
-DataRateLimitCaller.apiKey requires id, rate_limit
-DataRateLimitCaller.apiKey?: {…}
-DataRateLimitCaller.apiKey.id: string
-DataRateLimitCaller.apiKey.rate_limit: number | null
-DataRateLimitCaller.header(name: string): string | undefined
-DataRateLimitCaller.socketAddress?: string
-DataRateLimitCaller.uid?: string
 DataRateLimitConfig.anonymous?: number | null
 DataRateLimitConfig.anonymousFunctions?: number | null
 DataRateLimitConfig.apiKey?: number
@@ -2517,19 +2328,6 @@ InitialColumnFlags.hasDefault: false
 InitialColumnFlags.notNull: false
 InitialColumnFlags.primaryKey: false
 InitialColumnFlags.writable: true
-InitializedDriver requires driver
-InitializedDriver.connection?: DatabaseConnection
-InitializedDriver.driver: DataDriver
-InitializedDriver.internals?: unknown
-InitializedDriver.realtimeProvider?: RealtimeProvider
-InitializedDriver.refreshTables?(tables: readonly CompiledTable[]): Promise<TableRefreshOutcome>
-InitializedDriver.reintrospectTables?(): Promise<ReintrospectOutcome>
-InitializedDriver.tableRegistry?: TableRegistryInterface
-InitializedDriver.tables?: TableDescriptor[]
-InitializedDriver.unprotectedTables?: {…}[]
-InitializedDriver.unprotectedTables[] requires schema, table
-InitializedDriver.unprotectedTables[].schema: string
-InitializedDriver.unprotectedTables[].table: string
 InsertOf = T extends { Insert: infer I extends Record<string, unknown> } ? I : Partial<RowOf<T>>
 InsertOf<T>
 InsertOfColumns = Simplify< { [K in RequiredInsertKeys<C>]: InsertValue<C[K]> } & { [K in OptionalInsertKeys<C>]?: InsertValue<C[K]> } >
@@ -2840,14 +2638,6 @@ NamedRateLimiterOptions.trustedProxyHops?: number
 NamedRateLimiterOptions.windowMs?: number
 Names = Extract<keyof R, string>
 Names<R>
-NewApiKey requires expires_at, kind, name, owner_uid, rate_limit, roles, scopes
-NewApiKey.expires_at: string | null
-NewApiKey.kind: ApiKeyKind
-NewApiKey.name: string
-NewApiKey.owner_uid: string | null
-NewApiKey.rate_limit: number | null
-NewApiKey.roles: string[]
-NewApiKey.scopes: string[]
 NonColumnFieldPath | `${string}->>${string}`
 NonColumnFieldPath | `${string}.${string}`
 NonColumnFieldPath | CaseFoldedFieldPath
@@ -3216,55 +3006,6 @@ RealtimeConnectionState | "connecting"
 RealtimeConnectionState | "disconnected"
 RealtimeConnectionState | "idle"
 RealtimeConnectionState | "reconnecting"
-RealtimeCounts requires busFramesPublished, busFramesSkipped, channels, sockets
-RealtimeCounts.busFramesPublished: Record<string, number>
-RealtimeCounts.busFramesSkipped: number
-RealtimeCounts.channels: number
-RealtimeCounts.sockets: number
-RealtimeCounts.socketTotals?: RealtimeSocketTotals
-RealtimeListenerHealth requires connected, name
-RealtimeListenerHealth.connected: boolean
-RealtimeListenerHealth.downSince?: number
-RealtimeListenerHealth.name: string
-RealtimeProvider requires notifyUpdate, subscribeToCollection, subscribeToOne, unsubscribe
-RealtimeProvider.counts?(): RealtimeCounts
-RealtimeProvider.destroy?(): Promise<void>
-RealtimeProvider.health?(): RealtimeListenerHealth[]
-RealtimeProvider.notifyUpdate(path: string, id: string, row: Record<string, unknown> | null, databaseId?: string): Promise<void>
-RealtimeProvider.onServerReady?(serverInfo: {…}): void
-RealtimeProvider.onServerReady(serverInfo) requires port
-RealtimeProvider.onServerReady(serverInfo).hostname?: string
-RealtimeProvider.onServerReady(serverInfo).port: number
-RealtimeProvider.setScopeRunner?(run: <T>(fn: () => T) => T): void
-RealtimeProvider.stopListening?(): Promise<void>
-RealtimeProvider.subscribeToCollection(subscriptionId: string, config: CollectionSubscriptionConfig, callback?: (rows: Record<string, unknown>[]) => void, onError?: (error: unknown) => void): void
-RealtimeProvider.subscribeToOne(subscriptionId: string, config: SingleSubscriptionConfig, callback?: (row: Record<string, unknown> | null) => void, onError?: (error: unknown) => void): void
-RealtimeProvider.unsubscribe(subscriptionId: string): void
-RealtimeSocketOptions.accessModel?: AccessModel
-RealtimeSocketOptions.dataRateLimit?(caller: DataRateLimitCaller): Promise<{…} | null>
-RealtimeSocketOptions.dataRateLimit().allowed: boolean
-RealtimeSocketOptions.dataRateLimit().retryAfterMs: number
-RealtimeSocketOptions.heartbeatIntervalMs?: number
-RealtimeSocketOptions.identityRecheckIntervalMs?: number
-RealtimeSocketOptions.maxPayload?: number
-RealtimeSocketOptions.maxSocketsPerUser?: number
-RealtimeSocketOptions.path?: string
-RealtimeSocketOptions.resolveApiKey?(token: string): Promise<{ apiKey?: { id: string; kind?: ApiKeyKind; name?: string; rate_limit: number | null }; roles: string[]; scopes: string[]; uid: string } | { message: string }>
-RealtimeSocketOptions.runInScope?<T>(fn: () => T): T
-RealtimeSocketOptions.verifyAccessToken?(token: string): Promise<{…} | null>
-RealtimeSocketOptions.verifyAccessToken().claims?: Record<string, unknown>
-RealtimeSocketOptions.verifyAccessToken().isAnonymous?: boolean
-RealtimeSocketOptions.verifyAccessToken().roles?: string[]
-RealtimeSocketOptions.verifyAccessToken().uid: string
-RealtimeSocketTotals requires bytesIn, bytesOut, closeCodes, closedBy, framesIn, framesOut, opened, refused
-RealtimeSocketTotals.bytesIn: number
-RealtimeSocketTotals.bytesOut: number
-RealtimeSocketTotals.closeCodes: Record<string, number>
-RealtimeSocketTotals.closedBy: Record<string, number>
-RealtimeSocketTotals.framesIn: number
-RealtimeSocketTotals.framesOut: number
-RealtimeSocketTotals.opened: number
-RealtimeSocketTotals.refused: Record<string, number>
 RedactedSecurityRule requires redacted
 RedactedSecurityRule.access?: SecurityRuleAccess
 RedactedSecurityRule.check?: undefined
@@ -3297,8 +3038,6 @@ RegisteredSecurityRule.pgRoles?: readonly string[]
 RegisteredSecurityRule.roles?: readonly string[]
 RegisteredSecurityRule.using?: undefined
 RegisteredSecurityRule.withCheck?: undefined
-ReintrospectOutcome | { descriptors: TableDescriptor[]; status: "served"; tables: CompiledTable[]; unprotectedTables: { schema: string; table: string }[] }
-ReintrospectOutcome | { reason: string; status: "unsupported" }
 RejectedCronJob requires id, name, reason, schedule
 RejectedCronJob.id: string
 RejectedCronJob.name: string
@@ -3549,65 +3288,6 @@ SaveProps.values: Partial<M>
 SaveProps<M extends Record<string, unknown> = Record<string, unknown>>
 SchemaAPI requires tables
 SchemaAPI.tables(options?: SchemaTablesOptions@types/controllers/client): Promise<TableDescriptor[]>
-SchemaChange requires collection, detail, kind, verdict
-SchemaChange.collection: string
-SchemaChange.detail: string
-SchemaChange.kept?: string
-SchemaChange.kind: SchemaChangeKind
-SchemaChange.property?: string
-SchemaChange.remedy?: string
-SchemaChange.sourceOnly?: string
-SchemaChange.verdict: SchemaChangeVerdict
-SchemaChangeFile requires contents, path
-SchemaChangeFile.contents: string
-SchemaChangeFile.deleted?: boolean
-SchemaChangeFile.path: string
-SchemaChangeKind | "add-collection"
-SchemaChangeKind | "add-enum-value"
-SchemaChangeKind | "add-property"
-SchemaChangeKind | "change-constraint"
-SchemaChangeKind | "change-default"
-SchemaChangeKind | "change-primary-key"
-SchemaChangeKind | "change-property-type"
-SchemaChangeKind | "change-relation"
-SchemaChangeKind | "change-required"
-SchemaChangeKind | "change-security-rules"
-SchemaChangeKind | "invalid-collection"
-SchemaChangeKind | "remove-collection"
-SchemaChangeKind | "remove-enum-value"
-SchemaChangeKind | "remove-property"
-SchemaChangeKind | "rename-column"
-SchemaChangeKind | "rename-property"
-SchemaChangeKind | "rename-table"
-SchemaChangePlan requires classified, files, message, statements
-SchemaChangePlan.classified: ClassifiedSchemaChanges
-SchemaChangePlan.files: SchemaChangeFile[]
-SchemaChangePlan.message: string
-SchemaChangePlan.statements: string[]
-SchemaChangePlan.withheldConstraints?: WithheldSchemaConstraint[]
-SchemaChangeVerdict | "diverges"
-SchemaChangeVerdict | "needs-migration"
-SchemaChangeVerdict | "safe"
-SchemaCommitPaths requires schemaFile
-SchemaCommitPaths.schemaFile: string
-SchemaReconcileColumn requires blocksInserts, collection, column, table
-SchemaReconcileColumn.blocksInserts: boolean
-SchemaReconcileColumn.collection: string
-SchemaReconcileColumn.column: string
-SchemaReconcileColumn.rowsWithValue?: number
-SchemaReconcileColumn.table: string
-SchemaReconcilePlan requires digest, dropped, problems, relaxed, statements, undeclared
-SchemaReconcilePlan.digest: string
-SchemaReconcilePlan.dropped: SchemaReconcileColumn[]
-SchemaReconcilePlan.problems: string[]
-SchemaReconcilePlan.relaxed: {…}[]
-SchemaReconcilePlan.relaxed[] requires collection, column, table
-SchemaReconcilePlan.relaxed[].collection: string
-SchemaReconcilePlan.relaxed[].column: string
-SchemaReconcilePlan.relaxed[].table: string
-SchemaReconcilePlan.relaxed[].undeclared?: boolean
-SchemaReconcilePlan.statements: string[]
-SchemaReconcilePlan.undeclared: SchemaReconcileColumn[]
 SchemaTableLike requires brand, name
 SchemaTableLike.brand: "corabase.table" | "corabase.view" | "rebase.table" | "rebase.view" (readonly)
 SchemaTableLike.name: string (readonly)
@@ -3793,10 +3473,6 @@ Simplify@types/schema/infer = { [K in keyof T]: T[K] } & {}
 Simplify@types/schema/infer<T>
 Simplify@types/schema/json = { [K in keyof T]: T[K] } & {}
 Simplify@types/schema/json<T>
-SingleSubscriptionConfig requires clientId, id, path
-SingleSubscriptionConfig.clientId: string
-SingleSubscriptionConfig.id: number | string
-SingleSubscriptionConfig.path: string
 SingularizedName | "oxen"
 SingularizedName | `${string}children`
 SingularizedName | `${string}Children`
@@ -3842,49 +3518,6 @@ SortKey<Key extends string = string>
 SpellingBox requires spellings
 SpellingBox.spellings: T
 SpellingBox<T>
-SqlCursor requires close, columns, read
-SqlCursor.close(): Promise<void>
-SqlCursor.columns: string[] (readonly)
-SqlCursor.read(): Promise<(string | null)[][] | null>
-SqlFilesOutcome requires applied, removed, unchanged
-SqlFilesOutcome.applied: string[]
-SqlFilesOutcome.dir?: string
-SqlFilesOutcome.removed: string[]
-SqlFilesOutcome.unchanged: string[]
-SqlScriptColumn requires name
-SqlScriptColumn.name: string
-SqlScriptColumn.source?: SqlScriptColumnSource
-SqlScriptColumn.type?: string
-SqlScriptColumnSource requires column, schema, table
-SqlScriptColumnSource.column: string
-SqlScriptColumnSource.schema: string
-SqlScriptColumnSource.table: string
-SqlScriptNotice requires message, severity
-SqlScriptNotice.message: string
-SqlScriptNotice.severity: string
-SqlScriptResult requires columns, notices, rows, tables
-SqlScriptResult.columns: SqlScriptColumn[]
-SqlScriptResult.command?: string
-SqlScriptResult.effectiveRole?: string
-SqlScriptResult.notices: SqlScriptNotice[]
-SqlScriptResult.rowCount?: number
-SqlScriptResult.rows: Record<string, string | null>[]
-SqlScriptResult.statements?: SqlStatementResult[]
-SqlScriptResult.tables: SqlScriptTable[]
-SqlScriptResult.truncated?: boolean
-SqlScriptTable requires hasInheritors, kind, primaryKey, schema, table
-SqlScriptTable.hasInheritors: boolean
-SqlScriptTable.kind: "foreign table" | "materialized view" | "other" | "partitioned table" | "table" | "view"
-SqlScriptTable.primaryKey: string[]
-SqlScriptTable.schema: string
-SqlScriptTable.table: string
-SqlStatementResult requires columns, rows, tables
-SqlStatementResult.columns: SqlScriptColumn[]
-SqlStatementResult.command?: string
-SqlStatementResult.rowCount?: number
-SqlStatementResult.rows: Record<string, string | null>[]
-SqlStatementResult.tables: SqlScriptTable[]
-SqlStatementResult.truncated?: boolean
 SqlTemplate requires brand, text
 SqlTemplate.brand: "corabase.sql" | "rebase.sql" (readonly)
 SqlTemplate.text: string (readonly)
@@ -4254,18 +3887,6 @@ TableIndexPredicate | { column: Keys | string & {}; op: "="; value: boolean | nu
 TableIndexPredicate | { column: Keys | string & {}; op: "in"; value: [number | string, ...number | string[]] }
 TableIndexPredicate | { column: Keys | string & {}; op: "is not null" | "is null" }
 TableIndexPredicate<Keys extends string = string>
-TableMutationListener.afterDelete?(props: TableDeleteProps<TableRow, User>): Promise<void> | void
-TableMutationListener.afterSave?(props: TableAfterSaveProps<TableRow, User>): Promise<void> | void
-TableMutationListener.watches?(slug: string): boolean
-TableRefreshOutcome | { reason: string; status: "restart" }
-TableRefreshOutcome | { status: "served" }
-TableRegistryInterface requires getTable
-TableRegistryInterface.addMutationListener?(listener: TableMutationListener): void
-TableRegistryInterface.getTable() requires descriptor
-TableRegistryInterface.getTable().descriptor: TableDescriptor (readonly)
-TableRegistryInterface.getTable(slug: string): {…} | undefined
-TableRegistryInterface.setGlobalHooks?(hooks: TableHooks<TableRow, TableRow, User>): void
-TableRegistryInterface.setTableHooks?(slug: string, hooks: TableHooks<TableRow, TableRow, User>): boolean
 TableRow[string]: unknown
 TableSlugOf = T extends { readonly config: { readonly slug?: infer S } } ? [Exclude<S, undefined>] extends [never] ? T["name"] : Exclude<S, undefined> extends string ? Exclude<S, undefined> : T["name"] : T["name"]
 TableSlugOf<T extends { readonly name: string }>
@@ -4461,15 +4082,6 @@ UncountedFindResult.meta.total: number
 UncountedFindResult<M extends Record<string, unknown> = Record<string, unknown>>
 UnionToIntersection = (U extends unknown ? (value: U) => void : never) extends (value: infer I) => void ? I : never
 UnionToIntersection<U>
-UnmappedTable requires notes, policies, rlsEnabled, schema, table
-UnmappedTable.descriptor?: TableDescriptor
-UnmappedTable.notes: string[]
-UnmappedTable.policies: number
-UnmappedTable.rlsEnabled: boolean
-UnmappedTable.rlsRaised?: string
-UnmappedTable.schema: string
-UnmappedTable.table: string
-UnmappedTable.unimportable?: string
 UpdateApiKeyRequest.expires_at?: string | null
 UpdateApiKeyRequest.name?: string
 UpdateApiKeyRequest.rate_limit?: number | null
@@ -4705,11 +4317,6 @@ WithDefault.notNull: F["notNull"]
 WithDefault.primaryKey: F["primaryKey"]
 WithDefault.writable: F["writable"]
 WithDefault<F extends ColumnFlags>
-WithheldSchemaConstraint requires kind, reason, remedy, target
-WithheldSchemaConstraint.kind: "not-null" | "unique"
-WithheldSchemaConstraint.reason: string
-WithheldSchemaConstraint.remedy: string
-WithheldSchemaConstraint.target: string
 Writable = FlagsOf<C>["writable"] extends false ? false : true
 Writable<C>
 WriteOptions.idempotencyKey?: string

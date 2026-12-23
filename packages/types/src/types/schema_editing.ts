@@ -176,6 +176,7 @@ export interface SchemaEditingAdmin {
      *
      * @param before The tables the running server serves, compiled.
      * @param after The edited definitions, compiled (`compileSchemaDefs`).
+     * @outsidePromise Between the server and its driver.
      */
     planSchemaChange(
         before: readonly CompiledTable[],
@@ -203,6 +204,7 @@ export interface SchemaEditingAdmin {
      * is `executeSql`, gated by the caller on the plan's `digest`.
      *
      * Optional so a driver that cannot answer stays a valid admin.
+     * @outsidePromise Between the server and its driver.
      */
     planSchemaReconcile?(
         /** The tables the running server serves, compiled. */
@@ -223,6 +225,7 @@ export interface SchemaEditingAdmin {
      *
      * @param schema The Postgres schema to read.
      * @param mapped The SQL names of the tables already declared in it.
+     * @outsidePromise Between the server and its driver.
      */
     describeUnmappedTables?(schema: string, mapped: ReadonlySet<string>): Promise<UnmappedTable[]>;
 }

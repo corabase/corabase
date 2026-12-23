@@ -132,6 +132,12 @@ test("what is tagged outside the promise has no line, is still named where it is
     assert.deepEqual(types.filter(line => /^Channel|refresh|^Client\.call/.test(line)), []);
 });
 
+test("what is outside the promise is not in what a caller must pass", () => {
+    const marked = FIXTURE.replace("retries?: number;", "\n/** @outsidePromise Ours. */\nregion: string; retries?: number;");
+    assert.ok(marked !== FIXTURE);
+    assert.deepEqual(fixtureSurface(marked), fixture);
+});
+
 test("any member renamed is a line lost, and any member added is a line gained", () => {
     const members = membersOf(FIXTURE);
     assert.ok(members.length > 25, `only ${members.length} members to try`);
@@ -235,6 +241,30 @@ test("docs/compatibility.md names everything tagged outside the promise, and not
     // Each item is the names it is about, a colon, and what is promised instead.
     const named = list.split(/^- /m).slice(1).flatMap(item => [...item.slice(0, item.indexOf(":")).matchAll(/`([^`]+)`/g)].map(match => match[1]));
     assert.deepEqual(named.sort(), tagged);
+});
+
+/** Each type with one more member that whoever implements it has to write. */
+function demandingMore(names) {
+    const edits = new Map();
+    for (const source of base.getSourceFiles()) {
+        if (!source.fileName.startsWith(path.join(ROOT, "packages")) || source.fileName.includes("node_modules")) continue;
+        const found = source.statements.filter(node => ts.isInterfaceDeclaration(node) && names.includes(node.name.text));
+        if (!found.length) continue;
+        edits.set(source.fileName, found.reverse().reduce(
+            (text, node) => `${text.slice(0, node.end - 1)}addedHere(): number;\n}${text.slice(node.end)}`, source.text));
+    }
+    return lines(sourceProgram(ROOT, surfaceFiles(ROOT), { overlay: edits, before: base }));
+}
+
+test("a type an app implements cannot demand one more member unnoticed", () => {
+    const written = ["AuthAdapter", "AuthStorage", "ChannelBus", "EmailService", "OfflineStore", "RateLimitStore", "StorageController", "UserManagementAdapter"];
+    const after = demandingMore(written);
+    const demands = [...after.sdk, ...after.authoring].filter(line => / requires .*\baddedHere\b/.test(line)).map(line => line.split(" ")[0]);
+    assert.deepEqual([...new Set(demands)].sort(), written);
+    // docs/compatibility.md promises it for these by name.
+    const page = fs.readFileSync(path.join(ROOT, "docs/compatibility.md"), "utf8");
+    const promised = page.match(/<!-- implemented -->([\s\S]*?)<!-- \/implemented -->/)?.[1] ?? "";
+    assert.deepEqual([...promised.matchAll(/^- `([^`]+)`/gm)].map(match => match[1]).sort(), written);
 });
 
 test("an argument of rpc and the answer of batch are part of their lines", () => {

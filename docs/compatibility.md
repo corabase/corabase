@@ -224,7 +224,56 @@ are tagged `@outsidePromise` in the types, and any release may change them:
   `PendingMutation.sent`, `PendingMutation.unservedSince`, `MutationRollback`:
   how the offline queue replays a write. An `OfflineStore` of your own keeps an
   entry whole and hands it back as it was.
+- `DatabaseAdapter.defaultAuthTable`, `DatabaseAdapter.destroy`,
+  `DatabaseAdapter.ensureRlsRuntime`, `DatabaseAdapter.ensureSqlFiles`,
+  `DatabaseAdapter.ensureTablePolicies`,
+  `DatabaseAdapter.finalizeSecurityPosture`, `DatabaseAdapter.getAdmin`,
+  `DatabaseAdapter.holdProvisioningLock`, `DatabaseAdapter.initializeAuth`,
+  `DatabaseAdapter.initializeDriver`, `DatabaseAdapter.initializeHistory`,
+  `DatabaseAdapter.initializeRealtime`, `DatabaseAdapter.initializeWebsockets`,
+  `DatabaseAdapter.readTablesSchemaVersion`,
+  `DatabaseAdapter.stampTablesSchemaVersion`, `DatabaseAdapter.type`,
+  `DatabaseAdapter.verifyConnection`: between the server and its driver. What
+  `createPostgresAdapter()` returns goes whole into the `database` option, and
+  you can call its `ensureTableSchema` before you open the driver yourself.
+- `DatabaseAdmin.aroundSchemaChange`, `DatabaseAdmin.describeUnmappedTables`,
+  `DatabaseAdmin.executeSqlTransaction`, `DatabaseAdmin.fetchApplicationRoles`,
+  `DatabaseAdmin.fetchAvailableDatabases`, `DatabaseAdmin.fetchAvailableRoles`,
+  `DatabaseAdmin.fetchCurrentDatabase`, `DatabaseAdmin.fetchTableMetadata`,
+  `DatabaseAdmin.fetchUnmappedTables`, `DatabaseAdmin.listen`,
+  `DatabaseAdmin.openSqlCursor`, `DatabaseAdmin.planSchemaChange`,
+  `DatabaseAdmin.planSchemaReconcile`, `DatabaseAdmin.poolStats`,
+  `DatabaseAdmin.probe`, `DatabaseAdmin.runSqlScript`,
+  `DatabaseAdmin.sampleHealth`, `DatabaseAdmin.syncCompatibilitySchema`: what
+  the server and Studio ask of the database. On `driver.admin` you can rely on
+  `executeSql`, `createBranch`, `listBranches`, `getBranchInfo`, `diffBranch`,
+  `mergeBranch` and `deleteBranch`.
+- `BackendBootstrapper`, `InitializedDriver`, `RealtimeProvider`: how a driver
+  is opened and how it serves realtime. A realtime transport of your own is a
+  `ChannelBus`.
+- `ApiKeyStore`, `CronStore`: the server's own tables of API keys and cron runs.
+  To manage them, use the client and the CLI.
 <!-- /outsidePromise -->
+
+If you implement one of these types, a driver or a store, any minor can add a
+member you have to write.
+
+#### Types you implement yourself
+
+These are inside the promise, and your code implements them. Until 2.0, a member
+we add to one of them, or to what its methods return, is optional, so what you
+wrote keeps compiling:
+
+<!-- implemented -->
+- `AuthAdapter`, for [your own sign-in](/docs/backend/auth-adapters/)
+- `UserManagementAdapter`, the `userManagement` of an `AuthAdapter`
+- `StorageController`, for [a file store of your own](/docs/backend/storage/)
+- `EmailService`, the `email` of a stand-in for `corabase` in your tests
+- `RateLimitStore`, the `store` of the `rateLimit` option
+- `ChannelBus`, for [a realtime transport](/docs/backend/realtime-transports/#writing-your-own-transport)
+- `OfflineStore`, for [the offline database](/docs/sdk/offline/)
+- `AuthStorage`, where the client keeps the session
+<!-- /implemented -->
 
 #### The HTTP routes, path by path
 

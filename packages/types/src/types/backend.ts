@@ -389,6 +389,7 @@ export interface RealtimeChannelsConfig {
 /**
  * Abstract realtime provider interface.
  * Handles real-time subscriptions and notifications for entity changes.
+ * @outsidePromise Between the server and its driver.
  */
 export interface RealtimeProvider {
     /**
@@ -819,6 +820,7 @@ export interface SQLAdmin {
      * Calling `executeSql("BEGIN")` / `executeSql(stmt)` / `executeSql("COMMIT")`
      * separately checks out a different pooled connection per call on `pg.Pool`;
      * multi-statement DDL transactions must use this method instead.
+     * @outsidePromise Between the server and its driver.
      */
     executeSqlTransaction?(statements: readonly string[]): Promise<void>;
 
@@ -831,6 +833,7 @@ export interface SQLAdmin {
      * moved table: each pins its table's columns against `ALTER COLUMN … TYPE`,
      * `DROP COLUMN` and `DROP TABLE`. Optional: without it, run `work` as it
      * is.
+     * @outsidePromise Between the server and its driver.
      */
     aroundSchemaChange?<T>(work: () => Promise<T>): Promise<T>;
 
@@ -840,6 +843,7 @@ export interface SQLAdmin {
      * queue's, created by the server once the driver is up. On Postgres, the
      * `rebase.*` wrappers a database keeps for the names used before 0.40.
      * Call it only where the process provisions the schema. Optional.
+     * @outsidePromise Between the server and its driver.
      */
     syncCompatibilitySchema?(): Promise<void>;
 
@@ -858,6 +862,7 @@ export interface SQLAdmin {
      * An implementation that can tell, from the same round trip, that the
      * database takes no writes says so in `readOnly`: it is up, and
      * `healthCheck()` reports it as a notice rather than a failure.
+     * @outsidePromise Between the server and its driver.
      */
     probe?(timeoutMs: number): Promise<void | { readOnly?: boolean }>;
 
@@ -865,6 +870,7 @@ export interface SQLAdmin {
      * The connection pools this source holds besides the one the server
      * opened for it — the read replica's, the SQL console's direct one —
      * for `/metrics`. Synchronous and free: counts the pools already keep.
+     * @outsidePromise Between the server and its driver.
      */
     poolStats?(): DatabasePoolStats[];
 
@@ -873,6 +879,7 @@ export interface SQLAdmin {
      * `max_connections`, the database's size, the replica's lag. Run every 30
      * seconds by the metrics probe, so the control plane can watch a database
      * it may not be able to reach.
+     * @outsidePromise Between the server and its driver.
      */
     sampleHealth?(): Promise<DatabaseHealthSample>;
 
@@ -892,6 +899,7 @@ export interface SQLAdmin {
      * (`pg_cancel_backend` on a Postgres server; the in-process development
      * database cannot be interrupted, and the run ends on its own), and the
      * promise rejects.
+     * @outsidePromise Between the server and its driver.
      */
     runSqlScript?(sql: string, options?: { database?: string; role?: string; signal?: AbortSignal }): Promise<SqlScriptResult>;
 
@@ -907,11 +915,13 @@ export interface SQLAdmin {
      * every read runs under the session's `statement_timeout`. The session is
      * reset and returned when the cursor is closed — which the caller must do,
      * on success, failure or a reader that went away.
+     * @outsidePromise Between the server and its driver.
      */
     openSqlCursor?(sql: string, options?: { database?: string; role?: string; batchSize?: number }): Promise<SqlCursor>;
 
     /**
      * Fetch the available databases on the server.
+     * @outsidePromise Between the server and its driver.
      */
     fetchAvailableDatabases?(): Promise<string[]>;
 
@@ -921,6 +931,7 @@ export interface SQLAdmin {
      * These are connection-level roles — what the SQL editor can `SET ROLE` to,
      * and what `SecurityRule.pgRoles` targets. They are NOT application roles;
      * for those use {@link fetchApplicationRoles}.
+     * @outsidePromise Between the server and its driver.
      */
     fetchAvailableRoles?(): Promise<string[]>;
 
@@ -931,11 +942,13 @@ export interface SQLAdmin {
      * exposed to policies as `cora.roles()` — what `SecurityRule.roles`
      * matches against. Distinct from {@link fetchAvailableRoles}; the two are
      * not interchangeable.
+     * @outsidePromise Between the server and its driver.
      */
     fetchApplicationRoles?(): Promise<string[]>;
 
     /**
      * Fetch the current database name.
+     * @outsidePromise Between the server and its driver.
      */
     fetchCurrentDatabase?(): Promise<string | undefined>;
 
@@ -950,6 +963,7 @@ export interface SQLAdmin {
      * caller can fall back to polling. `onReconnect` is called each time a
      * dropped connection is listening again: whatever was sent meanwhile is
      * lost. `channel` must be a plain identifier.
+     * @outsidePromise Between the server and its driver.
      */
     listen?(
         channel: string,
@@ -966,6 +980,7 @@ export interface SQLAdmin {
 export interface SchemaAdmin {
     /**
      * Fetch database tables/collections not yet mapped to a Corabase collection.
+     * @outsidePromise Between the server and its driver.
      */
     fetchUnmappedTables?(mappedPaths?: string[]): Promise<string[]>;
 
@@ -973,6 +988,7 @@ export interface SchemaAdmin {
      * Fetch column/field metadata for a single table/collection.
      * The return type is generic — SQL backends return TableMetadata,
      * document backends may return a different shape.
+     * @outsidePromise Between the server and its driver.
      */
     fetchTableMetadata?(tableName: string): Promise<unknown>;
 }
@@ -1589,6 +1605,7 @@ export interface RealtimeSocketOptions {
  *   bootstrappers: [postgresBootstrapper, mysqlBootstrapper]
  * });
  * ```
+ * @outsidePromise Between the server and its driver.
  */
 export interface BackendBootstrapper {
     /**
@@ -1837,6 +1854,7 @@ export interface BackendBootstrapper {
 /**
  * Result of `BackendBootstrapper.initializeDriver()`.
  * @group Backend
+ * @outsidePromise Between the server and its driver.
  */
 export interface InitializedDriver {
     /** The DataDriver instance, ready for use. */
