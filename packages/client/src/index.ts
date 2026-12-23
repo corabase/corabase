@@ -817,28 +817,21 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
             // could not. Success announces the session, which confirms the
             // user (or switches to whoever it really is); a refusal means
             // there is no session, and the device is signed out.
-            let confirming = false;
-            const confirm = () => {
-                if (confirming || auth.getSession()) return;
-                confirming = true;
-                auth.refreshSession().catch((error: unknown) => {
+            offlineManager.confirmUserWith(async () => {
+                if (auth.getSession()) return;
+                try {
+                    await auth.refreshSession();
+                } catch (error) {
                     // Not a rate limit or another tab's rotation: those say
                     // nothing about whether there is a session.
                     const refused = error instanceof CorabaseApiError
                         && error.status !== undefined && error.status >= 400 && error.status < 500
                         && error.status !== 408 && error.status !== 425 && error.status !== 429
                         && error.code !== "TOKEN_ALREADY_USED";
-                    if (refused && !auth.getSession()) offlineManager.setScope(undefined);
-                }).finally(() => {
-                    confirming = false;
-                });
-            };
-            offlineManager.api.onStatusChange((status) => {
-                if (status.online && status.unverifiedUser) confirm();
+                    if (!refused) throw error;
+                    if (!auth.getSession()) offlineManager.setScope(undefined);
+                }
             });
-            // A read made while unconfirmed reached the server — the
-            // connection is back even when the status never said it was gone.
-            offlineManager.onReachedUnconfirmed(confirm);
         }
     }
 

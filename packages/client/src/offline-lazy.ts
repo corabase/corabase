@@ -151,8 +151,8 @@ export class LazyOfflineManager {
         void this.run((engine) => engine.serverAnswered()).catch(() => undefined);
     }
 
-    onReachedUnconfirmed(listener: () => void): () => void {
-        return this.subscribe((engine) => engine.onReachedUnconfirmed(listener));
+    confirmUserWith(ask: () => Promise<void>): void {
+        void this.run((engine) => engine.confirmUserWith(ask)).catch(() => undefined);
     }
 
     async resumeLastUser(): Promise<void> {

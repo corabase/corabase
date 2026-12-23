@@ -1416,9 +1416,12 @@ export class OfflineManager {
         if (!hold && next === this.scope) {
             if (this.unverified && !unverified) {
                 // The user this device was showing is the one signed in: their
-                // rows stay where they are, and their queue can go now.
+                // rows stay where they are, and their queue can go now. What was
+                // read meanwhile was a visitor's.
                 this.unverified = false;
+                this.confirming?.settle();
                 this.patchStatus({ unverifiedUser: undefined });
+                this.revalidateAll();
                 void this.sync().catch(() => undefined);
             }
             return;
@@ -1426,6 +1429,7 @@ export class OfflineManager {
         this.scope = next;
         this.unverified = unverified;
         this.scopeHold = undefined;
+        this.confirming?.settle();
         this.leaveScope();
         this.patchStatus({ unverifiedUser: unverified || undefined });
         // What was waiting for a user runs for this one.
@@ -1511,6 +1515,12 @@ export class OfflineManager {
         this.notifyQueue();
         // Everything on screen belongs to the previous user.
         for (const slug of this.observers.keys()) this.notifyCollection(slug, false);
+    }
+
+    /** Settles once it is known whose data this is, and the server was asked whether they are signed in. */
+    private async userKnown(): Promise<void> {
+        await this.scopeKnown();
+        if (this.unverified) await this.confirmUser();
     }
 
     /** Settles once the manager knows whose data it holds — see {@link holdScope}. */
@@ -1676,21 +1686,56 @@ export class OfflineManager {
         if (ticket.scope !== this.scope) throw accountChangedError();
     }
 
-    private readonly reachedUnconfirmedListeners = new Set<() => void>();
+    /** Asks the server who is signed in; see {@link confirmUserWith}. */
+    private askWhoIsSignedIn?: () => Promise<void>;
+    private confirming?: { done: Promise<void>; settle: () => void };
 
     /**
-     * `listener` runs when a request made while the scope is unconfirmed
-     * reached the server: the connection is back, so the session can be asked
-     * about. The client wires it to the same confirmation the status listener
-     * runs — the status may never have said the connection was gone.
+     * `ask` finds out whose session it is while the scope is unconfirmed, and
+     * says so with {@link setScope}. It rejects when the server did not say,
+     * and is then called again as a queued write is sent again: with the retry
+     * timer, an `online` event, `sync()`, or a read that got through.
      */
-    onReachedUnconfirmed(listener: () => void): () => void {
-        this.reachedUnconfirmedListeners.add(listener);
-        return () => this.reachedUnconfirmedListeners.delete(listener);
+    confirmUserWith(ask: () => Promise<void>): void {
+        this.askWhoIsSignedIn = ask;
+        this.ensureReplay();
     }
 
+    private confirmUser(): Promise<void> {
+        if (this.confirming) return this.confirming.done;
+        const ask = this.askWhoIsSignedIn;
+        if (!ask) return Promise.resolve();
+        let settle = () => {};
+        const done = new Promise<void>((resolve) => { settle = resolve; }).finally(() => { this.confirming = undefined; });
+        this.confirming = { done, settle };
+        ask().then(() => {
+            if (this.unverified) this.connectivity.deferRetry();
+        }, (error: unknown) => {
+            // Not "offline": reads may be getting through all the same.
+            if (this.unverified) this.connectivity.deferRetry(retryAfterMs(error));
+        }).finally(settle);
+        return done;
+    }
+
+    /**
+     * A request made while the scope is unconfirmed got through, so the session
+     * can be asked about — unless that was just tried, and waits its turn.
+     */
     private reachedUnconfirmed(): void {
-        for (const listener of this.reachedUnconfirmedListeners) callSafely(listener);
+        if (!this.connectivity.retryScheduled()) void this.sync().catch(() => undefined);
+    }
+
+    /**
+     * Whether `error` answers a read that carried no credentials, since its user
+     * is not confirmed yet: a 401, mostly. It says nothing about what they may
+     * read, so the local rows answer, but the server is there.
+     */
+    private refusedForNobody(error: unknown, ticket: ScopeTicket): boolean {
+        if (!ticket.unverified || !this.isCurrent(ticket)) return false;
+        if (isNetworkError(error) || isRetryableError(error) || isForeignAnswer(error)) return false;
+        this.connectivity.markSuccess();
+        this.reachedUnconfirmed();
+        return true;
     }
 
     /** Whether an operation's user is still the signed-in one. */
@@ -1770,7 +1815,8 @@ export class OfflineManager {
                         return { data: answer.data, meta: answer.meta };
                     }
                 } catch (error) {
-                    if (!isNetworkError(error)) {
+                    if (isNetworkError(error)) this.connectivity.markFailure();
+                    else if (!this.refusedForNobody(error, ticket)) {
                         // A 5xx or a rate limit still deserves the cached
                         // answer rather than an exception the app has to
                         // special-case, but only when we have one.
@@ -1783,7 +1829,6 @@ export class OfflineManager {
                         if (!isRetryableError(error)) state.overtaken.delete(buildQueryString(params));
                         throw error;
                     }
-                    this.connectivity.markFailure();
                 }
             }
             if (walk && !this.snapshotFor(slug, params)) throw unwalkable();
@@ -1825,7 +1870,7 @@ export class OfflineManager {
                         // server saying the user's row is gone.
                         if (ticket.unverified) {
                             this.reachedUnconfirmed();
-                            return this.localRow<M>(slug, id);
+                            break;
                         }
                         // No `id` to keep it under: the server's answer is all there is.
                         if (row !== undefined && !hasId(row)) return row;
@@ -1849,6 +1894,7 @@ export class OfflineManager {
                             : local;
                     } catch (error) {
                         if (isNetworkError(error)) this.connectivity.markFailure();
+                        else if (this.refusedForNobody(error, ticket)) break;
                         else if (read === 0 && !this.isOverQueuedRow(error, id)) {
                             if (!isRetryableError(error)) this.collections.get(slug)?.overtaken.delete(this.readKey(slug, { id }));
                             throw error;
@@ -2281,17 +2327,15 @@ data: u.data as AnyRow })),
                         const n = await inner.count(params);
                         this.connectivity.markSuccess();
                         if (!this.isCurrent(ticket)) return n;
-                        if (ticket.unverified) {
-                            this.reachedUnconfirmed();
-                            const cached = await this.readCache<number>(this.countKey(slug, params));
-                            if (cached !== undefined) return Math.max(0, cached + this.pendingDelta(slug, params));
-                            throw offlineError(`No count of "${slug}" for the last user is cached, and their session is not confirmed yet.`);
+                        if (!ticket.unverified) {
+                            void this.writeCache(this.countKey(slug, params), n);
+                            return Math.max(0, n + this.pendingDelta(slug, params));
                         }
-                        void this.writeCache(this.countKey(slug, params), n);
-                        return Math.max(0, n + this.pendingDelta(slug, params));
+                        // Counted for a visitor.
+                        this.reachedUnconfirmed();
                     } catch (error) {
-                        if (!isNetworkError(error)) throw error;
-                        this.connectivity.markFailure();
+                        if (isNetworkError(error)) this.connectivity.markFailure();
+                        else if (!this.refusedForNobody(error, ticket)) throw error;
                     }
                 }
                 const cached = await this.readCache<number>(this.countKey(slug, params));
@@ -3933,7 +3977,7 @@ data: u.data as AnyRow })),
             // replay, and it runs next.
             return this.withLock(async () => this.scope === scope ? this.flush() : { flushed: 0, remaining: 0 });
         };
-        this.flushPromise = (this.scopeHold ? this.scopeKnown().then(run) : run())
+        this.flushPromise = (this.scopeHold || this.unverified ? this.userKnown().then(run) : run())
             .catch((error: unknown) => {
                 // Not the server's answer: the replay itself failed, and would
                 // again at once.
@@ -3949,22 +3993,27 @@ data: u.data as AnyRow })),
     }
 
     /**
-     * While anything is queued that may be sent, a replay is running or a retry
-     * is scheduled. This is the one place that holds it, so it is called
-     * wherever either half can have changed: a write joined the queue, a replay
-     * ended (whatever it did, and whatever joined meanwhile), the queue was read
-     * from the store, the connection was found back. A replay that is asked for
-     * takes the place of the retry that was waiting, and may end without having
-     * sent anything, so "offline" does not mean that a retry is on its way.
+     * While anything is queued that may be sent, or a user is unconfirmed, a
+     * replay is running or a retry is scheduled. This is the one place that
+     * holds it, so it is called wherever either half can have changed: a write
+     * joined the queue, a replay ended (whatever it did, and whatever joined
+     * meanwhile), the queue was read from the store, the connection was found
+     * back. A replay that is asked for takes the place of the retry that was
+     * waiting, and may end without having sent anything, so "offline" does not
+     * mean that a retry is on its way.
      */
     private ensureReplay(): void {
         if (!this.autoSync || this.disposed || this.flushPromise) return;
-        if (this.scopeHold || this.unverified || this.connectivity.retryScheduled()) return;
-        const next = this.nextToSend();
-        // Waits for a newer version of the SDK, which no replay here can be.
-        if (!next || (this.queue[next.index].schemaVersion ?? 1) > QUEUE_SCHEMA_VERSION) return;
+        if (this.scopeHold || this.connectivity.retryScheduled()) return;
+        if (!(this.unverified ? this.askWhoIsSignedIn : this.canSend())) return;
         if (this.connectivity.shouldAttempt()) void this.sync().catch(() => undefined);
         else this.connectivity.ensureRetry();
+    }
+
+    private canSend(): boolean {
+        const next = this.nextToSend();
+        // One from a newer version of the SDK waits for that, which no replay here can be.
+        return next !== undefined && (this.queue[next.index].schemaVersion ?? 1) <= QUEUE_SCHEMA_VERSION;
     }
 
     /**

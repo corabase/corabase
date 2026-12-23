@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { createCorabaseClient } from "../src/index";
 import { MemoryOfflineStore } from "../src/offline-store";
+import { restoreNavigator, setNavigatorOnLine } from "./support/offline-fake-server";
 
 /**
  * `offline.keepLastUser`: an offline reload in cookie mode opens the last
@@ -45,19 +46,29 @@ function path(input: string | URL | Request): string {
 function backend() {
     const state = {
         dataReachable: true,
-        refresh: (): Response => refused()
+        /** Off for a server with `requireAuth: false`, where row-level security answers a visitor. */
+        requireAuth: true,
+        refresh: (): Response | Promise<Response> => refused()
     };
     const posts = new Map<string, Record<string, unknown>>();
     const writes: { method: string; authorization: string | null }[] = [];
+    let refreshes = 0;
     const fetchStub: typeof fetch = async (input, init) => {
         const url = path(input);
         const method = init?.method ?? "GET";
-        if (url.endsWith("/auth/refresh")) return state.refresh();
+        if (url.endsWith("/auth/refresh")) {
+            refreshes++;
+            return state.refresh();
+        }
+        if (url.endsWith("/auth/login")) return tokenResponse("u1");
         if (url.endsWith("/auth/logout")) return jsonResponse({ success: true });
         if (url.includes("/data/posts")) {
             if (!state.dataReachable) throw new TypeError("Failed to fetch");
-            // Row-level security: a request without a session reads nothing.
             const anonymous = !new Headers(init?.headers).get("Authorization");
+            if (method !== "GET") writes.push({ method, authorization: new Headers(init?.headers).get("Authorization") });
+            if (anonymous && state.requireAuth) {
+                return jsonResponse({ error: { message: "Authentication required", code: "UNAUTHORIZED" } }, 401);
+            }
             const byId = /\/data\/posts\/([^/?]+)/.exec(url)?.[1];
             if (method === "GET" && byId !== undefined) {
                 const row = anonymous ? undefined : posts.get(byId);
@@ -67,26 +78,25 @@ function backend() {
                 const data = anonymous ? [] : [...posts.values()];
                 return jsonResponse({ data, meta: { total: data.length, limit: 20, offset: 0, hasMore: false } });
             }
-            writes.push({ method, authorization: new Headers(init?.headers).get("Authorization") });
             const row = { ...(JSON.parse(String(init?.body)) as Record<string, unknown>) };
             posts.set(String(row.id), row);
             return jsonResponse(row);
         }
         return jsonResponse({});
     };
-    return { state, posts, writes, fetchStub };
+    return { state, posts, writes, refreshes: () => refreshes, fetchStub };
 }
 
 type Backend = ReturnType<typeof backend>;
 
 let open: { close: () => void }[] = [];
 
-function client(server: Backend, store: MemoryOfflineStore, keepLastUser: boolean) {
+function client(server: Backend, store: MemoryOfflineStore, keepLastUser: boolean, syncIntervalMs = 0) {
     const c = createCorabaseClient({
         baseUrl: "http://api.test",
         realtime: false,
         fetch: server.fetchStub,
-        offline: { store, syncIntervalMs: 0, crossTab: false, keepLastUser },
+        offline: { store, syncIntervalMs, crossTab: false, keepLastUser },
         auth: { autoRefresh: false, authFlowMode: "cookie" }
     });
     open.push(c);
@@ -110,10 +120,10 @@ async function earlierVisit(server: Backend, store: MemoryOfflineStore, uid: str
 }
 
 /** A reload with no connection: the refresh on load cannot reach the server, nor can the data API. */
-function offlineReload(server: Backend, store: MemoryOfflineStore, keepLastUser: boolean) {
+function offlineReload(server: Backend, store: MemoryOfflineStore, keepLastUser: boolean, syncIntervalMs = 0) {
     server.state.refresh = unreachable;
     server.state.dataReachable = false;
-    return client(server, store, keepLastUser);
+    return client(server, store, keepLastUser, syncIntervalMs);
 }
 
 beforeEach(() => {
@@ -195,8 +205,12 @@ describe("offline.keepLastUser", () => {
      * 404 for one of their rows deleted it from the device. A write was sent
      * without credentials instead of queued for its author.
      */
-    describe("online, before the session is confirmed", () => {
+    describe.each([
+        ["a server that wants a session", true],
+        ["a server that answers a visitor", false]
+    ])("online, before the session is confirmed: %s", (_, requireAuth) => {
         async function unconfirmed(server: Backend, store: MemoryOfflineStore) {
+            server.state.requireAuth = requireAuth;
             await earlierVisit(server, store, "u1", true);
             const corabase = offlineReload(server, store, true);
             await corabase.auth.isInitialized();
@@ -218,6 +232,8 @@ describe("offline.keepLastUser", () => {
 
             expect((await posts.find()).data).toEqual(mine);
             expect(await posts.findById("p1")).toEqual(mine[0]);
+            await expect(posts.findById("never read here")).rejects.toMatchObject({ code: "OFFLINE" });
+            await expect(posts.count()).rejects.toMatchObject({ code: "OFFLINE" });
 
             server.state.dataReachable = false;
             expect((await posts.find()).data).toEqual(mine);
@@ -296,5 +312,174 @@ describe("offline.keepLastUser", () => {
         await flush();
 
         expect(await store.getCache(LAST_USER_KEY)).toBeUndefined();
+    });
+
+    /** The page loaded while the API was down, and the API comes back. */
+    describe("the session is asked about again until the server says", () => {
+        const MINUTE = 60_000;
+        const settle = () => jest.advanceTimersByTimeAsync(0);
+
+        beforeEach(() => { jest.useFakeTimers(); });
+        afterEach(() => {
+            for (const c of open) c.close();
+            restoreNavigator();
+            Reflect.deleteProperty(globalThis, "window");
+            jest.useRealTimers();
+        });
+
+        const busy = () => jsonResponse({ error: { message: "Busy", code: "UNAVAILABLE" } }, 503);
+
+        async function earlierVisitOf(server: Backend, store: MemoryOfflineStore) {
+            server.posts.set("p1", { id: "p1", title: "only u1 can see this" });
+            server.state.refresh = () => tokenResponse("u1");
+            const earlier = client(server, store, true, MINUTE);
+            await settle();
+            await earlier.data.table("posts").find();
+            await settle();
+            earlier.close();
+        }
+
+        async function reloaded(server: Backend, store: MemoryOfflineStore, beforeReload = () => {}) {
+            await earlierVisitOf(server, store);
+            beforeReload();
+            const corabase = offlineReload(server, store, true, MINUTE);
+            await settle();
+            const posts = corabase.data.table("posts");
+            const shown: unknown[][] = [];
+            posts.observe(undefined, ({ data }) => { shown.push(data.map((row) => row.title)); });
+            await posts.create({ id: "p2", title: "typed offline" });
+            await settle();
+            expect(corabase.offline!.status()).toMatchObject({ pending: 1, unverifiedUser: true });
+            return { corabase, posts, shown };
+        }
+        const back = (server: Backend, uid: string) => {
+            server.state.dataReachable = true;
+            server.state.refresh = () => tokenResponse(uid);
+        };
+
+        it("on a page nobody touches, and what is on screen is then read", async () => {
+            const server = backend();
+            const { corabase, shown } = await reloaded(server, new MemoryOfflineStore());
+            await jest.advanceTimersByTimeAsync(10 * MINUTE);
+            back(server, "u1");
+            server.posts.set("p1", { id: "p1", title: "changed since" });
+            await jest.advanceTimersByTimeAsync(2 * MINUTE);
+
+            expect(corabase.auth.getSession()?.user.uid).toBe("u1");
+            expect(corabase.offline!.status()).toMatchObject({ online: true, pending: 0 });
+            expect(corabase.offline!.status().unverifiedUser).toBeUndefined();
+            expect(server.writes).toEqual([{ method: "POST", authorization: "Bearer token-u1" }]);
+            expect(shown.at(-1)).toEqual(["changed since", "typed offline"]);
+        });
+
+        it("where the data API answers before the refresh does, reads come from the device meanwhile", async () => {
+            const server = backend();
+            const { corabase, posts, shown } = await reloaded(server, new MemoryOfflineStore());
+            server.state.dataReachable = true;
+            server.state.refresh = busy;
+            server.posts.set("p1", { id: "p1", title: "changed since" });
+            for (let i = 0; i < 20; i++) {
+                expect((await posts.find()).data.map((row) => row.title)).toEqual(["only u1 can see this", "typed offline"]);
+                await jest.advanceTimersByTimeAsync(5_000);
+            }
+            expect(server.writes).toEqual([]);
+
+            back(server, "u1");
+            await jest.advanceTimersByTimeAsync(2 * MINUTE);
+            expect(corabase.offline!.status().pending).toBe(0);
+            expect(shown.at(-1)).toEqual(["changed since", "typed offline"]);
+        });
+
+        it("where only the refresh failed, what is on screen is read once it is answered", async () => {
+            const server = backend();
+            const store = new MemoryOfflineStore();
+            await earlierVisitOf(server, store);
+            server.state.refresh = busy;
+            const corabase = client(server, store, true, MINUTE);
+            const shown: unknown[][] = [];
+            corabase.data.table("posts").observe(undefined, ({ data }) => { shown.push(data.map((row) => row.title)); });
+            await settle();
+            server.posts.set("p1", { id: "p1", title: "changed since" });
+
+            // Asked at growing intervals, however many reads are made.
+            const before = server.refreshes();
+            for (let i = 0; i < 60; i++) {
+                expect((await corabase.data.table("posts").find()).data).toEqual([{ id: "p1", title: "only u1 can see this" }]);
+                await jest.advanceTimersByTimeAsync(1_000);
+            }
+            expect(server.refreshes() - before).toBeLessThan(10);
+            expect(corabase.offline!.status()).toMatchObject({ online: true, unverifiedUser: true });
+
+            back(server, "u1");
+            await jest.advanceTimersByTimeAsync(2 * MINUTE);
+            expect(corabase.offline!.status().unverifiedUser).toBeUndefined();
+            expect(shown.at(-1)).toEqual(["changed since"]);
+        });
+
+        it("where the browser says too early that the connection is back", async () => {
+            const page = new EventTarget();
+            Object.defineProperty(globalThis, "window", { value: page, configurable: true });
+            const server = backend();
+            const { corabase } = await reloaded(server, new MemoryOfflineStore(), () => setNavigatorOnLine(false));
+            setNavigatorOnLine(true);
+            page.dispatchEvent(new Event("online"));
+            await jest.advanceTimersByTimeAsync(1_500);
+            back(server, "u1");
+            await jest.advanceTimersByTimeAsync(2 * MINUTE);
+
+            expect(corabase.offline!.status().pending).toBe(0);
+            expect(server.writes).toEqual([{ method: "POST", authorization: "Bearer token-u1" }]);
+        });
+
+        it("and when it is somebody else's, neither rows nor writes of the last user go over to them", async () => {
+            const server = backend();
+            const store = new MemoryOfflineStore();
+            const { corabase, shown } = await reloaded(server, store);
+            server.posts.clear();
+            server.posts.set("p9", { id: "p9", title: "u2's" });
+            back(server, "u2");
+            await jest.advanceTimersByTimeAsync(2 * MINUTE);
+
+            expect(corabase.auth.getSession()?.user.uid).toBe("u2");
+            expect(server.writes).toEqual([]);
+            expect(await queuedTitles(store, "u1")).toEqual(["typed offline"]);
+            expect(shown.at(-1)).toEqual(["u2's"]);
+        });
+
+        it("and when there is none, the device is signed out and stops asking", async () => {
+            const server = backend();
+            const store = new MemoryOfflineStore();
+            const { corabase, shown } = await reloaded(server, store);
+            server.state.dataReachable = true;
+            server.state.refresh = refused;
+            await jest.advanceTimersByTimeAsync(2 * MINUTE);
+
+            expect(corabase.offline!.status().unverifiedUser).toBeUndefined();
+            expect(server.writes).toEqual([]);
+            expect(await queuedTitles(store, "u1")).toEqual(["typed offline"]);
+            expect(shown.at(-1)).toEqual([]);
+            const asked = server.refreshes();
+            await jest.advanceTimersByTimeAsync(10 * MINUTE);
+            expect(server.refreshes()).toBe(asked);
+        });
+
+        it("sync() asks as well, and sends what was queued once it is answered", async () => {
+            const server = backend();
+            const { corabase } = await reloaded(server, new MemoryOfflineStore());
+            back(server, "u1");
+            expect(await corabase.offline!.sync()).toEqual({ flushed: 1, remaining: 0 });
+        });
+
+        it("a refresh that never answers does not hold up a sign-in", async () => {
+            const server = backend();
+            const { corabase } = await reloaded(server, new MemoryOfflineStore());
+            const never = new Promise<Response>(() => undefined);
+            server.state.refresh = () => never;
+            await jest.advanceTimersByTimeAsync(MINUTE);
+            server.state.dataReachable = true;
+            await corabase.auth.signInWithEmail("u1@x.test", "pw");
+            await jest.advanceTimersByTimeAsync(MINUTE);
+            expect(corabase.offline!.status().pending).toBe(0);
+        });
     });
 });
