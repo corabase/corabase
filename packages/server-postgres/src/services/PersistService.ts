@@ -444,7 +444,10 @@ export class PersistService {
         const table = pgTableOf(runtime, this.registry);
         // `requirePrimaryKeys`: with no key there is no condition, and a DELETE
         // without one empties the table.
-        const named = rowIdentityCondition(table, requirePrimaryKeys(runtime, this.registry), id, collectionPath);
+        const primaryKeys = requirePrimaryKeys(runtime, this.registry);
+        // A key the columns cannot hold names no row, as a read answers it.
+        if (!idCanAddressTable(id, table, primaryKeys)) throw ApiError.notFound(`No row "${id}" in "${collectionPath}" to delete.`);
+        const named = rowIdentityCondition(table, primaryKeys, id, collectionPath);
         const matching = options?.matching
             ? await this.fetchService.buildWriteConditions(options.matching.filter, options.matching.logical, table, collectionPath)
             : [];
@@ -698,6 +701,10 @@ export class PersistService {
             runtime.descriptor
         );
         const fieldOpKeys = Object.keys(fieldOps);
+        // A key the columns cannot hold names no row, as a read answers it.
+        if (isPresentKey(id) && !options?.upsert && !idCanAddressTable(id, table, idInfoArray)) {
+            throw ApiError.notFound(`No row "${id}" in "${effectiveCollectionPath}" to update.`);
+        }
         if (fieldOpKeys.length > 0) {
             // An operation describes a change to a value that is already
             // stored, so there is nothing for it to act on here. Saying so is
