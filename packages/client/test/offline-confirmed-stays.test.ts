@@ -7,9 +7,10 @@
  * left, or to its old values, and a deleted one was there again.
  */
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
-import type { FindParams, TableClient } from "@corabase/types";
+import type { FindParams } from "@corabase/types";
 import type { LiveResult } from "../src/offline";
 import { MemoryOfflineStore } from "../src/offline-store";
+import type { TableClient } from "../src/table";
 import { networkError, type Row } from "./support/offline-fake-server";
 import { busy, connectTabs, offlineWorld, type OfflineWorld } from "./support/offline-world";
 
