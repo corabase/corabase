@@ -1014,7 +1014,6 @@ export class RelationService {
         // Owning relation: the parent rows hold the foreign key. Read each
         // parent's key, fetch the targets in ONE query, map back by key.
         if (relation.kind === "belongsTo") {
-            this.assertSingleKeyAddressable(parent, parentPks, relation.localKey);
             // The catalogue table and the rows are keyed by the column's key.
             const localKeyField = relation.localField;
             const localKeyCol = parentTable[localKeyField as keyof typeof parentTable] as AnyPgColumn;
@@ -1041,25 +1040,24 @@ export class RelationService {
             };
 
             const toRead: (string | number)[] = [];
+            const keyColumns = Object.fromEntries(parentPks.map(pk =>
+                [pk.fieldName, parentTable[pk.fieldName as keyof typeof parentTable] as AnyPgColumn]));
             parentIds.forEach((parentId, i) => {
                 const row = options?.parentRows?.[i];
                 if (row && Object.prototype.hasOwnProperty.call(row, localKeyField)) {
                     remember(String(parentId), row[localKeyField]);
                 } else {
-                    toRead.push(parsedParentIds[i]);
+                    toRead.push(parentId);
                 }
             });
 
             if (toRead.length > 0) {
                 const fkRows = await this.db
-                    .select({
-                        parentId: parentIdCol,
-                        fkValue: localKeyCol
-                    })
+                    .select({ key: keyColumns, fkValue: localKeyCol })
                     .from(parentTable)
-                    .where(inArray(parentIdCol, toRead));
+                    .where(this.parentKeyCondition(parentTable, parentPks, toRead));
                 for (const row of fkRows) {
-                    remember(String(row.parentId), row.fkValue);
+                    remember(buildCompositeId(row.key, parentPks), row.fkValue);
                 }
             }
 

@@ -45,7 +45,6 @@ import { relationScope, visibleParents } from "./parent-visibility";
 import { beforeQueryCondition, beforeQueryConditions, hasBeforeQuery, type ReadCallContextProvider } from "./read-scope";
 import { hasAfterRead, resolveTableHooks } from "./table-hooks";
 import { ApiError, base64Of, logger } from "@corabase/server";
-import { reachedDatabase } from "../utils/pg-error-utils";
 import { parseJsonKeepingIntegers } from "../utils/exact-json";
 import { int8AsNumber } from "../utils/result-rows";
 
@@ -1011,72 +1010,63 @@ target });
             // mutates what the caller will see rather than a copy of it.
             const loaded: Record<string, unknown>[] = [];
 
-            try {
-                if (relation.cardinality === "one") {
-                    // Rendered by the loader exactly as the target's own route
-                    // renders it (`toRestRow`). The rows go along so a `belongsTo` takes each foreign
-                    // key from the row rather than selecting it again.
-                    const results = await this.relationService.batchFetchRelatedEntities(
-                        collectionPath, rowIds, key, relation, narrow, { parentRows: addressable }
-                    );
-                    for (const row of addressable) {
-                        const related = results.get(String(addressOf(row)));
-                        // `null`, not "absent": a to-one relation that reaches
-                        // nothing is a fact about the row, and leaving the key
-                        // off makes it indistinguishable from not having asked.
-                        if (!related) { row[key] = null; continue; }
-                        const [shaped] = this.shapeRelatedRows([related.values], node, targetRuntime);
-                        row[key] = shaped;
-                        loaded.push(shaped);
-                    }
-                } else {
-                    // The include's own order and limit, which the loader
-                    // applies per parent in SQL — and, for `count`, the totals
-                    // the same statement counts before the limit.
-                    const totals = node.count ? new Map<string, number>() : undefined;
-                    const window = node.limit !== undefined || (node.orderBy && node.orderBy.length > 0) || totals
-                        ? { limit: node.limit, orderBy: node.orderBy, totals }
-                        : undefined;
-                    const results = await this.relationService.batchFetchRelatedEntitiesMany(
-                        collectionPath, rowIds, key, relation, narrow, window
-                    );
-                    for (const row of addressable) {
-                        const address = String(addressOf(row));
-                        const related = results.get(address) ?? [];
-                        if (totals) {
-                            // Without a limit nothing was cut: the total is
-                            // the related rows themselves, one per target.
-                            const total = node.limit !== undefined
-                                ? totals.get(address) ?? 0
-                                : new Set(related.map(e => String(e.id))).size;
-                            const counts = (row[INCLUDE_COUNT_KEY] ??= {}) as Record<string, number>;
-                            counts[key] = total;
-                        }
-                        const shaped = this.shapeRelatedRows(
-                            // The junction's own columns ride along under
-                            // `_pivot` — the link's data, not the target's, so
-                            // it is nested rather than merged: two posts sharing
-                            // a tag see one tag row and two different links, and
-                            // a flattened `role` would collide with a column of
-                            // the target's own. It is not part of the target's
-                            // REST rendering for the same reason: the target's
-                            // collection does not describe the link's columns.
-                            related.map(e => (e.pivot ? { ...e.values, [JUNCTION_PIVOT_KEY]: e.pivot } : e.values)),
-                            node, targetRuntime
-                        );
-                        row[key] = shaped;
-                        loaded.push(...shaped);
-                    }
+            // One that fails fails the read: a relation left off the row reads
+            // as one that was not asked for.
+            if (relation.cardinality === "one") {
+                // Rendered by the loader exactly as the target's own route
+                // renders it (`toRestRow`). The rows go along so a `belongsTo` takes each foreign
+                // key from the row rather than selecting it again.
+                const results = await this.relationService.batchFetchRelatedEntities(
+                    collectionPath, rowIds, key, relation, narrow, { parentRows: addressable }
+                );
+                for (const row of addressable) {
+                    const related = results.get(String(addressOf(row)));
+                    // `null`, not "absent": a to-one relation that reaches
+                    // nothing is a fact about the row, and leaving the key
+                    // off makes it indistinguishable from not having asked.
+                    if (!related) { row[key] = null; continue; }
+                    const [shaped] = this.shapeRelatedRows([related.values], node, targetRuntime);
+                    row[key] = shaped;
+                    loaded.push(shaped);
                 }
-            } catch (e) {
-                // An `include` that failed is not an `include` that matched
-                // nothing. A Postgres error also poisons the surrounding
-                // transaction, so swallowing one loses every later relation in
-                // the same request too — one failure, several missing fields.
-                if (e instanceof ApiError) throw e;
-                if (reachedDatabase(e)) throw e;
-                logger.warn(`[include] Failed to load relation '${key}' on ${collectionPath}`, { error: e });
-                continue;
+            } else {
+                // The include's own order and limit, which the loader
+                // applies per parent in SQL — and, for `count`, the totals
+                // the same statement counts before the limit.
+                const totals = node.count ? new Map<string, number>() : undefined;
+                const window = node.limit !== undefined || (node.orderBy && node.orderBy.length > 0) || totals
+                    ? { limit: node.limit, orderBy: node.orderBy, totals }
+                    : undefined;
+                const results = await this.relationService.batchFetchRelatedEntitiesMany(
+                    collectionPath, rowIds, key, relation, narrow, window
+                );
+                for (const row of addressable) {
+                    const address = String(addressOf(row));
+                    const related = results.get(address) ?? [];
+                    if (totals) {
+                        // Without a limit nothing was cut: the total is
+                        // the related rows themselves, one per target.
+                        const total = node.limit !== undefined
+                            ? totals.get(address) ?? 0
+                            : new Set(related.map(e => String(e.id))).size;
+                        const counts = (row[INCLUDE_COUNT_KEY] ??= {}) as Record<string, number>;
+                        counts[key] = total;
+                    }
+                    const shaped = this.shapeRelatedRows(
+                        // The junction's own columns ride along under
+                        // `_pivot` — the link's data, not the target's, so
+                        // it is nested rather than merged: two posts sharing
+                        // a tag see one tag row and two different links, and
+                        // a flattened `role` would collide with a column of
+                        // the target's own. It is not part of the target's
+                        // REST rendering for the same reason: the target's
+                        // collection does not describe the link's columns.
+                        related.map(e => (e.pivot ? { ...e.values, [JUNCTION_PIVOT_KEY]: e.pivot } : e.values)),
+                        node, targetRuntime
+                    );
+                    row[key] = shaped;
+                    loaded.push(...shaped);
+                }
             }
 
             const children = Object.keys(node.children).length > 0

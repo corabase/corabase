@@ -702,7 +702,7 @@ columnType: "uuid" },
 
         const db = createSequencedMockDb([
             // Query 1: FK lookup from tasks table
-            () => [{ parentId: taskUuid,
+            () => [{ key: { id: taskUuid },
 fkValue: clientUuid }],
             // Query 2: Target entity from clients table
             () => [{ id: clientUuid,
@@ -736,9 +736,9 @@ email: "f@test.com" }]
         const db = createSequencedMockDb([
             // Both tasks have the same clientId
             () => [
-                { parentId: task1,
+                { key: { id: task1 },
 fkValue: clientUuid },
-                { parentId: task2,
+                { key: { id: task2 },
 fkValue: clientUuid }
             ],
             // Only one client row
@@ -764,7 +764,7 @@ email: "f@test.com" }]
 
         const db = createSequencedMockDb([
             // FK is null
-            () => [{ parentId: task1,
+            () => [{ key: { id: task1 },
 fkValue: null }]
         ]);
 
