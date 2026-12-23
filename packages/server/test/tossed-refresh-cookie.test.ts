@@ -413,12 +413,14 @@ describe("an older server beside this one", () => {
         expect(await browser.load()).toMatchObject(VICTIM);
     });
 
-    it.each([[false], [true]])("signs in to another account over a session of this one, a cookie tossed: %s", async tossed => {
+    it.each([["none"], ["one as new"], ["one from before"]])("signs in to another account over a session of this one, a cookie tossed: %s", async tossed => {
         const w = await world();
         const browser = w.browser();
+        const old = await w.older(w.mallory.user.uid);
+        for (const row of w.store.refreshTokens) row.createdAt = new Date(Date.now() - 60_000);
         await w.signIn(browser, "mallory@corp.com");
         browser.receive(`${LEGACY}=${await w.older(w.victim.user.uid)}; Path=/; HttpOnly; Secure`);
-        if (tossed) browser.toss(LEGACY, await w.older(w.mallory.user.uid), "/auth");
+        if (tossed !== "none") browser.toss(LEGACY, tossed === "one as new" ? await w.older(w.mallory.user.uid) : old, "/");
         for (let i = 0; i < 3; i++) expect(await browser.load()).toMatchObject(VICTIM);
     });
 

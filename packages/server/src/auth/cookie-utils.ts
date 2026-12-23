@@ -345,6 +345,12 @@ export async function presentedRefreshToken(
     const origin = c.req.header("origin");
     const asked = origin !== undefined && !isLocalHttp(origin);
 
+    const trialName = trialCookieName(hostName);
+    const trial = cookieValues(c, trialName)[0]?.split("!");
+    // Without the value written to ask, an older server has answered in our
+    // place since, or a sign-in there: what the trial noted is out of date.
+    const answered = trial !== undefined && plain.includes(trial[0]);
+
     const trustedRow = trusted ? await look(trusted) : null;
     // The two are written together. What an older server has written over the
     // plain one since is newer than they are. A browser may also drop just that
@@ -360,18 +366,15 @@ export async function presentedRefreshToken(
             if (row?.usable && (carriesOn || (!asked && replacesTrusted(row)))) return { token };
             another ||= replacesTrusted(row);
         }
-        if (trustedRow?.usable && !another) return { token: trusted };
+        // Not while a question is out: ours may be in the note of it alone.
+        if (trustedRow?.usable && !another && !answered) return { token: trusted };
     }
     if (!asked) return { token: readRefreshToken(c, body, cookieAuth) };
 
     const otherwise = { token: trusted ?? (couldBeForged(c) ? undefined : body.refreshToken || undefined) };
     if (couldBeForged(c)) return otherwise;
 
-    const trialName = trialCookieName(hostName);
-    const trial = cookieValues(c, trialName)[0]?.split("!");
-    // Without the value written to ask, an older server has answered in our
-    // place since, or a sign-in there: what the trial noted is out of date.
-    if (trial && plain.includes(trial[0])) {
+    if (trial && answered) {
         const ours = whichWasOurs(trial, plain);
         if (ours && (!trustedRow || replacesTrusted(await look(ours)))) return { token: ours };
         forgetQuestion(c, config, hostName);
