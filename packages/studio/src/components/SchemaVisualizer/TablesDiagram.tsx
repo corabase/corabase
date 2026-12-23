@@ -139,7 +139,6 @@ function DiagramCanvas({ catalog, focusTable = null, alwaysFocus = false, highli
                 fitViewOptions={{ padding: 0.15 }}
                 minZoom={0.1}
                 maxZoom={2}
-                proOptions={{ hideAttribution: true }}
                 colorMode={isDark ? "dark" : "light"}
                 className="bg-surface-well"
             >
