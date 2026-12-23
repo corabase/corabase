@@ -272,7 +272,7 @@ export function StudioHomePage({
 
                 {/* ── Live Workspace Overview Strip ── */}
                 {!searchQuery && (
-                    <div className="mt-4 mb-8">
+                    <div className="@container mt-4 mb-8">
                         <Typography
                             variant="micro"
                             component="h2"
@@ -281,9 +281,11 @@ export function StudioHomePage({
                         >
                             {t("studio_home_overview")}
                         </Typography>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                        {/* By the page's own width: with the menu open a 1024px window leaves it
+                            about 680px, too little for four cards. */}
+                        <div className="grid grid-cols-1 @xl:grid-cols-2 @3xl:grid-cols-4 gap-3.5">
                             <Card className="p-4 flex flex-col justify-between gap-2.5">
-                                <div className="flex items-center justify-between">
+                                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                                     <Typography variant="micro" color="secondary">{t("studio_home_backend_runtime")}</Typography>
                                     <StatusDot tone="ok" size="small">{t("studio_home_online")}</StatusDot>
                                 </div>
@@ -296,7 +298,7 @@ export function StudioHomePage({
                             </Card>
 
                             <Card className="p-4 flex flex-col justify-between gap-2.5">
-                                <div className="flex items-center justify-between">
+                                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                                     <Typography variant="micro" color="secondary">{t("studio_home_postgres_schema")}</Typography>
                                     <Typography variant="mono" color="secondary" className="text-xs">public</Typography>
                                 </div>
@@ -313,7 +315,7 @@ export function StudioHomePage({
                             </Card>
 
                             <Card className="p-4 flex flex-col justify-between gap-2.5">
-                                <div className="flex items-center justify-between">
+                                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                                     <Typography variant="micro" color="secondary">{t("studio_home_security_rls")}</Typography>
                                     <StatusDot tone={schemaStats && schemaStats.rlsProtected < schemaStats.tables ? "busy" : "ok"} size="small">
                                         {schemaStats ? t("studio_home_enforced", { protected: schemaStats.rlsProtected, total: schemaStats.tables }) : t("studio_api_keys_status_active")}
@@ -333,7 +335,7 @@ export function StudioHomePage({
                             </Card>
 
                             <Card className="p-4 flex flex-col justify-between gap-2.5">
-                                <div className="flex items-center justify-between">
+                                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                                     <Typography variant="micro" color="secondary">{t("studio_home_workbench")}</Typography>
                                     <Typography variant="mono" color="secondary" className="text-xs">{t("studio_home_groups", { count: filteredSections.length })}</Typography>
                                 </div>
