@@ -150,8 +150,8 @@ describe.each([false, true])("an include from a row whose text key is empty (com
             ]]);
             // A page that ends on it goes on after it.
             const first = (await own.rest(ADMIN, "codes?orderBy=title:asc&limit=1")).body;
-            expect(first.meta.hasMore).toBe(true);
-            const next = await own.rest(ADMIN, `codes?orderBy=title:asc&limit=1&after=${encodeURIComponent(String(first.meta.nextCursor))}`);
+            expect(first.meta?.hasMore).toBe(true);
+            const next = await own.rest(ADMIN, `codes?orderBy=title:asc&limit=1&after=${encodeURIComponent(String(first.meta?.nextCursor))}`);
             expect(next.body.data).toEqual([{ code: "b", ...key, title: "y", makerId: null }]);
         } finally {
             await own.close();
