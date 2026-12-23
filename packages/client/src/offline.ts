@@ -3423,7 +3423,12 @@ data: u.data as AnyRow })),
                 }));
                 return { ...step, result: targets.map((id) => after.get(String(id))) };
             }, !this.mayCancel(mutation));
-            if (!this.isCurrent(ticket)) return rows;
+            if (!this.isCurrent(ticket)) {
+                // Signed in again since, or their data was cleared: the queue
+                // in memory is theirs, and was read before this joined it.
+                if (ticket.scope === this.scope) void this.reloadQueue().then(() => this.ensureReplay());
+                return rows;
+            }
             targets.forEach((id, i) => {
                 const row = rows[i];
                 if (row) this.setLocalRow(mutation.collection, id, row, ticket);
@@ -3696,24 +3701,31 @@ data: u.data as AnyRow })),
     }
 
     /**
-     * See to it that what is queued gets sent. Called wherever a write can be
-     * left waiting with nothing to wake it: one that joined the queue while
-     * online (behind a write to the same row) as the replay it was waiting for
-     * ended, a replay that ended with something queued since, and a connection
-     * found back by a request other than a replay.
-     *
-     * Does nothing when something already will: a replay running, a retry
-     * scheduled, or, while offline, the retry or the `online` event that ends
-     * the outage.
+     * While anything is queued that may be sent, a replay is running or a retry
+     * is scheduled. This is the one place that holds it, so it is called
+     * wherever either half can have changed: a write joined the queue, a replay
+     * ended (whatever it did, and whatever joined meanwhile), the queue was read
+     * from the store, the connection was found back. A replay that is asked for
+     * takes the place of the retry that was waiting, and may end without having
+     * sent anything, so "offline" does not mean that a retry is on its way.
      */
     private ensureReplay(): void {
         if (!this.autoSync || this.disposed || this.flushPromise) return;
-        if (this.scopeHold || this.unverified) return;
-        if (this.connectivity.retryScheduled() || !this.connectivity.shouldAttempt()) return;
+        if (this.scopeHold || this.unverified || this.connectivity.retryScheduled()) return;
         const next = this.nextToSend();
         // Waits for a newer version of the SDK, which no replay here can be.
         if (!next || (this.queue[next.index].schemaVersion ?? 1) > QUEUE_SCHEMA_VERSION) return;
-        void this.sync().catch(() => undefined);
+        if (this.connectivity.shouldAttempt()) void this.sync().catch(() => undefined);
+        else this.connectivity.ensureRetry();
+    }
+
+    /**
+     * The server answered a request that did not go through here: a sign-in, a
+     * refreshed session. After {@link setScope}, or what is read again and sent
+     * at this news would be the previous user's.
+     */
+    serverAnswered(): void {
+        this.connectivity.markSuccess();
     }
 
     /**
@@ -4988,7 +5000,7 @@ data: u.data as AnyRow })),
         if (msg.type === "rows") {
             for (const slug of msg.slugs ?? []) void this.reloadCollection(slug);
         } else if (msg.type === "queue") {
-            void this.reloadQueue().then(() => this.watchOthersQueue());
+            void this.reloadQueue();
         }
     }
 
@@ -5051,8 +5063,11 @@ data: u.data as AnyRow })),
                 if (this.scope !== scope) return;
             }
             const resized = queue.length !== this.currentStatus.pending;
+            const held = new Set(this.queue.map((op) => op.mutationId));
             this.queue = queue;
             if (resized) this.afterQueueChange(false);
+            // However it was found out about.
+            if (queue.length !== held.size || queue.some((op) => !held.has(op.mutationId))) this.watchOthersQueue();
         });
     }
 

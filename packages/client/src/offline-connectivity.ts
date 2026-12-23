@@ -149,6 +149,8 @@ export class ConnectivityMonitor {
     private timer?: TimerHandle;
     private listeners = new Set<(online: boolean) => void>();
     private readonly respectBackoff: boolean;
+    /** Whether the browser's `online` event is heard: a worker has none to hear. */
+    private readonly hearsOnline: boolean = false;
     private readonly now: () => number;
     private readonly setTimer: (fn: () => void, ms: number) => TimerHandle;
     private readonly clearTimer: (handle: TimerHandle) => void;
@@ -188,6 +190,7 @@ export class ConnectivityMonitor {
         if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
             window.addEventListener("online", this.handleOnline);
             window.addEventListener("offline", this.handleOffline);
+            this.hearsOnline = true;
         }
         if (typeof navigator !== "undefined" && navigator.onLine === false) {
             this.state = "offline";
@@ -257,6 +260,18 @@ export class ConnectivityMonitor {
     /** The retry that was waited for is happening now. Its outcome decides the next. */
     retryStarted(): void {
         this.clearPendingTimer();
+    }
+
+    /**
+     * Have {@link onRetryDue} called when the next attempt is allowed, unless
+     * it is going to be, or the browser says there is no network and its
+     * `online` event will come first. The backoff stays as it is: nothing has
+     * failed since it was set.
+     */
+    ensureRetry(): void {
+        if (this.timer !== undefined) return;
+        if (this.hearsOnline && typeof navigator !== "undefined" && navigator.onLine === false) return;
+        this.scheduleRetry(Math.max(0, this.retryAt - this.now()));
     }
 
     /** Milliseconds until the next attempt is allowed; 0 when one is allowed now. */

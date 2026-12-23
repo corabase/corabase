@@ -797,6 +797,8 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
         offlineManager.holdScope();
         auth.onAuthStateChange((event, session) => {
             offlineManager.setScope(event === "SIGNED_OUT" ? undefined : session?.user?.uid);
+            // A session comes from the server's answer, so it is there.
+            if (session) offlineManager.serverAnswered();
             if (event === "SIGNED_IN") offlineManager.credentialsChanged();
         });
         void auth.isInitialized().then(() => {
