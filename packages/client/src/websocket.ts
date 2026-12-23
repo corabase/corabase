@@ -181,6 +181,30 @@ function isSessionRefusal(error: unknown): error is CorabaseApiError {
     return error instanceof CorabaseApiError && typeof error.code === "string" && SESSION_REFUSAL_CODES.has(error.code);
 }
 
+/**
+ * Codes the server answers a frame with when it could not take it right now:
+ * over its budget, its database or auth store not answering, a fault of its own.
+ */
+const NOT_NOW_CODES = new Set([
+    "RATE_LIMITED", "ROLE_LOOKUP_FAILED", "INTERNAL_ERROR",
+    "DATABASE_UNAVAILABLE", "DB_POOL_EXHAUSTED", "DB_CONNECT_TIMEOUT", "DB_CONNECTIONS_EXHAUSTED",
+    "DATABASE_STATEMENT_TIMEOUT", "DATABASE_LOCK_TIMEOUT", "DATABASE_DEADLOCK", "DATABASE_SERIALIZATION_FAILURE"
+]);
+
+/** Whether the server may take the same frame later. */
+function isNotNow(error: Error): boolean {
+    return error instanceof CorabaseApiError && error.code !== undefined && NOT_NOW_CODES.has(error.code);
+}
+
+/**
+ * Whether a frame that was never written may be later. A failure of this side's
+ * own has no code: a write that threw, a token that could not be had.
+ */
+function isUnsentForNow(error: Error): boolean {
+    if (isNotNow(error)) return true;
+    return !(error instanceof CorabaseApiError && error.code !== undefined) && !error.message.includes("Session expired");
+}
+
 /** The ceiling of the reconnect backoff. */
 const MAX_RECONNECT_DELAY_MS = 30_000;
 
@@ -190,6 +214,19 @@ const MAX_RECONNECT_DELAY_MS = 30_000;
  * dropped — before a restarting server has any chance of being back.
  */
 const MIN_RECONNECT_DELAY_MS = 250;
+
+/** How long to wait before the `attempt`-th try (from 1) at something the server did not take. */
+function backoffDelay(attempt: number): number {
+    const ceiling = Math.min(1000 * Math.pow(2, attempt), MAX_RECONNECT_DELAY_MS);
+    // Anywhere in the step at random, above the floor ("full jitter"): a
+    // deploy drops every client at the same instant, and the same schedule
+    // would bring them all back at the same instant too. Drawn from the
+    // last fifth of the step only, the first redials still landed in one
+    // 400 ms window; spread over 250 ms – 2 s the peak is 4.4x lower.
+    // Uniform above the floor rather than clamped to it, which would land
+    // one client in eight on the same millisecond.
+    return MIN_RECONNECT_DELAY_MS + Math.floor(Math.random() * (ceiling - MIN_RECONNECT_DELAY_MS));
+}
 
 /**
  * How long a dial may take. One that nothing answers (a dropped SYN, a proxy
@@ -701,10 +738,13 @@ export class CorabaseWebSocketClient {
          * Watchdog for the above. `subscribe_collection` expects no response
          * envelope, so it is not covered by `pendingRequests`' timeout — a lost
          * initial payload would otherwise hang the subscription indefinitely.
+         * While none is in flight, the wait before the next subscribe.
          */
         subscribeTimeout?: ReturnType<typeof setTimeout>;
         /** Refused as whoever `token` names, and waiting for somebody else: see {@link askRefusedAgain}. */
         refusedTo?: { token: string | undefined };
+        /** How many subscribes in a row the server did not take: see {@link failSubscription}. */
+        notTaken?: number;
         /**
          * The key columns of this collection, as told by the server on a patch.
          * Rows are columns only, and the SDK holds no collection config, so
@@ -727,6 +767,7 @@ export class CorabaseWebSocketClient {
         subscribeInFlight?: boolean;
         subscribeTimeout?: ReturnType<typeof setTimeout>;
         refusedTo?: { token: string | undefined };
+        notTaken?: number;
     }>();
 
     // Maps to quickly find subscription by backend subscription ID
@@ -1565,15 +1606,7 @@ export class CorabaseWebSocketClient {
         }
 
         this.reconnectAttempts = Math.min(this.reconnectAttempts + 1, 30);
-        const ceiling = Math.min(1000 * Math.pow(2, this.reconnectAttempts), MAX_RECONNECT_DELAY_MS);
-        // Anywhere in the step at random, above the floor ("full jitter"): a
-        // deploy drops every client at the same instant, and the same schedule
-        // would bring them all back at the same instant too. Drawn from the
-        // last fifth of the step only, the first redials still landed in one
-        // 400 ms window; spread over 250 ms – 2 s the peak is 4.4x lower.
-        // Uniform above the floor rather than clamped to it, which would land
-        // one client in eight on the same millisecond.
-        const delay = MIN_RECONNECT_DELAY_MS + Math.floor(Math.random() * (ceiling - MIN_RECONNECT_DELAY_MS));
+        const delay = backoffDelay(this.reconnectAttempts);
 
         this.connectionDebug(`Attempting to reconnect in ${delay}ms (attempt ${this.reconnectAttempts})`);
 
@@ -1859,6 +1892,7 @@ export class CorabaseWebSocketClient {
                     collectionSub.latestData = rows;
                     collectionSub.lastUpdated = Date.now();
                     collectionSub.isInitialDataReceived = true;
+                    collectionSub.notTaken = undefined;
                     // The subscribe landed — stand the watchdog down.
                     if (collectionSub.subscribeTimeout) clearTimeout(collectionSub.subscribeTimeout);
                     collectionSub.subscribeTimeout = undefined;
@@ -1909,6 +1943,7 @@ export class CorabaseWebSocketClient {
                     entitySub.latestData = row;
                     entitySub.lastUpdated = Date.now();
                     entitySub.isInitialDataReceived = true;
+                    entitySub.notTaken = undefined;
                     if (entitySub.subscribeTimeout) clearTimeout(entitySub.subscribeTimeout);
                     entitySub.subscribeTimeout = undefined;
                     entitySub.subscribeInFlight = false;
@@ -1956,19 +1991,12 @@ export class CorabaseWebSocketClient {
                         return;
                     }
 
-                    // The server answered, so nothing is in flight any more. Leave
-                    // the registration in place (its listeners are still mounted
-                    // and have been told), but marked idle and without current
-                    // rows, so the next listener re-subscribes: it used to be
-                    // handed the rows from before the failure, and no error.
-                    collectionSub.isInitialDataReceived = false;
-                    if (collectionSub.subscribeTimeout) clearTimeout(collectionSub.subscribeTimeout);
-                    collectionSub.subscribeTimeout = undefined;
-                    collectionSub.subscribeInFlight = false;
-
-                    // Each listener told in turn: one whose handler throws
-                    // must not leave the ones after it waiting.
-                    this.notifyFailure(collectionSub.callbacks, frameError(message));
+                    // Named by its subscription id, it is held by the server,
+                    // which reads again by itself; by its request id alone, it
+                    // was turned away before anything held it.
+                    const error = frameError(message);
+                    const turnedAway = !subscriptionId && isNotNow(error);
+                    this.failSubscription(collectionSub, error, false, turnedAway ? () => this.sendCollectionSubscribe(collectionKey) : undefined);
                     return;
                 }
             }
@@ -1989,15 +2017,9 @@ export class CorabaseWebSocketClient {
                         return;
                     }
 
-                    // As for a collection: the cached row is no longer current.
-                    entitySub.isInitialDataReceived = false;
-                    if (entitySub.subscribeTimeout) clearTimeout(entitySub.subscribeTimeout);
-                    entitySub.subscribeTimeout = undefined;
-                    entitySub.subscribeInFlight = false;
-
-                    // Each listener told in turn: one whose handler throws
-                    // must not leave the ones after it waiting.
-                    this.notifyFailure(entitySub.callbacks, frameError(message));
+                    const error = frameError(message);
+                    const turnedAway = !subscriptionId && isNotNow(error);
+                    this.failSubscription(entitySub, error, false, turnedAway ? () => this.sendEntitySubscribe(entityKey) : undefined);
                     return;
                 }
             }
@@ -2888,10 +2910,11 @@ onError });
                 ...subscription.props,
                 subscriptionId: backendSubscriptionId
             }
-        }).catch(error => {
+        }).catch(cause => {
             const current = this.collectionSubscriptions.get(subscriptionKey);
             if (!current || current.backendSubscriptionId !== backendSubscriptionId) return;
-            this.failSubscription(current, error instanceof Error ? error : new Error(String(error)), isSessionRefusal(error));
+            const error = cause instanceof Error ? cause : new Error(String(cause));
+            this.failSubscription(current, error, isSessionRefusal(error), isUnsentForNow(error) ? () => this.sendCollectionSubscribe(subscriptionKey) : undefined);
         });
     }
 
@@ -2919,10 +2942,11 @@ onError });
                 // read as rows with no version — what they were before.
                 etag: true
             }
-        }).catch(error => {
+        }).catch(cause => {
             const current = this.singleSubscriptions.get(subscriptionKey);
             if (!current || current.backendSubscriptionId !== backendSubscriptionId) return;
-            this.failSubscription(current, error instanceof Error ? error : new Error(String(error)), isSessionRefusal(error));
+            const error = cause instanceof Error ? cause : new Error(String(cause));
+            this.failSubscription(current, error, isSessionRefusal(error), isUnsentForNow(error) ? () => this.sendEntitySubscribe(subscriptionKey) : undefined);
         });
     }
 
@@ -2933,6 +2957,10 @@ onError });
      * these params issues a fresh subscribe instead of silently attaching to a
      * dead one, and so does the next socket — or, where the server `refused`
      * whoever this is, the next session.
+     *
+     * One the server could not take for now is sent again, by `again`, after a
+     * growing wait. Not one it has taken, nor one it has yet to answer: both
+     * are still answered under the same id, and asking twice reads twice.
      */
     private failSubscription(subscription: {
         callbacks: Map<string, { onError?: (error: Error) => void }>;
@@ -2940,12 +2968,19 @@ onError });
         subscribeTimeout?: ReturnType<typeof setTimeout>;
         isInitialDataReceived?: boolean;
         refusedTo?: { token: string | undefined };
-    }, error: Error, refused: boolean): void {
+        notTaken?: number;
+    }, error: Error, refused: boolean, again?: () => void): void {
         if (subscription.subscribeTimeout) clearTimeout(subscription.subscribeTimeout);
         subscription.subscribeTimeout = undefined;
         subscription.subscribeInFlight = false;
         subscription.isInitialDataReceived = false;
         if (refused) subscription.refusedTo = { token: this.shownToken };
+        // Before anybody is told: a listener that leaves over it calls this off.
+        // Without a socket, the next one asks.
+        else if (again && this.isConnected) {
+            subscription.notTaken = Math.min((subscription.notTaken ?? 0) + 1, 30);
+            subscription.subscribeTimeout = setTimeout(again, backoffDelay(subscription.notTaken));
+        }
         this.notifyFailure(subscription.callbacks, error);
     }
 
