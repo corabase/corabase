@@ -2,6 +2,7 @@ import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals
 import { Hono } from "hono";
 import { createIdempotencyStore } from "../src/api/rest/idempotency";
 import { errorHandler } from "../src/api/errors";
+import type { HonoEnv } from "../src/api/types";
 import { logger } from "../src/utils/logger";
 import { fakeDataDriver } from "./helpers/server-a-fakes";
 
@@ -35,7 +36,7 @@ function storeFailing(failing: RegExp, error: Error, { provision, times = 1 }: {
         }
     });
     const store = createIdempotencyStore(driver, { provision })!;
-    const app = new Hono();
+    const app = new Hono<HonoEnv>();
     app.onError(errorHandler);
     app.post("/", async c => c.json(await store.claim("k", "u", "fp")));
     const claim = async () => {

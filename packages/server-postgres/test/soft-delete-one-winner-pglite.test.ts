@@ -7,14 +7,15 @@
  * runs where the race is: after the row is read, before it is written.
  */
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
-import type { CorabaseData } from "@corabase/types";
+import type { CorabaseCallContext } from "@corabase/types";
 import { col, defineTable } from "@corabase/types";
 import { ADMIN, pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
 
-type Docs = ReturnType<CorabaseData["table"]>;
+type Data = CorabaseCallContext["data"];
+type Docs = ReturnType<Data["table"]>;
 /** What the next hook does first, once. */
 let meanwhile: ((docs: Docs) => Promise<unknown>) | undefined;
-const interrupt = async (data: CorabaseData) => {
+const interrupt = async (data: Data) => {
     const act = meanwhile;
     meanwhile = undefined;
     await act?.(data.table("docs"));
@@ -26,7 +27,7 @@ const docs = defineTable("docs", {
     history: true,
     hooks: {
         beforeDelete: async ({ context }) => { await interrupt(context.data); },
-        beforeSave: async ({ context }) => { await interrupt(context.data); }
+        beforeSave: async ({ values, context }) => { await interrupt(context.data); return values; }
     }
 });
 

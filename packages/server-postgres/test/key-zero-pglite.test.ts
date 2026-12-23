@@ -11,12 +11,12 @@ const updatedAs: unknown[] = [];
 const id = () => col.integer().primaryKey().generatedByDefaultAsIdentity();
 const levels = defineTable("levels", {
     columns: { id: id(), name: col.text() },
-    relations: { floors: rel.hasMany((): AnyTableDef => floors, { foreignKey: "levelId" }) },
+    relations: { floors: rel.hasMany((): AnyTableDef => floors, { foreignKey: "level_id" }) },
     rls: "admin-only"
 });
 const floors: AnyTableDef = defineTable("floors", {
     columns: { id: id(), name: col.text(), levelId: col.integer(), hits: col.integer().default(0) },
-    relations: { level: rel.belongsTo(() => levels, { foreignKey: "levelId" }) },
+    relations: { level: rel.belongsTo(() => levels, { localKey: "level_id" }) },
     rls: "admin-only", history: true,
     hooks: { afterSave: ({ status, id: saved }) => { updatedAs.push([status, saved]); } }
 });
