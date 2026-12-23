@@ -60,7 +60,9 @@ between machines.
 
 There are none in code: with no `backend/schema/index.ts`, the backend declares no tables. The server reads your database schema at boot and serves
 the tables it finds, so the API follows your migrations: change the schema, and
-the endpoints change with it.
+the endpoints change with it. The running server picks a change up by itself on the managed development database, and wherever its database role may create event triggers. Elsewhere, restart it or run `NOTIFY cora_schema_changed;` on the database.
+
+The API spells columns in camelCase: `user_id` in SQL is `userId` in a request, a filter and a response.
 
 A table is served once row-level security is enabled on it. With no policy it
 is served and returns no rows, and boot warns about it; a policy opens it:
@@ -86,8 +88,7 @@ that would protect it.
 A join table is not served either way: it is read as the link between the two
 tables it joins. One with RLS off is named at boot too.
 
-The check runs at boot. If RLS is disabled on a served table later, it stays
-served until the next boot skips it. The [scheduled audit](/docs/rls-check/)
+The check runs at boot and each time the server reads the schema again. If RLS is disabled on a served table and the server does not hear of it, the table stays served until the next boot skips it. The [scheduled audit](/docs/rls-check/)
 reports it sooner, and is off by default.
 
 :::note
@@ -123,10 +124,10 @@ and `pnpm run db:migrate` work on those tables as in any project.
 
 ## Use it
 
-Over HTTP:
+Over HTTP, with the access token of a signed-in account (`accessToken` in the answer of `POST /api/auth/login`):
 
 ```bash
-curl "$CORABASE_URL/api/data/posts?limit=10"
+curl "$CORABASE_URL/api/data/posts?limit=10" -H "Authorization: Bearer <accessToken>"
 ```
 
 Or with the type-safe client, which is a dependency of the headless scaffold
@@ -169,12 +170,12 @@ If every data request answers with this:
 then the project declares no tables in code *and* the database gave it
 nothing to serve. Before 0.31 the code was `NO_COLLECTIONS`. It is the expected first response from a headless
 project pointed at an empty database, and it is a 404 rather than a 500 because
-nothing is broken — there is simply nothing to serve yet.
+nothing is broken — there is simply nothing to serve yet. Once the server serves a table, a request for one it does not serve answers `404 TABLE_NOT_FOUND`.
 
 Three things resolve it, in the order worth checking:
 
 1. **The database has no tables.** Create them — a migration, plain SQL, or a
-   `defineTable` file plus `cora db push` — and restart.
+   `defineTable` file plus `cora db push`. If the running server does not pick them up, restart it.
 2. **The tables do not have row-level security enabled**, so boot skipped
    them. The boot log names each one, with the SQL. Enable it and add a policy,
    as above. The

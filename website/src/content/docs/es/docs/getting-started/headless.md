@@ -1,5 +1,5 @@
 ---
-sourceHash: 94574fe8e169da80
+sourceHash: ebf452f01c19d912
 title: Solo backend (headless)
 sidebar_label: Solo backend
 description: Ejecuta Corabase como un Backend-as-a-Service headless sobre tu propio PostgreSQL — una API REST, autenticación, almacenamiento y tiempo real, sin panel de administración ni backend/schema.
@@ -61,7 +61,9 @@ entre máquinas.
 
 No hay ninguna en el código: sin un archivo `backend/schema/index.ts`, el backend no declara ninguna tabla. El servidor lee el esquema de tu base de datos al arrancar y sirve
 las tablas que encuentra, de modo que la API sigue tus migraciones: cambia el esquema y
-los endpoints cambiarán con él.
+los endpoints cambiarán con él. El servidor en marcha recoge un cambio por sí solo en la base de datos de desarrollo gestionada, y en cualquier otra donde su rol pueda crear event triggers. Si no, reinícialo o ejecuta `NOTIFY cora_schema_changed;` en la base de datos.
+
+La API escribe las columnas en camelCase: `user_id` en SQL es `userId` en una petición, un filtro y una respuesta.
 
 Una tabla se sirve una vez que se habilita la seguridad a nivel de fila (RLS) en ella. Sin ninguna política,
 se sirve pero no devuelve ninguna fila, y el arranque advierte sobre ello; una política le da acceso:
@@ -87,8 +89,7 @@ necesario para protegerla.
 Una tabla intermedia (join table) no se sirve en ningún caso: se lee como el enlace entre las dos
 tablas que une. Si tiene RLS desactivado, también se indicará en el arranque.
 
-La comprobación se ejecuta durante el arranque. Si más tarde se deshabilita RLS en una tabla que se está sirviendo, continuará
-sirviéndose hasta que el próximo arranque la omita. La [auditoría programada](/docs/rls-check/)
+La comprobación se ejecuta durante el arranque y cada vez que el servidor vuelve a leer el esquema. Si se deshabilita RLS en una tabla que se está sirviendo y el servidor no se entera, continuará sirviéndose hasta que el próximo arranque la omita. La [auditoría programada](/docs/rls-check/)
 lo reporta antes, y está desactivada por defecto.
 
 :::note
@@ -124,10 +125,10 @@ y `pnpm run db:migrate` funcionan en esas tablas como en cualquier otro proyecto
 
 ## Úsalo
 
-A través de HTTP:
+A través de HTTP, con el token de acceso de una cuenta que ha iniciado sesión (`accessToken` en la respuesta de `POST /api/auth/login`):
 
 ```bash
-curl "$CORABASE_URL/api/data/posts?limit=10"
+curl "$CORABASE_URL/api/data/posts?limit=10" -H "Authorization: Bearer <accessToken>"
 ```
 
 O con el cliente con seguridad de tipos (type-safe), que ya es una dependencia
@@ -170,12 +171,12 @@ Si cada solicitud de datos responde con esto:
 significa que el proyecto no declara tablas en código *y* la base de datos no le
 proporcionó nada que servir. Antes de la versión 0.31, el código era `NO_COLLECTIONS`. Es la primera respuesta esperada de un proyecto headless
 apuntado a una base de datos vacía, y es un error 404 en lugar de un 500 porque
-no hay nada roto: simplemente aún no hay nada que servir.
+no hay nada roto: simplemente aún no hay nada que servir. Una vez que el servidor sirve una tabla, una petición a otra que no sirve responde `404 TABLE_NOT_FOUND`.
 
 Tres cosas pueden resolverlo, en el orden en que conviene verificarlas:
 
 1. **La base de datos no tiene tablas.** Créalas —mediante una migración, SQL puro o un
-   archivo `defineTable` junto con `cora db push`— y reinicia.
+   archivo `defineTable` junto con `cora db push`—. Si el servidor en marcha no las recoge, reinícialo.
 2. **Las tablas no tienen habilitada la seguridad a nivel de fila (RLS)**, por lo que el arranque las omitió.
    El registro de arranque indica cada una de ellas junto con el SQL necesario. Habilítala y añade una política,
    como se explicó anteriormente. La

@@ -1,5 +1,5 @@
 ---
-sourceHash: 94574fe8e169da80
+sourceHash: ebf452f01c19d912
 title: Backend uniquement (headless)
 sidebar_label: Backend uniquement
 description: Exécutez Corabase en tant que Backend-as-a-Service headless sur votre propre base PostgreSQL — une API REST, l'authentification, le stockage et le temps réel, sans panneau d'administration ni backend/schema.
@@ -63,7 +63,9 @@ chemin du projet plutôt que d'utiliser un port fixe, donc il diffère d'un proj
 Il n'y en a aucune dans le code : sans `backend/schema/index.ts`, le backend ne
 déclare aucune table. Le serveur lit le schéma de votre base de données au
 démarrage et expose les tables qu'il trouve, de sorte que l'API suit vos
-migrations : modifiez le schéma, et les endpoints changent avec lui.
+migrations : modifiez le schéma, et les endpoints changent avec lui. Le serveur en marche prend un changement en compte de lui-même sur la base de développement gérée, et partout où son rôle de base de données peut créer des event triggers. Ailleurs, redémarrez-le ou exécutez `NOTIFY cora_schema_changed;` sur la base de données.
+
+L'API écrit les colonnes en camelCase : `user_id` en SQL est `userId` dans une requête, un filtre et une réponse.
 
 Une table est exposée dès lors que la sécurité au niveau des lignes (row-level
 security / RLS) y est activée. Sans policy, elle est exposée et ne renvoie aucune
@@ -92,9 +94,9 @@ Une table de jointure n'est exposée dans aucun des cas : elle est interprétée
 comme le lien entre les deux tables qu'elle associe. Une table de jointure sans
 RLS est également mentionnée au démarrage.
 
-La vérification a lieu au démarrage. Si RLS est désactivé ultérieurement sur une
-table exposée, celle-ci reste exposée jusqu'à ce que le prochain démarrage
-l'ignore. L'[audit planifié](/docs/rls-check/) le signale plus rapidement, et est
+La vérification a lieu au démarrage et chaque fois que le serveur relit le schéma.
+Si RLS est désactivé sur une table exposée et que le serveur n'en est pas
+informé, celle-ci reste exposée jusqu'à ce que le prochain démarrage l'ignore. L'[audit planifié](/docs/rls-check/) le signale plus rapidement, et est
 désactivé par défaut.
 
 :::note
@@ -132,10 +134,10 @@ dans n'importe quel projet.
 
 ## Utilisation
 
-Via HTTP :
+Via HTTP, avec le token d'accès d'un compte connecté (`accessToken` dans la réponse de `POST /api/auth/login`) :
 
 ```bash
-curl "$CORABASE_URL/api/data/posts?limit=10"
+curl "$CORABASE_URL/api/data/posts?limit=10" -H "Authorization: Bearer <accessToken>"
 ```
 
 Ou avec le client sécurisé au niveau des types, qui est déjà une dépendance du
@@ -179,13 +181,13 @@ alors le projet ne déclare aucune table dans le code *et* la base de données n
 lui a rien fourni à exposer. Avant la version 0.31, le code était `NO_COLLECTIONS`.
 C'est la première réponse attendue d'un projet headless pointé vers une base de
 données vide, et il s'agit d'une 404 plutôt que d'une 500 car rien n'est cassé —
-il n'y a tout simplement encore rien à exposer.
+il n'y a tout simplement encore rien à exposer. Dès que le serveur expose une table, une requête vers une table qu'il n'expose pas renvoie `404 TABLE_NOT_FOUND`.
 
 Trois points permettent de le résoudre, dans l'ordre où il convient de les vérifier :
 
 1. **La base de données n'a pas de tables.** Créez-les — via une migration, du
-   SQL brut, ou un fichier `defineTable` associé à `cora db push` — et
-   redémarrez.
+   SQL brut, ou un fichier `defineTable` associé à `cora db push`.
+   Si le serveur en marche ne les prend pas en compte, redémarrez-le.
 2. **Les tables n'ont pas la sécurité au niveau des lignes activée**, le
    démarrage les a donc ignorées. Le journal de démarrage nomme chacune d'elles,
    avec le SQL nécessaire. Activez-la et ajoutez une policy, comme indiqué
