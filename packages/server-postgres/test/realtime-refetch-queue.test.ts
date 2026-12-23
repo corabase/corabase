@@ -155,6 +155,82 @@ describe("groups that failed", () => {
     });
 });
 
+/**
+ * A hook that throws for some users fails their groups for good, beside groups
+ * of the same table that are well. However many there are, one that can be read
+ * again is read within the same time.
+ */
+describe.each([5, 40, 400])("a healthy group beside %i that always fail", (broken) => {
+    /** `down`: the healthy one's reads fail as well. */
+    async function besideBroken() {
+        const fault = { down: false };
+        const healthy = group("t", "healthy");
+        const { queue, reads } = stand(5, (g) => (g !== healthy || fault.down ? "failed" : "answered"));
+        const others = Array.from({ length: broken }, (_, i) => group("t", `broken-${i}`));
+        // Their first reads failed; the healthy one's was answered.
+        for (const other of others) {
+            other.failures = 1;
+            queue.retry(other);
+        }
+        await jest.advanceTimersByTimeAsync(60_000);
+        const write = () => { for (const g of [...others, healthy]) if (!queue.has(g)) queue.add(g); };
+        /** Seconds until the healthy one is read, with a write every `every` seconds. */
+        const secondsToHeal = async (every: number) => {
+            fault.down = false;
+            reads.length = 0;
+            for (let second = 1; second <= 3_600; second++) {
+                if (second % every === 0) write();
+                await jest.advanceTimersByTimeAsync(1_000);
+                if (reads.some((read) => read.name === "healthy")) return second;
+            }
+            return Infinity;
+        };
+        return { fault, queue, reads, healthy, write, secondsToHeal };
+    }
+
+    it("is current within seconds of one lost connection", async () => {
+        const { fault, write, secondsToHeal } = await besideBroken();
+        fault.down = true;
+        write();
+        await jest.advanceTimersByTimeAsync(100);
+        expect(await secondsToHeal(Infinity)).toBeLessThanOrEqual(3);
+    });
+
+    it("is read by the next change when it has failed only a few times", async () => {
+        const { fault, reads, write } = await besideBroken();
+        fault.down = true;
+        write();
+        await jest.advanceTimersByTimeAsync(100);
+        fault.down = false;
+        reads.length = 0;
+        write();
+        await jest.advanceTimersByTimeAsync(100);
+        expect(reads.map((read) => read.name)).toContain("healthy");
+    });
+
+    it.each([["no writes", Infinity], ["a write every 10 s", 10]])("is current a minute after an outage of ten, with %s", async (_what, every) => {
+        const { fault, write, secondsToHeal } = await besideBroken();
+        fault.down = true;
+        for (let i = 0; i < 60; i++) {
+            if (every !== Infinity || i === 0) write();
+            await jest.advanceTimersByTimeAsync(10_000);
+        }
+        expect(await secondsToHeal(every)).toBeLessThanOrEqual(61);
+    });
+
+    it("and they are read no more often for it: a few times each, then one at a time", async () => {
+        const { reads, write } = await besideBroken();
+        reads.length = 0;
+        for (let i = 0; i < 360; i++) {
+            write();
+            await jest.advanceTimersByTimeAsync(10_000);
+        }
+        const ofBroken = reads.filter((read) => read.name !== "healthy").length;
+        // An hour: a probe for each write and each wait, whatever their number.
+        expect(ofBroken).toBeLessThan(3 * broken + 2 * 360);
+    });
+});
+
 describe("the wait before a read is tried again", () => {
     it("doubles from a second to half a minute, its upper half random", () => {
         expect([1, 2, 3, 4, 5, 6, 60].map((n) => refetchRetryDelayMs(n, 5, () => 1))).toEqual([1000, 2000, 4000, 8000, 16_000, 30_000, 30_000]);

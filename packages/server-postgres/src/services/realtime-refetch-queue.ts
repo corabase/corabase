@@ -2,7 +2,7 @@
  * Which subscription group is read next, and when a failed one is read again.
  *
  * A write fans out to one read per principal and question, all due in the same
- * tick; they wait here rather than in the pool every REST request shares. Two
+ * tick; they wait here rather than in the pool every REST request shares. Three
  * things the waiting has to survive:
  *
  * - **A read that fails for a passing reason** (a lost connection, a lock, a
@@ -10,6 +10,10 @@
  *   them again until the next write. So it is read again until it answers. One
  *   group per table at a time, after growing waits: an outage fails every group
  *   of a table together, and the first to answer says it is over for all.
+ * - **A group that always fails** (a hook that throws for its user) shares the
+ *   table with groups that are well. Taken in turn, one that failed once waited
+ *   behind all of them. So a change reads every group that has failed only a
+ *   few times, and those that have been read before are tried ahead.
  * - **A table nobody can read** (locked, say) holds each read of it until the
  *   statement timeout. Its groups alone could fill every slot, and no other
  *   table's subscribers heard of any write meanwhile.
@@ -22,6 +26,9 @@ const RETRY_BASE_MS = 1_000;
 const RETRY_MAX_MS = 30_000;
 /** …unless the read itself takes long to fail: then this many times what it took. */
 const RETRY_REST_FACTOR = 4;
+
+/** A group that has failed fewer times than this is still read by every change. */
+const FEW_FAILURES = 3;
 
 /** A read running longer than this is waiting on something, and lets other tables pass. */
 const STUCK_AFTER_MS = 1_000;
@@ -80,6 +87,8 @@ interface TableQueue<T> {
     probeAt: number;
     /** Failing groups read in a row without an answer. */
     misses: number;
+    /** The next probe is of a group that has been read before, if one is failing. */
+    favourKnown: boolean;
     lastTookMs: number;
 }
 
@@ -87,6 +96,8 @@ export class RefetchQueue<T extends QueuedRefetch> {
     private readonly tables = new Map<string, TableQueue<T>>();
     private running = 0;
     private stuck = 0;
+    /** Groups that have been read, so that what fails them now is likely to pass. */
+    private readonly known = new WeakSet<T>();
 
     /**
      * @param limit How many reads may run at once.
@@ -96,16 +107,20 @@ export class RefetchQueue<T extends QueuedRefetch> {
     constructor(private readonly limit: () => number, private readonly read: (group: T) => Promise<RefetchOutcome>) {}
 
     /**
-     * A group's read is due. A failing group is read ahead of its wait, for a
-     * change says the table can be written, but still one per table at a time.
+     * A group's read is due. One that keeps failing is read ahead of its wait,
+     * for a change says the table can be written, but still one per table at a
+     * time.
      */
     add(group: T): void {
         const table = this.tableOf(group);
-        if (table.failing.has(group) || (group.failures > 0 && !table.ready.has(group))) {
-            table.failing.add(group);
-            this.probeIn(table, 0);
-        } else {
+        // One whose first read failed comes by `retry` before it comes here.
+        if (group.failures === 0) this.known.add(group);
+        if (group.failures < FEW_FAILURES) {
+            table.failing.delete(group);
             table.ready.add(group);
+        } else if (!table.ready.has(group)) {
+            this.fail(table, group);
+            this.probeIn(table, 0);
         }
         this.drain();
     }
@@ -114,7 +129,7 @@ export class RefetchQueue<T extends QueuedRefetch> {
     retry(group: T): void {
         const table = this.tableOf(group);
         if (table.ready.has(group)) return;
-        table.failing.add(group);
+        this.fail(table, group);
         // A first failure is not made to wait out what others have run up.
         this.probeIn(table, refetchRetryDelayMs(group.failures <= 1 ? 1 : table.misses + 1, table.lastTookMs));
     }
@@ -122,7 +137,7 @@ export class RefetchQueue<T extends QueuedRefetch> {
     /** Whether a read of `group` that has not started is coming without a further change. */
     has(group: T): boolean {
         const table = this.tables.get(group.table);
-        return table !== undefined && (table.ready.has(group) || (table.failing.has(group) && table.probeDue));
+        return table !== undefined && (table.ready.has(group) || (group.failures >= FEW_FAILURES && table.failing.has(group) && table.probeDue));
     }
 
     delete(group: T): void {
@@ -144,12 +159,18 @@ export class RefetchQueue<T extends QueuedRefetch> {
         this.tables.clear();
     }
 
+    /** Put `group` last among the failing: of those that failed as often, the last is read first. */
+    private fail(table: TableQueue<T>, group: T): void {
+        table.failing.delete(group);
+        table.failing.add(group);
+    }
+
     private tableOf(group: T): TableQueue<T> {
         let table = this.tables.get(group.table);
         if (!table) {
             table = {
                 name: group.table, ready: new Set(), failing: new Set(), running: 0,
-                probing: false, probeDue: false, probeAt: 0, misses: 0, lastTookMs: 0
+                probing: false, probeDue: false, probeAt: 0, misses: 0, favourKnown: true, lastTookMs: 0
             };
             this.tables.set(group.table, table);
         }
@@ -203,7 +224,7 @@ export class RefetchQueue<T extends QueuedRefetch> {
         for (const table of this.tables.values()) {
             if (full && table.running > 0) continue;
             const group = table.ready.values().next().value
-                ?? (table.probeDue && !table.probing ? this.fewestFailures(table.failing) : undefined);
+                ?? (table.probeDue && !table.probing ? this.nextProbe(table) : undefined);
             if (group === undefined) continue;
             this.tables.delete(table.name);
             this.tables.set(table.name, table);
@@ -212,10 +233,20 @@ export class RefetchQueue<T extends QueuedRefetch> {
         return undefined;
     }
 
-    private fewestFailures(groups: Set<T>): T | undefined {
-        let fewest: T | undefined;
-        for (const group of groups) if (!fewest || group.failures < fewest.failures) fewest = group;
-        return fewest;
+    /**
+     * The failing group to try next: the one with the fewest failures, of those
+     * the last to fail. Every other time only groups that have been read before
+     * count, so one that an outage failed as often as the rest is not lost
+     * among groups that never answer; the times between are for new ones.
+     */
+    private nextProbe(table: TableQueue<T>): T | undefined {
+        let next: T | undefined;
+        let nextKnown: T | undefined;
+        for (const group of table.failing) {
+            if (!next || group.failures <= next.failures) next = group;
+            if (this.known.has(group) && (!nextKnown || group.failures <= nextKnown.failures)) nextKnown = group;
+        }
+        return table.favourKnown ? nextKnown ?? next : next;
     }
 
     private start(table: TableQueue<T>, group: T): void {
@@ -224,6 +255,7 @@ export class RefetchQueue<T extends QueuedRefetch> {
             table.failing.delete(group);
             table.probing = true;
             table.probeDue = false;
+            table.favourKnown = !table.favourKnown;
         }
         table.running++;
         this.running++;
@@ -240,6 +272,7 @@ export class RefetchQueue<T extends QueuedRefetch> {
             if (stuck) this.stuck--;
             table.running--;
             this.running--;
+            if (outcome === "answered") this.known.add(group);
             if (outcome === "failed") table.lastTookMs = Date.now() - startedAt;
             if (probe) {
                 table.probing = false;
