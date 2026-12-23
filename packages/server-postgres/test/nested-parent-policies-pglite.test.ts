@@ -59,7 +59,7 @@ describe.each([false, true])("under a parent its policies hide (soft delete: %s)
 
 /** Each hides row 1, by a rule that also says `access: "public"` or beside one that does. */
 const writes = { operations: ["insert", "update", "delete"], access: "public" } as const;
-const hiding: Record<string, SecurityRule[]> = {
+const hiding: Record<string, [SecurityRule, ...SecurityRule[]]> = {
     a_condition: [{ operation: "select", access: "public", condition: policy.compare(policy.field("status"), "eq", policy.literal("published")) }, writes],
     roles: [{ operation: "select", access: "public", roles: ["staff"] }, writes],
     pg_roles: [{ operation: "select", access: "public", pgRoles: ["cora_admin"] }, writes],
