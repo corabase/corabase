@@ -92,3 +92,32 @@ describe.each(Object.keys(hiding))("under a parent hidden by %s", (name) => {
         }
     }, 60_000);
 });
+
+/** Written in a SQL file, beside rules that let everybody read every row. */
+describe("under a parent hidden by a policy no table declares", () => {
+    it("lists nothing and writes nothing, as under a missing one", async () => {
+        const parents: AnyTableDef = defineTable("cases", {
+            columns: { id: col.integer().primaryKey(), status: col.text() },
+            relations: { notes: rel.hasMany(() => notes, { foreignKey: "case_id" }) },
+            rls: [...everyone]
+        });
+        const notes: AnyTableDef = defineTable("notes", {
+            columns: { id: col.integer().primaryKey(), case_id: col.integer(), body: col.text() }, rls: [...everyone]
+        });
+        const s = await pgliteStand([parents, notes], `
+            INSERT INTO cases VALUES (1, 'draft'), (2, 'published'); INSERT INTO notes VALUES (1, 1, 'secret'), (2, 2, 'news');
+            CREATE POLICY by_hand ON cases AS RESTRICTIVE FOR SELECT USING (status = 'published');
+        `, { policies: true });
+        try {
+            expect((await s.rest(PLAIN, "cases/1")).status).toBe(404);
+            for (const parent of [1, 99]) {
+                expect((await s.rest(PLAIN, `cases/${parent}/notes`)).body.data).toEqual([]);
+                expect((await s.rest(PLAIN, `cases/${parent}/notes/1`)).status).toBe(404);
+                expect((await s.rest(PLAIN, `cases/${parent}/notes`, "POST", { id: 5, body: "x" })).status).toBeGreaterThanOrEqual(400);
+            }
+            expect((await s.rest(PLAIN, "cases/2/notes")).body.data).toEqual([{ id: 2, case_id: 2, body: "news" }]);
+        } finally {
+            await s.close();
+        }
+    }, 60_000);
+});

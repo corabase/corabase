@@ -1,7 +1,6 @@
 import { and, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
-import { parseIdValues, policyTableFromDescriptor, tableEffectiveRules } from "@corabase/common";
-import type { TableDescriptor } from "@corabase/types";
+import { parseIdValues } from "@corabase/common";
 
 import type { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import { DrizzleConditionBuilder } from "../utils/drizzle-conditions";
@@ -9,7 +8,7 @@ import { idCanAddressTable, pgTableOf, primaryKeyColumns, requirePrimaryKeys, ro
 import { assertRelationReadable } from "./FetchService";
 import { currentFieldViewer } from "./field-viewer";
 import type { NestedPathHop } from "./nested-path";
-import { beforeQueryCondition, hasBeforeQuery, type ReadCallContextProvider } from "./read-scope";
+import { beforeQueryCondition, type ReadCallContextProvider } from "./read-scope";
 import { softDeleteCondition, type WithDeleted } from "./soft-delete";
 
 /** The uid of the service key and of `corabase.dataAsAdmin` (`SERVICE_IDENTITY` in `@corabase/server`). */
@@ -57,22 +56,10 @@ export function relationScope(
 }
 
 /**
- * Whether the table's rules leave every row readable to every caller. No for
- * a grant that anything narrows (a condition, a role, a Postgres role), and
- * for a table with any restrictive rule on its reads.
- */
-function readableByAll(table: TableDescriptor): boolean {
-    const reads = tableEffectiveRules(policyTableFromDescriptor(table)).filter(rule =>
-        (rule.operations?.length ? rule.operations : [rule.operation ?? "all"]).some(operation => operation === "select" || operation === "all"));
-    return reads.every(rule => rule.mode !== "restrictive") && reads.some(rule =>
-        "access" in rule && rule.access === "public" && !("condition" in rule && rule.condition !== undefined)
-        && rule.roles === undefined && rule.pgRoles === undefined);
-}
-
-/**
  * The rows a nested path goes through, as this caller sees them: one condition
  * that holds when every one of them is a row the one before it has, and one
- * they could read at its own address. `undefined` when neither can fail.
+ * they could read at its own address. `undefined` when no caller asks and the
+ * path has no such step.
  *
  * `orders/1/items/7/notes` names item 7 *of order 1*. An item of another order
  * is not at that address, whoever asks: its notes are listed, and a write goes
@@ -86,7 +73,8 @@ function readableByAll(table: TableDescriptor): boolean {
  * Compared as `EXISTS`, so a read or a membership test carries it in the
  * statement it already sends, and a hidden parent answers exactly what one
  * that does not exist answers. The policies on the parent hide it there too,
- * so a parent whose rows are not all public to read is always asked for.
+ * whether a table declares them or a SQL file made them, so every parent is
+ * asked for.
  *
  * Server code with no caller, or acting as the service identity, sees the rows
  * a `beforeQuery` or the trash hides, so it reaches children under them.
@@ -101,16 +89,10 @@ export async function visibleParents(
     withDeleted?: WithDeleted
 ): Promise<SQL | undefined> {
     const conditions = parentage(registry, hop);
-    if (currentFieldViewer() === undefined) return and(...conditions);
-    let service: boolean | undefined;
+    if (currentFieldViewer() === undefined || callContext?.().user?.uid === SERVICE_UID) return and(...conditions);
     for (const { table: runtime, id } of hop.ancestors) {
         const table = pgTableOf(runtime, registry);
         const live = softDeleteCondition(runtime, table, withDeleted ? true : undefined);
-        const ruled = !readableByAll(runtime.descriptor);
-        if (!live && !ruled && !hasBeforeQuery(registry, runtime)) continue;
-        service ??= callContext?.().user?.uid === SERVICE_UID;
-        if (service) return and(...conditions);
-
         const keys = requirePrimaryKeys(runtime, registry);
         const [sourceIdColumn] = primaryKeyColumns(table, keys, runtime.slug);
         const scope = await beforeQueryCondition(
@@ -118,7 +100,6 @@ export async function visibleParents(
             { operation: "get", query: {} },
             { owner: runtime, registry, sourceIdColumn }
         );
-        if (!live && !ruled && !scope) continue;
         // An id the key cannot hold names no row, and compared it would be a
         // cast error that aborts the transaction.
         conditions.push(idCanAddressTable(id, table, keys)
