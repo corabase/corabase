@@ -16,7 +16,7 @@ import {
 } from "../utils/project";
 import { recordEvent } from "../telemetry";
 import { wantsHelp } from "../utils/args";
-import { reportSpawnFailure } from "../utils/spawn-error";
+import { childInterrupted, reportSpawnFailure } from "../utils/spawn-error";
 import { argsFromCommand } from "../utils/command-words";
 import { unknownCommand } from "../utils/unknown-command";
 import { DEV_DATABASE_KIND_ENV, devDatabaseKind, managedNotices, prepareDatabaseEnv } from "../dev-db/prepare";
@@ -162,7 +162,7 @@ export async function schemaCommand(subcommand: string | undefined, rawArgs: str
         // EACCES on the script) printed nothing at all, and this used to exit 1
         // in silence.
         reportSpawnFailure(error);
-        process.exit(ExitCode.Failure);
+        process.exit(childInterrupted(error) ? ExitCode.Interrupted : ExitCode.Failure);
     }
 }
 

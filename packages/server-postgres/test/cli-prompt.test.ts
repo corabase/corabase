@@ -9,7 +9,7 @@
  */
 import { EventEmitter } from "events";
 import readline from "readline";
-import { promptConfirm } from "../src/cli-prompt";
+import { promptAnswer, promptConfirm } from "../src/cli-prompt";
 
 jest.mock("readline");
 
@@ -81,6 +81,20 @@ describe("promptConfirm", () => {
 
         await expect(promptConfirm("apply? ")).resolves.toBe(false);
         expect(rl.close).toHaveBeenCalled();
+    });
+
+    // For a question whose "no" goes on (`schema introspect` samples no rows and
+    // writes its files), no and Ctrl-C are different answers.
+    it("tells a caller that asks whether it was Ctrl-C or a no", async () => {
+        setTTY(true);
+        jest.spyOn(process.stdout, "write").mockImplementation(() => true);
+        rl.question.mockImplementationOnce(() => {
+            rl.emit("SIGINT");
+        });
+        await expect(promptAnswer("sample? ")).resolves.toBe("interrupted");
+
+        rl.question.mockImplementationOnce((_q: string, cb: (answer: string) => void) => cb(""));
+        await expect(promptAnswer("sample? ")).resolves.toBe("no");
     });
 
     it("answers no when the input closes (Ctrl-D)", async () => {

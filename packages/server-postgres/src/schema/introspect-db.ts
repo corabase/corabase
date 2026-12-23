@@ -25,7 +25,7 @@ import { classifyTables, lookupCandidates, LOOKUP_MAX_ROWS } from "./introspect-
 import { parseCheckConstraints } from "./introspect-db-constraints";
 import { looksLikeSupabase, renderLeftBehindSql } from "./introspect-foreign";
 import { out, outWarn, outError } from "../cli-output";
-import { promptConfirm } from "../cli-prompt";
+import { promptAnswer } from "../cli-prompt";
 import { diagnoseDbError } from "../cli-errors";
 import { pinSearchPath } from "../connection";
 import { DEFAULT_SCHEMA_DIR } from "../cli-schema-dir";
@@ -170,7 +170,12 @@ async function main() {
             // `cora init --introspect`) — asking would hang forever.
             out(chalk.gray("Skipping data inference (non-interactive run; pass --data-inference to enable)."));
         } else {
-            runDataInference = await promptConfirm(chalk.yellow("? Do you want to sample rows to suggest validation and how the panel edits each column? (y/N) "));
+            const answer = await promptAnswer(chalk.yellow("? Do you want to sample rows to suggest validation and how the panel edits each column? (y/N) "));
+            if (answer === "interrupted") {
+                out(chalk.gray("Stopped. No table was written."));
+                process.exit(130);
+            }
+            runDataInference = answer === "yes";
         }
 
         // ── The name has to be usable as a filename ────────────────

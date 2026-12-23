@@ -3892,7 +3892,8 @@ async function schemaCommand(
             if (typeof exitCode !== "number") {
                 outError(chalk.red(`✗ Failed to run schema introspector: ${err instanceof Error ? err.message : String(err)}`));
             }
-            process.exit(1);
+            // 130 is Ctrl-C at its question; `cora init` stops on it too.
+            process.exit(exitCode === 130 ? 130 : 1);
         }
     } else {
         outError(chalk.red("Unknown schema command."));

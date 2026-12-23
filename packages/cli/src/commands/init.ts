@@ -11,6 +11,7 @@ import crypto from "crypto";
 import { detectPackageManager, getPMCommands } from "../utils/package-manager";
 import { cliVersion } from "../utils/version";
 import { invokedCorabaseCommand } from "../utils/invoked-command";
+import { childInterrupted } from "../utils/spawn-error";
 import { dockerClaimedPorts } from "../utils/dev-preflight";
 import { Refusal } from "../utils/refusal";
 import type arg from "arg";
@@ -1232,8 +1233,10 @@ async function createProject(options: InitOptions) {
             console.log(chalk.gray("  Introspecting the database into backend/schema..."));
             console.log("");
             try {
-                // --force replaces the blank preset's schema with the database's tables
-                await execa(execCmd[0], execCmd.slice(1), {
+                // --force replaces the blank preset's schema with the database's tables.
+                // The introspector asks on the terminal it inherits whether to
+                // sample rows; --yes answered that too, with its default.
+                await execa(execCmd[0], [...execCmd.slice(1), ...(options.interactive ? [] : ["--no-data-inference"])], {
                     cwd: options.targetDirectory,
                     stdio: "inherit",
                     // Tells the driver it runs inside init, which closes on its
@@ -1250,7 +1253,12 @@ async function createProject(options: InitOptions) {
                 });
                 console.log(chalk.green("  Database successfully introspected!"));
                 introspected = true;
-            } catch {
+            } catch (error) {
+                if (childInterrupted(error)) {
+                    console.warn(chalk.yellow(`  Stopped. The project is in ${formatCdTarget(process.cwd(), options.targetDirectory) || "this folder"}, without the tables of your database.`));
+                    console.warn(chalk.yellow(`  To write them, run \`${execCmd.join(" ")}\` and then \`${generateCmd.join(" ")}\` there.`));
+                    process.exit(ExitCode.Interrupted);
+                }
                 console.warn(chalk.yellow("  Warning: Failed to introspect database automatically."));
                 console.warn(chalk.yellow(`  You can run \`${execCmd.join(" ")}\` then \`${generateCmd.join(" ")}\` manually after setup.`));
             }

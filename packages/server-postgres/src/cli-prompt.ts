@@ -24,18 +24,29 @@ import readline from "readline";
  * sends it down the path that says "Aborted" and cleans up.
  */
 export async function promptConfirm(question: string): Promise<boolean> {
-    if (!process.stdin.isTTY) return false;
+    return await promptAnswer(question) === "yes";
+}
+
+/**
+ * The same question for a command that goes on after a no: there Ctrl-C has
+ * to be told apart, or it would carry on with what the person meant to stop.
+ */
+export async function promptAnswer(question: string): Promise<"yes" | "no" | "interrupted"> {
+    if (!process.stdin.isTTY) return "no";
+    let interrupted = false;
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     try {
         const answer = await new Promise<string>((resolve) => {
             rl.once("SIGINT", () => {
+                interrupted = true;
                 process.stdout.write("\n");
                 resolve("");
             });
             rl.once("close", () => resolve(""));
             rl.question(question, resolve);
         });
-        return /^y(es)?$/i.test(answer.trim());
+        if (interrupted) return "interrupted";
+        return /^y(es)?$/i.test(answer.trim()) ? "yes" : "no";
     } finally {
         rl.close();
     }

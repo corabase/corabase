@@ -50,6 +50,13 @@ function childRan(error: unknown): boolean {
     return typeof failure.exitCode === "number" || typeof failure.signal === "string";
 }
 
+/** Whether the child stopped because of Ctrl-C, so the command that ran it stops too. */
+export function childInterrupted(error: unknown): boolean {
+    if (!(error instanceof Error)) return false;
+    const failure: Error & ChildProcessFailure = error;
+    return failure.exitCode === ExitCode.Interrupted || failure.signal === "SIGINT";
+}
+
 export function reportSpawnFailure(error: unknown): void {
     if (childRan(error) || !(error instanceof Error)) return;
 
