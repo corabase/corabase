@@ -675,7 +675,11 @@ export async function ensureAuthTablesExist(db: PgSqlDatabase, table?: TableDesc
                         CREATE UNIQUE INDEX IF NOT EXISTS ${sql.raw(`"${emailLowerUniqueIndex}"`)}
                         ON ${sql.raw(usersTableName)} (lower(email))
                     `);
-                    logger.info(`✅ Email uniqueness on ${usersTableName} is now case-insensitive`);
+                    // News for the accounts that are there; a new database has none.
+                    const accounts = await db.execute(sql`SELECT 1 FROM ${sql.raw(usersTableName)} LIMIT 1`);
+                    if (accounts.rows.length > 0) {
+                        logger.info(`✅ Email uniqueness on ${usersTableName} is now case-insensitive`);
+                    }
                 }
             }
         }

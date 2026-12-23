@@ -77,6 +77,26 @@ describe("local storage on a case-insensitive file system", () => {
         }
     });
 
+    // `cora start`, and an ejected server run from backend/: neither names the
+    // project, so the warning came back at every start.
+    it.each([["the project", "."], ["its backend", "backend"]])("warns once per project when started from %s", async (_from, folder) => {
+        jest.spyOn(LocalStorageController.prototype, "isCaseInsensitive").mockResolvedValue(true);
+        const warn = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
+        fs.writeFileSync(path.join(dir, "corabase.json"), "{}");
+        fs.mkdirSync(path.join(dir, folder), { recursive: true });
+        jest.spyOn(process, "cwd").mockReturnValue(path.join(dir, folder));
+        const previous = process.env.CORABASE_DEV_PROJECT_ROOT;
+        delete process.env.CORABASE_DEV_PROJECT_ROOT;
+        try {
+            await initializeStorage({ type: "local", basePath: path.join(dir, "uploads") }, false);
+            _resetDevNoticesForTests();
+            await initializeStorage({ type: "local", basePath: path.join(dir, "uploads") }, false);
+            expect(warn.mock.calls.map(call => String(call[0])).filter(m => m.includes("case-insensitive"))).toHaveLength(1);
+        } finally {
+            if (previous !== undefined) process.env.CORABASE_DEV_PROJECT_ROOT = previous;
+        }
+    });
+
     it("warns once per process when no project is named", async () => {
         jest.spyOn(LocalStorageController.prototype, "isCaseInsensitive").mockResolvedValue(true);
         const warn = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
