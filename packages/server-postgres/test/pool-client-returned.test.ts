@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { Pool } from "pg";
+import { Pool, Query, type PoolClient } from "pg";
 import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { logger } from "@corabase/server";
@@ -158,6 +158,56 @@ describe.each(Object.keys(pools))("%s", (which) => {
             await expect(served).resolves.toBeDefined();
             for (const other of others) other.release();
         });
+    });
+
+    describe("a statement given up by a limit of its own", () => {
+        const SLOW_MS = 100;
+        const own = { text: "select 1", query_timeout: 20 };
+        let client: PoolClient;
+        beforeEach(async () => {
+            client = await pool.connect();
+            await client.query("begin");
+            server.slow(SLOW_MS);
+        });
+
+        it("costs neither the connection nor its transaction", async () => {
+            await expect(client.query(own)).rejects.toThrow("Query read timeout");
+            server.slow(0);
+            await expect(client.query("select 2")).resolves.toMatchObject({ command: "SELECT" });
+            await expect(client.query("commit")).resolves.toMatchObject({ command: "COMMIT" });
+            client.release();
+            const again = await pool.connect();
+            expect(again).toBe(client);
+            again.release();
+        });
+
+        it.each<[string, () => Promise<unknown>]>([
+            ["a promise", () => client.query(own)],
+            ["a callback", () => new Promise((resolve, reject) => client.query(own, (error, result) => error ? reject(error) : resolve(result)))],
+            ["a callback after the values", () => new Promise((resolve, reject) => client.query(own, [], (error, result) => error ? reject(error) : resolve(result)))],
+            ["a submittable's callback", () => new Promise((resolve, reject) => {
+                client.query(new Query(own, (error: Error | undefined, result: unknown) => error ? reject(error) : resolve(result)));
+            })]
+        ])("is not waited for by the next to take a connection (%s)", async (form, run) => {
+            // A submittable's own limit is not read by pg: the pool's gives it up.
+            if (form === "a submittable's callback") server.fail("select", "silent");
+            await expect(run()).rejects.toThrow("Query read timeout");
+            client.release();
+            server.heal();
+            server.slow(0);
+            const next = await pool.connect();
+            expect(next).not.toBe(client);
+            next.release();
+        });
+    });
+
+    it("lets a statement nobody waits for end on a connection handed back", async () => {
+        const client = await pool.connect();
+        server.slow(20);
+        const ending = client.query("select 1");
+        client.release();
+        await expect(ending).resolves.toMatchObject({ command: "SELECT" });
+        expect(pool.totalCount).toBe(1);
     });
 });
 

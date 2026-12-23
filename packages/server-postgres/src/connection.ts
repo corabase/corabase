@@ -5,7 +5,6 @@ import { logger } from "@corabase/server";
 
 import { reportPoolError } from "./pool-disconnects";
 import { serverKeyOf, trackConnectionDemand } from "./connection-budget";
-import { PipelinedQuery } from "./pipelined-transaction";
 import { returnClientsOfTransactions } from "./transaction-clients";
 
 /**
@@ -392,26 +391,44 @@ function endsSession(error: { severity?: string; code?: string }): boolean {
         || (error.code !== undefined && SESSION_ENDED_SQLSTATES.has(error.code));
 }
 
+/** A statement that submits itself: pg's `Query`, a cursor, a batch of ours. */
+function isSubmittable(statement: unknown): statement is { submit: unknown; callback?: unknown } {
+    return typeof statement === "object" && statement !== null && typeof Reflect.get(statement, "submit") === "function";
+}
+
 /** Whether pg stopped waiting for the answer to a statement it had sent. */
 function wasGivenUp(error: unknown): boolean {
     const failure = uncodedConnectionFailure(error instanceof Error ? error.message : undefined);
     return failure?.sent === true && !failure.lost;
 }
 
-/**
- * Whether nobody else may be handed `client`: its connection is closed, which
- * pg notices only when the socket says so.
- */
-const isSpent = (client: PoolClient): boolean => client.connection?.stream?.destroyed === true;
+/** The statement whose answer each client still waits for though its caller was told that none came. */
+const givenUp = new WeakMap<object, unknown>();
+
+/** The statement whose answer `client` reads next: private to pg. */
+const activeQueryOf = (client: object): unknown => Reflect.get(client, "_activeQuery");
 
 /**
- * Close `client`'s connection with the first of its statements that is given
- * up. pg keeps it open, and sends nothing more on it until the answer comes:
- * every statement after, the `ROLLBACK` included, waits out a read timeout of
- * its own behind one that is not coming.
+ * Whether nobody else may be handed `client`: its connection is closed, which
+ * pg notices only when the socket says so, or the next statement would wait
+ * behind one that was given up.
+ */
+function isSpent(client: PoolClient): boolean {
+    const active = activeQueryOf(client);
+    return client.connection?.stream?.destroyed === true || (Boolean(active) && givenUp.get(client) === active);
+}
+
+/**
+ * Close `client`'s connection with the first of its statements that the pool's
+ * read timeout gives up. pg keeps it open, and sends nothing more on it until
+ * the answer comes: every statement after, the `ROLLBACK` included, waits out
+ * a read timeout of its own behind one that is not coming.
+ *
+ * A statement with a `query_timeout` of its own is only slower than its caller
+ * would wait. The connection and its transaction stay the caller's, and it is
+ * noted, so that nobody else is handed the client before the answer is in.
  */
 function closeWhenUnanswered(client: PoolClient): void {
-    const close = (error: unknown) => { if (wasGivenUp(error)) client.connection?.stream?.destroy(); };
     // Looked up at each call: tracing and monitoring libraries patch the
     // prototype, and may do so after this client was first taken.
     const own = Object.hasOwn(client, "query") ? client.query : undefined;
@@ -421,18 +438,25 @@ function closeWhenUnanswered(client: PoolClient): void {
     };
     const watched = (...args: unknown[]): unknown => {
         const [statement] = args;
-        // A batch of ours is told by callback.
-        if (statement instanceof PipelinedQuery && statement.callback) {
-            const { callback } = statement;
-            statement.callback = (error, result) => {
-                if (error) close(error);
-                callback(error, result);
-            };
-        }
+        const limited = typeof statement === "object" && statement !== null && Boolean(Reflect.get(statement, "query_timeout"));
+        const failed = (error: unknown) => {
+            if (!wasGivenUp(error)) return;
+            if (limited) givenUp.set(client, activeQueryOf(client));
+            else client.connection?.stream?.destroy();
+        };
+        /** `callback`, the failure seen before it is told: it may release the client. */
+        const told = (callback: unknown) => function (this: unknown, ...answer: unknown[]): unknown {
+            if (answer[0]) failed(answer[0]);
+            return typeof callback === "function" ? Reflect.apply(callback, this, answer) : undefined;
+        };
+        const at = args.findIndex((arg) => typeof arg === "function");
+        if (at > 0) args[at] = told(args[at]);
+        // One that submits itself, as a batch of ours, is sent once: it is ours to change.
+        else if (isSubmittable(statement) && statement.callback) statement.callback = told(statement.callback);
         const result = query(args);
         if (!(result instanceof Promise)) return result;
         return result.catch((error: unknown) => {
-            close(error);
+            failed(error);
             throw error;
         });
     };
@@ -458,7 +482,8 @@ function closeWhenUnanswered(client: PoolClient): void {
  * package, drizzle's own transactions, or code that was given the pool. On
  * `acquire`, which also reaches the clients a pool opened before it came here.
  *
- * One that is given back closed leaves the pool.
+ * One that is given back closed, or still waiting for an answer nobody expects
+ * any more, leaves the pool.
  *
  * A pool with no `error` listener of its own ends the process the same way
  * when an idle connection drops, so an application's gets one.

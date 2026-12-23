@@ -25,11 +25,14 @@ export interface FakePostgres {
     /** Fail every connection that gets to `at`, until told otherwise. */
     fail(at: FailurePoint, how: Failure): void;
     heal(): void;
+    /** Read what is sent from here on only after `ms`. */
+    slow(ms: number): void;
     close(): Promise<void>;
 }
 
 export async function fakePostgres(): Promise<FakePostgres> {
     let fault: { at: FailurePoint; how: Failure } | undefined;
+    let delay = 0;
     const sockets = new Set<net.Socket>();
 
     const server = net.createServer((socket) => {
@@ -55,7 +58,7 @@ export async function fakePostgres(): Promise<FakePostgres> {
             socket.write(message("C", text(word === "SELECT" ? "SELECT 0" : word)));
         };
 
-        socket.on("data", (chunk) => {
+        const read = (chunk: Buffer) => {
             held = Buffer.concat([held, chunk]);
             while (!silent) {
                 if (!loggedIn) {
@@ -94,8 +97,9 @@ export async function fakePostgres(): Promise<FakePostgres> {
                     socket.write(message("Z", Buffer.from(transaction)));
                 }
             }
-        });
+        };
         const statements: string[] = [];
+        socket.on("data", (chunk) => { if (delay > 0) setTimeout(read, delay, chunk); else read(chunk); });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
@@ -105,6 +109,7 @@ export async function fakePostgres(): Promise<FakePostgres> {
         url: `postgresql://u:p@127.0.0.1:${address.port}/db`,
         fail: (at, how) => { fault = { at, how }; },
         heal: () => { fault = undefined; },
+        slow: (ms) => { delay = ms; },
         close: () => new Promise((resolve) => {
             for (const socket of sockets) socket.destroy();
             server.close(() => resolve());
