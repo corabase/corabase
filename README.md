@@ -235,7 +235,7 @@ Extend the admin experience with first-party plugins:
 
 ### 📜 Standalone Scripting
 
-Write standalone data manipulation scripts that connect directly to your running backend using the `@corabase/client` SDK. The CLI persists the dev server URL to `.rebase-dev-url` for zero-config local development.
+Write standalone data manipulation scripts that connect directly to your running backend using the `@corabase/client` SDK. The CLI persists the dev server URL to `.corabase-dev-url` for zero-config local development.
 
 ### 🧩 Custom Views & React Extensibility
 
@@ -357,7 +357,7 @@ Every project scaffolded with `cora init` carries its agent rules in `ai-instruc
 }
 ```
 
-It speaks MCP over stdio and needs no login: while `cora dev` is running it reads the backend URL and service key from `.rebase/state.json`. Write tools are refused against anything that is not on the loopback interface, which is the single most valuable thing in the package.
+It speaks MCP over stdio and needs no login: while `cora dev` is running it reads the backend URL and service key from `.corabase/state.json`. Write tools are refused against anything that is not on the loopback interface, which is the single most valuable thing in the package.
 
 [**Setup, the tool list, and what the server can reach →**](https://corabase.dev/docs/ai/mcp/) — copy-paste blocks for Claude Code, Cursor, Gemini CLI, Codex and Kiro, and the credential model to read before pointing an assistant at a database you care about.
 

@@ -78,7 +78,7 @@ let usersToolWarned = false;
 function warnUsersToolRenamed(): void {
     if (usersToolWarned) return;
     usersToolWarned = true;
-    console.warn("[Corabase] The Studio tool \"users\" is now \"roles\": users are a collection, edited in the content. " +
+    console.warn("[Corabase] The Studio tool \"users\" is now \"roles\": users are a table, edited in the CMS. " +
         "Pass \"roles\" in `tools`; \"users\" still works and will be removed in a future release.");
 }
 
