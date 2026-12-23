@@ -424,7 +424,7 @@ function isUndeclared(pgError: PostgresError, table: TableDescriptor, column: st
  */
 const SCHEMA_BEHIND =
     "Check that the database is up to date with backend/schema: `cora db push` in development, " +
-    "or `cora db migrate` where migrations are used.";
+    "or `cora db migrate` where migrations are used. If it is, restart this server: it still reads the tables it started with.";
 
 /**
  * Translate a raw PostgreSQL error into a user-friendly message.

@@ -132,7 +132,7 @@ import {
     type RolesStore,
     type CronJobsStore
 } from "../baas";
-import { missingBaasCatalogTables } from "../baas/catalog-ddl";
+import { announcesDdl, missingBaasCatalogTables } from "../baas/catalog-ddl";
 import { dbAdminRoutes } from "../baas/db-admin-routes";
 import { isCorabaseOwnTable, LEGACY_WEBHOOK_DELIVERY_TASK, WebhookDispatcher, WEBHOOK_DELIVERY_TASK, type QueuedWebhookDelivery } from "../services/webhook-service";
 import { loadOpenApiGenerator, mountOpenApiDocs, type OpenApiDocsAudience, type OpenApiGenerator } from "../init/docs";
@@ -3469,6 +3469,24 @@ async function buildCorabaseBackend(
         if (cronJobsStore && cronScheduler) await cronJobsStore.syncToScheduler(cronScheduler);
     };
 
+    /**
+     * Read the declared tables back from databases that changed underneath: a
+     * push or a migration ran while this process serves. What it declares
+     * stays; a column that is gone is no longer read.
+     */
+    const rereadDeclaredTables = async (): Promise<void> => {
+        const { tables } = withBuiltInTables(
+            { tables: [...servedCompiledTables], descriptors: servedCompiledTables.map(table => table.descriptor) },
+            builtInTables, () => undefined
+        );
+        // With the hooks attached while running, which the declarations lack.
+        const served = tables.map(table => ({ ...table, hooks: tableRegistry.table(table.descriptor.slug)?.hooks ?? table.hooks }));
+        const reads = await Promise.allSettled([...driverResults.values()].map(async driverResult =>
+            driverResult.refreshTables?.(served, { databaseChanged: true })));
+        const failed = reads.find(read => read.status === "rejected");
+        if (failed) throw failed.reason;
+    };
+
     const reloadSchema = async (): Promise<{
         tables: number;
         revision: number;
@@ -3504,11 +3522,7 @@ async function buildCorabaseBackend(
             serverSlugs.splice(0, serverSlugs.length, ...servedOverServer(tableRegistry.list()));
             restRoutes.replace(tableRegistry.list().length > 0 ? buildActiveDataRouter() : buildEmptyDataStub());
         } else {
-            for (const [, driverResult] of driverResults) {
-                if (driverResult.refreshTables) {
-                    await driverResult.refreshTables(servedCompiledTables);
-                }
-            }
+            await rereadDeclaredTables();
             restRoutes.replace(tableRegistry.list().length > 0 ? buildActiveDataRouter() : buildEmptyDataStub());
         }
 
@@ -5294,8 +5308,7 @@ async function buildCorabaseBackend(
         });
 
         // ── Cross-replica live catalog & DDL reload (PostgreSQL LISTEN/NOTIFY) ─
-        // Subscribe to `cora_schema_changed` so DDL (in introspected mode)
-        // and catalog mutations (storage policies, webhooks, roles, DB crons)
+        // Subscribe to `cora_schema_changed` so DDL and catalog mutations (storage policies, webhooks, roles, DB crons)
         // propagate across peer replicas without restarting.
         // Best-effort: silently skipped on embedded PGlite or pooled-only URLs.
         //
@@ -5309,13 +5322,18 @@ async function buildCorabaseBackend(
             || (jobQueue !== undefined && ownership.jobWorkers)
             || (cronJobsStore !== undefined && ownership.cronScheduler);
         if (readsLiveCatalog && baasCatalogReady && defaultSqlAdmin?.listen) {
-            const scheduleReload = () => {
+            let tablesChanged = false;
+            const scheduleReload = (ddl: boolean) => {
                 if (shuttingDown) return;
+                tablesChanged ||= ddl;
                 if (schemaChangeDebounce) clearTimeout(schemaChangeDebounce);
                 schemaChangeDebounce = setTimeout(() => {
                     schemaChangeDebounce = undefined;
                     if (shuttingDown) return;
-                    const task = introspectCollections ? reloadSchema() : reloadCatalogStores();
+                    const reread = tablesChanged;
+                    tablesChanged = false;
+                    const task = introspectCollections ? reloadSchema()
+                        : reread ? rereadDeclaredTables().finally(reloadCatalogStores) : reloadCatalogStores();
                     void task.catch((err) => {
                         if (shuttingDown) return;
                         logger.warn("[baas] Auto reload failed after LISTEN notification", {
@@ -5324,11 +5342,12 @@ async function buildCorabaseBackend(
                     });
                 }, 150);
             };
-            schemaChangeListenPending = defaultSqlAdmin.listen(SCHEMA_CHANGE_CHANNEL, () => {
-                scheduleReload();
+            schemaChangeListenPending = defaultSqlAdmin.listen(SCHEMA_CHANGE_CHANNEL, (payload) => {
+                scheduleReload(announcesDdl(payload));
             }, {
+                // Whatever was said meanwhile was not heard.
                 onReconnect: () => {
-                    scheduleReload();
+                    scheduleReload(true);
                 }
             }).then(async (stop) => {
                 if (shuttingDown) {

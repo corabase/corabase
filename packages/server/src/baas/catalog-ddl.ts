@@ -207,6 +207,20 @@ export async function ensureSchemaChangeEventTrigger(admin: SQLAdmin): Promise<b
 }
 
 /**
+ * Whether a notification says the database's tables changed, and not only what
+ * a catalog table holds: DDL carries the command's `tag`, a saved webhook, role
+ * or job the `reason` {@link notifySchemaChanged} was given.
+ */
+export function announcesDdl(payload: string): boolean {
+    try {
+        const said: unknown = JSON.parse(payload);
+        return typeof said !== "object" || said === null || !("reason" in said) || "tag" in said;
+    } catch {
+        return true;
+    }
+}
+
+/**
  * Broadcast a schema/catalog change notification on PostgreSQL `LISTEN/NOTIFY`
  * so peer replicas reload their schema registries immediately.
  */

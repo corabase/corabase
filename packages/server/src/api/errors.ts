@@ -88,7 +88,8 @@ export function schemaDriftRemedy(): { short: string; lines: string[] } {
     }
 
     return {
-        short: "Run `cora db push` to sync your schema, or `cora db migrate` to apply pending migrations.",
+        short: "Run `cora db push` to sync your schema, or `cora db migrate` to apply pending migrations. " +
+            "If the database is up to date, restart this server: it still reads the tables it started with.",
         lines: [
             "  Quick fixes (local dev, against DATABASE_URL):",
             "    cora db push        sync schema to database (dev)",

@@ -17,6 +17,12 @@ export interface RegistrySchema {
     tables?: Record<string, unknown>;
     enums?: Record<string, PgEnum<[string, ...string[]]>>;
     relations?: Record<string, Relations>;
+    /**
+     * Report a relation the database no longer has the columns for, instead of
+     * refusing. For a server already running, whose tables can still be served
+     * without it.
+     */
+    keepUnresolvedRelations?: boolean;
 }
 
 /**
@@ -52,7 +58,12 @@ export function buildTableRegistry(schema: RegistrySchema): PostgresTableRegistr
     // do not exist. Compiling checks a relation against its target's
     // declaration; only here is there a database to check its names against.
     // Every one of these used to surface as an empty result at query time.
-    assertRelationsResolve(registry);
+    try {
+        assertRelationsResolve(registry);
+    } catch (err) {
+        if (!schema.keepUnresolvedRelations) throw err;
+        logger.warn(`[PostgresRegistry] ${err instanceof Error ? err.message : String(err)}`);
+    }
 
     return registry;
 }

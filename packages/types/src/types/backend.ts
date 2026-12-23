@@ -1906,8 +1906,14 @@ export interface InitializedDriver {
      * Absent on a driver that cannot: the apply then says the change is
      * applied and served after a restart (`serving` on the result).
      * Rejecting leaves the driver serving the tables it served before.
+     *
+     * `databaseChanged` is the other occasion: the list is the one it serves,
+     * and the database under it changed (a push or a migration ran). The driver
+     * MUST then read its tables back whatever the list says, and serve what is
+     * left of them: a column that is gone is no longer read, and a relation
+     * that lost its column fails where it is asked for, not every read.
      */
-    refreshTables?(tables: readonly CompiledTable[]): Promise<TableRefreshOutcome>;
+    refreshTables?(tables: readonly CompiledTable[], options?: { databaseChanged?: boolean }): Promise<TableRefreshOutcome>;
 
     /**
      * Re-introspect the live database schema and swap it in without a restart.

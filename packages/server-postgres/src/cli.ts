@@ -554,6 +554,20 @@ async function constraintsOrNone(databaseUrl: string | undefined): Promise<Exist
     }
 }
 
+/** Where the servers of this run's project listen: the default database, whichever one is changed. */
+let serversListenOn: string | undefined;
+
+/** Have the running servers read the tables again. They serve on without it, so never fatal. */
+async function tellRunningServers(command: string): Promise<void> {
+    if (!serversListenOn) return;
+    try {
+        const { announceSchemaChange } = await import("./schema/announce-schema-change");
+        await withAppClient(serversListenOn, client => announceSchemaChange((text, values) => client.query(text, values), command));
+    } catch (err) {
+        outWarn(chalk.yellow(`  ⚠️  Servers already running were not told of the change; restart them: ${err instanceof Error ? err.message : String(err)}`));
+    }
+}
+
 /**
  * Apply the plan the push was gated on, in one transaction with what has to
  * commit beside it (`schema/push-transaction.ts`), and explain a failure as an
@@ -565,6 +579,7 @@ async function applyPlan(databaseUrl: string, schemaDir: string, plan: string, s
     try {
         const applied = await applyPlannedChanges(databaseUrl, schemaDir, plan);
         out(chalk.gray(`  -- ok, ${applied} statement(s)`));
+        await tellRunningServers("cora db push");
         committedByPush.push(`the ${statements.length} planned statement(s) listed above`);
     } catch (err) {
         const { PlannedStatementFailed } = await import("./schema/push-transaction");
@@ -793,6 +808,7 @@ async function dbCommand(subcommand: string, rawArgs: string[]): Promise<void> {
     // `database-target.ts`. `--all-databases` is the same run once per
     // declared database, the default first, stopping at the first that fails.
     const targets = await databaseTargetsOf(argsList, schemaDir);
+    serversListenOn = targets.find(target => target.isDefault)?.url ?? process.env.DATABASE_URL;
     for (const target of targets) {
         if (targets.length > 1 || !target.isDefault) {
             out("");
@@ -1751,6 +1767,7 @@ async function dbSchemaCommand(
             );
             if (databaseUrl) await withCompatViewsLiftedAt(databaseUrl, applyMigrations);
             else await applyMigrations();
+            await tellRunningServers("cora db migrate");
             if (databaseUrl) {
                 await withRlsUserRole(databaseUrl, schemaDir, async () => {
                     if (target.isDefault) await retireLegacyAuthSchema(databaseUrl);

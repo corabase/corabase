@@ -244,6 +244,13 @@ export interface PostgresDriverInternals {
      */
     unprotectedTables?: UnprotectedTable[];
     /**
+     * Called when the tables were read from the database again: auth holds the
+     * users table itself.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
+     */
+    onTablesRefreshed?: () => void;
+    /**
      * How authenticated requests are isolated on this connection, in one
      * line: run as the restricted role, or filtered natively.
      *
@@ -2114,9 +2121,15 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
     const ownDescriptorsKey = (tables: readonly CompiledTable[]): string => JSON.stringify(
         tables.map(t => t.descriptor).filter(d => (d.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey));
     let servedOwnKey = ownDescriptorsKey(declaredTables ?? []);
+    /** What the database said of these tables when they were last read. */
+    const columnsKey = (meta: Map<string, TableMeta> | undefined): string => JSON.stringify([...meta ?? []]);
+    let servedColumns = columnsKey(ownCatalogue);
     /** The refresh running now, which the next one waits for. */
     let refreshInFlight: Promise<unknown> = Promise.resolve();
-    const refreshTables = async (compiled: readonly CompiledTable[]): Promise<TableRefreshOutcome> => {
+    const refreshTables = async (
+        compiled: readonly CompiledTable[],
+        options: { databaseChanged?: boolean } = {}
+    ): Promise<TableRefreshOutcome> => {
         if (introspectedHere) {
             return {
                 status: "restart",
@@ -2124,13 +2137,13 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
                     "so the declared schema is served from the next start."
             };
         }
-        const run = refreshInFlight.then(() => refreshDeclaredTables(compiled));
+        const run = refreshInFlight.then(() => refreshDeclaredTables(compiled, options.databaseChanged === true));
         refreshInFlight = run.catch(() => undefined);
         return run;
     };
-    const refreshDeclaredTables = async (compiled: readonly CompiledTable[]): Promise<TableRefreshOutcome> => {
+    const refreshDeclaredTables = async (compiled: readonly CompiledTable[], databaseChanged: boolean): Promise<TableRefreshOutcome> => {
         const key = ownDescriptorsKey(compiled);
-        if (key === servedOwnKey) {
+        if (key === servedOwnKey && !databaseChanged) {
             // Nothing this database stores changed (hooks, or another
             // source's tables): the catalogue tables stay, read at boot.
             const same = buildTableRegistry({
@@ -2150,8 +2163,17 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
             tables: own,
             defaultSchema: pgConfig.introspectionSchema ?? "public"
         });
+        const columns = columnsKey(catalogue.meta);
+        // A change to something else (an index, another application's table).
+        if (key === servedOwnKey && columns === servedColumns) return { status: "served" };
         patchPgNumericToNumber(catalogue.tables);
-        const next = buildTableRegistry({ compiledTables: compiled, tables: catalogue.tables, relations: catalogue.relations });
+        warnUndeclared(catalogue.undeclared);
+        const next = buildTableRegistry({
+            compiledTables: compiled,
+            tables: catalogue.tables,
+            relations: catalogue.relations,
+            keepUnresolvedRelations: databaseChanged
+        });
         if (catalogue.missing.length > 0) {
             logger.warn(
                 `[PostgresRegistry] Data source "${sourceKey}" has no table yet for: ${catalogue.missing.join(", ")}. ` +
@@ -2232,8 +2254,12 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         refreshRelationalSchema(schemaAwareDb, relational);
         if (readDb) refreshRelationalSchema(readDb, relational);
         realtimeService.refreshTableMaps();
+        internals.onTablesRefreshed?.();
         servedOwnKey = key;
-        logger.info(`[PostgresRegistry] Data source "${sourceKey}" serves the edited schema: ${next.tables().length} table(s).`);
+        servedColumns = columns;
+        logger.info(databaseChanged
+            ? `[PostgresRegistry] The database's tables changed; data source "${sourceKey}" read them again.`
+            : `[PostgresRegistry] Data source "${sourceKey}" serves the edited schema: ${next.tables().length} table(s).`);
         return { status: "served" };
     };
 
@@ -2707,6 +2733,12 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
 
             const userService = new UserService(db, authTables);
             const authRepository = new PostgresAuthRepository(db, authTables);
+            internals.onTablesRefreshed = () => {
+                const table = currentUsersTable();
+                if (!table) return;
+                userService.useUsersTable(table);
+                authRepository.useUsersTable(table);
+            };
 
             return { userService,
 emailService,
