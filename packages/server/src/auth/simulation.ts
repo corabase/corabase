@@ -208,13 +208,12 @@ export async function decideSimulation(request: SimulationRequest): Promise<Simu
 
     // `service` is trusted by its name in hooks and in the server, so naming it
     // would read what only the service key may.
-    if (isReservedUserId(userId)) {
-        return refuse("reserved-target", ApiError.badRequest(
-            `"${userId ?? ""}" is not a user: the id is reserved. To simulate a caller who is not signed in, send ` +
-            `${SIMULATE_ROLE_HEADER}: anon and no user id.`,
-            "SIMULATION_INVALID"
-        ));
-    }
+    const refuseReserved = () => refuse("reserved-target", ApiError.badRequest(
+        `"${userId ?? ""}" is not a user: the id is reserved. To simulate a caller who is not signed in, send ` +
+        `${SIMULATE_ROLE_HEADER}: anon and no user id.`,
+        "SIMULATION_INVALID"
+    ));
+    if (isReservedUserId(userId)) return refuseReserved();
 
     let identity: SimulatedIdentity;
     if (apiKeyId !== undefined) {
@@ -253,6 +252,8 @@ export async function decideSimulation(request: SimulationRequest): Promise<Simu
                 "SIMULATION_TARGET_NOT_FOUND"
             ));
         }
+        // An adapter may resolve another spelling, or an alias, to it.
+        if (isReservedUserId(target.uid)) return refuseReserved();
         identity = {
             uid: target.uid,
             email: target.email,

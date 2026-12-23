@@ -117,6 +117,18 @@ it.each([undefined, false])("a guest an adapter answers with is let in with a to
     }
 });
 
+it.each(["x-corabase-simulate-user-id", "x-corabase-impersonate"])("an administrator does not become the service by an alias the adapter resolves to it (%s)", async header => {
+    const people = new Map([["root", userOf("root")], ["service", userOf("service")], ["ann", { ...userOf("ann"), roles: ["user"], isAdmin: false }]]);
+    const { ask } = await boot({
+        ...ADAPTERS["createCustomAuthAdapter"](KEY),
+        resolveUser: async uid => people.get(uid.trim().toLowerCase()) ?? null
+    });
+    expect(await ask("sub:root", "/api/data/notes", { [header]: "ANN" })).toBe(200);
+    for (const alias of ["service", "SERVICE"]) {
+        expect([alias, await ask("sub:root", "/api/data/notes", { [header]: alias })]).toEqual([alias, header.endsWith("impersonate") ? 404 : 400]);
+    }
+});
+
 describe("createAuthMiddleware", () => {
     const driver = fakeDataDriver();
     async function ask(options: Partial<Parameters<typeof createAuthMiddleware>[0]>, token = "t") {
