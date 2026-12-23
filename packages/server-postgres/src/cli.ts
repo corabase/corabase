@@ -34,6 +34,8 @@ import {
     getTriggerExcludes,
     readTriggersDdl,
     getTableExcludes,
+    getUnusedTypeExcludes,
+    readOutOfScopeStatements,
     getForeignIndexExcludes,
     getUndeclaredConstraintExcludes,
     queryUndeclarableConstraints,
@@ -601,6 +603,22 @@ function reportCommittedOnFailure(): void {
         for (const line of committed) outError(`       ${line}`);
         outError(chalk.gray("  Once the cause above is settled, `cora db push` goes on from there.\n"));
     });
+}
+
+/** `schema.sql` as this run generated it: what Atlas is asked to reach. Empty when there is none. */
+function readDesiredSql(): string {
+    const file = path.join(generatedSqlDir(), "schema.sql");
+    return fs.existsSync(file) ? fs.readFileSync(file, "utf-8") : "";
+}
+
+/** What to say of the statements a push must not run: see `schema/plan-scope.ts`. */
+function outOfScopeLines(statements: readonly string[]): string[] {
+    return [
+        ...statements.map(statement => `${statement};`),
+        "",
+        "It is no declared table's, so it is taken for another application's, and no flag approves it.",
+        "If somebody made it a moment ago, run the push again. If it is yours to change, change it with SQL of your own."
+    ];
 }
 
 /** Search columns whose block was edited, and what to run: nothing rebuilds one unasked, because it rewrites the table. */
@@ -1240,6 +1258,12 @@ async function dbSchemaCommand(
                 ? plan.trim()
                 : planStatements.map(statement => `${statement};`).join("\n");
 
+            // Whatever the plan says of a table, index, type or schema the
+            // project does not declare is not the push's to run, and no flag
+            // approves it. The excludes keep Atlas off those; this is what
+            // stands when one was missed. See `schema/plan-scope.ts`.
+            const outOfScope = databaseUrl ? await readOutOfScopeStatements(databaseUrl, schemaDir, planStatements, readDesiredSql()) : [];
+
             // A generated column makes every column it reads immutable to
             // Atlas: PostgreSQL refuses `ALTER COLUMN … TYPE` and `DROP COLUMN`
             // while one depends on it, and `schema apply` runs its plan in a
@@ -1383,6 +1407,11 @@ async function dbSchemaCommand(
                     for (const line of dependents.lines) out(chalk.gray(line));
                     out("");
                 }
+                if (outOfScope.length > 0) {
+                    outWarn(chalk.yellow("  ⚠️  The real push will stop before it applies anything:"));
+                    for (const line of outOfScopeLines(outOfScope)) outWarn(`       ${line}`);
+                    outWarn("");
+                }
                 if (dependents.refused.length > 0) {
                     outWarn(chalk.yellow("  ⚠️  The real push will stop before it applies anything:"));
                     for (const line of dependents.refused) outWarn(`       ${line}`);
@@ -1396,9 +1425,10 @@ async function dbSchemaCommand(
                 if (unowned.length > 0) {
                     outWarn(formatForeignGeneratedColumnBanner(unowned));
                 }
-                if (destructive.length > 0) {
-                    outWarn(chalk.yellow(`  ⚠️  ${destructive.length} of those need confirming: ${describeDestructiveFindings(destructive)}.`));
-                    for (const line of destructiveLines(destructive)) outWarn(line);
+                const confirmable = destructive.filter(({ statement }) => !outOfScope.includes(statement));
+                if (confirmable.length > 0) {
+                    outWarn(chalk.yellow(`  ⚠️  ${confirmable.length} of those need confirming: ${describeDestructiveFindings(confirmable)}.`));
+                    for (const line of destructiveLines(confirmable)) outWarn(line);
                     outWarn("");
                     outWarn(chalk.yellow("  Applying them needs `cora db push --allow-destructive`. Back up first: cora db backup"));
                     outWarn(chalk.gray("  (`--yes` still approves them in this release, with a deprecation warning; from the next it will not.)"));
@@ -1414,6 +1444,12 @@ async function dbSchemaCommand(
                 out(chalk.gray("  The auth schema step was skipped, because it writes. A real push runs it first."));
                 out("");
                 return;
+            }
+
+            if (outOfScope.length > 0) {
+                outError(chalk.red("  ✗ Aborting: the plan changes something this project does not declare. None of the planned changes was applied."));
+                for (const line of outOfScopeLines(outOfScope)) outError(`    ${line}`);
+                throw new CommandStopped("The plan changes something this project does not declare.");
             }
 
             // Before the destructive gate, and separately from it: this is not a
@@ -3289,8 +3325,7 @@ async function runAtlas(
     // migration afterwards instead, with `stripCarvedOutStatements`. See
     // `acceptsExcludeFlag`.
     let excludes: string[] = [];
-    const desiredSqlFile = path.join(generatedSqlDir(), "schema.sql");
-    const desiredSql = fs.existsSync(desiredSqlFile) ? fs.readFileSync(desiredSqlFile, "utf-8") : "";
+    const desiredSql = readDesiredSql();
     if (schemaDir && acceptsExcludeFlag(domain, args)) {
         // Search and vector objects are Corabase's, not Atlas's: the desired state
         // does not carry them, so an apply left to itself would drop them.
@@ -3304,6 +3339,7 @@ async function runAtlas(
         // a partial list that would let Atlas drop unmanaged tables.
         try {
             excludes.push(...await getTableExcludes(databaseUrl, schemaDir));
+            excludes.push(...await getUnusedTypeExcludes(databaseUrl, schemaDir, desiredSql));
         } catch (err) {
             if (err instanceof ExcludeIntrospectionError) {
                 outError(chalk.red("\n✗ Aborting push: could not determine which tables to protect."));

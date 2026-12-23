@@ -33,6 +33,7 @@ const CRM = `
     GRANT USAGE ON FOREIGN SERVER crm_server TO crm;
     SET ROLE crm;
     CREATE TYPE public.crm_status AS ENUM ('open', 'won');
+    CREATE TYPE public.crm_unused AS ENUM ('a', 'b');
     CREATE DOMAIN public.crm_email AS text CHECK (VALUE LIKE '%@%');
     CREATE TYPE public.crm_address AS (street text, city text);
     CREATE TABLE public.crm_customers (id int PRIMARY KEY, name text, status public.crm_status, email public.crm_email);

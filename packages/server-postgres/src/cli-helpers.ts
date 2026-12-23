@@ -15,6 +15,7 @@ import type { RefusedScratchType, ScratchType } from "./schema/scratch-types";
 import type { PushTransactionContext } from "./schema/push-transaction";
 import { COLUMN_TYPES_SQL, type ExistingColumnType } from "./schema/destructive-sql";
 import { UNDECLARABLE_CONSTRAINTS_SQL, undeclaredConstraintExcludes, type ExistingConstraint } from "./schema/undeclarable-constraints";
+import { CATALOGUE_OBJECTS_SQL, outOfScopeStatements, unusedTypeExcludes, type CatalogueObject } from "./schema/plan-scope";
 import { atlasExcludePattern, excludePatternParts } from "./schema/atlas-exclude";
 import { out, outWarn } from "./cli-output";
 import type { ScratchCreation } from "./cli-scratch-database";
@@ -1186,6 +1187,27 @@ export async function getUndeclaredConstraintExcludes(
         );
     }
     return undeclaredConstraintExcludes(existing, desiredSql);
+}
+
+/** Everything a plan could name, and the tables it belongs to: see `schema/plan-scope.ts`. */
+export async function queryCatalogueObjects(databaseUrl: string): Promise<CatalogueObject[]> {
+    return withAppClient(databaseUrl, async client => (await client.query<CatalogueObject>(CATALOGUE_OBJECTS_SQL)).rows);
+}
+
+/** Patterns for the types no declared table uses. Fails closed, like {@link getTableExcludes}. */
+export async function getUnusedTypeExcludes(databaseUrl: string, schemaDir: string, desiredSql: string): Promise<string[]> {
+    const managed = await getTableIncludes(schemaDir);
+    try {
+        return unusedTypeExcludes(await queryCatalogueObjects(databaseUrl), managed, desiredSql);
+    } catch (err) {
+        throw new ExcludeIntrospectionError(`Failed to introspect the database for types: ${err instanceof Error ? err.message : String(err)}`, err);
+    }
+}
+
+/** The statements of a plan the push must not run: see `schema/plan-scope.ts`. */
+export async function readOutOfScopeStatements(databaseUrl: string, schemaDir: string, statements: readonly string[], desiredSql: string): Promise<string[]> {
+    if (statements.length === 0) return [];
+    return outOfScopeStatements(statements, await queryCatalogueObjects(databaseUrl), await getTableIncludes(schemaDir), desiredSql);
 }
 
 /** A type by schema and name. */
