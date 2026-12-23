@@ -314,17 +314,20 @@ export function CollectionBoardViewBinding<M extends Record<string, unknown> = R
     const [withoutColumnCount, setWithoutColumnCount] = useState(0);
     const { filterValues, searchString } = tableController;
     const filterKey = JSON.stringify(filterValues ?? {});
+    const filterValuesRef = useRef(filterValues);
+    filterValuesRef.current = filterValues;
     const changeVersion = useDataChangeVersion(fullPath, true);
     useEffect(() => {
         let current = true;
         const accessor = dataClientRef.current.table(fullPath);
+        const asked = filterValuesRef.current;
         // Filtered by the column itself, they are not what was asked for.
-        if (!accessor.count || filterValues?.[columnProperty]) {
+        if (!accessor.count || asked?.[columnProperty]) {
             setWithoutColumnCount(0);
             return;
         }
         accessor.count({
-            where: { ...filterValues, [columnProperty]: ["==", null] },
+            where: { ...asked, [columnProperty]: ["==", null] },
             searchString
         }).then(count => {
             if (current) setWithoutColumnCount(count);
