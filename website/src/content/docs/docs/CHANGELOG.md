@@ -9,6 +9,8 @@ description: Every released change to Corabase — new features, fixes, and the 
 
 ### Breaking
 
+- **With `CORABASE_PROVISION=false`, a server does not start on a database that a push of 0.40 to 0.43 left open.** Those pushes let SQL run as a signed-in caller read and write some of Corabase's own tables, webhooks with their secrets among them. Before you roll out, run `cora db push` with the new CLI as the owner of the tables, or the `REVOKE`s that `cora doctor --database` prints. A server that provisions its database, the default, closes them by itself.
+
 - **A server whose captcha cannot work does not start.** `CAPTCHA_PROVIDER` without `CAPTCHA_SECRET`, or a name in `CAPTCHA_ROUTES` (or the `routes` option) that is not a route the captcha can protect, used to start with sign-in or registration unprotected. Set the secret, or unset `CAPTCHA_PROVIDER` to run without a captcha. The routes are `register`, `login`, `forgotPassword`, `magicLink` and `emailOtp`.
 
 - **A webhook on "All tables" is delivered.** Studio offers "All tables" by default, and a webhook made that way, or with the event `*`, never sent anything. It starts sending when you upgrade. It covers your own tables; users, sessions, API keys and Corabase's other tables reach only a webhook that names them. Before you upgrade, disable the webhooks you had given up on, and check that a receiver that writes back to the API cannot start a loop. While such a webhook is enabled, each write also reads the stored row first.
@@ -31,6 +33,10 @@ description: Every released change to Corabase — new features, fixes, and the 
 
 ### Added
 
+- **`aria-describedby` on `Select`, `MultiSelect`, `DateTimeField` and `BooleanSwitch`,** and more of the kit's own words in `UiLabels`, for an app in another language.
+- **A vector index and a vector search take the same names for a distance.** `inner_product` and `ip` are both accepted in either.
+- **A queue handler is told more about its job:** its context also has `id`, `task` and `maxAttempts`.
+- **`onDelivery` of a `WebhookDispatcher` gets `givenUp: true`** on the last attempt at a delivery.
 - **`cora upgrade --json` lists what it changed and what it left.** `removedNames` holds the files where it renamed something 0.43 removed, and `nameLeftovers` the places left to you, each with `file`, `line` and `message`.
 - **`callerClaims` is exported from `@corabase/server`:** the custom claims of the person calling an MCP tool, for a tool of yours that reads data as them.
 - **The schema edits `replaceRule` and `removeRule` take an optional `expected` rule.** When the rule at that position is another one, the server answers 409 `SCHEMA_EDIT_STALE_FILE` and writes nothing. Without `expected` they behave as before.
@@ -40,9 +46,21 @@ description: Every released change to Corabase — new features, fixes, and the 
 - **Signing in through a provider fills an empty name or photo and never overwrites one.** Every sign-in used to put the provider's name and photo back over what the person had chosen. A name or photo that changes at the provider no longer reaches the account.
 - **An administrator who changes a user's email starts the new address from nothing.** The address is unverified unless the same request sets `emailVerified`, invitations, reset links, magic links and codes sent to the old address stop working, and provider sign-ins the old address vouched for are detached. Sessions stay. Send the invitation again after you correct an address; with `requireEmailVerification` the user cannot sign in until the new address is verified.
 - **Ending a session cancels an email change that is waiting for its link.** So do a password change or reset, "sign out everywhere", and an administrator who disables the account or resets its password or second factor. Signing out of the device in hand does not. The person asks for the change again.
+- **Magic links, email codes and reset links that were mailed end with the sessions:** at a password change or reset and at "sign out everywhere". A sign-in that was under way while the password changed answers 401.
+- **Confirm-first registration mails one address its link at most once a minute,** and answers 429 to too many requests for it. Give 429 a message in your registration form.
+- **A wrong password takes a second or more to be refused.** A test that signs in with one gets slower. `POST /api/auth/login` can answer 429 while many imported passwords wait to be checked.
+- **With cookie sessions, a sign-in sets two cookies.** The second, `__Host-corabase_refresh`, is one no other host can set. If a proxy or CDN forwards cookies by name, add it and `__Host-corabase_refresh_trial` before you upgrade, or every reload is signed out. `POST /api/auth/refresh` may answer one `307` to its own address. Turning off `secure: false` or `domain`, or changing `cookieAuth.path`, signs browsers out once.
+- **With cookie sessions, a sign-in from another origin must say it is JSON,** with `Content-Type: application/json`, or it answers `403 CSRF_REFUSED`. The SDK already sends it; add the header to a request you wrote by hand.
+- **A table the server does not serve answers `404 TABLE_NOT_FOUND`,** no longer the `NOT_FOUND` of a missing row, and in a `_batch` no longer `400 INVALID_BATCH_BODY`. `findById()` throws it instead of returning `undefined`. If you compare codes, add this one.
+- **A database that is read-only or full, and a lock timeout, statement timeout, deadlock or serialization failure, answer 503 with a code of their own** and `Retry-After`, instead of a 500: `DATABASE_READ_ONLY`, `DATABASE_DISK_FULL`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_DEADLOCK`, `DATABASE_SERIALIZATION_FAILURE`. `/health` names the first two in `notices`.
+- **A write whose connection to the database is lost while it is committed answers `504 WRITE_OUTCOME_UNKNOWN`.** It may have been stored. Send it again with the same `Idempotency-Key`, or look first.
+- **A queued offline write waits for as long as the server is unavailable,** read-only, or not set up right. A 500 counts towards `maxRetries` only if the server answers something else properly right after it. A 401 keeps the write in `pending()` until its author signs in, and does not call `onSyncError`. A write to a table the server does not serve waits up to a week. Reload tabs that still run 0.43: they share the queue and keep the old rules.
 - **Connecting an MCP client needs the account's second factor.** The consent page asks for the code when the session was not started with it.
 - **With `requireEmailVerification`, `beforeUserCreate` also runs for an address that already has an account,** so that a refusal does not reveal which addresses do. Judge and shape the data there, and put side effects in `afterUserCreate`, which registration no longer waits for.
 - **A custom auth repository has two new duties.** `setPendingEmailChange` may receive `passwordHash`, which it stores in the same write, and `applyPendingEmailChange` must also clear the guest flag. Without `sessionStartedAt` on its refresh tokens, accounts without a password cannot change their address, turn on a second factor or link a provider.
+- **A custom auth repository should honour the third argument of `updatePassword`,** the hash to replace, and a custom device sign-in store the `at` of `decide`. Without them two changes at the same moment can still undo each other.
+- **What a server always has is no longer optional in the types.** `functions`, `storage`, `rpc`, `admin`, `cron` and other members of `corabase` are required, also on a hook's `context.client` and in a queue handler. A stand-in written by hand for a test now needs them all; for a hook, `createCallContext()` from `@corabase/server` builds one.
+- **The [compatibility page](https://corabase.dev/docs/compatibility/) lists what is outside the 1.0 promise,** and promises that a new member of a type you implement yourself (`AuthAdapter`, `StorageController`, `ChannelBus`, `OfflineStore` and others) is optional until 2.0.
 - **A failed `context.data` write that a hook catches is undone whole.** When the inner write's own hook threw and the outer hook caught the error, the refused row was still saved and its `afterCommit` ran. Its row, history, jobs, webhooks and realtime events now go together. Writes a hook starts at the same time take turns, and one that fails no longer undoes the others.
 - **A write on `backend.driver` or `openPostgresDriver` is one transaction with its hooks.** A save whose `afterSave` threw kept its row, and a `saveMany` that failed had already sent webhooks. A hook there that catches a failed query and goes on gets `TRANSACTION_ABORTED`.
 - **A running server stays healthy when a newer release moves the auth schema.** `/health` answers 200 with `notices: ["auth_schema_newer"]` where it answered 503, so a load balancer no longer drops every old instance at once. An old release that starts on a newer database still refuses. If your deploy waited for the 503, stop the old instances once the new ones are healthy.
@@ -57,6 +75,8 @@ description: Every released change to Corabase — new features, fixes, and the 
 - **`getUser(c)` in a custom function gives the account's current email address and the token's custom claims,** the same on a person's own session and on an impersonated or simulated one.
 - **`cora db push` exits 1 and applies no policies when a policy of an older rule cannot be dropped.** It warned and exited 0, and the old policy went on granting. The message names the policy: drop it as its owner, then push again.
 - **`cora db migrate` applies the access rules once every migration is in,** and exits 1 when a table did not get its policies. While migrations are pending it grants nothing on a table that has policies; the last migration, or a start that provisions, does.
+- **`cora doctor --policies` compares what a policy says,** not only its name, roles and command. It can fail in CI on a policy that somebody changed by hand. Push to put the declared rule back.
+- **A `defineView` that is not materialized needs PostgreSQL 15,** and is refused on an older server before anything is applied. It never worked there: the push failed after it had changed the tables.
 - **rls-check finds more open policies.** A CI job with `--fail-on` can turn red on a policy it used to pass; see Security.
 - **The panel's date filters show a time for a date property with no `mode`,** as its fields and previews do.
 - **`VirtualTable` calls `onEndReached` without a scroll when its rows do not fill the view,** so that a short first page is followed by the next.
@@ -66,6 +86,9 @@ description: Every released change to Corabase — new features, fixes, and the 
 ### Deprecated
 
 - **`deleteAll` on a data driver.** Nothing in Corabase calls it. It empties a table in one statement, without hooks, soft delete or history, and a path through a relation empties the whole related table. Use `deleteWhere` with a filter every row matches, `{ id: ["is-not-null", null] }`. It logs one warning per process and goes in a later release.
+- **Members that only the server, or only the browser, has, on the type of the other.** On `corabase`, `sql`, `dataAsAdmin`, `email` and `bucket` exist only on the server; `ws`, `setToken`, `setAuthTokenGetter` and `setOnUnauthorized` only in the browser.
+- **Six names that had two spellings.** Use `totp.uri` for `totp.qrUri`, `id` for `jobId` in a queue handler's context, `column` for `property` in `vectorSearch`, `table` for `collection` on a queued offline write, and `{ table, column }` for `{ collection, property }` in the context of `putObject`. The old names keep working.
+- **`meta.total` on the result of `find({ count: "none" })`.** Nothing was counted, so over HTTP it is `undefined`.
 
 ### Fixed
 
@@ -84,13 +107,20 @@ description: Every released change to Corabase — new features, fixes, and the 
 - **A row can be reverted to an older version on a table with a generated, rollup or stamped column.** Those keep their current value, and so does a read-only column, which `dropped_fields` names.
 - **Reverting a user to an older version follows the rules of any other edit of a user.** The last administrator stays one, and an address in use is refused.
 - **Saving a profile, or signing in through a provider, keeps the account's `metadata`.** Every update of another field emptied it.
+- **A provider identity linked by two accounts at once goes to one of them;** the other gets a 409.
+- **A guest whose upgrade is cancelled is cleaned up like any other guest.**
 - **A profile without a photo can be saved, and clearing the photo removes it.**
 - **The notice that an email change is waiting survives a session refresh.** `POST /api/auth/refresh` reports `pendingEmail` as `/api/auth/me` does.
 - **`transformAuthResponse` also runs after a password change and when a guest links a provider,** with the methods `login` and `oauth`.
 - **A sign-in provider that is missing one of its variables is named in a warning at start.**
 - **Signing out while offline, or while the server is failing, holds after a reload in cookie mode.** The client remembers the sign-out and tells the server on the next load.
-- **Settings for a table declared in code answer 409 and name the declaration.** `PATCH /api/admin/db/tables/:table` with `meta`, and `POST /api/admin/db/tables` for a declared name, reported a success that changed nothing.
-- **A webhook delivery queued before a worker had heard of the webhook is sent,** where it was dropped and recorded as done.
+- **In a project that declares its tables in code, saving table settings answers 409,** for a table it does not declare too. `PATCH /api/admin/db/tables/:table` with `meta`, and `POST /api/admin/db/tables` with it, reported a success that changed nothing. The settings belong in the declaration.
+- **Webhook deliveries on the job queue are retried for about a day,** 15 times, where they were given up after about six seconds. A delivery queued before a worker had heard of its webhook is sent, where it was dropped and recorded as done; one for a deleted or disabled webhook ends as failed.
+- **With a job queue, a webhook delivery is stored in the same transaction as the change it reports,** so a crash cannot lose it.
+- **Registering your own webhook dispatcher no longer stops the webhooks made in Studio.**
+- **A webhook receiver that hangs no longer holds up other jobs and webhooks,** and a long backlog of one task leaves a slot for the others.
+- **A job that succeeded is no longer recorded as failed when the database drops while its result is saved.** A job that kills its worker no longer uses up the attempts of the other jobs on it.
+- **A scheduled job with `catchUpWindowSeconds` waits when the database is away at its time,** then runs once across all instances. A run that failed because the database went away is made again within the window, so write a handler that can start over. Past the window the slot is recorded as missed. Runs made during an outage appear in the history afterwards.
 - **Without the job queue, a shutdown sends the webhook deliveries still in memory,** for up to five seconds.
 - **A webhook response cut off while it is arriving no longer crashes the server.**
 - **A scheduled job made in Studio has one on/off state.** Either switch takes effect on every instance, a job deleted and made again under its old name runs, and changing one job no longer registers them all again with "Duplicate cron job id" warnings.
@@ -101,6 +131,11 @@ description: Every released change to Corabase — new features, fixes, and the 
 - **Waiting as long as `Retry-After` says is enough.** With `CORABASE_RATE_LIMIT_STORE=sql` the caller was refused again.
 - **A long limit holds while the shared rate-limit store is unavailable.** A limit of 200 a day let 2,400 an hour through.
 - **`/health` checks a second database on a connection of its own,** so a busy pool no longer reads as an outage.
+- **A database restart no longer ends the server, or crashes a CLI command.**
+- **Replicas that start together no longer crash each other,** and a start on an unchanged database no longer waits for, or blocks, one that is serving.
+- **With provisioning off, a server starts when some of Corabase's own optional tables are missing,** and names them in the log.
+- **A write under an `Idempotency-Key` is done once, however its answer was lost.** For a table on a second database one gap is left, which [the page on several databases](https://corabase.dev/docs/backend/multiple-sources/) describes.
+- **A database failure inside a table hook answers as what it is,** not as the hook's `400 CALLBACK_REJECTED`.
 - **`corabase_db_connections` drops to zero for a state that has no connections left.**
 - **An empty `S3_ENDPOINT=`, `DATABASE_READ_URL=` or other optional URL counts as unset** instead of failing the start.
 - **Passing a connection string where the Postgres connection functions take options is refused, with the new call shown.** It connected to `localhost`.
@@ -113,6 +148,13 @@ description: Every released change to Corabase — new features, fixes, and the 
 - **Studio's row browser and its CSV sort numbers and dates by value,** and pages no longer repeat or skip rows that sort equal. A value the column would cut or round is refused, naming the column; a key that was too long used to change or delete another row.
 - **Simulating an API key gives table hooks the same `context.credential` as the key itself.**
 - **`cora db push` asks before a `DROP` that follows a default of several lines in the same statement.**
+- **A column that a policy or a view reads can be dropped, renamed or retyped,** by a push and by a migration. For a migrations folder that 0.43 left stuck, the command prints the way out.
+- **`cora db push` keeps the UNIQUE constraints your tables do not declare.** Its plan names every hand-made `DEFAULT`, `NOT NULL`, `COLLATE` or `COMMENT` it removes, and `cora schema introspect` lists them too.
+- **An existing integer key that becomes identity or serial continues from its highest value,** where inserts failed on ids already taken.
+- **Tables that use `citext`, another extension's type or a domain can be pushed.** One partitioned table no longer blocks a push: it is left alone, and the push says so.
+- **An edited search block stops a push, and its dry run, before anything is applied,** and a push that fails says what stays applied.
+- **Adopting a database Corabase built, with `cora schema introspect` and then `cora db push`, no longer plans to replace the link-table policies** of a many-to-many whose update rule is for admins.
+- **`cora db branch diff` reads every table,** also one with a column named `t`, and so does the merge.
 - **`cora doctor` and `cora db push` report no drift for raw SQL with comments, dollar quotes or escape strings,** and they notice a partitioned table with row-level security off.
 - **`cora doctor` and `cora db push` say to change a rule that itself says `uid() IS NOT NULL`,** where they advised another push, which wrote the same policy again.
 - **A rule that compares a token claim with an enum, date, boolean or decimal column works.** Postgres refused the policy, and the table was left with none of its policies. Decimals are no longer rounded.
@@ -133,13 +175,15 @@ description: Every released change to Corabase — new features, fixes, and the 
 - **An online write no longer overtakes an earlier queued write to the same row,** or to a row it refers to. It is queued behind it.
 - **One refused offline edit no longer discards the good edits merged with it,** and rows that refer to an offline `createMany` get the server's ids.
 - **A refused offline write is always reported to `onSyncError`,** even if its tab closes first. At worst your app hears of it twice. A queued delete whose table is gone is reported too, where it counted as done.
-- **The offline queue honours `Retry-After`,** so a limit per minute no longer makes a long queue lose writes. A hotel's sign-in page or an `index.html` answered with 200 no longer empties the queue.
+- **The offline queue honours `Retry-After`,** so a limit per minute no longer makes a long queue lose writes. A hotel's sign-in page, an `index.html` answered with 200 or a database that is read-only for a while no longer empties the queue.
 - **An offline batch whose outcome is unknown is sent again whole,** where it could be split and its rows created twice. A `createMany` that was already saved is not undone a day later, and an upsert by a natural key is retried instead of reported as failed.
-- **Offline storage recovers after the browser closes its database, and a browser that blocks it no longer stops the client from being created.** Queued writes show after a reload even if their row was never stored, and a clock moving back no longer reorders the queue.
+- **Offline storage recovers after the browser closes its database, and a browser that blocks it no longer stops the client from being created.** Queued writes show after a reload even if their row was never stored, and a clock moving back no longer reorders the queue. Writes also survive the browser erasing the database under an open page, and one there is no room for is refused with `QuotaExceededError`.
 - **A backup gets its name only once it is complete,** so an interrupted one is never listed, restored or counted by retention. A backup to object storage leaves nothing in the temp folder, and the next one removes what a killed one left.
 - **`cora db restore --create-db` creates a database with a hyphen in its name,** and refuses a name it cannot use before it asks for confirmation.
 - **The orphan sweep and `cora storage orphans` keep a file that is named inside JSON, Markdown, a list, an `s3://` address in a sentence or a CDN URL, or only in a link's own column, a table the backend does not serve or one of Corabase's tables.** They reported it as unused, and the sweep deleted it. When a table can't be read it is named, and nothing is deleted.
 - **A resumable upload whose file could not be stored no longer tells the client it is complete.** Asking for its offset tries again, and answers the error if that fails.
+- **A storage provider that hangs no longer disables uploads and downloads until the server restarts.** Stuck calls time out, and end when the client leaves.
+- **Storage that is down or overloaded answers `503 STORAGE_UNAVAILABLE`, and a full local disk `507 STORAGE_FULL`,** instead of a 500. A refused local upload no longer leaves a file without its metadata.
 - **Image renditions follow a photo's EXIF orientation,** so portrait phone photos are upright. Stored renditions are made again once. A damaged, empty or over-50-megapixel image answers 415, not 500.
 - **An upload is held to the limits of the column its path names.** A column without limits is no longer refused by another column's limits on the same path, and does not lift them. `{propertyKey}` in a path is the column's own key.
 - **Custom metadata with accents, other scripts or emoji can be stored on S3,** and reads back as written there and on Corabase Cloud storage.
@@ -162,14 +206,26 @@ description: Every released change to Corabase — new features, fixes, and the 
 - **A relation picked before the current one had loaded no longer shows "Loading…" for ever.**
 - **A number typed in a table cell with a pause after the decimal point keeps the point.** `1.` then `5` saves 1.5, not 15, and decimals such as 1.05 can be typed in a number filter.
 - **A table keeps loading rows after a sort,** after its end was reached during a reload, and when the first page does not fill it.
-- **The panel and Studio can be used from the keyboard in more places.** Sorting a column, opening a board card, removing a value of a multi-select or relation field, opening a related record, favourite stars, navigation groups, Studio's side lists and clickable chips all take the focus, and closing a relation or user list returns it to its field.
-- **Screen readers hear a name for every checkbox, switch and select, whether a Studio chip is on, and the error of a field.** Table headers and board columns are no longer announced as buttons that do nothing.
+- **The panel and Studio can be used from the keyboard in more places.** Sorting a column, opening a board card, removing a value of a multi-select or relation field, opening a related record, favourite stars, navigation groups, Studio's side lists and clickable chips all take the focus, and closing a relation or user list returns it to its field. So do the user menu, Studio's storage list, `Autocomplete` suggestions, the clear button of a user field, and closing a console tab.
+- **Screen readers hear a name for every checkbox, switch and select, whether a Studio chip is on, and the error of a field with the field,** for every kind of field. Table headers and board columns are no longer announced as buttons that do nothing.
+- **The panel follows its language everywhere:** in the sign-in screen, validation messages, filters, field editors, history, import and export, the text editor, saved apps, Studio's tools and the kit's own words. Labels already on screen follow a change of language.
 - **In `@corabase/ui`:** `BooleanSwitchWithLabel` and `VirtualTable` render on a server; a disabled `Button` drawn as a link is not followed; `TextField` and `DebouncedTextField` show their `defaultValue`, and the second reports no change when it is left without typing; `VirtualTableSelect` is empty for a missing value and shows the label of a numeric option; a `Slider`'s `aria-label` names the slider; picking with Enter does not reorder an open `MultiSelect`; `FileUpload` does not call `onFilesAdded` when every file is refused.
 - **A table column at the left edge of the window can be resized, and a click on a column's edge changes nothing.** Cards that arrive while a board column is dragged appear when it is dropped.
 - **The SQL rls-check prints as a fix runs for every command and column type,** and closes the hole it is printed for.
 
 ### Security
 
+- **`cora db push`, `cora db migrate` and a start no longer let SQL run as a signed-in caller reach Corabase's own tables:** webhooks with their secrets, roles, storage policies, scheduled jobs, table settings and SQL file records. `cora doctor --database` reports a database that is still open, and a push says so, with the SQL, when its role may not close it. If you ran the SQL that `cora db provision --print` or `cora doctor --database` printed, run `cora db push` once: it opened them too.
+- **With cookie sessions, another site or an app on a neighbouring host can no longer sign a visitor in to its own account.** Against a neighbouring host, this is complete once the refresh tokens issued by 0.43 have expired (30 days by default), and does not hold with `cookieAuth.domain` or `secure: false`. `createCookieStorage` no longer reads a cookie another host set either.
+- **A password reset or change can no longer be undone by a sign-in or password change already under way.**
+- **"Sign out everywhere" leaves nothing behind.** A session renewed at that moment ends too, and what a session was adding is taken back.
+- **A session is not renewed while its account, or whether it was revoked, cannot be read.** `POST /api/auth/refresh` answers 503 and the token stays good for the next try. The same goes for an MCP grant. A guest could briefly get a token that passed for a real account's, and signing out reported success when it had not found the whole session.
+- **A request is authorised when its body has arrived,** so a slow one no longer outlives a sign-out or a lost role. Storage uploads and your own functions stream their body and are judged at the start.
+- **A stranger can no longer use up the mails or code attempts somebody needs to sign in or reset a password.** The limit for an address was five in 15 minutes from everybody together. It is now five per sender and twenty for the address. Someone who sends from several networks still can; a captcha stops that.
+- **A wrong password is refused after the same time whether the account exists, was imported or neither.** Checking an imported password no longer holds up other requests.
+- **A session dated in the future does not count as a recent sign-in.**
+- **A push killed halfway no longer leaves a new table without row-level security.**
+- **A policy changed by hand in the database is no longer passed over.** `cora doctor` shows it beside what its rule makes, a server that provisions nothing warns about it, and one that puts it back says so and prints what it was.
 - **With cookie sessions, a tab still open as one account no longer sends that account's requests as another that signed in from a second tab.** The request is rejected, the tab switches with a `SIGNED_IN` event, and writes queued offline stay with the account that made them.
 - **Sessions expire, rotate and end on time when the database's time zone is not UTC.** East of UTC, an expired session could still refresh for as long as the offset, and one that kept refreshing could survive "sign out everywhere" and a password reset. West of UTC, people could be signed out soon after a password reset, and email verification links expired early. A database in UTC was not affected. Nothing needs migrating, but if your database's time zone is not UTC, revoke the open sessions once after you upgrade: the start times already stored are kept.
 - **A signed-out access token no longer passes a second-factor challenge or approves an MCP application.**
@@ -195,7 +251,7 @@ description: Every released change to Corabase — new features, fixes, and the 
 - **A to-many `via` relation cannot be set to a row the caller cannot see.**
 - **An API key that loses a scope stops receiving the live updates it no longer covers.** Its open subscriptions and channels went on until the socket closed.
 - **Subscribing to an unknown table no longer answers with the name of every table.**
-- **A queued offline delete, `updateMany` or `deleteMany` is never sent with the token of someone who signs in at that moment,** and a replay that waited for its turn does not send another account's queue.
+- **A queued offline delete, `updateMany` or `deleteMany` is never sent with the token of someone who signs in at that moment,** and a replay that waited for its turn does not send another account's queue. A write made signed out is not sent as somebody who signs in while it is on its way.
 - **A download token opens the file it was made for and no other.** On S3, GCS and Corabase Cloud storage, a token for `docs/private` also opened `docs/private/secret.txt` without asking your storage rules.
 - **A symlink in the frontend build whose name needs percent-encoding is not followed out of the build directory.**
 - **A saved app in the panel can no longer send the rows it reads to another site.** It cannot navigate its frame, use WebRTC, create frames or name hosts for the browser to look up; an app that tries to open another site is closed. In Chromium-based browsers the host names it tried, at most 200 each time it is opened, are still looked up first.

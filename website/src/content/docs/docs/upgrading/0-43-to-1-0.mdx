@@ -2,27 +2,67 @@
 slug: docs/upgrading/0-43-to-1-0
 title: Upgrading 0.43 to 1.0
 sidebar_label: 0.43 → 1.0
-description: The breaking changes 1.0 carries for an app on 0.43 — a captcha that cannot work stops the boot, webhooks on all tables start to deliver, account changes ask for the password again, and a many-to-many link is a change of the row that owns it.
+description: The breaking changes 1.0 carries for an app on 0.43 — a server that provisions nothing may refuse its database, a captcha that cannot work stops the boot, webhooks on all tables start to deliver, account changes ask for the password again, and a many-to-many link is a change of the row that owns it.
 ---
 
 # Upgrading 0.43 → 1.0
 
-No name you import changes, no route moves and your database needs no migration. What
-changes is behaviour, and most of it is about accounts and hooks. Before you upgrade:
+No name you import changes and no route moves. What changes is behaviour, and most of it
+is about accounts and hooks. Before you upgrade:
 
-1. Check `CAPTCHA_PROVIDER` and `CAPTCHA_ROUTES` (section 198), and the webhooks in Studio
-   that were set to "All tables" (section 199). These two act as soon as the new version
+1. If your servers run with `CORABASE_PROVISION=false`, do section 198 **before** you
+   roll out. Without it the new version does not start.
+2. Check `CAPTCHA_PROVIDER` and `CAPTCHA_ROUTES` (section 199), and the webhooks in Studio
+   that were set to "All tables" (section 200). These two act as soon as the new version
    runs, before anybody has touched your code.
-2. If you built your own account screens, plan sections 200 to 203 with the upgrade. An
+3. If a proxy or a CDN in front of your API forwards cookies by name, add the
+   [new sign-in cookies](#sign-in-sets-a-second-cookie) to its list first. Without them
+   every page reload is signed out.
+4. If you built your own account screens, plan sections 201 to 204 with the upgrade. An
    app you do not change keeps working for sign-in, and shows an error when somebody
    changes their email, turns on two-factor authentication or links a provider.
-3. If a table hook reacts to a many-to-many link, read section 204.
+5. If a table hook reacts to a many-to-many link, read section 205.
 
-The admin panel's own screens already do what this page asks for.
+The admin panel's own screens already do what this page asks for. A server that provisions
+its database, which is the default, needs no migration: it makes its few changes at the
+first start.
 
 ---
 
-## 198. A server whose captcha cannot work does not start
+## 198. With provisioning off, a server may refuse to start until you push
+
+**Who this hits:** a deployment that sets `CORABASE_PROVISION=false` (or `provision: false`)
+on a database that `cora db push` of 0.40 to 0.43 has written to.
+
+**What changed:** those pushes gave signed-in callers the database privilege to read and
+write some of Corabase's own tables: webhooks with their secrets, roles, storage policies,
+scheduled jobs and table settings. The API never offered them, but SQL run as the caller
+could reach them. A server that provisions takes the privilege back when it starts. One
+that may change nothing refuses to start instead.
+
+**The symptom you would see:** the new version does not come up. Its log says that the
+request role "can read or write framework tables", names them, and prints one `REVOKE` for
+each.
+
+**What to do:** before you roll out, run a push with the new CLI, as the role that owns
+the tables:
+
+```bash
+cora db push
+```
+
+If your change process takes SQL instead, `cora doctor --database` prints the `REVOKE`s.
+It fails while a table is still open, so run it again to check.
+
+If you once ran the SQL that `cora db provision --print` or `cora doctor --database`
+printed, run `cora db push` once too, with provisioning on or off. That SQL opened the same
+tables.
+
+The release also adds one index, `idx_jobs_runnable_task` on `cora.jobs`. Your
+[provisioning run](/docs/deployment/self-hosting/#the-provisioning-run) makes it. Without it
+jobs still run, more slowly when many wait.
+
+## 199. A server whose captcha cannot work does not start
 
 **Who this hits:** a deployment that sets `CAPTCHA_PROVIDER` without `CAPTCHA_SECRET`, or
 that names a route in `CAPTCHA_ROUTES` (or the `routes` option) that the captcha does not
@@ -43,7 +83,7 @@ CAPTCHA_SECRET=...
 CAPTCHA_ROUTES=register,forgotPassword
 ```
 
-## 199. A webhook on "All tables" is delivered
+## 200. A webhook on "All tables" is delivered
 
 **Who this hits:** a project with a webhook in Studio whose table is "All tables", which
 is the default, or whose event is `*`.
@@ -60,7 +100,7 @@ reads the stored row first while such a webhook is enabled, to fill `old_record`
 given up on. For a receiver that writes back, name the tables it should hear about and
 leave out the ones it writes to.
 
-## 200. Changing an email address asks for the current password
+## 201. Changing an email address asks for the current password
 
 **Who this hits:** an app with its own screen for changing the email address, and callers
 of `POST /api/auth/change-email`.
@@ -93,13 +133,13 @@ If you wrote your own auth repository, `setPendingEmailChange` may receive a
 guest flag. Return `sessionStartedAt` with your refresh tokens, or accounts without a
 password can never pass this check.
 
-## 201. Turning on two-factor authentication and linking a provider ask for the current password
+## 202. Turning on two-factor authentication and linking a provider ask for the current password
 
 **Who this hits:** an app with its own security screen: `mfa.enroll()`, `linkProvider()`,
 and the routes behind them.
 
 **What changed:** both need the current password, or a sign-in within the last 10 minutes
-for an account without one, as section 200 has it. Enrolling a second or third factor
+for an account without one, as section 201 has it. Enrolling a second or third factor
 needs a session that used the first one, and no password. A guest is asked for nothing.
 
 **The symptom you would see:** 403 `REAUTHENTICATION_REQUIRED`, or 403 `AAL2_REQUIRED`
@@ -125,7 +165,7 @@ The proof lasts 10 minutes and works for this account, this session and this pro
 HTTP it comes from `POST /api/auth/link/:provider/start`; the link route itself takes no
 password.
 
-## 202. Creating a personal API key and approving a device ask for a recent sign-in
+## 203. Creating a personal API key and approving a device ask for a recent sign-in
 
 **Who this hits:** an app that lets people create their own API keys or approve a device
 sign-in, and people who create keys with the CLI.
@@ -146,7 +186,7 @@ await client.auth.approveDeviceLogin(userCode, { password });
 
 In the CLI, run `cora auth login` again and then run the command within 10 minutes.
 
-## 203. With requireEmailVerification, a guest becomes an account when the link is followed
+## 204. With requireEmailVerification, a guest becomes an account when the link is followed
 
 **Who this hits:** an app with anonymous sign-in and `requireEmailVerification` that calls
 `linkAnonymous()`. Without `requireEmailVerification` nothing changes.
@@ -172,7 +212,7 @@ if (result.confirmationRequired) {
 }
 ```
 
-## 204. A many-to-many link is an update of the row that owns it
+## 205. A many-to-many link is an update of the row that owns it
 
 **Who this hits:** a table with a many-to-many relation where either side has hooks, update
 stamps or a webhook, and callers of paths such as `posts/1/tags/5`.
@@ -193,7 +233,7 @@ The tag's own hooks run only when the tag itself is created or written.
 post. If you cleaned up files in the tag's `afterDelete`, check what earlier unlinks removed:
 other posts may still have used them.
 
-## 205. updateWhere and deleteWhere skip the rows the caller may not write
+## 206. updateWhere and deleteWhere skip the rows the caller may not write
 
 **Who this hits:** callers of `updateWhere()`, `deleteWhere()` and the bulk routes with a
 filter, on a table with history, hooks or soft delete.
@@ -207,7 +247,7 @@ or history already skipped them.
 **What to do:** compare the count with what you expected, if your code relied on the
 refusal. A hook that refuses a row still refuses the whole request.
 
-## 206. An RPC answers numeric as a number
+## 207. An RPC answers numeric as a number
 
 **Who this hits:** callers of an RPC that returns `numeric`, or an array of numbers or dates.
 
@@ -221,7 +261,7 @@ fails on a number.
 **What to do:** remove the parsing. Where every digit matters, cast to `text` in the
 function's own SQL.
 
-## 207. --field is typed and --raw-field is a string
+## 208. --field is typed and --raw-field is a string
 
 **Who this hits:** scripts that call `cora api` or `cora functions invoke` with the long
 flags `--field` or `--raw-field`.
@@ -242,6 +282,138 @@ cora functions invoke create-order --field quantity=2 --raw-field sku=00123
 ---
 
 The rest is smaller. Read it if the "Who this hits" line is about you.
+
+### A table the server does not serve is `TABLE_NOT_FOUND`
+
+**Who this hits:** code that compares an error's `code`, or that uses `findById()` on a
+table that may be missing.
+
+**What changed:** a request for a table the server does not serve answers `404
+TABLE_NOT_FOUND`. It used to be `NOT_FOUND`, the code of a missing row, and in a `_batch`
+it was `400 INVALID_BATCH_BODY`. A missing row is still `NOT_FOUND`.
+
+**The symptom you would see:** `findById()` throws where it returned `undefined`, when the
+table itself is not there: a typo, or a frontend that is ahead of its backend.
+
+**What to do:** where you handled a missing table by its code, compare with
+`TABLE_NOT_FOUND`.
+
+### Database trouble has codes of its own
+
+**Who this hits:** a client that is not the SDK, and alerts that count 500s.
+
+**What changed:** a database that is read-only, full, or gave up on a lock, a statement or a
+deadlock answers 503 with a `DATABASE_…` code and `Retry-After`, where most of these were a
+500. When the connection is lost while a write is being committed, the answer is `504
+WRITE_OUTCOME_UNKNOWN`: the write may have been stored. A database failure inside a table
+hook keeps its own code, where it was the hook's `400 CALLBACK_REJECTED`.
+
+**The symptom you would see:** 503 and 504 where a dashboard expected 500 or 400.
+
+**What to do:** retry a 503. After a 504, send the write again only with the same
+`Idempotency-Key`, or look first whether it was stored. The codes are in
+[Error codes](/docs/backend/errors/).
+
+### Sign-in sets a second cookie
+
+**Who this hits:** a browser app in cookie mode, the default, that has a proxy or a CDN in
+front of its API, or that signs in with its own `fetch` from another origin. Also every
+deployment with other apps on hosts under the same domain.
+
+**What changed:** the refresh token is also set in `__Host-corabase_refresh`, a cookie that
+no other host can set, and the server goes by that one first. An app on a neighbouring host
+could set the old cookie, and so sign a visitor in to an account of its own. For a browser
+that has only the old cookie, `POST /api/auth/refresh` may answer one `307` to its own
+address, which browsers follow by themselves.
+
+A sign-in from another origin has to say that its body is JSON. The SDK always did.
+
+**The symptom you would see:** behind a proxy that forwards cookies by name, everybody is
+signed out at each reload. A hand-written sign-in without the content type answers `403
+CSRF_REFUSED`.
+
+**What to do:**
+
+- Before you upgrade, add `__Host-corabase_refresh` and `__Host-corabase_refresh_trial` to
+  the cookies your proxy forwards. With a `cookieName` of your own, they are `__Host-` and
+  that name.
+- Send `Content-Type: application/json` with a sign-in of your own.
+- Leave `cookieAuth.domain` unset unless you trust every app under that domain. With it, or
+  with `secure: false`, there is no second cookie. Turning either off, or changing
+  `cookieAuth.path`, signs browsers out once.
+
+The protection is complete once the refresh tokens issued by 0.43 have expired, which is 30
+days after the upgrade unless you set `JWT_REFRESH_EXPIRES_IN`. To have it at once, revoke
+the open sessions, as in
+[A database whose time zone is not UTC](#a-database-whose-time-zone-is-not-utc).
+
+### Links and codes that were mailed end with the sessions
+
+**Who this hits:** people who change their password or sign out everywhere while a mail
+from you is still in their inbox.
+
+**What changed:** a password change or reset and "sign out everywhere" also end the magic
+links and email codes that are waiting, and "sign out everywhere" ends reset links too.
+A sign-in that was under way while the password changed answers 401.
+
+With `requireEmailVerification`, registering an address again mails its link at most once
+a minute, and too many requests for one address answer 429.
+
+**The symptom you would see:** a link that says it is no longer valid.
+
+**What to do:** nothing in most apps. Give 429 a message in your registration form.
+
+### Offline: queued writes wait longer
+
+**Who this hits:** an app with `offline` on.
+
+**What changed:** a queued write is no longer given up on because the server was
+unavailable, read-only or not set up right, however long that lasts. A 500 counts towards
+`maxRetries` only when the server answers something else right after it. A 401 keeps the
+write until its author signs in, and `onSyncError` is not called for it. A write to a table
+the server does not serve waits up to a week.
+
+**The symptom you would see:** entries that stay in `pending()` with a `lastError`, where
+they used to disappear with a call to `onSyncError`.
+
+**What to do:** show people how many writes are waiting, if you do not yet. Ask them to
+reload tabs that were open during the upgrade: a tab still on 0.43 shares the queue and
+keeps the old rules. See [When the server cannot say](/docs/sdk/offline/#when-the-server-cannot-say).
+
+### Types: what the server always has is no longer optional
+
+**Who this hits:** tests and helpers that build a `corabase` object by hand, in TypeScript.
+
+**What changed:** `functions`, `storage`, `rpc`, `admin`, `cron` and the other members a
+server always has are required in the types of `corabase`, of a hook's `context.client` and
+of a queue handler's context. Your `?.` still compiles.
+
+**The symptom you would see:** a type error in a stand-in that has only some of them.
+
+**What to do:** add the missing members. For a hook, `createCallContext()` from
+`@corabase/server` builds a whole context.
+
+### `cora doctor --policies` compares what a policy says
+
+**Who this hits:** a CI job that runs it, on a database where somebody edited a policy by
+hand.
+
+**What changed:** it compared the policy's name, roles and command. It now compares the
+condition too, and shows both.
+
+**The symptom you would see:** a check that passed fails, and names a policy.
+
+**What to do:** run `cora db push` to put the declared rule back, or write the condition
+into the table's `rls`.
+
+### Your own auth repository or device store
+
+**Who this hits:** a backend that implements one of these interfaces itself.
+
+**What changed:** `updatePassword` gets a third argument, `replacing`: write the new hash
+only while that one is still stored, and resolve `false` when it is not. The `decide` of a
+device sign-in store may get `at`, the time to date the approval by. Both still work when
+you ignore them; honour them to close the race they are for.
 
 ### A running server stays healthy when the auth schema is newer
 
@@ -275,9 +447,6 @@ of it. When it leaves something to you, the first line of the result starts with
 the last lines list each place as `file:line` with what to write. The exit code is 0 in
 both cases. `--json` has two more keys: `removedNames`, the files it changed, and
 `nameLeftovers`, the places it left (`file`, `line`, `message`).
-
-An upgrade to a release before 0.43 (`--to 0.42.0`) keeps the names that release has.
-It used to write the newer ones.
 
 **The symptom you would see:** `⚠ Moved 14 entries …` where you expected a `✓`.
 
