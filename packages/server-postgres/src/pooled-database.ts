@@ -105,10 +105,11 @@ export async function ensurePooledRoleDefaults(
         logger.warn(
             `⚠️ [pooler] Role "${role}" in "${database}" has ${foreign.map(([setting, value]) => `${setting} = '${value}'`).join(", ")}, ` +
             "which spells dates and other values as this server does not read them. It sets its own with each statement, so what it serves is right. " +
-            "Not reached is what your own code sends on the pool outside a transaction as a cursor, a named statement or a COPY: " +
-            "there a day and its month may be read the wrong way round, and digits or bytes come in another spelling. " +
-            "Run such a statement in a transaction, or change the role's defaults, which changes what every other program that signs in " +
-            `as "${role}" reads as well:` + foreign.map(([setting, value]) => `\n    ${roleFormatStatement(facts, setting, value)};`).join("")
+            "Not reached is some of what your own code sends on the pool outside a transaction: a cursor, a named statement, a COPY, a CALL, " +
+            "a text of several statements whose first is neither a read nor a BEGIN, and what follows a COMMIT inside one text. " +
+            "There a day and its month may be read the wrong way round, and digits or bytes come in another spelling. " +
+            "Send a BEGIN first, and what follows a COMMIT as a query of its own. For a procedure that commits, which runs in no transaction, " +
+            `only the role's defaults help. Changing them changes what every other program that signs in as "${role}" reads as well:` + foreign.map(([setting, value]) => `\n    ${roleFormatStatement(facts, setting, value)};`).join("")
         );
     }
     if (searchPathMatches(facts.search_path, wanted)) return;

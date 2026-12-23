@@ -11,8 +11,10 @@
  * Only for a pool whose sessions spell values another way
  * (`ensurePooledRoleDefaults`). What cannot carry anything stays as it is: a
  * statement that answers no rows, and so has no value to spell (`VACUUM` and
- * others refuse company besides), and one that pg sends by a protocol of its
- * own: a cursor, a named statement, a `COPY`.
+ * others refuse company besides) or that must be alone to commit (`CALL`), one
+ * that pg sends by a protocol of its own (a cursor, a named statement, a
+ * `COPY`), and what a text of several says before its first read or after its
+ * `COMMIT`. The boot's warning names them.
  *
  * @module
  */
@@ -20,12 +22,39 @@ import type { Pool, PoolClient, QueryResult } from "pg";
 import { VALUE_FORMATS, VALUE_FORMATS_LOCAL } from "./connection";
 import { runPipelined } from "./pipelined-transaction";
 
-/** Blanks, comments and brackets a statement may start with. */
-const LEAD = String.raw`^(?:\s|\(|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*`;
-const ANSWERS_ROWS = new RegExp(`${LEAD}(?:select|with|values|table|insert|update|delete|merge|execute)\\b`, "i");
-const BEGINS = new RegExp(`${LEAD}(?:begin|start\\s+transaction)\\b`, "i");
+const ANSWERS_ROWS = /^(?:select|with|values|table|insert|update|delete|merge|execute|explain)\b/i;
+const BEGINS = /^(?:begin|start)\b/i;
 
-const WITH_BEGIN = VALUE_FORMATS.map(([setting, value]) => `SET LOCAL ${setting} = '${value}'`).join("; ");
+/** Where the comment that starts at `at` ends, one inside it included; `at` where none does. */
+function afterComment(text: string, at: number): number {
+    if (text.startsWith("--", at)) {
+        const end = text.indexOf("\n", at);
+        return end < 0 ? text.length : end + 1;
+    }
+    let open = 0;
+    let next = at;
+    do {
+        const step = text.startsWith("/*", next) ? 1 : text.startsWith("*/", next) ? -1 : 0;
+        if (open === 0 && step !== 1) return next;
+        open += step;
+        next += step === 0 ? 1 : 2;
+    } while (open > 0 && next < text.length);
+    return next;
+}
+
+/** The first character from `at` on, outside a comment, that `wanted` matches. */
+function find(text: string, at: number, wanted: RegExp): number {
+    let next = at;
+    while (next < text.length) {
+        const after = afterComment(text, next);
+        if (after === next && wanted.test(text[next])) return next;
+        next = Math.max(after, next + 1);
+    }
+    return text.length;
+}
+
+/** On a line of its own: a comment may end the text before it. */
+const WITH_BEGIN = `\n; ${VALUE_FORMATS.map(([setting, value]) => `SET LOCAL ${setting} = '${value}'`).join("; ")}`;
 const BEFORE = `${VALUE_FORMATS_LOCAL}; `;
 
 type Answer = (error: Error | null | undefined, result?: QueryResult) => void;
@@ -51,35 +80,47 @@ function inTransaction(client: PoolClient): boolean {
 }
 
 /** The answer of the caller's own statements, of all that a text of several was answered with. */
-function withoutTheFirst(results: unknown): QueryResult {
-    const [, ...own] = results as [QueryResult, ...QueryResult[]];
+function withoutOurs(results: unknown, from: number, count: number): QueryResult {
+    const own = [...results as QueryResult[]];
+    own.splice(from, count);
     // pg answers one statement with its result, and several with a list.
     return (own.length === 1 ? own[0] : own) as QueryResult;
 }
 
-/** An error's position is counted in the text that was sent. */
-function placedInOwnText(error: unknown): unknown {
-    if (error instanceof Error && "position" in error && Number(error.position) > BEFORE.length) {
-        error.position = String(Number(error.position) - BEFORE.length);
+/** An error's position is counted in the text that was sent, which has `added` at `at`. */
+function placedInOwnText(error: unknown, at: number, added: string): unknown {
+    if (error instanceof Error && "position" in error && Number(error.position) > at + added.length) {
+        error.position = String(Number(error.position) - added.length);
     }
     return error;
 }
 
 function carryValueFormats(client: PoolClient): void {
     const plain: (...args: unknown[]) => unknown = client.query.bind(client);
-    const send = (statement: Statement) => plain(statement) as Promise<unknown>;
+    /** Send `statement` with `added` at `at`, whose `count` answers come after the first `from`. */
+    const sendWith = (statement: Statement, added: string, at: number, from: number, count: number): Promise<QueryResult> => {
+        const { text } = statement;
+        return (plain({ ...statement, text: text.slice(0, at) + added + text.slice(at) }) as Promise<unknown>).then(
+            (results) => withoutOurs(results, from, count),
+            (error: unknown) => { throw placedInOwnText(error, at, added); }
+        );
+    };
 
     const spelled = (statement: Statement): Promise<QueryResult> | undefined => {
         if (inTransaction(client)) return undefined;
         const { text, values } = statement;
-        if (values?.length) return ANSWERS_ROWS.test(text) ? runPipelined(client, [{ text: VALUE_FORMATS_LOCAL }], statement) : undefined;
-        if (ANSWERS_ROWS.test(text)) {
-            return send({ ...statement, text: BEFORE + text }).then(withoutTheFirst, (error: unknown) => { throw placedInOwnText(error); });
+        const start = find(text, 0, /[^\s;(]/);
+        const first = text.slice(start, start + 10);
+        const reads = ANSWERS_ROWS.test(first);
+        if (!reads && !BEGINS.test(first)) return undefined;
+        // One statement to a message there, so ours goes beside it and not into its text.
+        if (values?.length || Reflect.get(statement, "queryMode") === "extended") {
+            const ours = [{ text: VALUE_FORMATS_LOCAL }];
+            return reads ? runPipelined(client, ours, statement) : runPipelined(client, [], statement, ours);
         }
-        if (BEGINS.test(text) && !text.trim().replace(/;$/, "").includes(";")) {
-            return send({ ...statement, text: `${text.trim().replace(/;$/, "")}; ${WITH_BEGIN}` }).then((results) => (results as QueryResult[])[0]);
-        }
-        return undefined;
+        return reads
+            ? sendWith(statement, BEFORE, 0, 0, 1)
+            : sendWith(statement, WITH_BEGIN, find(text, start, /;/), 1, VALUE_FORMATS.length);
     };
 
     const query = (...args: unknown[]): unknown => {

@@ -186,6 +186,49 @@ describe.each([
             expect(Date.now() - started).toBeLessThan(1500);
         });
 
+        it("a statement keeps the protocol it asks for", async () => {
+            const extended = (text: string, more: object = {}) => pool.query({ text, queryMode: "extended", ...more });
+            expect((await extended(TEXTS)).rows).toEqual([AS_TEXT]);
+            expect((await extended(TEXTS, { values: [] })).rows).toEqual([AS_TEXT]);
+            await expect(extended(`${TEXTS}; SELECT 1`)).rejects.toMatchObject({ code: "42601" });
+        });
+
+        it.each([
+            ["begin -- of the import", 1],
+            ["begin; -- of the import; and more", 1],
+            ["/* a; /* b; */ c; */ begin /* d; */;", 1],
+            ["; begin", 1],
+            ["begin; set local statement_timeout = 5000", 2],
+            [`begin; ${TEXTS}`, 2]
+        ])("a transaction opened with %j has them from there on", async (opening, answers) => {
+            const client = await pool.connect();
+            try {
+                const opened: unknown = await client.query(opening);
+                const all = Array.isArray(opened) ? opened : [opened];
+                expect(all).toHaveLength(answers);
+                expect(all[0]).toMatchObject({ command: "BEGIN" });
+                if (opening.endsWith(TEXTS)) expect(all[1]).toMatchObject({ rows: [AS_TEXT] });
+                expect((await client.query(TEXTS)).rows).toEqual([AS_TEXT]);
+                await client.query("ROLLBACK");
+                await expect(client.query("begin; select 1 from nowhere")).rejects.toMatchObject({ code: "42P01", position: "22" });
+                await client.query("ROLLBACK");
+                expect(await client.query({ text: "begin", queryMode: "extended" })).toMatchObject({ command: "BEGIN" });
+                expect((await client.query(TEXTS)).rows).toEqual([AS_TEXT]);
+            } finally {
+                await client.query("ROLLBACK");
+                client.release();
+            }
+        });
+
+        it("a text that starts with a semicolon, or with any number of comments, reads as fast as it is short", async () => {
+            expect((await pool.query(`; ${TEXTS}`)).rows).toEqual([AS_TEXT]);
+            expect((await pool.query(`; ${TEXTS} WHERE id = $1`, [1])).rows).toEqual([AS_TEXT]);
+            expect(JSON.stringify((await pool.query("EXPLAIN SELECT 1 FROM readings WHERE day = '2026-02-03'")).rows)).toContain("2026-02-03");
+            const started = Date.now();
+            await pool.query(`${"/* a */ ".repeat(26)}VACUUM readings`);
+            expect(Date.now() - started).toBeLessThan(1000);
+        });
+
         it("a server booted on a pool the application says is pooled leaves its sessions as they are", async () => {
             const own = new pg.Pool({ connectionString: url, max: 1 });
             try {

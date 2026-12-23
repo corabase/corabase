@@ -88,6 +88,9 @@ describe("how the values of a statement outside a transaction are spelled", () =
         expect(queries).toEqual([]);
         expect(carries).toBe(true);
         expect(said).toEqual([expect.stringContaining("changes what every other program that signs in as \"rebase\" reads")]);
+        // What a transaction helps, and what it does not.
+        expect(said[0]).toMatch(/a named statement, a COPY, a CALL, .* and what follows a COMMIT inside one text\./);
+        expect(said[0]).toMatch(/Send a BEGIN first, and what follows a COMMIT as a query of its own\. For a procedure that commits, .* only the role's defaults help\./);
         expect(said[0]).toContain("DateStyle = 'German, DMY', extra_float_digits = '0'");
         expect(said[0]).toContain(`ALTER ROLE "rebase" IN DATABASE "app" SET DateStyle TO 'ISO, DMY';`);
         expect(said[0]).toContain(`ALTER ROLE "rebase" IN DATABASE "app" SET extra_float_digits TO '1';`);
