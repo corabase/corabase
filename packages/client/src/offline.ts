@@ -5065,7 +5065,7 @@ data: u.data as AnyRow })),
     private async postpone(op: PendingMutation, error: unknown, ticket: ScopeTicket): Promise<void> {
         op.lastError = messageOf(error);
         await this.saveOutcome(op, ticket);
-        this.connectivity.deferRetry(retryAfterMs(error));
+        this.connectivity.deferRetry(retryAfterMs(error), true);
         if (this.isCurrent(ticket)) this.patchStatus({ lastError: op.lastError });
     }
 

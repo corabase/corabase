@@ -8,6 +8,7 @@
  * queue is empty and the list is the server's.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { CorabaseApiError } from "@corabase/types";
 import { createCorabaseClient } from "../src/index";
 import type { LiveResult, OfflineManager } from "../src/offline";
 import { MemoryOfflineStore } from "../src/offline-store";
@@ -274,6 +275,27 @@ describe("a list on screen whose last read failed, with nothing queued", () => {
         setNavigatorOnLine(true);
         await pass(2 * MINUTE);
         expect(screen.result).toMatchObject(good("there"));
+    });
+
+    it.each([undefined, 30])("is read again without sending a queued write before its wait is over (Retry-After: %s)", async (retryAfterSeconds) => {
+        const opened = tab();
+        watch(opened);
+        await pass(1_000);
+        world.state.online = false;
+        await opened.table("tags").create({ title: "new" }, "2");
+        world.state.online = true;
+        const sent: number[] = [];
+        world.state.fault = ({ op }) => {
+            if (op !== "create") return undefined;
+            sent.push(Date.now());
+            return new CorabaseApiError("Slow down", { status: 429, retryAfterSeconds });
+        };
+        await pass(2 * MINUTE);
+        expect(opened.offline.api.status().online).toBe(true);
+        expect(sent.length).toBeGreaterThan(2);
+        const waits = sent.slice(1).map((at, i) => at - sent[i]);
+        // 1 s, doubling to a minute, and up to a fifth either way; or as long as it was asked to wait.
+        waits.forEach((wait, i) => expect(wait).toBeGreaterThanOrEqual(retryAfterSeconds ? 30_000 : 0.8 * Math.min(MINUTE, 1_000 * 2 ** (i + 1))));
     });
 
     it("is read again though a write to another table waits for a server that has no time for it", async () => {

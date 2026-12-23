@@ -219,13 +219,16 @@ export class ConnectivityMonitor {
     /**
      * A request reached the server.
      *
-     * While already online, a retry that is waiting is left to come due, at
-     * the pace its backoff reached. It was set for a queued write the server
-     * was too busy for, and some other request getting through does not send
-     * that write: cancelled here, nothing was left to send it at all.
+     * A retry that waits for a server too busy for a queued write is left to
+     * come due, at the pace its backoff reached or when the server said. Some
+     * other request getting through does not send that write: cancelled here,
+     * nothing was left to send it at all, or it was sent again at once.
      */
     markSuccess(): void {
-        if (this.state === "online" && this.timer !== undefined) return;
+        if (this.timer !== undefined && (this.state === "online" || this.busy)) {
+            this.setState("online");
+            return;
+        }
         this.backoffMs = this.initialBackoffMs;
         this.retryAt = 0;
         this.clearPendingTimer();
@@ -234,6 +237,9 @@ export class ConnectivityMonitor {
 
     /** How many requests have not reached the server. */
     failures = 0;
+
+    /** Whether what waits is a queued write the server answered that it had no time for. */
+    private busy = false;
 
     /** A request did not reach the server: we are offline until proven otherwise. */
     markFailure(): void {
@@ -246,9 +252,11 @@ export class ConnectivityMonitor {
      * Back off and try again later without claiming the connection is gone.
      * This is what a 429 or a 503 deserves — the server answered, so the app
      * is demonstrably online; it just should not hammer. `atLeastMs` is how
-     * long it asked for, when it did.
+     * long it asked for, when it did. `busy`: the wait is a queued write's,
+     * and is not over because something else got through.
      */
-    deferRetry(atLeastMs = 0): void {
+    deferRetry(atLeastMs = 0, busy = false): void {
+        this.busy = busy;
         const jitter = 0.8 + Math.random() * 0.4;
         this.retryAt = this.now() + Math.max(this.backoffMs * jitter, atLeastMs);
         const delay = Math.max(0, this.retryAt - this.now());
