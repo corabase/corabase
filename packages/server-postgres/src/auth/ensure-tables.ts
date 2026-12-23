@@ -750,10 +750,14 @@ export async function ensureAuthTablesExist(db: PgSqlDatabase, table?: TableDesc
             // holds a VIEW named refresh_tokens over `cora.refresh_tokens`, and
             // reading it as a table to reconcile tried ALTER TABLE on a view
             // and warned on every boot of every moved database.
+            //
+            // Beside the accounts only: another application's table of this
+            // name in a schema of its own is not one to alter.
             const rtTables = await db.execute(sql`
                 SELECT table_schema, table_name
                 FROM information_schema.tables
                 WHERE table_name = 'refresh_tokens'
+                  AND table_schema = ${authSchema}
                   AND table_type = 'BASE TABLE'
             `);
             const found = (rtTables.rows as { table_schema: string; table_name: string }[]);

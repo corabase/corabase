@@ -145,3 +145,14 @@ describe("the auth tables beside an auth table with a schema of its own", () => 
         expect(await reaches("crm.refresh_tokens")).toBe(true);
     });
 });
+
+describe("another application's `refresh_tokens`", () => {
+    it("is not altered by the boot that brings the auth tables up to date", async () => {
+        await pg.exec("CREATE TABLE public.refresh_tokens (id int PRIMARY KEY, token text, created_at timestamptz); INSERT INTO public.refresh_tokens VALUES (1, 't', now())");
+        const [members] = compileTables([defineAuthTable("users", { columns: { id: col.uuid().primaryKey().defaultRandom() }, rls: "admin-only" })]);
+        await ensureAuthTablesExist(drizzle(pg), members);
+        expect(await run("SELECT to_regclass('cora.refresh_tokens') IS NOT NULL AS ok")).toEqual([{ ok: true }]);
+        const columns = await run("SELECT attname AS name FROM pg_attribute WHERE attrelid = 'public.refresh_tokens'::regclass AND attnum > 0 ORDER BY attnum");
+        expect(columns.map(({ name }) => name)).toEqual(["id", "token", "created_at"]);
+    });
+});
