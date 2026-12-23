@@ -1,4 +1,4 @@
-import { deserializeFilter, serializeFilter } from "../src/data/filter-dialect";
+import { deserializeFilter, serializeFilter, serializeLogicalCondition } from "../src/data/filter-dialect";
 
 /**
  * What the REST filter codec does to values it cannot represent.
@@ -110,5 +110,20 @@ describe("a parenthesised scalar in a query parameter", () => {
     it("keeps an array value a list, so array equality still works", () => {
         expect(roundTrip({ tags: ["==", ["a", "b"]] })).toEqual({ tags: ["==", ["a", "b"]] });
         expect(roundTrip({ tags: ["array-contains", ["a"]] })).toEqual({ tags: ["array-contains", ["a"]] });
+    });
+});
+
+describe("a null in a list", () => {
+    // `in ["a", null]` went out as `in.(a,null)` and matched the text "null".
+    it("is left out, as SQL's `IN` finds nothing equal to it", () => {
+        expect(serializeFilter({ t: ["in", ["a", null]] })).toEqual(serializeFilter({ t: ["in", ["a"]] }));
+        expect(serializeFilter({ t: ["in", [null]] })).toEqual(serializeFilter({ t: ["in", []] }));
+        expect(serializeFilter({ t: ["not-in", ["a", null]] })).toEqual(serializeFilter({ t: ["not-in", ["a"]] }));
+        expect(serializeFilter({ t: ["not-in", [null]] })).toEqual(serializeFilter({ t: ["is-not-null", null] }));
+        expect(serializeLogicalCondition({ column: "t", operator: "in", value: ["a", null] })).toBe("t.in.(a)");
+    });
+
+    it("leaves the text \"null\" alone", () => {
+        expect(deserializeFilter(serializeFilter({ t: ["in", ["a", "null"]] }))).toEqual({ t: ["in", ["a", "null"]] });
     });
 });

@@ -73,6 +73,21 @@ const filterValues = fc.dictionary(
     { maxKeys: 4 }
 );
 
+/**
+ * The operator a tuple arrives with: its own, with one deliberate exception.
+ * A comparison with null is carried as the null-testing operator — `== null`,
+ * `!= null`, and `not-in [null]`, which a null leaves nothing else of.
+ * `eq.null` was indistinguishable from a search for the string "null", so the
+ * value was what regressed instead — `f = 'null'`. SQL `= NULL` is never true,
+ * so these are the same query, and the operator is the safe thing to change.
+ */
+function carriedAs([op, value]: [WhereFilterOp, unknown]): WhereFilterOp {
+    if (value === null && op === "==") return "is-null";
+    if (value === null && op === "!=") return "is-not-null";
+    if (op === "not-in" && Array.isArray(value) && value.every(item => item === null)) return "is-not-null";
+    return op;
+}
+
 describe("filter wire codec", () => {
 
     /**
@@ -134,16 +149,7 @@ describe("filter wire codec", () => {
             if (!result) throw new Error(`round trip dropped the field "${field}"`);
             const op = Array.isArray(result[0]) ? undefined : result[0];
 
-            // One deliberate exception: `== null` and `!= null` are carried as
-            // the null-testing operators. `eq.null` was indistinguishable from
-            // a search for the string "null", so the value was what regressed
-            // instead — `f = 'null'`. SQL `= NULL` is never true, so these are
-            // the same query, and the operator is the safe thing to change.
-            if (tuple[1] === null && (tuple[0] === "==" || tuple[0] === "!=")) {
-                expect(op).toBe(tuple[0] === "==" ? "is-null" : "is-not-null");
-                return;
-            }
-            expect(op).toBe(tuple[0]);
+            expect(op).toBe(carriedAs(tuple));
         }), { numRuns: RUNS });
     });
 
@@ -161,15 +167,7 @@ describe("filter wire codec", () => {
                 const result = back[field] as [WhereFilterOp, unknown][];
                 expect(Array.isArray(result[0])).toBe(true);
                 expect(result).toHaveLength(tuples.length);
-                // `== null` / `!= null` are carried as the null-testing
-                // operators — the same query, said unambiguously. See the
-                // operator-preservation property above for why.
-                const expected = tuples.map(t =>
-                    t[1] === null && (t[0] === "==" || t[0] === "!=")
-                        ? (t[0] === "==" ? "is-null" : "is-not-null")
-                        : t[0]
-                );
-                expect(result.map(t => t[0])).toEqual(expected);
+                expect(result.map(t => t[0])).toEqual(tuples.map(carriedAs));
             }
         ), { numRuns: RUNS });
     });

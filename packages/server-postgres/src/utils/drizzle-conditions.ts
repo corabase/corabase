@@ -1234,6 +1234,15 @@ export class DrizzleConditionBuilder {
         collectionPath: string
     ): SQL | null {
         assertFilterValuePresent(op, value, field);
+        // A null in the list, which only JSON or a server-side caller can send:
+        // read as the filter string spells it (`serializeOperatorAndValue`).
+        // `NOT IN ('a', NULL)` is never true, so it matched no row at all.
+        if ((op === "in" || op === "not-in") && Array.isArray(value) && value.includes(null)) {
+            const present: unknown[] = value.filter(item => item !== null);
+            return op === "not-in" && present.length === 0
+                ? this.compileFilterTarget(target, "is-not-null", null, field, collectionPath)
+                : this.compileFilterTarget(target, op, present, field, collectionPath);
+        }
         if (target.kind === "column") {
             assertOperandFits(target.column, op, value, field);
             return this.buildSingleFilterCondition(target.column, op, bytesOperand(target.column, op, value, field));
