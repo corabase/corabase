@@ -11,6 +11,7 @@
  * Side-effect free, so it is unit-tested without Atlas or a database.
  */
 import { atlasExcludePattern } from "./atlas-exclude";
+import { splitSqlStatements } from "./destructive-sql";
 import { isCorabaseIndexName } from "./table-index";
 
 /** An object outside Postgres's own schemas, and the tables it belongs to. */
@@ -54,9 +55,16 @@ const unquote = (name: string): string => name.startsWith("\"") ? name.slice(1, 
 const partsOf = (qualified: string): string[] => (qualified.match(new RegExp(IDENT, "g")) ?? []).map(unquote);
 const key = (...parts: string[]): string => JSON.stringify(parts);
 
-const DROP_RE = new RegExp(String.raw`^DROP\s+(TABLE|INDEX|TYPE|DOMAIN|SEQUENCE|VIEW|MATERIALIZED\s+VIEW|FOREIGN\s+TABLE|SCHEMA)\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?(${QUALIFIED}(?:\s*,\s*${QUALIFIED})*)`, "i");
-const ALTER_RE = new RegExp(String.raw`^ALTER\s+(TABLE|INDEX|TYPE|DOMAIN|SEQUENCE|VIEW|MATERIALIZED\s+VIEW|FOREIGN\s+TABLE|SCHEMA)\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(${QUALIFIED})`, "i");
-const CREATE_INDEX_RE = new RegExp(String.raw`^CREATE\s+(?:UNIQUE\s+)?INDEX\b[\s\S]*?\sON\s+(?:ONLY\s+)?(${QUALIFIED})`, "i");
+const KIND = String.raw`TABLE|INDEX|TYPE|DOMAIN|SEQUENCE|VIEW|MATERIALIZED\s+VIEW|FOREIGN\s+TABLE|SCHEMA`;
+const statementRe = (source: string): RegExp => new RegExp(`^${source}`, "i");
+const DROP_RE = statementRe(String.raw`DROP\s+(${KIND})\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?(${QUALIFIED}(?:\s*,\s*${QUALIFIED})*)`);
+const OWNED_BY_RE = statementRe(String.raw`ALTER\s+SEQUENCE\s+(?:IF\s+EXISTS\s+)?(${QUALIFIED})\s+OWNED\s+BY\s+(${QUALIFIED})\s*\.\s*${IDENT}\s*$`);
+const ALTER_RE = statementRe(String.raw`ALTER\s+(${KIND})\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(${QUALIFIED})`);
+const COMMENT_ON_PART_RE = statementRe(String.raw`COMMENT\s+ON\s+(?:COLUMN\s+(${QUALIFIED})\s*\.\s*${IDENT}|CONSTRAINT\s+${IDENT}\s+ON\s+(${QUALIFIED}))\s+IS\s`);
+const COMMENT_ON_RE = statementRe(String.raw`COMMENT\s+ON\s+(${KIND})\s+(${QUALIFIED})\s+IS\s`);
+const CREATE_INDEX_RE = statementRe(String.raw`CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:${IDENT}\s+)?ON\s+(?:ONLY\s+)?(${QUALIFIED})`);
+/** Makes something new, and touches nothing that is there. */
+const CREATE_RE = statementRe(String.raw`CREATE\s+(?:TABLE|TYPE|DOMAIN|SEQUENCE|SCHEMA)\s`);
 const CREATED_INDEX_RE = new RegExp(String.raw`\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(${IDENT})`, "gi");
 const CREATE_TYPE_RE = new RegExp(String.raw`\bCREATE\s+(?:TYPE|DOMAIN)\s+(${QUALIFIED})`, "gi");
 
@@ -104,12 +112,31 @@ export function takenNames(objects: readonly CatalogueObject[], managed: readonl
     }).sort();
 }
 
+/** What one statement changes that is there already, or `undefined` for a statement Atlas is not known to plan. */
+function targetsOf(text: string): { keyword: string; names: string[]; dropped?: true } | { sequence: string; ownedBy: string } | undefined {
+    const drop = DROP_RE.exec(text);
+    if (drop) return { keyword: drop[1], names: drop[2].match(new RegExp(QUALIFIED, "g")) ?? [], dropped: true };
+    const ownedBy = OWNED_BY_RE.exec(text);
+    if (ownedBy) return { sequence: ownedBy[1], ownedBy: ownedBy[2] };
+    const named = ALTER_RE.exec(text) ?? COMMENT_ON_RE.exec(text);
+    if (named) return { keyword: named[1], names: [named[2]] };
+    const part = COMMENT_ON_PART_RE.exec(text) ?? CREATE_INDEX_RE.exec(text);
+    if (part) return { keyword: "TABLE", names: [part[1] ?? part[2]] };
+    return CREATE_RE.test(text) ? { keyword: "TABLE", names: [] } : undefined;
+}
+
+/** Those of `statements` Corabase does not know, so cannot say what they change. */
+export function unknownStatements(statements: readonly string[]): string[] {
+    return statements.filter(statement => splitSqlStatements(statement).some(text => targetsOf(text) === undefined));
+}
+
 /**
  * The statements of `plan` that drop or change something no declared table is
- * or has: the ones a push must not run, whatever it was told to approve.
+ * or has: the ones a push must not run, whatever it was told to approve. One
+ * it does not know is among them ({@link unknownStatements}).
  *
- * An index is Corabase's by its name or by being declared: one made by hand on
- * a declared table is neither. See `getForeignIndexExcludes`.
+ * An index that is dropped is Corabase's by its name or by being declared: one
+ * made by hand on a declared table is neither. See `getForeignIndexExcludes`.
  *
  * An object the catalogue does not know is one of them too, unless
  * `schema.sql` declares it. It appeared since it was read, or it is a kind
@@ -125,23 +152,25 @@ export function outOfScopeStatements(
     const indexes = new Set([...desiredSql.matchAll(CREATED_INDEX_RE)].map(match => unquote(match[1])));
     const schemas = new Set(managed.map(table => table.split(".")[0]));
     const known = new Map(objects.map(object => [key(object.kind, object.schema, object.name), object]));
-    const owned = (keyword: string, qualified: string): boolean => {
+    const named = (qualified: string): [schema: string, name: string] => {
         const parts = partsOf(qualified);
-        if (keyword.toUpperCase() === "SCHEMA") return schemas.has(parts[0]);
-        const [schema, name] = parts.length > 1 ? parts : ["public", parts[0]];
+        return parts.length > 1 ? [parts[0], parts[1]] : ["public", parts[0]];
+    };
+    const owned = (keyword: string, qualified: string, dropped = false): boolean => {
+        if (keyword.toUpperCase() === "SCHEMA") return schemas.has(partsOf(qualified)[0]);
+        const [schema, name] = named(qualified);
         const kind = kindOf(keyword);
         if (kind === "relation") return managed.includes(`${schema}.${name}`);
-        if (kind === "index" && !isCorabaseIndexName(name) && !indexes.has(name)) return false;
+        if (kind === "index" && dropped && !isCorabaseIndexName(name) && !indexes.has(name)) return false;
         if (kind === "type" && declared.has(key(schema, name))) return true;
         return known.get(key(kind, schema, name))?.tables.some(table => managed.includes(table)) ?? false;
     };
-    return statements.filter(statement => {
-        const text = statement.trim();
-        const drop = DROP_RE.exec(text);
-        if (drop) return !(drop[2].match(new RegExp(QUALIFIED, "g")) ?? []).every(name => owned(drop[1], name));
-        const alter = ALTER_RE.exec(text);
-        if (alter) return !owned(alter[1], alter[2]);
-        const index = CREATE_INDEX_RE.exec(text);
-        return index ? !owned("TABLE", index[1]) : false;
-    });
+    return statements.filter(statement => !splitSqlStatements(statement).every(text => {
+        const targets = targetsOf(text);
+        if (targets === undefined) return false;
+        if ("names" in targets) return targets.names.every(name => owned(targets.keyword, name, targets.dropped));
+        // The plan made the sequence itself a statement earlier, unless it was there.
+        return owned("TABLE", targets.ownedBy)
+            && (!known.has(key("sequence", ...named(targets.sequence))) || owned("SEQUENCE", targets.sequence));
+    }));
 }

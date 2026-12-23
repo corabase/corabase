@@ -4,8 +4,11 @@
  * off those, and this is what stands when one was missed.
  */
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
+import fs from "fs";
+import path from "path";
 import { PGlite } from "@electric-sql/pglite";
-import { CATALOGUE_OBJECTS_SQL, outOfScopeStatements, takenNames, unusedTypeExcludes, type CatalogueObject } from "../src/schema/plan-scope";
+import { extractPlanStatements } from "../src/schema/destructive-sql";
+import { CATALOGUE_OBJECTS_SQL, outOfScopeStatements, takenNames, unknownStatements, unusedTypeExcludes, type CatalogueObject } from "../src/schema/plan-scope";
 
 let pg: PGlite;
 let objects: CatalogueObject[];
@@ -48,6 +51,14 @@ describe("the statements a push does not run", () => {
         `DROP SEQUENCE "public"."crm_customers_id_seq"`,
         `DROP VIEW "public"."crm_names"`,
         `DROP SCHEMA "other" CASCADE`,
+        // Behind a comment, and behind another statement.
+        `/* x */ DROP TABLE "public"."crm_customers"`,
+        `-- x\nDROP TABLE "public"."crm_customers"`,
+        `ALTER TABLE "public"."notes" ADD COLUMN a int; DROP TABLE "public"."crm_customers"`,
+        `COMMENT ON TABLE "public"."crm_customers" IS 'x'`,
+        `COMMENT ON COLUMN "public"."crm_customers"."id" IS NULL`,
+        `COMMENT ON CONSTRAINT "crm_customers_pkey" ON "public"."crm_customers" IS 'x'`,
+        `ALTER SEQUENCE "public"."crm_numbers" OWNED BY "public"."notes"."id"`,
         // Not in the catalogue when it was read: it appeared since.
         `DROP TABLE "public"."made_meanwhile"`,
         `DROP INDEX CONCURRENTLY public.made_meanwhile`
@@ -66,10 +77,43 @@ describe("the statements a push does not run", () => {
         `ALTER TYPE "public"."declared_only" ADD VALUE 'b'`,
         `DROP SEQUENCE "public"."notes_id_seq"`,
         `CREATE SCHEMA "blog"`,
+        `CREATE TYPE "public"."k" AS ENUM ('DROP TABLE crm; x')`,
+        `CREATE SEQUENCE IF NOT EXISTS "public"."notes_n_seq"`,
+        `ALTER SEQUENCE "public"."notes_n_seq" OWNED BY "public"."notes"."n"`,
+        `CREATE INDEX CONCURRENTLY "by a ON b" ON "public"."notes" ("id") WHERE (body = ' ON crm ')`,
+        `COMMENT ON COLUMN "public"."notes"."kind" IS 'a; b'`,
+        `COMMENT ON TYPE "public"."notes_kind" IS NULL`,
+        // A UNIQUE column's, which schema.sql names nowhere.
+        `COMMENT ON INDEX "public"."notes_pkey" IS NULL`,
         `ALTER TABLE "blog"."posts" ADD COLUMN "note" text DEFAULT 'DROP TABLE "public"."crm_customers"'`
     ])("but does run %s", statement => {
         expect(outside(statement)).toEqual([]);
     });
+});
+
+it.each([
+    `TRUNCATE "public"."crm_customers"`,
+    `REVOKE ALL ON "public"."crm_customers" FROM PUBLIC`,
+    `DROP FUNCTION "public"."crm_f"()`,
+    `DROP TRIGGER "t" ON "public"."crm_customers"`,
+    `DROP POLICY "p" ON "public"."crm_customers"`,
+    `ALTER POLICY "p" ON "public"."crm_customers" USING (true)`,
+    `CREATE TRIGGER t BEFORE INSERT ON "public"."crm_customers" EXECUTE FUNCTION f()`,
+    `DROP EXTENSION "citext"`,
+    `DO $$ BEGIN DROP TABLE crm_customers; END $$`,
+    // Atlas plans none of these for a declared table either.
+    `TRUNCATE "public"."notes"`,
+    `Some heading Atlas has not printed before`
+])("nor one it does not know: %s", statement => {
+    expect(outside(statement)).toEqual([statement]);
+    expect(unknownStatements([statement, `DROP TABLE "public"."crm_customers"`])).toEqual([statement]);
+});
+
+it("knows every statement of the plans Atlas was seen to print", () => {
+    const dir = path.join(__dirname, "fixtures", "atlas-dry-run");
+    const statements = fs.readdirSync(dir).flatMap(name => extractPlanStatements(fs.readFileSync(path.join(dir, name), "utf8")));
+    expect(statements.length).toBeGreaterThan(20);
+    expect(unknownStatements(statements)).toEqual([]);
 });
 
 it("leaves out of the plan the types nothing declared uses", () => {

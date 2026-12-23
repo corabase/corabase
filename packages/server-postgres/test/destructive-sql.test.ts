@@ -110,6 +110,12 @@ describe("decidePushSafety", () => {
         expect(decidePushSafety({ destructiveCount: 3, allowDestructive: true, interactive: false })).toBe("apply");
     });
 
+    it("refuses a plan it could not read in full, whoever approves it", () => {
+        for (const allowDestructive of [true, false]) for (const interactive of [true, false]) {
+            expect(decidePushSafety({ destructiveCount: 1, allowDestructive, interactive, unreadable: true })).toBe("refuse");
+        }
+    });
+
     it("prompts for confirmation on an interactive TTY", () => {
         expect(decidePushSafety({ destructiveCount: 1, allowDestructive: false, interactive: true })).toBe("confirm");
     });

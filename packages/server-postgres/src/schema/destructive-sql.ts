@@ -283,15 +283,13 @@ export function detectDestructiveStatements(
     const { statements, announced } = readPlan(planSql);
     // Fail closed on a plan this could not read. Atlas says how many statements
     // it planned; reading a different number means its rendering changed under
-    // us, and a gate that has not read the plan cannot call it safe. Reported
-    // as one more destructive finding, so it takes the same road: a prompt on
-    // a terminal, a refusal elsewhere, `--allow-destructive` to go ahead.
+    // us, and a gate that has not read the plan cannot call it safe, nor can
+    // anybody approve what it did not show: `db push` stops there.
     if (announced !== undefined && announced !== statements.length) {
         found.push({
             statement: `Planning migration statements (${announced} in total)`,
             kind: "UNREADABLE PLAN",
-            detail: `Atlas announced ${announced} statement(s) and ${statements.length} could be read — `
-                + "read the plan yourself before allowing it"
+            detail: `Atlas announced ${announced} statement(s) and ${statements.length} could be read`
         });
     }
     for (const statement of statements) {
@@ -677,6 +675,8 @@ export const YES_DOES_NOT_APPROVE_DESTRUCTIVE =
  * Decide how `db push` should proceed given the plan's destructiveness and
  * the invocation context.
  *
+ *  - A plan that could not be read in full → `refuse`, whatever was approved:
+ *    what was not read may drop a table no declared one resembles.
  *  - No destructive statements → `apply` (safe to auto-approve).
  *  - Destructive + `--allow-destructive` → `apply` (operator opted in).
  *  - Destructive + interactive TTY → `confirm` (prompt before applying).
@@ -687,7 +687,9 @@ export function decidePushSafety(opts: {
     destructiveCount: number;
     allowDestructive: boolean;
     interactive: boolean;
+    unreadable?: boolean;
 }): PushDecision {
+    if (opts.unreadable) return "refuse";
     if (opts.destructiveCount === 0) return "apply";
     if (opts.allowDestructive) return "apply";
     return opts.interactive ? "confirm" : "refuse";

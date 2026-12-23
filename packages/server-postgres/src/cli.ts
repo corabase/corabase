@@ -629,14 +629,29 @@ function readDesiredSql(): string {
 }
 
 /** What to say of the statements a push must not run: see `schema/plan-scope.ts`. */
-function outOfScopeLines(statements: readonly string[]): string[] {
+async function outOfScopeLines(statements: readonly string[]): Promise<string[]> {
+    const { unknownStatements } = await import("./schema/plan-scope");
+    const unknown = unknownStatements(statements);
     return [
         ...statements.map(statement => `${statement};`),
         "",
-        "The project does not declare it, so it is taken for another application's or one made by hand, and no flag approves it.",
-        "If somebody made it a moment ago, run the push again. If it is yours to change, change it with SQL of your own."
+        ...(unknown.length < statements.length ? [
+            "The project does not declare it, so it is taken for another application's or one made by hand, and no flag approves it.",
+            "If somebody made it a moment ago, run the push again. If it is yours to change, change it with SQL of your own."
+        ] : []),
+        ...(unknown.length > 0 ? [
+            `Corabase does not know ${unknown.length === statements.length ? "the statement" : `"${unknown[0].split("\n")[0]}"`}, so it cannot say what it changes, and no flag approves it.`,
+            "Run it yourself if you want it, then push again."
+        ] : [])
     ];
 }
+
+/** A plan of which Atlas announced more, or less, than could be read. */
+const unreadablePlanLines = (finding: DestructiveStatement): string[] => [
+    `${finding.detail}. No flag approves a statement that was not read.`,
+    "This is a fault in Corabase: please report it with the plan above.",
+    "`cora db generate` writes the change to a migration file you can read, and `cora db migrate` applies it."
+];
 
 /** Stop, before anything is written, over a declared name something else in the database has. See `schema/plan-scope.ts`. */
 async function refuseTakenNames(databaseUrl: string, schemaDir: string | null): Promise<void> {
@@ -1316,7 +1331,7 @@ async function dbSchemaCommand(
             // prints every one twice and wraps them in timings; when the gate
             // could not read it, the report itself is the only honest thing
             // to show.
-            const unreadable = destructive.some(d => d.kind === "UNREADABLE PLAN");
+            const unreadable = destructive.find(d => d.kind === "UNREADABLE PLAN");
             const planStatements = extractPlanStatements(plan);
             const planListing = unreadable
                 ? plan.trim()
@@ -1415,7 +1430,7 @@ async function dbSchemaCommand(
             if (dryRun) {
                 out(chalk.gray("  Step 3/3: --dry-run — nothing was applied."));
                 out("");
-                const schemaChanges = planStatements.length > 0 || unreadable;
+                const schemaChanges = planStatements.length > 0 || unreadable !== undefined;
                 if (schemaChanges) {
                     out(chalk.bold("  Planned changes:"));
                     out(chalk.gray(planListing.split("\n").map((l) => `       ${l}`).join("\n")));
@@ -1483,9 +1498,14 @@ async function dbSchemaCommand(
                     for (const line of dependents.lines) out(chalk.gray(line));
                     out("");
                 }
+                if (unreadable) {
+                    outWarn(chalk.yellow("  ⚠️  The real push will stop before it applies anything:"));
+                    for (const line of unreadablePlanLines(unreadable)) outWarn(`       ${line}`);
+                    outWarn("");
+                }
                 if (outOfScope.length > 0) {
                     outWarn(chalk.yellow("  ⚠️  The real push will stop before it applies anything:"));
-                    for (const line of outOfScopeLines(outOfScope)) outWarn(`       ${line}`);
+                    for (const line of await outOfScopeLines(outOfScope)) outWarn(`       ${line}`);
                     outWarn("");
                 }
                 if (dependents.refused.length > 0) {
@@ -1501,7 +1521,7 @@ async function dbSchemaCommand(
                 if (unowned.length > 0) {
                     outWarn(formatForeignGeneratedColumnBanner(unowned));
                 }
-                const confirmable = destructive.filter(({ statement }) => !outOfScope.includes(statement));
+                const confirmable = destructive.filter(finding => finding !== unreadable && !outOfScope.includes(finding.statement));
                 if (confirmable.length > 0) {
                     outWarn(chalk.yellow(`  ⚠️  ${confirmable.length} of those need confirming: ${describeDestructiveFindings(confirmable)}.`));
                     for (const line of destructiveLines(confirmable)) outWarn(line);
@@ -1521,9 +1541,15 @@ async function dbSchemaCommand(
                 return;
             }
 
+            if (unreadable) {
+                outError(chalk.gray(planListing.split("\n").map(line => `       ${line}`).join("\n")));
+                outError(chalk.red("  ✗ Aborting: Corabase could not read the whole plan. None of the planned changes was applied."));
+                for (const line of unreadablePlanLines(unreadable)) outError(`    ${line}`);
+                throw new CommandStopped("The plan could not be read in full.");
+            }
             if (outOfScope.length > 0) {
                 outError(chalk.red("  ✗ Aborting: the plan changes something this project does not declare. None of the planned changes was applied."));
-                for (const line of outOfScopeLines(outOfScope)) outError(`    ${line}`);
+                for (const line of await outOfScopeLines(outOfScope)) outError(`    ${line}`);
                 throw new CommandStopped("The plan changes something this project does not declare.");
             }
 
@@ -1549,7 +1575,8 @@ async function dbSchemaCommand(
             const decision = decidePushSafety({
                 destructiveCount: destructive.length + pruned.length,
                 allowDestructive: argsList["--allow-destructive"] === true,
-                interactive: process.stdin.isTTY === true
+                interactive: process.stdin.isTTY === true,
+                unreadable: unreadable !== undefined
             });
 
             if (destructive.length + pruned.length > 0) {
@@ -1623,8 +1650,7 @@ async function dbSchemaCommand(
                 // never moved.
                 atlasApply: async () => {
                     const apply = async (): Promise<void> => {
-                        // A plan that could not be read in full is Atlas's to run.
-                        if (!databaseUrl || unreadable) {
+                        if (!databaseUrl) {
                             await runAtlas("schema", ["apply", "--to", DESIRED_STATE_URL, "--auto-approve"], schemaDir, { throwOnFailure: true, omitPlanEcho: true });
                             return;
                         }
