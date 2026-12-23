@@ -448,7 +448,8 @@ export function createBuiltinAuthAdapter(config: BuiltinAuthAdapterConfig): Auth
                 emailConfig,
                 serviceKey,
                 authHooks,
-                authTableHooks
+                authTableHooks,
+                usersTable: config.usersTable
             });
             router.route("/", resetPasswordRoute);
             router.route("/", rolesRoute);

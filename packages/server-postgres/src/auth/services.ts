@@ -1,4 +1,4 @@
-import { and, eq, getTableName, is, sql, type SQL } from "drizzle-orm";
+import { and, eq, getTableColumns, getTableName, is, sql, type SQL } from "drizzle-orm";
 import { getTableConfig, PgTable, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { asCorabasePgTable, type CorabasePgTable } from "../types";
 import { users, refreshTokens, passwordResetTokens, userIdentities, magicLinkTokens, createAuthSchema } from "../schema/auth-schema";
@@ -65,14 +65,26 @@ function authTablesOf(tableOrTables?: CorabasePgTable | Partial<AuthSchemaTables
 
 function getColumnKey(table: CorabasePgTable | undefined, ...keys: string[]): string | undefined {
     if (!table) return undefined;
+    // Its own names only: every object also answers to `constructor` and `__proto__`.
     for (const key of keys) {
-        if (key in table) return key;
+        if (Object.hasOwn(table, key)) return key;
         const snake = toSnakeCase(key);
-        if (snake in table) return snake;
+        if (Object.hasOwn(table, snake)) return snake;
         const camel = camelCase(key);
-        if (camel in table) return camel;
+        if (Object.hasOwn(table, camel)) return camel;
     }
     return undefined;
+}
+
+/** Refuse a role name that would be read back as another, or as several. */
+function assertRoleNames(roles: readonly string[]): void {
+    const problems = roles.flatMap(role => {
+        const problem = roleNameProblem(role);
+        return problem ? [`${JSON.stringify(role)} ${problem}`] : [];
+    });
+    if (problems.length > 0) {
+        throw ApiError.badRequest(`Not valid role names: ${problems.join("; ")}`, "INVALID_ROLE");
+    }
 }
 
 /** `"schema"."table"`, for the statements written as raw SQL. */
@@ -288,33 +300,29 @@ export class UserService implements UserRepository {
         if ("createdAt" in data) payload[createdAtKey] = instantFor(this.usersTable[createdAtKey], data.createdAt);
         if ("updatedAt" in data) payload[updatedAtKey] = instantFor(this.usersTable[updatedAtKey], data.updatedAt);
 
-        const metadata: Record<string, any> = { ...(data.metadata || {}) };
-        const remainingMetadata: Record<string, any> = {};
+        if (data.roles !== undefined) {
+            assertRoleNames(data.roles);
+            payload[getColumnKey(this.usersTable, "roles") || "roles"] = data.roles;
+        }
 
-        for (const [key, val] of Object.entries(metadata)) {
-            const tableColKey = getColumnKey(this.usersTable, key);
-            if (tableColKey &&
-                tableColKey !== idKey &&
-                tableColKey !== emailKey &&
-                tableColKey !== passwordHashKey &&
-                tableColKey !== displayNameKey &&
-                tableColKey !== photoUrlKey &&
-                tableColKey !== emailVerifiedKey &&
-                tableColKey !== emailVerificationTokenKey &&
-                tableColKey !== emailVerificationSentAtKey &&
-                tableColKey !== isAnonymousKey &&
-                tableColKey !== createdAtKey &&
-                tableColKey !== updatedAtKey &&
-                tableColKey !== metadataKey) {
-                payload[tableColKey] = val;
+        // Only a column the app added is written from metadata. One of auth's
+        // own (`roles`, `disabled_at`) is not, whatever door the metadata came
+        // through and whatever key the table declares it under.
+        const columns = getTableColumns(this.usersTable);
+        const remainingMetadata: [string, unknown][] = [];
+        for (const [key, val] of Object.entries(data.metadata ?? {})) {
+            const columnKey = getColumnKey(this.usersTable, key);
+            const column = columnKey !== undefined && Object.hasOwn(columns, columnKey) ? columns[columnKey] : undefined;
+            if (columnKey !== undefined && column && columnKey !== idKey && authUsersColumnDefinition(column.name) === undefined) {
+                payload[columnKey] = val;
             } else {
-                remainingMetadata[key] = val;
+                remainingMetadata.push([key, val]);
             }
         }
 
         // Only when given: an update of another field is not one of this.
-        if (data.metadata !== undefined && metadataKey in this.usersTable) {
-            payload[metadataKey] = remainingMetadata;
+        if (data.metadata !== undefined && Object.hasOwn(columns, metadataKey)) {
+            payload[metadataKey] = Object.fromEntries(remainingMetadata);
         }
 
         return payload;
@@ -754,13 +762,7 @@ export class UserService implements UserRepository {
      * comma-joined `app.user_roles` the same way.
      */
     async setUserRoles(uid: string, roleIds: string[]): Promise<void> {
-        const problems = roleIds.flatMap(role => {
-            const problem = roleNameProblem(role);
-            return problem ? [`${JSON.stringify(role)} ${problem}`] : [];
-        });
-        if (problems.length > 0) {
-            throw ApiError.badRequest(`Not valid role names: ${problems.join("; ")}`, "INVALID_ROLE");
-        }
+        assertRoleNames(roleIds);
         const usersTableName = this.getQualifiedUsersTableName();
         const rolesArray = roleIds.length === 0
             ? sql`'{}'::text[]`

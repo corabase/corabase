@@ -120,6 +120,7 @@ export class MemoryAuthStore {
                     updatedAt: now
                 };
                 this.users.set(user.id, user);
+                if (data.roles) this.roles.set(user.id, [...data.roles]);
                 return this.snapshot(user);
             },
             getUserById: async (id) => {
@@ -151,6 +152,7 @@ export class MemoryAuthStore {
                 if (data.emailVerified !== undefined) user.emailVerified = data.emailVerified;
                 if (data.isAnonymous !== undefined) user.isAnonymous = data.isAnonymous;
                 if (data.metadata !== undefined) user.metadata = data.metadata;
+                if (data.roles) this.roles.set(id, [...data.roles]);
                 user.updatedAt = new Date();
                 return this.snapshot(user);
             },

@@ -1764,6 +1764,7 @@ CreateUserData.isAnonymous?: boolean
 CreateUserData.metadata?: Record<string, unknown>
 CreateUserData.passwordHash?: string
 CreateUserData.photoUrl?: string | null
+CreateUserData.roles?: string[]
 CronAPI requires getJob, getJobLogs, listJobs, toggleJob, triggerJob
 CronAPI.getJob() requires job
 CronAPI.getJob().job: CronJobStatus

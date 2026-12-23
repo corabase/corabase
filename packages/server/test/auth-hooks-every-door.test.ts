@@ -19,6 +19,7 @@ import { createAuthRoutes } from "../src/auth/routes";
 import type { AuthHooks } from "../src/auth/auth-hooks";
 import { configureJwt } from "../src/auth/jwt";
 import { oauthCodeFlowSchema } from "../src/auth/oauth-code-flow";
+import { identityWorld } from "./helpers/identity-world";
 import { MemoryAuthStore } from "./helpers/memory-auth-store";
 
 jest.mock("../src/utils/logger", () => ({
@@ -96,6 +97,24 @@ describe("a refusing hook", () => {
         const res = await post("/auth/google", { code: "c", redirectUri: "https://app.test/cb" });
         expect(res.status).toBe(403);
         expect(seen).toEqual(["oauth:banned@company.com"]);
+    });
+});
+
+describe("the roles a hook answers", () => {
+    const rolesAfter = async (beforeUserCreate: AuthHooks["beforeUserCreate"], metadata?: Record<string, unknown>) => {
+        const { adapter, store } = await identityWorld({ authHooks: { beforeUserCreate } });
+        const made = await adapter.userManagement?.createUser({ email: "new@company.com", metadata });
+        return store.roles.get(made?.id ?? "") ?? [];
+    };
+
+    it("are the account's, named `roles` or in `metadata`", async () => {
+        expect(await rolesAfter(async data => ({ ...data, roles: ["staff"] }))).toEqual(["staff"]);
+        expect(await rolesAfter(async data => ({ ...data, metadata: { roles: ["staff"] } }))).toEqual(["staff"]);
+    });
+
+    it("are not the ones it was handed in `metadata` and passed on", async () => {
+        expect(await rolesAfter(async data => data, { roles: ["admin"] })).toEqual([]);
+        expect(await rolesAfter(async data => ({ ...data, metadata: { ...data.metadata, team: 1 } }), { roles: ["admin"] })).toEqual([]);
     });
 });
 

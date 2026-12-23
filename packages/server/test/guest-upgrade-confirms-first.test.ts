@@ -160,6 +160,19 @@ describe("upgrading a guest to an address that has an account", () => {
         expect((await w.upgrade(token, "free@evil.com")).json.error.code).toBe("SIGNUP_REFUSED");
     });
 
+    it("gives the guest no role the hook gives the address, which nobody has proven", async () => {
+        const w = await world({
+            authHooks: {
+                hashPassword: async (password: string) => `hashed:${password}`,
+                beforeUserCreate: async data => data.email.endsWith("@corp.com") ? { ...data, metadata: { roles: ["staff"], team: "a" } } : data
+            }
+        });
+        const { uid, token } = await w.guest();
+        await w.upgrade(token, "boss@corp.com");
+        expect((await w.me(token)).roles).toEqual([]);
+        expect(w.store.users.get(uid)?.metadata).toEqual({ team: "a" });
+    });
+
     it("moves nothing when the address was taken while the link waited", async () => {
         const w = await world();
         const { uid, token, refreshToken } = await w.guest();

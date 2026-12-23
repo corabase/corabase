@@ -487,7 +487,11 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
             throw new ApiError(501, "NOT_SUPPORTED", "This backend's auth repository cannot upgrade a guest whose address has to be confirmed first.");
         }
         const email = normalizeEmail(account.email);
-        const { displayName, photoUrl, metadata } = account;
+        const { displayName, photoUrl, metadata, roles } = account;
+        if (roles?.length) {
+            // Given to this session now, they would be its on an address nobody has proven.
+            logger.warn("[AuthHooks] beforeUserCreate gave roles to a guest whose address is not confirmed yet. They are not written; assign them once it is.", { uid: guest.id });
+        }
         if (displayName !== undefined || photoUrl !== undefined || metadata !== undefined) {
             await authRepo.updateUser(guest.id, { displayName, photoUrl, metadata });
         }

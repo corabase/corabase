@@ -44,6 +44,7 @@ import {
 } from "./password";
 import type { PasswordValidationResult } from "./password";
 import { ApiError } from "../api/errors";
+import { rolesOutOfMetadata } from "./account-metadata";
 import type { AuthHookRepository, AuthRepository, UserData, CreateUserData } from "./interfaces";
 import type { EmailService, EmailConfig } from "../email";
 import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
@@ -147,7 +148,10 @@ export interface AuthHooks {
      * {@link afterUserCreate}.
      *
      * Return modified data to alter what gets stored, or throw an error
-     * to reject the creation entirely.
+     * to reject the creation entirely. `roles` gives the account roles beside
+     * the default one, on the hook's word alone, so never copy them from what
+     * the person typed. A guest whose upgrade waits for its address to be
+     * confirmed is given none.
      *
      * Default: passthrough (returns data unchanged).
      */
@@ -381,12 +385,13 @@ function refusable<A extends unknown[], R>(hook: string, fn: ((...args: A) => Pr
 }
 
 export function resolveAuthHooks(hooks?: AuthHooks): ResolvedAuthHooks {
+    const beforeUserCreate = hooks?.beforeUserCreate?.bind(hooks);
     return {
         ...hooks,
 
         // Every door calls these through the resolved hooks, so a refusal
         // answers the same on all of them.
-        beforeUserCreate: refusable("beforeUserCreate", hooks?.beforeUserCreate?.bind(hooks)),
+        beforeUserCreate: refusable("beforeUserCreate", beforeUserCreate && (async (data: CreateUserData) => rolesOutOfMetadata(await beforeUserCreate(data), data))),
         beforeLogin: refusable("beforeLogin", hooks?.beforeLogin?.bind(hooks)),
         beforeUserDelete: refusable("beforeUserDelete", hooks?.beforeUserDelete?.bind(hooks)),
         beforeEmailChange: refusable("beforeEmailChange", hooks?.beforeEmailChange?.bind(hooks)),
