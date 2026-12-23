@@ -299,8 +299,9 @@ function isPlainValues(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Create Hono routes for entity history.
- * Mounted at `{basePath}/data/:slug/:id/history`.
+ * What a database driver implements for the routes of row history.
+ *
+ * @outsidePromise Between the server and its driver.
  */
 export interface HistoryService {
     /** A row's entries, newest first, as stored (wire rows in `values` / `previous_values`). */
@@ -327,6 +328,10 @@ const HISTORY_DEFAULT_LIMIT = 20;
 /** Most entries one history read will serve. Above it the request is refused. */
 const HISTORY_MAX_LIMIT = 100;
 
+/**
+ * Create Hono routes for entity history.
+ * Mounted at `{basePath}/data/:slug/:id/history`.
+ */
 export function createHistoryRoutes(params: {
     historyService: HistoryService;
     /**

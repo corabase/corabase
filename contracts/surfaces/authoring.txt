@@ -2219,16 +2219,6 @@ HealthCheckResult.latencyMs: number
 HealthCheckResult.notices?: string[]
 HistoryConfig | { retention?: number }
 HistoryConfig | boolean
-HistoryService.fetchHistory().data: RowHistoryEntry[]
-HistoryService.fetchHistory().total: number
-HistoryService.fetchHistory(options) requires limit, offset
-HistoryService.fetchHistory(options).limit: number
-HistoryService.fetchHistory(options).offset: number
-HistoryService.fetchHistory(tableName: string, id: string, options: {…}): Promise<{…}>
-HistoryService.fetchHistoryEntry(historyId: string): Promise<RowHistoryEntry | null>
-HistoryService.pruneExpired?(options?: {…}): Promise<number>
-HistoryService.pruneExpired(options).signal?: AbortSignal
-HistoryService.scanStoredValues?(pageSize?: number): AsyncIterable<unknown[], any, any>
 HonoEnv requires Variables
 HonoEnv.Variables: {…}
 HonoEnv.Variables.apiKey?: ApiKeyMasked
@@ -3217,16 +3207,6 @@ RollupOptions | RollupOptionsBase & { count?: undefined; max: string; min?: unde
 RollupOptions | RollupOptionsBase & { count?: undefined; max?: undefined; min: string; sum?: undefined }
 RollupOptions | RollupOptionsBase & { count?: undefined; max?: undefined; min?: undefined; sum: string }
 RollupOptionsBase.where?: PolicyCondition
-RowHistoryEntry.action: "create" | "delete" | "update"
-RowHistoryEntry.changed_fields: string[] | null
-RowHistoryEntry.entity_id: string
-RowHistoryEntry.format?: 1 | 2
-RowHistoryEntry.id: string
-RowHistoryEntry.previous_values: Record<string, unknown> | null
-RowHistoryEntry.table_name: string
-RowHistoryEntry.updated_at: string
-RowHistoryEntry.updated_by: string | null
-RowHistoryEntry.values: Record<string, unknown> | null
 RowOf = T extends { Row: infer R extends Record<string, unknown> } ? R : Record<string, unknown>
 RowOf<T>
 RowOfColumns = Simplify<{ [K in keyof C as Exposed<C[K]> extends true ? K : never]: NotNull<C[K]> extends true ? DataOf<C[K]> : DataOf<C[K]> | null }>
