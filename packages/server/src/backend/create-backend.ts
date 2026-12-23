@@ -1860,6 +1860,7 @@ async function buildCorabaseBackend(options: CorabaseBackendOptions, announcemen
                 serviceKey: serviceKey || internalServiceKey,
                 authHooks: safeAuthConfig.hooks,
                 authTableHooks,
+                usersTable: () => tableRegistry.authTable()?.descriptor,
                 enableMagicLink: safeAuthConfig.magicLink ?? false,
                 enableEmailOtp: safeAuthConfig.emailOtp ?? false,
                 deviceLogin,

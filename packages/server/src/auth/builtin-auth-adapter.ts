@@ -129,6 +129,8 @@ export interface BuiltinAuthAdapterConfig {
     authHooks?: AuthHooks;
     /** The auth table's `onCreateUser` / `onResetPassword` (`defineAuthTable`'s `auth`), compiled. */
     authTableHooks?: import("@corabase/types").CompiledAuthHooks;
+    /** The users table, whose column rules a new account's metadata is held to. */
+    usersTable?: () => import("@corabase/types").TableDescriptor | undefined;
     /** Enable magic link (passwordless email) login. Requires email service. */
     enableMagicLink?: boolean;
     enableEmailOtp?: boolean;
@@ -440,7 +442,8 @@ export function createBuiltinAuthAdapter(config: BuiltinAuthAdapterConfig): Auth
                 emailConfig,
                 serviceKey,
                 authHooks,
-                authTableHooks
+                authTableHooks,
+                usersTable: config.usersTable
             });
             router.route("/", resetPasswordRoute);
             router.route("/", rolesRoute);

@@ -47,7 +47,17 @@ export interface CreateUserData {
     photoUrl?: string;
     emailVerified?: boolean;
     isAnonymous?: boolean;
+    /**
+     * A key naming a column the app added to the users table is written to that
+     * column; the rest is kept as JSON. A column of auth's own is never written
+     * from here.
+     */
     metadata?: Record<string, unknown>;
+    /**
+     * The roles the account starts with, for `beforeUserCreate` to return and
+     * the server's own code. No route puts a request's roles here.
+     */
+    roles?: string[];
     /** When the account was created, for an import that keeps the date. Omitted: now. */
     createdAt?: Date;
 }

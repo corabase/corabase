@@ -25,6 +25,7 @@ import type { AuthRepository } from "./interfaces";
 import { createRequireAuth } from "./middleware";
 import { assertMayGrantRoles, assertMayManageAccount, callerIsAdmin, readRoleNames, requireScope } from "./access";
 import { mayPickUsers } from "./user-picking";
+import { assertAccountMetadata, rolesOutOfMetadata } from "./account-metadata";
 import type { AuthHooks } from "./auth-hooks";
 import { resolveAuthHooks } from "./auth-hooks";
 import { forgetRemovedPlatformRoles, heldPlatformRoles } from "./platform-grants";
@@ -41,7 +42,8 @@ import { replaceUserPassword, revokeAllSessions } from "./token-revocation";
 import { importUsers, readImportRequest } from "./import-users";
 import type { EmailService, EmailConfig } from "../email";
 import type { HonoEnv } from "../api/types";
-import type { AdminGuest, AdminUser, CompiledAuthHooks, DeleteGuestsResult, PickedUser } from "@corabase/types";
+import type { AdminGuest, AdminUser, CompiledAuthHooks, DeleteGuestsResult, PickedUser, TableDescriptor } from "@corabase/types";
+import { requestViewer } from "../api/rest/field-access-query";
 import { resolveListLimitParam } from "../api/rest/query-parser";
 import { logger } from "../utils/logger";
 
@@ -53,6 +55,8 @@ export interface AdminUsersRouteConfig {
     authHooks?: AuthHooks;
     /** The auth table's `onCreateUser` / `onResetPassword` (`defineAuthTable`'s `auth`), compiled. */
     authTableHooks?: CompiledAuthHooks;
+    /** The users table, whose column rules a new account's metadata is held to. */
+    usersTable?: () => TableDescriptor | undefined;
 }
 
 /** Upper bound for `GET /users?ids=…`, so one request can't fan out unbounded. */
@@ -380,6 +384,8 @@ offset: 0 });
         if (roles !== undefined) {
             assertMayGrantRoles(c, roles);
         }
+        // Before any hook reads it: what a hook answers is the server's own word.
+        assertAccountMetadata(body.metadata, config.usersTable?.(), requestViewer(c));
 
         const existing = await authRepo.getUserByEmail(normalizeEmail(email));
         if (existing) {
@@ -421,17 +427,18 @@ offset: 0 });
         // REST route already stored it. Dropped here, the invited account sat
         // unverified, and an OAuth sign-in onto an unverified account is
         // refused — so the invitee could not use "Sign in with Google".
-        let createData = {
+        // Its `metadata` is the body's, judged above, or a create hook's answer.
+        let createData = rolesOutOfMetadata({
             email: prepResult.values.email as string,
             passwordHash: prepResult.values.passwordHash as string | undefined,
             displayName: prepResult.values.displayName as string | undefined,
             photoUrl: prepResult.values.photoUrl as string | undefined,
             metadata: prepResult.values.metadata as Record<string, unknown> | undefined,
             emailVerified: prepResult.values.emailVerified === true
-        };
+        });
 
         if (ops.beforeUserCreate) {
-            createData = await ops.beforeUserCreate(createData) as typeof createData;
+            createData = await ops.beforeUserCreate(createData);
         }
 
         const user = await authRepo.createUser(createData);
