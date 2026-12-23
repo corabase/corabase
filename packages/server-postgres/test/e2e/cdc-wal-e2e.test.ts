@@ -237,6 +237,16 @@ describe("Database-level CDC from the WAL (E2E)", () => {
             const written = writer.query(`UPDATE public.posts SET title = 'seen late' WHERE id = 1`);
             await new Promise((r) => setTimeout(r, 1_500));
             expect(ws.messages.filter((m) => m.includes("seen late"))).toEqual([]);
+            // What tells a commit that waits from one this server never began:
+            // it has a lower id than one assigned now, which must not itself
+            // wait for the standby.
+            const waiting = await pool.query("SELECT backend_xid::text AS xid FROM pg_stat_activity WHERE wait_event = 'SyncRep'");
+            const next = await Promise.race([
+                realtime["commitVisibility"]["readNextXid"](),
+                new Promise<undefined>((r) => setTimeout(() => r(undefined), 5_000))
+            ]);
+            expect(waiting.rows).toHaveLength(1);
+            expect(Number(next)).toBeGreaterThan(Number(waiting.rows[0].xid));
             await setStandby("");
             await written;
         } finally {

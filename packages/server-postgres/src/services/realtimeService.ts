@@ -862,7 +862,8 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         async () => snapshotOf(await this.db.execute(drizzleSql.raw(`SELECT ${SNAPSHOT_COLUMN}`))),
         (tables) => {
             if (this.cdcActive) this.handleCdcEvents(tables.map((table) => ({ ...table, op: "TRUNCATE", row: {} })));
-        }
+        },
+        async () => (await this.db.execute<{ xid: string }>(drizzleSql`SELECT pg_current_xact_id()::text AS xid`)).rows[0]?.xid
     );
     /** Changes handled in the current turn. */
     private cdcTurnRows = 0;

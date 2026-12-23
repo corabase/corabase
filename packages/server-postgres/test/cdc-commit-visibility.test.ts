@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { CommitVisibility, snapshotSees } from "../src/services/cdc/commit-visibility";
 import { applyAuthContext } from "../src/security/rls-enforcement";
+import { logger } from "@corabase/server";
 import type { CdcChangeEvent } from "../src/services/cdc/CdcListener";
 
 /**
@@ -49,15 +50,20 @@ describe("CommitVisibility", () => {
     const upTo = (xid: number) => `${xid}:${xid}:`;
     let now: string;
     const readSnapshot = jest.fn(async (): Promise<string | undefined> => now);
+    /** The id a transaction begun now would get: everything announced was begun, unless a test says otherwise. */
+    let next: string | undefined;
+    const readNextXid = jest.fn(async (): Promise<string | undefined> => next);
     const announce = jest.fn();
     let commits: CommitVisibility;
 
     beforeEach(() => {
         jest.useFakeTimers();
         now = upTo(10);
+        next = "1000";
         readSnapshot.mockReset().mockImplementation(async () => now);
+        readNextXid.mockReset().mockImplementation(async () => next);
         announce.mockReset();
-        commits = new CommitVisibility(readSnapshot, announce);
+        commits = new CommitVisibility(readSnapshot, announce, readNextXid);
     });
     afterEach(() => { commits.clear(); jest.useRealTimers(); });
 
@@ -105,6 +111,62 @@ describe("CommitVisibility", () => {
         readSnapshot.mockRejectedValueOnce(new Error("Connection terminated"));
         now = upTo(21);
         await jest.advanceTimersByTimeAsync(1_000);
+        expect(announce).toHaveBeenCalledTimes(1);
+    });
+
+    it("waits for a standby that is away for hours, looking seldom, and still announces the commit", async () => {
+        commits.note([change(20)]);
+        commits.beginRead()?.(upTo(10));
+        await jest.advanceTimersByTimeAsync(60_000);
+        readSnapshot.mockClear();
+        await jest.advanceTimersByTimeAsync(3 * 60 * 60_000);
+        expect(announce).not.toHaveBeenCalled();
+        expect(readSnapshot.mock.calls.length).toBeLessThanOrEqual(3 * 60 * 6 + 1);
+
+        now = upTo(21);
+        await jest.advanceTimersByTimeAsync(10_000);
+        expect(announce).toHaveBeenCalledTimes(1);
+    });
+
+    it("looks soon again for a commit missed while an old one is waited for", async () => {
+        commits.note([change(20, "old")]);
+        commits.beginRead()?.(upTo(10));
+        await jest.advanceTimersByTimeAsync(10 * 60_000);
+        commits.note([change(5)]);
+        commits.beginRead()?.("4:21:5,20");
+        now = "20:21:20";
+        await jest.advanceTimersByTimeAsync(200);
+        expect(announce.mock.calls).toEqual([[[{ schema: "public", table: "posts" }]]]);
+    });
+
+    // The connection moved to a server that never had the transaction: one
+    // restored from a backup, or a standby promoted without it.
+    it("gives up a commit the database has not begun: announces its table once, says so once, and stops", async () => {
+        const warn = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
+        next = "11";
+        commits.note([change(20), change(21, "tags")]);
+        commits.beginRead()?.(upTo(10));
+        await jest.advanceTimersByTimeAsync(30_000);
+        expect(announce).not.toHaveBeenCalled();
+        await jest.advanceTimersByTimeAsync(60_000);
+        expect(announce.mock.calls).toEqual([[[{ schema: "public", table: "posts" }, { schema: "public", table: "tags" }]]]);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(commits.beginRead()).toBeUndefined();
+
+        readSnapshot.mockClear();
+        await jest.advanceTimersByTimeAsync(60 * 60_000);
+        expect(readSnapshot).not.toHaveBeenCalled();
+        warn.mockRestore();
+    });
+
+    it("gives up none when the database cannot say (a server in recovery)", async () => {
+        commits.note([change(20)]);
+        commits.beginRead()?.(upTo(10));
+        readNextXid.mockRejectedValue(new Error("cannot assign TransactionIds during recovery"));
+        await jest.advanceTimersByTimeAsync(10 * 60_000);
+        expect(announce).not.toHaveBeenCalled();
+        now = upTo(21);
+        await jest.advanceTimersByTimeAsync(10_000);
         expect(announce).toHaveBeenCalledTimes(1);
     });
 
