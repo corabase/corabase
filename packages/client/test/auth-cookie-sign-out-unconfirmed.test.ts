@@ -65,6 +65,23 @@ describe("a sign-out the server did not confirm", () => {
         expect(b.browser.auth).toEqual(["refresh"]);
     });
 
+    it("names the session to the server by its access token, where another tab may have renewed the cookie", async () => {
+        const { tab } = await signedOutUnconfirmed();
+        const session = b.browser.jar;
+        const bearers: (string | null)[] = [];
+        const fetchFn: typeof fetch = async (input, init) => {
+            if (String(input).endsWith("/auth/logout")) bearers.push(new Headers(init?.headers).get("Authorization"));
+            return b.fetchFn(input, init);
+        };
+        expect(tab.auth.getSession()).toBeNull();
+        await b.load({ fetch: fetchFn });
+        await flush();
+
+        expect(bearers).toHaveLength(1);
+        const claims: { sid?: string } = JSON.parse(Buffer.from(bearers[0]?.split(".")[1] ?? "e30", "base64url").toString());
+        expect(claims.sid).toBe(session);
+    });
+
     it("holds across a load that is offline too", async () => {
         const { isLive } = await signedOutUnconfirmed();
         b.browser.online = false;

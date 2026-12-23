@@ -1349,7 +1349,7 @@ redirectUri });
             return;
         }
         if (!hold?.signal.aborted) {
-            const ending = endServerSession(hold?.signal).then((ended) => { if (ended) forgetSignOut(signedOut); });
+            const ending = endServerSession(hold?.signal, accessToken).then((ended) => { if (ended) forgetSignOut(signedOut); });
             if (hold) hold.ending = ending;
         }
         throw new CorabaseApiError("This browser was signed out, so there is no session to restore.", { status: 401, code: "NO_SESSION" });
