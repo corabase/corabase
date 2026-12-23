@@ -26,7 +26,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect, createServer as createTcpServer, type AddressInfo, type Server as TcpServer, type Socket } from "node:net";
 import { WebSocket as NodeWebSocket } from "ws";
 import pg from "pg";
 import { Hono } from "hono";
@@ -105,6 +105,28 @@ const NOTES = [
     ""
 ].join("\n");
 
+/** The database as far away as a server in the same region has it: `ms` each way. */
+async function atADistance(connectionString: string, ms: number): Promise<{ proxy: TcpServer; connectionString: string }> {
+    const url = new URL(connectionString);
+    const { hostname, port } = url;
+    const later = (from: Socket, to: Socket) => {
+        from.on("data", chunk => setTimeout(() => {
+            if (!to.destroyed) to.write(chunk);
+        }, ms));
+        from.on("close", () => setTimeout(() => to.destroy(), ms));
+        from.on("error", () => to.destroy());
+    };
+    const proxy = createTcpServer(near => {
+        const far = connect(Number(port), hostname);
+        later(near, far);
+        later(far, near);
+    });
+    await new Promise<void>(resolve => proxy.listen(0, "127.0.0.1", resolve));
+    url.hostname = "127.0.0.1";
+    url.port = String((proxy.address() as AddressInfo).port);
+    return { proxy, connectionString: url.toString() };
+}
+
 type Row = Record<string, unknown>;
 type Frame = { type: string; subscriptionId?: string; rows?: Row[]; payload?: { rows?: Row[] } };
 
@@ -112,6 +134,7 @@ describe("a live schema apply is served by the Postgres driver without a restart
     let container: PgContainer;
     let admin: pg.Client;
     let connection: ReturnType<typeof createPostgresDatabaseConnection>;
+    let proxy: TcpServer | undefined;
     let root: string;
     let schemaDir: string;
     let backend: Awaited<ReturnType<typeof initializeCorabaseBackend>> | undefined;
@@ -196,12 +219,14 @@ describe("a live schema apply is served by the Postgres driver without a restart
         git("init", "-q");
         commitAll("init");
 
-        connection = createPostgresDatabaseConnection({ connectionString: container.connectionString });
+        const distant = await atADistance(container.connectionString, 4);
+        proxy = distant.proxy;
+        connection = createPostgresDatabaseConnection({ connectionString: distant.connectionString });
         backend = await initializeCorabaseBackend({
             app,
             server,
             schemaDir,
-            database: createPostgresAdapter({ connection: connection.db, connectionString: container.connectionString }),
+            database: createPostgresAdapter({ connection: connection.db, connectionString: distant.connectionString }),
             auth: { jwtSecret: JWT_SECRET, serviceKey: SERVICE_KEY }
         });
         const repo = backend.auth?.authRepository as AuthRepository | undefined;
@@ -228,6 +253,7 @@ describe("a live schema apply is served by the Postgres driver without a restart
         _resetCorabaseMock();
         await connection?.pool.end().catch(() => {});
         await admin?.end().catch(() => {});
+        proxy?.close();
         if (root) fs.rmSync(root, { recursive: true, force: true });
         if (container) await stopPgContainer(container.containerName);
     }, 60_000);
@@ -291,6 +317,26 @@ describe("a live schema apply is served by the Postgres driver without a restart
         // The include from the earlier table still resolves over the refreshed one.
         const viaNote = await request("admin", "/api/data/notes?include=post");
         expect((viaNote.body.data as Row[]).find(row => row.post)?.post).toMatchObject({ subtitle: "A second line" });
+    }, 60_000);
+
+    it("still serves an edit once the server has read the tables the edit's own DDL announced", async () => {
+        // The notice waits 150 ms, and the read takes a moment.
+        const settled = () => new Promise(resolve => setTimeout(resolve, 1_500));
+        for (const key of ["kicker", "footnote", "byline"]) {
+            await apply([{ op: "addColumn", table: "posts", key, column: { type: { kind: "text" } } }]);
+            await settled();
+            expect((await request("admin", "/api/data/posts/1")).body).toHaveProperty(key);
+        }
+        // One edit that adds a column and makes another private: the private one does not come back.
+        await admin.query("UPDATE posts SET kicker = 'embargoed'");
+        await apply([
+            { op: "changeColumn", table: "posts", key: "kicker", column: { type: { kind: "text" }, private: true } },
+            { op: "addColumn", table: "posts", key: "note", column: { type: { kind: "text" } } }
+        ]);
+        await settled();
+        const read = await request("admin", "/api/data/posts/1");
+        expect(read.body).toHaveProperty("note");
+        expect(JSON.stringify(read.body)).not.toContain("embargoed");
     }, 60_000);
 
     it("enforces and serves a rule change", async () => {

@@ -2491,7 +2491,7 @@ async function buildCorabaseBackend(
      */
     const editedTables: { serve?: (schema: EditedSchema) => Promise<SchemaEditServing> } = {};
     /** The tables whose hooks the deployment attached at runtime (`backend.setTableHooks`): a live apply leaves those. */
-    const runtimeHookSlugs = new Set<string>();
+    const runtimeHooks = new Map<string, TableHooks>();
 
     /**
      * The missing `ts-morph`, said the first time the editor is asked for —
@@ -3396,6 +3396,31 @@ async function buildCorabaseBackend(
     }
 
     /**
+     * The served tables change one change at a time — an edit, a read of a
+     * database that changed, a reload — and each starts from what the one
+     * before it left. An edit's own DDL announces itself, so the read it
+     * causes always runs beside the edit.
+     */
+    let lastTurn: Promise<unknown> = Promise.resolve();
+    const inTurn = <T>(change: () => Promise<T>): Promise<T> => {
+        const turn = lastTurn.then(change);
+        lastTurn = turn.catch(() => undefined);
+        return turn;
+    };
+    /** The tables, with the hooks the deployment attached in place of their own. */
+    const withRuntimeHooks = (tables: readonly CompiledTable[]): CompiledTable[] => tables.map(table => {
+        const hooks = runtimeHooks.get(table.descriptor.slug);
+        return hooks ? { ...table, hooks } : table;
+    });
+    /** Hand every registry the runtime hooks again: some may have been attached while the tables were being read. */
+    const attachRuntimeHooks = (): void => {
+        for (const [slug, hooks] of runtimeHooks) {
+            for (const registry of hookTargets()) registry.setTableHooks(slug, hooks);
+            tableRegistry.setHooks(slug, hooks);
+        }
+    };
+
+    /**
      * Serve the tables a live schema apply left, without a restart.
      *
      * The data drivers first: each reads the edited tables back from its own
@@ -3416,13 +3441,9 @@ async function buildCorabaseBackend(
      * cannot refresh, or whose refresh failed, keeps the tables it opened with
      * until a restart, and the outcome says so.
      */
-    editedTables.serve = async (schema: EditedSchema): Promise<SchemaEditServing> => {
+    editedTables.serve = (schema: EditedSchema): Promise<SchemaEditServing> => inTurn(async () => {
         warnOnImplicitAuthSecrets(schema.tables);
-        const attached = new Map([...runtimeHookSlugs].map(slug => [slug, tableRegistry.table(slug)?.hooks ?? {}]));
-        const tables = schema.tables.map(table => {
-            const hooks = attached.get(table.descriptor.slug);
-            return hooks ? { ...table, hooks } : table;
-        });
+        const tables = withRuntimeHooks(schema.tables);
         // As boot serves them: with built-in auth's tables (users while the
         // edited schema declares no auth table). `servedCompiledTables` below
         // stays the declarations alone — what the next edit plans against.
@@ -3453,6 +3474,7 @@ async function buildCorabaseBackend(
         for (const registry of hookTargets()) {
             for (const table of served.tables) registry.setTableHooks(table.descriptor.slug, table.hooks ?? {});
         }
+        attachRuntimeHooks();
         servedPolicyTables = served.descriptors;
         servedCompiledTables = schema.tables;
         serverSlugs.splice(0, serverSlugs.length, ...servedOverServer(tableRegistry.list()));
@@ -3467,7 +3489,7 @@ async function buildCorabaseBackend(
             status: "after-restart",
             message: `Saved and applied; the data API serves it after the server restarts. ${stale.join(" ")}`
         };
-    };
+    });
 
     let webhooksStore: WebhooksStore | undefined;
     let rolesStore: RolesStore | undefined;
@@ -3495,24 +3517,26 @@ async function buildCorabaseBackend(
      * push or a migration ran while this process serves. What it declares
      * stays; a column that is gone is no longer read.
      */
-    const rereadDeclaredTables = async (): Promise<void> => {
+    const readDeclaredTablesAgain = async (): Promise<void> => {
         const { tables } = withBuiltInTables(
             { tables: [...servedCompiledTables], descriptors: servedCompiledTables.map(table => table.descriptor) },
             builtInTables, () => undefined
         );
-        // With the hooks attached while running, which the declarations lack.
-        const served = tables.map(table => ({ ...table, hooks: tableRegistry.table(table.descriptor.slug)?.hooks ?? table.hooks }));
-        const reads = await Promise.allSettled([...driverResults.values()].map(async driverResult =>
-            driverResult.refreshTables?.(served, { databaseChanged: true })));
+        const served = withRuntimeHooks(tables);
+        const reads = await Promise.allSettled([...driverResults.values()].map(async driverResult => {
+            await driverResult.refreshTables?.(served, { databaseChanged: true });
+            attachRuntimeHooks();
+        }));
         const failed = reads.find(read => read.status === "rejected");
         if (failed) throw failed.reason;
     };
+    const rereadDeclaredTables = (): Promise<void> => inTurn(readDeclaredTablesAgain);
 
-    const reloadSchema = async (): Promise<{
+    const reloadSchema = (): Promise<{
         tables: number;
         revision: number;
         unprotectedTables: { schema: string; table: string }[];
-    }> => {
+    }> => inTurn(async () => {
         if (introspectCollections) {
             const nextCompiled: CompiledTable[] = [];
             const nextDescriptors: TableDescriptor[] = [];
@@ -3522,6 +3546,8 @@ async function buildCorabaseBackend(
                 if (!driverResult.reintrospectTables) continue;
                 try {
                     const outcome = await driverResult.reintrospectTables();
+                    // What it read has no hooks; the next driver's read may take a while.
+                    attachRuntimeHooks();
                     if (outcome.status === "served") {
                         nextCompiled.push(...outcome.tables);
                         nextDescriptors.push(...outcome.descriptors);
@@ -3536,14 +3562,14 @@ async function buildCorabaseBackend(
                 }
             }
 
-            tableRegistry.replaceAll(nextCompiled);
+            tableRegistry.replaceAll(withRuntimeHooks(nextCompiled));
             servedPolicyTables = nextDescriptors;
             servedCompiledTables = nextCompiled;
             unprotectedTables.splice(0, unprotectedTables.length, ...nextUnprotected);
             serverSlugs.splice(0, serverSlugs.length, ...servedOverServer(tableRegistry.list()));
             restRoutes.replace(tableRegistry.list().length > 0 ? buildActiveDataRouter() : buildEmptyDataStub());
         } else {
-            await rereadDeclaredTables();
+            await readDeclaredTablesAgain();
             restRoutes.replace(tableRegistry.list().length > 0 ? buildActiveDataRouter() : buildEmptyDataStub());
         }
 
@@ -3554,7 +3580,7 @@ async function buildCorabaseBackend(
             revision: tableRegistry.revision,
             unprotectedTables: [...unprotectedTables]
         };
-    };
+    });
 
     /**
      * The access model: the roles declared in code, and the roles made at
@@ -4765,7 +4791,7 @@ async function buildCorabaseBackend(
     };
 
     const setTableHooks = (slug: string, hooks: TableHooks): void => {
-        runtimeHookSlugs.add(slug);
+        runtimeHooks.set(slug, hooks);
         // Assignment, not a merge — attaching hooks REPLACES whatever the
         // table declared. That is the right semantics (the caller is taking
         // ownership, and the cloud relies on it) and a silent one: a
