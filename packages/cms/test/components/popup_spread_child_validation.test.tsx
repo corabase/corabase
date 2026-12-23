@@ -43,13 +43,18 @@ jest.mock("@corabase/app", () => {
                 : (jest.requireActual("@corabase/app") as Record<string | symbol, unknown>)[key]
     });
 });
+/** What the user puts in the field. */
+let mockEdit: string | null = null;
 // The field shows the error the form holds at its own key, which is where the
 // real binding reads it from.
 jest.mock("../../src/form", () => {
     const { getIn } = jest.requireActual<typeof import("@corabase/forms")>("@corabase/forms");
     return {
         PropertyFieldBinding: ({ propertyKey, context }: PropertyFieldBindingProps<Record<string, unknown>>) =>
-            <output aria-label={"field error"}>{String(getIn(context.formex.errors, propertyKey) ?? "")}</output>,
+            <>
+                <button onClick={() => context.setFieldValue(propertyKey, mockEdit)} type="button">Edit</button>
+                <output aria-label={"field error"}>{String(getIn(context.formex.errors, propertyKey) ?? "")}</output>
+            </>,
         zodToFormErrors: jest.requireActual<typeof import("../../src/form/form_utils")>("../../src/form/form_utils").zodToFormErrors
     };
 });
@@ -75,8 +80,9 @@ const collection: AdminCollection<Customer> = {
 };
 
 async function saveStreet(street: string | null) {
+    mockEdit = street;
     const onCellValueChange = jest.fn<(params: OnCellValueChangeParams<unknown, Customer>) => void>();
-    const entity: AdminRow<Customer> = { id: "1", path: "customers", values: { address: { street, city: "Berlin" } } };
+    const entity: AdminRow<Customer> = { id: "1", path: "customers", values: { address: { street: "Before", city: "Berlin" } } };
     render(
         <PopupFormFieldInternal<Customer>
             tableKey="t"
@@ -90,6 +96,9 @@ async function saveStreet(street: string | null) {
             container={document.body}
             entity={entity}/>
     );
+    await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    });
     await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "Save" }));
     });

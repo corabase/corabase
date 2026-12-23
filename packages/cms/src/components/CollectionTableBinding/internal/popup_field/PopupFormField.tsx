@@ -3,6 +3,8 @@ import { hasRowId } from "../../../../util/identity";
 import type { FormContext, PropertyFieldBindingProps } from "../../../../types/fields";
 import React, { useCallback, useEffect, useLayoutEffect, useState } from "react";
 
+import { deepEqual as equal } from "fast-equals";
+
 import { Button, DialogActions, IconButton, Portal, Typography, XIcon } from "@corabase/ui";
 
 import { AdminRow, RowValues } from "@corabase/cms-types";
@@ -245,6 +247,9 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
     const saveValue = async (values: M) => {
         setSavingError(null);
         if (collection && entity && onCellValueChange && propertyKey) {
+            // Saved as it was opened: nothing is written. What the panel holds
+            // can be less than what is stored (a long number, microseconds).
+            if (equal(getIn(values, propertyKey as string), getIn(entity.values, propertyKey as string))) return;
             // Written the way the form writes it: with the string transforms
             // the properties declare (`trim`, `lowercase`, `uppercase`) applied.
             const writtenValues = applyValueTransforms(values, collection.properties);
