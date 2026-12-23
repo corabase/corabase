@@ -1,5 +1,5 @@
 ---
-sourceHash: bbb5e1bc5039e30b
+sourceHash: ab41709812406ade
 title: Funções SQL como RPC
 sidebar_label: Funções SQL (RPC)
 description: "Exponha uma função Postgres em POST /api/rpc/<name> com defineRpc: declarada por função, argumentos validados, executada como o chamador sob row-level security, e as públicas com rate limit."
@@ -114,7 +114,7 @@ como `null` é passado como `NULL`.
 
 Os valores chegam à função como um único parâmetro vinculado (bound parameter), um objeto JSON
 que o Postgres converte para os tipos dos parâmetros da função (`json_to_record`), de modo que um
-array se torna um `integer[]`, um objeto um `jsonb`, uma string ISO um `timestamptz`. Eles nunca são
+array se torna um `integer[]`, um objeto um `jsonb`, uma string ISO um `timestamptz`, um texto base64 um `bytea`. Eles nunca são
 gravados no texto da instrução. Um valor que o Postgres não consegue ler como o tipo do parâmetro
 resulta em `400 RPC_INVALID_ARGUMENT`.
 
@@ -130,7 +130,7 @@ A resposta segue o tipo de retorno da função, assim como no PostgREST:
 | um valor único (`bigint`, `text`, `jsonb`, …) | o valor |
 | `void` | `null` |
 
-Os valores são formatados da mesma forma que em `/api/data`: um `timestamptz` em RFC 3339, um `bigint` como número quando couber, um `numeric` como número, um array como array. `NaN` e um `numeric` grande demais para um double são `null`. Retorne `text` onde cada dígito importa. [`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller) mantém um `numeric` como texto.
+Os valores são formatados da mesma forma que em `/api/data`: um `timestamptz` em RFC 3339, um `bigint` como número quando couber, um `numeric` como número, um array como array, um `bytea` como texto base64. `NaN` e um `numeric` grande demais para um double são `null`. Retorne `text` onde cada dígito importa. [`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller) mantém um `numeric` como texto.
 
 ## Como quem ela é executada
 
@@ -165,7 +165,7 @@ API de dados do chamador. Uma RPC `authenticated` só é limitada quando declara
 
 `RAISE EXCEPTION 'This proposal has expired'` responde com `400 RPC_EXCEPTION`
 com essa mensagem, além de `details.sqlState`, `detail` e `hint`.
-`RAISE SQLSTATE 'PT404'` responde com o status após `PT`, como no PostgREST.
+`RAISE SQLSTATE 'PT404'` responde com o status após `PT`, como no PostgREST. Isso vale somente para `PT400` a `PT599`; `PT100` a `PT399` respondem 400, já que a chamada foi desfeita.
 Todos os códigos de RPC estão listados em [Erros](/docs/backend/errors/#sql-functions-as-rpc).
 
 ## No runtime gerenciado e no Corabase Cloud

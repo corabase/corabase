@@ -1,5 +1,5 @@
 ---
-sourceHash: c4c6fa53deef9fca
+sourceHash: a3a41afb9952a160
 title: Globale Backend-Hooks
 sidebar_label: Globale Hooks
 description: "Wenden Sie übergreifende Lifecycle-Hooks auf Serverebene auf jede Tabelle an: Exportieren Sie Hooks aus backend/hooks.ts in derselben TableHooks-Struktur, die auch die tabelleneigenen Hooks verwenden."
@@ -157,7 +157,7 @@ Er meldet ein Speichern, das **an der Datenbank oder danach** fehlgeschlagen ist
 | Die Datenbank lehnt das Statement ab: Verletzung eines Unique- oder Foreign-Keys, ein Check-Constraint oder Trigger, eine Row-Level-Security-Richtlinie (`WRITE_DENIED`) | Eine Ablehnung durch `beforeSave` — der Hook, der abgelehnt hat, weiß bereits Bescheid |
 | `afterRead` oder `afterSave` wirft einen Fehler (der Aufrufer erhält `CALLBACK_REJECTED`) | Eine vor dem Treiber abgelehnte Anfrage: Validierung (`VALIDATION_*`), ein Feld, das der Aufrufer nicht schreiben darf, fehlende Berechtigung |
 | Der Verlaufseintrag kann nicht erfasst werden | Eine Zeile, die der Aufrufer nicht adressieren kann (`404`), ein Mandanten-Stempel, den er nicht setzen darf |
-| | Der Commit wird abgelehnt, nachdem das Speichern zurückgekehrt ist: `TRANSACTION_ABORTED` (ein fehlgeschlagenes Statement, das ein Hook abgefangen hat) oder ein bei `COMMIT` geprüfter Deferred Constraint |
+| | Der Commit wird abgelehnt, nachdem das Speichern zurückgekehrt ist: `TRANSACTION_ABORTED` (ein fehlgeschlagenes Statement, das ein Hook abgefangen hat; ein 503, wenn die Datenbank es gar nicht annehmen konnte: Festplatte voll, Deadlock, Zeitüberschreitung) oder ein bei `COMMIT` geprüfter Deferred Constraint |
 | | Ein Löschvorgang — es gibt kein Gegenstück für Deletes |
 
 Bei einem Bulk- oder `_batch`-Schreibvorgang wird er für die Zeile ausgeführt, die fehlgeschlagen ist; die Zeilen davor werden mit dem Batch zurückgerollt und nicht gemeldet.

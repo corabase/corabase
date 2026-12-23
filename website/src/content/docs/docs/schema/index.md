@@ -151,7 +151,7 @@ The pipeline from declaration to database is described in
 | `search` | Ranked full-text search over the columns named. See [Search](/docs/backend/search/). |
 | `indexes` | Indexes, each with the query it serves. See [Indexes](/docs/backend/indexes/). |
 | `hooks` | Server-side lifecycle hooks. See [Table hooks](/docs/collections/callbacks/). |
-| `strictWrites` | A write naming a column the table does not declare is a 400. `false` accepts it, for a column that exists in the database without being declared (filled by a trigger, say). The column still has to exist. |
+| `strictWrites` | A write naming a column the table does not declare is a 400. `false` accepts it, for a column that exists in the database without being declared (filled by a trigger, say). The column still has to exist. No read returns it until you declare it. |
 | `metadata` | Any data you want served with the table's descriptor. Corabase does not read it. |
 
 Two more definitions share most of these keys:

@@ -1,5 +1,5 @@
 ---
-sourceHash: ae486dca8771a968
+sourceHash: 36d8e03f5b8a4ff8
 title: Múltiplos Bancos de Dados e Buckets
 sidebar_label: Múltiplas Fontes
 description: Direcione tabelas para diferentes bancos de dados e colunas de armazenamento para diferentes buckets, e configure cada um a partir do ambiente.
@@ -348,14 +348,14 @@ configuração para elas.
 ## O que um segundo banco de dados não compartilha
 
 As tabelas do próprio Corabase ficam no banco de dados padrão. Uma escrita em uma tabela de
-outro banco de dados não pode estar em uma mesma transação com elas, então duas garantias são
-mais fracas ali:
+outro banco de dados não pode estar em uma mesma transação com elas, então três coisas são diferentes ali:
 
 - **Chaves de idempotência.** A resposta a uma `Idempotency-Key` é salva logo depois da
   escrita, e não junto com ela. Se o servidor parar entre uma coisa e outra, uma nova tentativa
   mais de um minuto depois pode fazer a escrita pela segunda vez.
 - **Webhooks.** Uma entrega é enfileirada logo depois do commit, e não junto com ele. Uma queda
   entre uma coisa e outra a perde.
+- **Histórico.** `history: true` guarda entradas somente para tabelas do banco de dados padrão. Para uma tabela em outro banco de dados nada é registrado, a inicialização avisa, e `GET /api/data/<table>/<id>/history` responde 400, como para uma tabela sem histórico.
 
 ## Controle de acesso ao armazenamento
 

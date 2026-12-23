@@ -1,5 +1,5 @@
 ---
-sourceHash: db17cd71cc4ad0a7
+sourceHash: 535254db455717e0
 title: L'API context.data
 sidebar_label: API context.data
 description: Leggi e scrivi su altre tabelle dall'interno di un hook di tabella con context.data — i suoi metodi, i privilegi con cui viene eseguito, la semantica delle transazioni e la connessione trattenuta da un hook.
@@ -167,7 +167,7 @@ Lascia che un fallimento generi un errore quando la scrittura scatenante non dev
 
 Le scritture che un hook avvia insieme, come con `Promise.all`, vengono eseguite una dopo l'altra, e una che fallisce non annulla le altre. Non far attendere una dall'altra: nessuna potrebbe finire, e dopo un minuto la seconda viene rifiutata con **500 `WRITES_WAIT_FOR_EACH_OTHER`**.
 
-Qualsiasi altra istruzione che fallisce sulla transazione della scrittura — una ricerca, l'accodamento di un job rifiutato dal database — interrompe tale transazione in Postgres, e intercettare l'errore in JavaScript non annulla tale interruzione. La scrittura viene rifiutata con **500 `TRANSACTION_ABORTED`** e non viene salvato nulla, invece di restituire successo per una scrittura per cui è stato eseguito il rollback. Lascia che tale fallimento generi un errore, oppure verifica la condizione prima di eseguire l'istruzione.
+Qualsiasi altra istruzione che fallisce sulla transazione della scrittura — una ricerca, l'accodamento di un job rifiutato dal database — interrompe tale transazione in Postgres, e intercettare l'errore in JavaScript non annulla tale interruzione. La scrittura viene rifiutata con **500 `TRANSACTION_ABORTED`** e non viene salvato nulla, invece di restituire successo per una scrittura per cui è stato eseguito il rollback. Quando il database non ha potuto accettare affatto l'istruzione (disco pieno, deadlock, timeout), la scrittura risponde invece con quel 503. Lascia che tale fallimento generi un errore, oppure verifica la condizione prima di eseguire l'istruzione.
 
 ```typescript
 afterSave: async ({ values, id, status, context }) => {

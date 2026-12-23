@@ -1,5 +1,5 @@
 ---
-sourceHash: bbb5e1bc5039e30b
+sourceHash: ab41709812406ade
 title: Funzioni SQL come RPC
 sidebar_label: Funzioni SQL (RPC)
 description: "Esponi una funzione Postgres su POST /api/rpc/<name> con defineRpc: dichiarata per funzione, argomenti convalidati, eseguita come chiamante sotto row-level security, funzioni pubbliche con rate limiting."
@@ -114,8 +114,7 @@ della funzione SQL stessa; un `.default(value)` sul campo lo sostituisce con tal
 
 I valori raggiungono la funzione sotto forma di un unico parametro associato (bound parameter), un oggetto JSON che
 Postgres converte nei tipi di parametro della funzione (`json_to_record`), trasformando quindi
-un array in un `integer[]`, un oggetto in un `jsonb`, una stringa ISO in un
-`timestamptz`. Non vengono mai inseriti direttamente nel testo dell'istruzione SQL. Un valore che
+un array in un `integer[]`, un oggetto in un `jsonb`, una stringa ISO in un `timestamptz`, un testo base64 in un `bytea`. Non vengono mai inseriti direttamente nel testo dell'istruzione SQL. Un valore che
 Postgres non riesce a interpretare come tipo di parametro restituisce `400 RPC_INVALID_ARGUMENT`.
 
 ## Cosa restituisce
@@ -130,7 +129,7 @@ La risposta segue il tipo di ritorno della funzione, come in PostgREST:
 | un valore singolo (`bigint`, `text`, `jsonb`, …) | il valore |
 | `void` | `null` |
 
-I valori sono formattati come in `/api/data`: un `timestamptz` in RFC 3339, un `bigint` come numero quando la dimensione lo consente, un `numeric` come numero, un array come array. `NaN` e un `numeric` troppo grande per un double sono `null`. Restituisci `text` dove ogni cifra conta. [`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller) mantiene un `numeric` come testo.
+I valori sono formattati come in `/api/data`: un `timestamptz` in RFC 3339, un `bigint` come numero quando la dimensione lo consente, un `numeric` come numero, un array come array, un `bytea` come testo base64. `NaN` e un `numeric` troppo grande per un double sono `null`. Restituisci `text` dove ogni cifra conta. [`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller) mantiene un `numeric` come testo.
 
 ## Con quale identità viene eseguita
 
@@ -166,7 +165,7 @@ dell'API dati del chiamante. Una RPC `authenticated` è limitata solo quando dic
 
 `RAISE EXCEPTION 'This proposal has expired'` risponde con `400 RPC_EXCEPTION`
 riportando quel messaggio, insieme a `details.sqlState`, `detail` e `hint`.
-`RAISE SQLSTATE 'PT404'` risponde con lo stato successivo a `PT`, come in PostgREST.
+`RAISE SQLSTATE 'PT404'` risponde con lo stato successivo a `PT`, come in PostgREST. Vale solo da `PT400` a `PT599`; da `PT100` a `PT399` la risposta è 400, perché la chiamata è stata annullata.
 Tutti i codici RPC sono elencati nella sezione [Errori](/docs/backend/errors/#sql-functions-as-rpc).
 
 ## Sul runtime gestito e Corabase Cloud

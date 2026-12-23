@@ -181,7 +181,7 @@ the database, so the hook is not told about it.
 | The database refuses the statement: a unique or foreign key violation, a check constraint or trigger, a row-level security policy (`WRITE_DENIED`) | A `beforeSave` refusal — the hook that refused is the one that knows |
 | `afterRead` or `afterSave` throws (the caller gets `CALLBACK_REJECTED`) | A request refused before the driver: validation (`VALIDATION_*`), a field the caller may not write, a missing permission |
 | The history entry cannot be recorded | A row the caller cannot address (`404`), a tenant stamp it may not set |
-| | The commit is refused after the save returned: `TRANSACTION_ABORTED` (a failed statement a hook caught), or a deferred constraint checked at `COMMIT` |
+| | The commit is refused after the save returned: `TRANSACTION_ABORTED` (a failed statement a hook caught; a 503 when the database could not take it at all: disk full, deadlock, timeout), or a deferred constraint checked at `COMMIT` |
 | | A delete — there is no delete counterpart |
 
 In a bulk or `_batch` write it runs for the row that failed; the rows before it

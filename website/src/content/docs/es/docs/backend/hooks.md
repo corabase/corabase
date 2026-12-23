@@ -1,5 +1,5 @@
 ---
-sourceHash: c4c6fa53deef9fca
+sourceHash: a3a41afb9952a160
 title: Hooks globales del backend
 sidebar_label: Hooks globales
 description: "Aplica hooks de ciclo de vida transversales a cada tabla a nivel de servidor: exporta hooks desde backend/hooks.ts, con la misma estructura TableHooks que usan los propios hooks de una tabla."
@@ -156,7 +156,7 @@ Reporta un guardado que falló **en la base de datos o después de ella** — a 
 | La base de datos rechaza la sentencia: una infracción de clave única o foránea, una restricción check o trigger, una política de seguridad a nivel de fila (`WRITE_DENIED`) | Un rechazo en `beforeSave` — el hook que lo rechazó es el que lo sabe |
 | `afterRead` o `afterSave` lanzan un error (el llamador recibe `CALLBACK_REJECTED`) | Una solicitud rechazada antes del driver: validación (`VALIDATION_*`), un campo que el llamador no tiene permitido escribir, un permiso faltante |
 | La entrada de historial no se puede registrar | Una fila que el llamador no puede direccionar (`404`), un sello de tenant que no tiene permitido establecer |
-| | El commit es rechazado después de que el guardado retornó: `TRANSACTION_ABORTED` (una sentencia fallida capturada por un hook), o una restricción diferida comprobada en el `COMMIT` |
+| | El commit es rechazado después de que el guardado retornó: `TRANSACTION_ABORTED` (una sentencia fallida capturada por un hook; un 503 cuando la base de datos no pudo aceptarla en absoluto: disco lleno, interbloqueo, tiempo agotado), o una restricción diferida comprobada en el `COMMIT` |
 | | Una eliminación — no existe un equivalente para delete |
 
 En una escritura masiva o `_batch`, se ejecuta para la fila que falló; las filas anteriores se revierten con el lote y no se reportan.

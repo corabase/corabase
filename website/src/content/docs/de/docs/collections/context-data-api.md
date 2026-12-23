@@ -1,5 +1,5 @@
 ---
-sourceHash: db17cd71cc4ad0a7
+sourceHash: 535254db455717e0
 title: Die context.data-API
 sidebar_label: context.data-API
 description: Lesen und schreiben Sie andere Tabellen aus einem Tabellen-Hook heraus mit context.data – seine Methoden, die Berechtigungen, mit denen er ausgeführt wird, Transaktionssemantiken und die Verbindung, die ein Hook hält.
@@ -139,7 +139,7 @@ Lassen Sie einen Fehler werfen (throw), wenn der auslösende Schreibvorgang ihn 
 
 Schreibvorgänge, die ein Hook zusammen startet, etwa mit `Promise.all`, laufen nacheinander, und einer, der fehlschlägt, macht die anderen nicht rückgängig. Lassen Sie keinen davon auf einen anderen warten: Keiner könnte enden, und nach einer Minute wird der zweite mit **500 `WRITES_WAIT_FOR_EACH_OTHER`** abgelehnt.
 
-Jede andere Anweisung, die in der Transaktion des Schreibvorgangs fehlschlägt – ein Nachschlagen (Lookup), das Einreihen eines Jobs, das die Datenbank verweigert hat –, bricht diese Transaktion in Postgres ab, und das Abfangen des Fehlers in JavaScript macht dies nicht rückgängig. Der Schreibvorgang wird mit **500 `TRANSACTION_ABORTED`** abgewiesen und nichts wird gespeichert, anstatt einen Erfolg für einen Schreibvorgang zu melden, der zurückgerollt wurde. Lassen Sie einen solchen Fehler werfen oder prüfen Sie die Bedingung vor dem Ausführen der Anweisung.
+Jede andere Anweisung, die in der Transaktion des Schreibvorgangs fehlschlägt – ein Nachschlagen (Lookup), das Einreihen eines Jobs, das die Datenbank verweigert hat –, bricht diese Transaktion in Postgres ab, und das Abfangen des Fehlers in JavaScript macht dies nicht rückgängig. Der Schreibvorgang wird mit **500 `TRANSACTION_ABORTED`** abgewiesen und nichts wird gespeichert, anstatt einen Erfolg für einen Schreibvorgang zu melden, der zurückgerollt wurde. Konnte die Datenbank die Anweisung gar nicht annehmen (Festplatte voll, Deadlock, Zeitüberschreitung), antwortet der Schreibvorgang stattdessen mit diesem 503. Lassen Sie einen solchen Fehler werfen oder prüfen Sie die Bedingung vor dem Ausführen der Anweisung.
 
 ```typescript
 afterSave: async ({ values, id, status, context }) => {

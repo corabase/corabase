@@ -1,5 +1,5 @@
 ---
-sourceHash: ae486dca8771a968
+sourceHash: 36d8e03f5b8a4ff8
 title: Bases de données et buckets multiples
 sidebar_label: Sources multiples
 description: Acheminez des tables vers différentes bases de données et des colonnes de stockage vers différents buckets, et configurez chacun d'eux depuis l'environnement.
@@ -245,10 +245,11 @@ Les sources déclarées avec `transport: "direct"` sont totalement ignorées : l
 
 ## Ce qu'une seconde base de données ne partage pas
 
-Les tables propres à Corabase se trouvent dans la base de données par défaut. Une écriture dans une table d'une autre base ne peut pas être dans la même transaction qu'elles ; deux garanties y sont donc plus faibles :
+Les tables propres à Corabase se trouvent dans la base de données par défaut. Une écriture dans une table d'une autre base ne peut pas être dans la même transaction qu'elles ; trois choses y sont donc différentes :
 
 - **Clés d'idempotence.** La réponse à une `Idempotency-Key` est enregistrée juste après l'écriture, et non avec elle. Si le serveur s'arrête entre les deux, une nouvelle tentative plus d'une minute après peut faire l'écriture une seconde fois.
 - **Webhooks.** Un envoi est mis en file d'attente juste après le commit, et non avec lui. Un plantage entre les deux le perd.
+- **Historique.** `history: true` ne garde des entrées que pour les tables de la base de données par défaut. Pour une table d'une autre base, rien n'est enregistré, le démarrage le dit, et `GET /api/data/<table>/<id>/history` renvoie 400, comme pour une table sans historique.
 
 ## Contrôle d'accès au stockage
 

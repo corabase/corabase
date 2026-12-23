@@ -1,5 +1,5 @@
 ---
-sourceHash: db17cd71cc4ad0a7
+sourceHash: 535254db455717e0
 title: L'API context.data
 sidebar_label: API context.data
 description: Lisez et écrivez dans d'autres tables depuis un hook de table avec context.data — ses méthodes, les privilèges avec lesquels il s'exécute, la sémantique des transactions et la connexion maintenue par un hook.
@@ -140,7 +140,7 @@ Laissez une exception être levée lorsqu'un échec ne doit pas permettre à l'�
 
 Les écritures qu'un hook lance ensemble, comme avec `Promise.all`, s'exécutent l'une après l'autre, et une écriture qui échoue n'annule pas les autres. N'en faites pas attendre une par une autre : aucune ne pourrait finir, et après une minute la seconde est refusée avec **500 `WRITES_WAIT_FOR_EACH_OTHER`**.
 
-Toute autre instruction qui échoue sur la transaction de l'écriture — une recherche, une mise en file d'attente de job refusée par la base de données — interrompt cette transaction dans Postgres, et intercepter l'erreur en JavaScript n'annule pas cet état. L'écriture est refusée avec l'erreur **500 `TRANSACTION_ABORTED`** et rien n'est enregistré, plutôt que de renvoyer un succès pour une écriture qui a été annulée. Laissez une telle erreur se propager ou vérifiez la condition avant d'exécuter l'instruction.
+Toute autre instruction qui échoue sur la transaction de l'écriture — une recherche, une mise en file d'attente de job refusée par la base de données — interrompt cette transaction dans Postgres, et intercepter l'erreur en JavaScript n'annule pas cet état. L'écriture est refusée avec l'erreur **500 `TRANSACTION_ABORTED`** et rien n'est enregistré, plutôt que de renvoyer un succès pour une écriture qui a été annulée. Quand la base de données n'a pas pu accepter l'instruction du tout (disque plein, interblocage, délai dépassé), l'écriture renvoie ce 503 à la place. Laissez une telle erreur se propager ou vérifiez la condition avant d'exécuter l'instruction.
 
 ```typescript
 afterSave: async ({ values, id, status, context }) => {

@@ -1,5 +1,5 @@
 ---
-sourceHash: c4c6fa53deef9fca
+sourceHash: a3a41afb9952a160
 title: Hook di backend globali
 sidebar_label: Hook globali
 description: "Applica hook del ciclo di vita trasversali a ogni tabella a livello di server: esporta gli hook da backend/hooks.ts, con la stessa struttura TableHooks utilizzata dagli hook della tabella stessa."
@@ -182,7 +182,7 @@ il database, quindi l'hook non ne viene informato.
 | Il database rifiuta l'istruzione: una violazione di chiave univoca o esterna, un vincolo CHECK o un trigger, una policy di sicurezza a livello di riga (`WRITE_DENIED`) | Un rifiuto in `beforeSave` — l'hook che ha rifiutato è quello a conoscenza dell'evento |
 | `afterRead` o `afterSave` genera un'eccezione (il chiamante riceve `CALLBACK_REJECTED`) | Una richiesta rifiutata prima del driver: validazione (`VALIDATION_*`), un campo che il chiamante non può scrivere, un permesso mancante |
 | Impossibile registrare la voce nella cronologia | Una riga a cui il chiamante non può fare riferimento (`404`), un contrassegno tenant che non può impostare |
-| | Il commit viene rifiutato dopo che il salvataggio è ritornato: `TRANSACTION_ABORTED` (un'istruzione fallita intercettata da un hook), o un vincolo differito verificato al `COMMIT` |
+| | Il commit viene rifiutato dopo che il salvataggio è ritornato: `TRANSACTION_ABORTED` (un'istruzione fallita intercettata da un hook; un 503 quando il database non ha potuto accettarla affatto: disco pieno, deadlock, timeout), o un vincolo differito verificato al `COMMIT` |
 | | Un'eliminazione — non esiste una controparte per la cancellazione |
 
 In una scrittura massiva (bulk) o `_batch` viene eseguito per la riga che ha fallito; le righe precedenti

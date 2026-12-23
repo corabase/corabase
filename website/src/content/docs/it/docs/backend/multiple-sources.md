@@ -1,5 +1,5 @@
 ---
-sourceHash: ae486dca8771a968
+sourceHash: 36d8e03f5b8a4ff8
 title: Database e bucket multipli
 sidebar_label: Più sorgenti
 description: Instrada le tabelle verso diversi database e le colonne di archiviazione verso diversi bucket, e configura ciascuno di essi dall'ambiente.
@@ -348,13 +348,14 @@ alcuna configurazione al riguardo.
 ## Cosa non condivide un secondo database
 
 Le tabelle proprie di Corabase sono nel database predefinito. Una scrittura su una tabella di
-un altro database non può stare nella stessa transazione, quindi lì due garanzie sono più deboli:
+un altro database non può stare nella stessa transazione, quindi lì tre cose sono diverse:
 
 - **Chiavi di idempotenza.** La risposta a una `Idempotency-Key` viene salvata subito dopo la
   scrittura e non insieme a essa. Se il server si ferma nel mezzo, un nuovo tentativo dopo più di
   un minuto può eseguire la scrittura una seconda volta.
 - **Webhook.** Una consegna viene messa in coda subito dopo il commit e non insieme a esso. Un
   crash nel mezzo la fa perdere.
+- **Cronologia.** `history: true` conserva voci solo per le tabelle del database predefinito. Per una tabella in un altro database non viene registrato nulla, l'avvio lo dice, e `GET /api/data/<table>/<id>/history` risponde 400, come per una tabella senza cronologia.
 
 ## Controllo degli accessi allo storage
 

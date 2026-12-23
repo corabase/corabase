@@ -1,5 +1,5 @@
 ---
-sourceHash: 487023bc1f86d8c1
+sourceHash: 46814f96260fdbac
 title: Tabellen
 sidebar_label: Tabellen
 description: "Deklarieren Sie Postgres-Tabellen in backend/schema mit defineTable: Spalten, Relationen und eine obligatorische Row-Level-Security-Einstellung. Jede Tabelle wird zu SQL, Policies, REST-, Realtime- und MCP-Routen sowie SDK-Typen."
@@ -151,7 +151,7 @@ Die Pipeline von der Deklaration bis zur Datenbank wird in
 | `search` | Gerankte Volltextsuche über die angegebenen Spalten. Siehe [Suche](/docs/backend/search/). |
 | `indexes` | Indizes, jeweils mit der Abfrage, die sie bedienen. Siehe [Indizes](/docs/backend/indexes/). |
 | `hooks` | Serverseitige Lifecycle-Hooks. Siehe [Tabellen-Hooks](/docs/collections/callbacks/). |
-| `strictWrites` | Ein Schreibvorgang, der eine Spalte benennt, die die Tabelle nicht deklariert, führt zu einem 400-Fehler. `false` akzeptiert dies für eine Spalte, die in der Datenbank existiert, ohne deklariert zu sein (z. B. durch einen Trigger befüllt). Die Spalte muss dennoch existieren. |
+| `strictWrites` | Ein Schreibvorgang, der eine Spalte benennt, die die Tabelle nicht deklariert, führt zu einem 400-Fehler. `false` akzeptiert dies für eine Spalte, die in der Datenbank existiert, ohne deklariert zu sein (z. B. durch einen Trigger befüllt). Die Spalte muss dennoch existieren. Kein Lesevorgang gibt sie zurück, bis Sie sie deklarieren. |
 | `metadata` | Beliebige Daten, die mit dem Deskriptor der Tabelle bereitgestellt werden sollen. Corabase liest diese nicht. |
 
 Zwei weitere Definitionen teilen die meisten dieser Schlüssel:

@@ -1,5 +1,5 @@
 ---
-sourceHash: db17cd71cc4ad0a7
+sourceHash: 535254db455717e0
 title: A API context.data
 sidebar_label: API context.data
 description: Leia e escreva em outras tabelas a partir de um table hook com context.data — seus métodos, os privilégios com os quais é executado, semântica de transações e a conexão que um hook mantém.
@@ -167,7 +167,7 @@ Deixe uma falha lançar um erro quando a escrita disparadora não deva prossegui
 
 As escritas que um hook inicia juntas, como com `Promise.all`, são executadas uma após a outra, e uma que falha não desfaz as demais. Não faça uma delas esperar por outra: nenhuma poderia terminar, e após um minuto a segunda é recusada com **500 `WRITES_WAIT_FOR_EACH_OTHER`**.
 
-Qualquer outra instrução que falhe na transação da escrita — uma consulta (lookup), o enfileiramento de um job recusado pelo banco de dados — aborta essa transação no Postgres, e capturar o erro em JavaScript não desfaz isso. A escrita é recusada com **500 `TRANSACTION_ABORTED`** e nada é armazenado, em vez de responder com sucesso para uma escrita que sofreu rollback. Deixe essa falha lançar uma exceção ou verifique a condição antes de executar a instrução.
+Qualquer outra instrução que falhe na transação da escrita — uma consulta (lookup), o enfileiramento de um job recusado pelo banco de dados — aborta essa transação no Postgres, e capturar o erro em JavaScript não desfaz isso. A escrita é recusada com **500 `TRANSACTION_ABORTED`** e nada é armazenado, em vez de responder com sucesso para uma escrita que sofreu rollback. Quando o banco de dados não pôde aceitar a instrução de forma alguma (disco cheio, deadlock, tempo esgotado), a gravação responde esse 503 em vez disso. Deixe essa falha lançar uma exceção ou verifique a condição antes de executar a instrução.
 
 ```typescript
 afterSave: async ({ values, id, status, context }) => {

@@ -113,8 +113,7 @@ applies; a `.default(value)` on the field fills it instead. An argument sent as
 
 The values reach the function as one bound parameter, a JSON object that
 Postgres converts to the function's parameter types (`json_to_record`), so an
-array becomes an `integer[]`, an object a `jsonb`, an ISO string a
-`timestamptz`. They are never written into the statement's text. A value
+array becomes an `integer[]`, an object a `jsonb`, an ISO string a `timestamptz`, base64 text a `bytea`. They are never written into the statement's text. A value
 Postgres cannot read as the parameter's type is `400 RPC_INVALID_ARGUMENT`.
 
 ## What it answers
@@ -130,7 +129,7 @@ The answer follows the function's return type, as PostgREST's does:
 | `void` | `null` |
 
 Values are spelled as `/api/data` spells them: a `timestamptz` in RFC 3339, a
-`bigint` as a number when it fits, a `numeric` as a number, an array as an array. `NaN` and a
+`bigint` as a number when it fits, a `numeric` as a number, an array as an array, a `bytea` as base64 text. `NaN` and a
 `numeric` too large for a double are `null`. Return `text` where every digit matters.
 [`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller) keeps a
 `numeric` as text.
@@ -169,7 +168,7 @@ data API budget. An `authenticated` RPC is limited only when it declares
 
 `RAISE EXCEPTION 'This proposal has expired'` answers `400 RPC_EXCEPTION`
 with that message, and `details.sqlState`, `detail` and `hint`.
-`RAISE SQLSTATE 'PT404'` answers with the status after `PT`, as in PostgREST.
+`RAISE SQLSTATE 'PT404'` answers with the status after `PT`, as in PostgREST. Only `PT400` to `PT599` do; `PT100` to `PT399` answer 400, since the call was undone.
 Every RPC code is listed under [Errors](/docs/backend/errors/#sql-functions-as-rpc).
 
 ## On the managed runtime and Corabase Cloud

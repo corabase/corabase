@@ -1,5 +1,5 @@
 ---
-sourceHash: db17cd71cc4ad0a7
+sourceHash: 535254db455717e0
 title: La API context.data
 sidebar_label: API context.data
 description: Lee y escribe en otras tablas desde dentro de un hook de tabla con context.data — sus métodos, los privilegios con los que se ejecuta, la semántica de transacciones y la conexión que mantiene un hook.
@@ -167,7 +167,7 @@ Deja que un fallo lance una excepción cuando la escritura desencadenante no deb
 
 Las escrituras que un hook inicia juntas, como con `Promise.all`, se ejecutan una tras otra, y una que falla no deshace las demás. No hagas que una espere a otra: ninguna podría terminar, y tras un minuto la segunda se rechaza con **500 `WRITES_WAIT_FOR_EACH_OTHER`**.
 
-Cualquier otra instrucción que falle en la transacción de la escritura —una búsqueda, un encolado de trabajo que la base de datos haya rechazado— anula esa transacción en Postgres, y capturar el error en JavaScript no revierte eso. La escritura se rechaza con **500 `TRANSACTION_ABORTED`** y no se almacena nada, en lugar de responder con éxito ante una escritura que fue revertida. Deja que dicho fallo lance una excepción o comprueba la condición antes de ejecutar la instrucción.
+Cualquier otra instrucción que falle en la transacción de la escritura —una búsqueda, un encolado de trabajo que la base de datos haya rechazado— anula esa transacción en Postgres, y capturar el error en JavaScript no revierte eso. La escritura se rechaza con **500 `TRANSACTION_ABORTED`** y no se almacena nada, en lugar de responder con éxito ante una escritura que fue revertida. Cuando la base de datos no pudo aceptar la sentencia en absoluto (disco lleno, interbloqueo, tiempo agotado), la escritura responde ese 503 en su lugar. Deja que dicho fallo lance una excepción o comprueba la condición antes de ejecutar la instrucción.
 
 ```typescript
 afterSave: async ({ values, id, status, context }) => {

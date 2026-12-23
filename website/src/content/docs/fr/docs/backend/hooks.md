@@ -1,5 +1,5 @@
 ---
-sourceHash: c4c6fa53deef9fca
+sourceHash: a3a41afb9952a160
 title: Hooks Backend Globaux
 sidebar_label: Hooks globaux
 description: "Appliquez des hooks de cycle de vie transversaux à chaque table au niveau du serveur : exportez les hooks depuis backend/hooks.ts, selon la même structure TableHooks que celle utilisée par les hooks propres à une table."
@@ -157,7 +157,7 @@ Il signale une sauvegarde qui a échoué **au niveau de la base de données ou a
 | La base de données refuse l'instruction : violation de clé unique ou étrangère, contrainte CHECK ou déclencheur (trigger), politique de sécurité au niveau des lignes (RLS - `WRITE_DENIED`) | Un refus dans `beforeSave` — le hook ayant refusé est celui qui a l'information |
 | `afterRead` ou `afterSave` lève une exception (l'appelant reçoit `CALLBACK_REJECTED`) | Une requête refusée avant le pilote : validation (`VALIDATION_*`), un champ que l'appelant n'est pas autorisé à écrire, une permission manquante |
 | L'entrée d'historique ne peut pas être enregistrée | Une ligne que l'appelant ne peut pas adresser (`404`), un identifiant de locataire (tenant stamp) qu'il ne peut pas définir |
-| | Le commit est refusé après le retour de la sauvegarde : `TRANSACTION_ABORTED` (une instruction en échec interceptée par un hook), ou une contrainte différée vérifiée au moment du `COMMIT` |
+| | Le commit est refusé après le retour de la sauvegarde : `TRANSACTION_ABORTED` (une instruction en échec interceptée par un hook ; un 503 quand la base de données n'a pas pu l'accepter du tout : disque plein, interblocage, délai dépassé), ou une contrainte différée vérifiée au moment du `COMMIT` |
 | | Une suppression — il n'existe pas d'équivalent pour la suppression |
 
 Lors d'une écriture en masse ou via `_batch`, il s'exécute pour la ligne qui a échoué ; les lignes précédentes sont annulées avec le lot et ne sont pas signalées.

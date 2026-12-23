@@ -1,5 +1,5 @@
 ---
-sourceHash: ab79dff713624761
+sourceHash: 033c18fba7c11053
 title: Scrittura tramite REST
 sidebar_label: Scrittura tramite REST
 description: Chiavi di idempotenza, scritture condizionali con ETag e If-Match, operazioni sui campi, upsert su chiave naturale, return=minimal e batch cross-tabella.
@@ -25,8 +25,7 @@ Una scrittura accetta i valori documentati dall'API REST e nient'altro — la
 stessa forma restituita da una lettura: una relazione to-one (`belongsTo`, `hasOne`, una to-one
 `via`) come chiave della riga correlata o `null`, una relazione to-many come elenco di chiavi
 o oggetti `{ id, _pivot? }`, una data come testo ISO, un vettore come elenco di numeri,
-un geopoint come `{ latitude, longitude }`, un `bytea` come
-URL `data:application/octet-stream;base64,`. Una relazione to-one scritta come
+un geopoint come `{ latitude, longitude }`, un `bytea` come testo base64 (è accettato anche un URL `data:`). Una relazione to-one scritta come
 oggetto (`{ "author": { "id": 5 } }`) genera un `400 VALIDATION_INVALID_VALUE`
 ("'posts.author' links one 'authors' row: write that row's key …"), così come un
 vettore scritto come `{ "value": [...] }`. Nel processo, `corabase.data` accetta anche un

@@ -166,7 +166,7 @@ Let a failure throw when the triggering write should not survive it. Catch it wh
 
 Writes a hook starts together, as with `Promise.all`, run one after the other, and one that fails does not undo the others. Do not make one of them wait for another: neither can end, and after a minute the second is refused with **500 `WRITES_WAIT_FOR_EACH_OTHER`**.
 
-Any other statement that fails on the write's transaction — a lookup, a job enqueue the database refused — aborts that transaction in Postgres, and catching the error in JavaScript does not undo that. The write is refused with **500 `TRANSACTION_ABORTED`** and nothing is stored, rather than answering success for a write that was rolled back. Let such a failure throw, or check for the condition before running the statement.
+Any other statement that fails on the write's transaction — a lookup, a job enqueue the database refused — aborts that transaction in Postgres, and catching the error in JavaScript does not undo that. The write is refused with **500 `TRANSACTION_ABORTED`** and nothing is stored, rather than answering success for a write that was rolled back. When the database could not take the statement at all (disk full, deadlock, timeout), the write answers that 503 instead. Let such a failure throw, or check for the condition before running the statement.
 
 ```typescript
 afterSave: async ({ values, id, status, context }) => {

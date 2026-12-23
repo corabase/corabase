@@ -1,5 +1,5 @@
 ---
-sourceHash: 487023bc1f86d8c1
+sourceHash: 46814f96260fdbac
 title: Tabelas
 sidebar_label: Tabelas
 description: "Declare tabelas do Postgres em backend/schema com defineTable: colunas, relações e uma postura obrigatória de row-level security. Cada tabela se torna SQL, políticas, rotas REST, realtime e MCP, e tipos de SDK."
@@ -152,7 +152,7 @@ O pipeline da declaração até o banco de dados é descrito em
 | `search` | Busca full-text ranqueada nas colunas indicadas. Consulte [Busca](/docs/backend/search/). |
 | `indexes` | Índices, cada um com a consulta que atende. Consulte [Índices](/docs/backend/indexes/). |
 | `hooks` | Hooks de ciclo de vida no lado do servidor. Consulte [Hooks de tabela](/docs/collections/callbacks/). |
-| `strictWrites` | Uma escrita que nomeia uma coluna que a tabela não declara resulta em 400. `false` a aceita, para uma coluna que existe no banco de dados sem ser declarada (preenchida por uma trigger, por exemplo). A coluna ainda precisa existir. |
+| `strictWrites` | Uma escrita que nomeia uma coluna que a tabela não declara resulta em 400. `false` a aceita, para uma coluna que existe no banco de dados sem ser declarada (preenchida por uma trigger, por exemplo). A coluna ainda precisa existir. Nenhuma leitura a retorna até que você a declare. |
 | `metadata` | Quaisquer dados que você queira que sejam disponibilizados com o descritor da tabela. O Corabase não os lê. |
 
 Mais duas definições compartilham a maioria dessas chaves:

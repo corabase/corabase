@@ -1,5 +1,5 @@
 ---
-sourceHash: c4c6fa53deef9fca
+sourceHash: a3a41afb9952a160
 title: Hooks Globais de Backend
 sidebar_label: Hooks Globais
 description: "Aplique hooks de ciclo de vida transversais a todas as tabelas no nível do servidor: exporte hooks de backend/hooks.ts, no mesmo formato TableHooks que os hooks da própria tabela usam."
@@ -182,7 +182,7 @@ ao banco de dados, portanto, o hook não é notificado sobre ele.
 | O banco de dados recusa a instrução: uma violação de chave única ou estrangeira, uma restrição de verificação (check constraint) ou trigger, uma política de segurança em nível de linha (`WRITE_DENIED`) | Uma recusa de `beforeSave` — o hook que recusou é o que sabe |
 | `afterRead` ou `afterSave` lança um erro (o chamador recebe `CALLBACK_REJECTED`) | Uma requisição recusada antes do driver: validação (`VALIDATION_*`), um campo que o chamador não pode gravar, uma permissão ausente |
 | A entrada do histórico não pode ser registrada | Uma linha que o chamador não pode acessar (`404`), uma marca de tenant (tenant stamp) que não pode ser definida |
-| | O commit é recusado após o retorno do salvamento: `TRANSACTION_ABORTED` (uma instrução com falha capturada por um hook), ou uma restrição adiada verificada no `COMMIT` |
+| | O commit é recusado após o retorno do salvamento: `TRANSACTION_ABORTED` (uma instrução com falha capturada por um hook; um 503 quando o banco de dados não pôde aceitá-la de forma alguma: disco cheio, deadlock, tempo esgotado), ou uma restrição adiada verificada no `COMMIT` |
 | | Uma exclusão — não há equivalente para deleção |
 
 Em uma gravação em lote ou `_batch`, ele é executado para a linha que falhou; as linhas anteriores

@@ -347,14 +347,14 @@ configuration for them.
 ## What a second database does not share
 
 Corabase's own tables are in the default database. A write to a table in another
-database cannot be in one transaction with them, so two guarantees are weaker
-there:
+database cannot be in one transaction with them, so three things are different there:
 
 - **Idempotency keys.** The answer to an `Idempotency-Key` is saved just after the
   write rather than with it. If the server stops in between, a retry more than a
   minute later can make the write a second time.
 - **Webhooks.** A delivery is queued just after the commit rather than with it. A
   crash in between loses it.
+- **History.** `history: true` keeps entries only for tables of the default database. On a table in another database nothing is recorded, boot says so, and `GET /api/data/<table>/<id>/history` answers 400, as for a table without history.
 
 ## Storage access control
 

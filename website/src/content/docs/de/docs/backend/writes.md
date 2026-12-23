@@ -1,5 +1,5 @@
 ---
-sourceHash: ab79dff713624761
+sourceHash: 033c18fba7c11053
 title: Schreiben über REST
 sidebar_label: Schreiben über REST
 description: Idempotenz-Schlüssel, bedingte Schreibvorgänge mit ETag und If-Match, Feldoperationen, Upserts auf einem natürlichen Schlüssel, return=minimal und tabellenübergreifende Batches.
@@ -25,8 +25,7 @@ Ein Schreibvorgang akzeptiert die in der REST-API dokumentierten Werte und sonst
 Struktur, die ein Lesevorgang zurückgibt: eine To-One-Relation (`belongsTo`, `hasOne`, ein To-One-
 `via`) als Schlüssel der verknüpften Zeile oder `null`, eine To-Many-Relation als Liste von Schlüsseln
 oder `{ id, _pivot? }`-Objekten, ein Datum als ISO-Text, einen Vektor als Liste von Zahlen,
-einen Geopunkt als `{ latitude, longitude }`, ein `bytea` als
-`data:application/octet-stream;base64,`-URL. Eine To-One-Relation, die als
+einen Geopunkt als `{ latitude, longitude }`, ein `bytea` als Base64-Text (eine `data:`-URL wird ebenfalls angenommen). Eine To-One-Relation, die als
 Objekt geschrieben wird (`{ "author": { "id": 5 } }`), führt zu einem `400 VALIDATION_INVALID_VALUE`
 („'posts.author' links one 'authors' row: write that row's key …“), ebenso wie ein
 Vektor, der als `{ "value": [...] }` geschrieben wird. Im Prozess akzeptiert `corabase.data` auch ein

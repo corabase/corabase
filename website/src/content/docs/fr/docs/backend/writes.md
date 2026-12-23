@@ -1,5 +1,5 @@
 ---
-sourceHash: ab79dff713624761
+sourceHash: 033c18fba7c11053
 title: Écriture via REST
 sidebar_label: Écriture via REST
 description: Clés d'idempotence, écritures conditionnelles avec ETag et If-Match, opérations de champ, upserts sur clé naturelle, return=minimal et lots multi-tables.
@@ -13,7 +13,7 @@ Au-delà des verbes, les routes d'écriture acceptent cinq éléments qui modifi
 
 Le corps d'une écriture doit être un objet JSON. `null`, un nombre, une chaîne ou un tableau renvoie un `400 BAD_REQUEST`.
 
-Une écriture accepte les valeurs documentées par l'API REST et rien d'autre — la même structure que celle renvoyée par une lecture : une relation to-one (`belongsTo`, `hasOne`, un `via` to-one) sous la forme de la clé de la ligne liée ou `null`, une relation to-many sous la forme d'une liste de clés ou d'objets `{ id, _pivot? }`, une date sous forme de texte ISO, un vecteur sous forme de liste de nombres, un géopoint sous la forme `{ latitude, longitude }`, un `bytea` sous la forme d'une URL `data:application/octet-stream;base64,`. Une relation to-one écrite sous forme d'objet (`{ "author": { "id": 5 } }`) renvoie une erreur `400 VALIDATION_INVALID_VALUE` ("'posts.author' links one 'authors' row: write that row's key …"), tout comme un vecteur écrit sous la forme `{ "value": [...] }`. En processus, `corabase.data` accepte également un `Date` et un `Buffer` / `Uint8Array`.
+Une écriture accepte les valeurs documentées par l'API REST et rien d'autre — la même structure que celle renvoyée par une lecture : une relation to-one (`belongsTo`, `hasOne`, un `via` to-one) sous la forme de la clé de la ligne liée ou `null`, une relation to-many sous la forme d'une liste de clés ou d'objets `{ id, _pivot? }`, une date sous forme de texte ISO, un vecteur sous forme de liste de nombres, un géopoint sous la forme `{ latitude, longitude }`, un `bytea` sous forme de texte base64 (une URL `data:` est également acceptée). Une relation to-one écrite sous forme d'objet (`{ "author": { "id": 5 } }`) renvoie une erreur `400 VALIDATION_INVALID_VALUE` ("'posts.author' links one 'authors' row: write that row's key …"), tout comme un vecteur écrit sous la forme `{ "value": [...] }`. En processus, `corabase.data` accepte également un `Date` et un `Buffer` / `Uint8Array`.
 
 N'envoyez que les champs que vous modifiez. JSON ne peut pas transporter toutes les valeurs qu'une colonne peut contenir : `NaN` et l'infini, un décimal de plus d'environ 17 chiffres, les microsecondes d'un horodatage, et un `null` JSON stocké dans une colonne JSON. Une ligne lue puis réécrite en entier les perd, même dans des champs que personne n'a modifiés.
 

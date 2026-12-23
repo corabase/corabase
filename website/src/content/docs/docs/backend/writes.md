@@ -24,8 +24,7 @@ A write takes the values the REST API documents and nothing else — the
 same shape a read returns: a to-one relation (`belongsTo`, `hasOne`, a to-one
 `via`) as the related row's key or `null`, a to-many relation as a list of keys
 or `{ id, _pivot? }` objects, a date as ISO text, a vector as a list of numbers,
-a geopoint as `{ latitude, longitude }`, a `bytea` as a
-`data:application/octet-stream;base64,` URL. A to-one relation written as an
+a geopoint as `{ latitude, longitude }`, a `bytea` as base64 text (a `data:` URL is accepted too). A to-one relation written as an
 object (`{ "author": { "id": 5 } }`) is a `400 VALIDATION_INVALID_VALUE`
 ("'posts.author' links one 'authors' row: write that row's key …"), and so is a
 vector written as `{ "value": [...] }`. In process, `corabase.data` also takes a
