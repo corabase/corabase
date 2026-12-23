@@ -225,3 +225,79 @@ export async function* chunksUntilStalled(open: () => Readable): AsyncGenerator<
         body.destroy();
     }
 }
+
+/** An upload is handed to `fetch` in pieces of this size, so each one the store takes counts as progress. */
+const UPLOAD_CHUNK_BYTES = 64 * 1024;
+
+/**
+ * `fetch` for a store call, given up when nothing moves for
+ * {@link STORE_LIMITS}`.idleMs`: not while the store takes the body, not
+ * before its answer, and not while a chunk of the answer is waited for. A
+ * reader that pauses is not the store's silence. `failed` turns what went
+ * wrong into what the caller is told, for the answer's body as for the call.
+ */
+export async function fetchUntilStalled(
+    fetchImpl: typeof fetch,
+    url: string,
+    init: { method: string; headers: Record<string, string>; body?: Uint8Array<ArrayBuffer> | string },
+    failed: (error: unknown) => unknown
+): Promise<Response> {
+    const request = currentStoreSignal();
+    const stop = new AbortController();
+    const armed = () => setTimeout(() => stop.abort(new StoreStalledError()), STORE_LIMITS.idleMs);
+    const { body, ...rest } = init;
+    const timer = armed();
+    let response: Response;
+    try {
+        response = await fetchImpl(url, {
+            ...rest,
+            ...(body instanceof Uint8Array
+                ? {
+                    // A stream has no length of its own, and a store refuses an upload that does not say it.
+                    headers: { ...rest.headers, "content-length": String(body.byteLength) },
+                    body: inPieces(body, () => { timer.refresh(); }),
+                    duplex: "half" as const
+                }
+                : { body }),
+            signal: request ? AbortSignal.any([request, stop.signal]) : stop.signal
+        });
+    } catch (error) {
+        throw failed(error);
+    } finally {
+        clearTimeout(timer);
+    }
+    if (!response.body) return response;
+
+    const reader = response.body.getReader();
+    const chunks = new ReadableStream<Uint8Array<ArrayBuffer>>({
+        async pull(controller) {
+            const waiting = armed();
+            try {
+                const next = await reader.read();
+                if (next.done) controller.close();
+                else controller.enqueue(next.value);
+            } catch (error) {
+                controller.error(failed(error));
+            } finally {
+                clearTimeout(waiting);
+            }
+        },
+        cancel: reason => reader.cancel(reason)
+    }, { highWaterMark: 0 });
+    return new Response(chunks, { status: response.status, statusText: response.statusText, headers: response.headers });
+}
+
+function inPieces(bytes: Uint8Array<ArrayBuffer>, taken: () => void): ReadableStream<Uint8Array<ArrayBuffer>> {
+    let offset = 0;
+    return new ReadableStream({
+        pull(controller) {
+            taken();
+            if (offset >= bytes.byteLength) {
+                controller.close();
+                return;
+            }
+            controller.enqueue(bytes.subarray(offset, offset + UPLOAD_CHUNK_BYTES));
+            offset += UPLOAD_CHUNK_BYTES;
+        }
+    }, { highWaterMark: 0 });
+}

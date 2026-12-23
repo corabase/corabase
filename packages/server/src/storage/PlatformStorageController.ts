@@ -46,7 +46,7 @@ import {
 import { folderKey, listingPrefix, unknownPageToken } from "./keys";
 import { fromHeaderValue, toHeaderValue } from "./header-metadata";
 import { meteredChunks } from "./streams";
-import { currentStoreSignal, STORE_LIMITS } from "./store-calls";
+import { currentStoreSignal, fetchUntilStalled, STORE_LIMITS } from "./store-calls";
 import { ApiError } from "../api/errors";
 import { validateUploadedFile } from "./upload-validation";
 import type {
@@ -271,18 +271,12 @@ usableUntil });
      * Send a signed request. A 403 on a cached read URL — expired by the
      * store's clock, or revoked by a key rotation — re-signs once.
      */
-    private async send(signed: SignedRequest, init: { body?: BodyInit; headers?: Record<string, string> } = {}): Promise<Response> {
-        try {
-            return await this.fetchImpl(signed.url, {
-                method: signed.method,
-                headers: { ...signed.headers,
-...(init.headers ?? {}) },
-                ...(init.body !== undefined ? { body: init.body } : {}),
-                signal: currentStoreSignal()
-            });
-        } catch (error) {
-            throw unavailable(`the object store could not be reached: ${error instanceof Error ? error.message : String(error)}`);
-        }
+    private async send(signed: SignedRequest, init: { body?: Uint8Array<ArrayBuffer> | string; headers?: Record<string, string> } = {}): Promise<Response> {
+        return fetchUntilStalled(this.fetchImpl, signed.url, {
+            method: signed.method,
+            headers: { ...signed.headers, ...(init.headers ?? {}) },
+            ...(init.body !== undefined ? { body: init.body } : {})
+        }, error => unavailable(`the object store could not be reached: ${error instanceof Error ? error.message : String(error)}`));
     }
 
     private async sendRead(op: "get" | "head", key: string, headers: Record<string, string> = {}): Promise<Response> {
