@@ -165,12 +165,40 @@ describe("framework tables an older release left open", () => {
         expect(said).toHaveLength(1);
         expect(said[0].reason).toMatch(reason);
         for (const role of takes) expect(said[0].reason).toContain(`takes away what "${role}" got that way`);
-        if (takes.length === 0) expect(said[0].reason).not.toContain("takes away");
+        if (takes.length === 0) {
+            expect(said[0].reason).not.toContain("takes away");
+            expect(said[0].reason).toContain(`"op"'s own grants on them become the owner's; grant them again by name if it needs them`);
+            expect(said[0].reason).toContain("which then both need CREATE on the schema");
+        }
         expect(said[0].statements).toEqual(statements);
         await pg.exec(said[0].statements.join("\n"));
         expect(await findOpenFrameworkTables(run, ["cora"], "cora_user")).toEqual([]);
         for (const role of takes) expect(await can(role)).toBe(false);
         if (takes.length === 0) expect(await can("rep")).toBe(true);
+    });
+
+    it("run as said by a role that is no superuser: once both roles have CREATE on the schema, not before", async () => {
+        const { run, pg } = await openedDatabase();
+        await ensureAppRoleGrants(run, ["cora"], { role: "cora_user" });
+        await pg.exec(`CREATE ROLE rep; CREATE ROLE own; CREATE ROLE dba; GRANT USAGE ON SCHEMA cora TO own, dba; ALTER TABLE cora.webhooks OWNER TO own; ${passedOn("op")} GRANT own TO op; GRANT own, op TO dba;`);
+        const [{ statements }] = describeOpenFrameworkTables(await findOpenFrameworkTables(run, ["cora"], "cora_user"), "cora_user", "schema");
+        const asDba = async () => {
+            await pg.exec("SET ROLE dba");
+            try {
+                await pg.exec(statements.join("\n"));
+            } finally {
+                await pg.exec("ROLLBACK");
+                await pg.exec("RESET ROLE");
+            }
+        };
+        await expect(asDba()).rejects.toThrow(/permission denied for schema cora/);
+        await pg.exec("GRANT CREATE ON SCHEMA cora TO own, op");
+        await asDba();
+        expect(await findOpenFrameworkTables(run, ["cora"], "cora_user")).toEqual([]);
+        // What the text warns of: op's own grant went to the owner.
+        await pg.exec("REVOKE own FROM op");
+        const [now] = await run("SELECT has_table_privilege('op', 'cora.webhooks', 'SELECT') AS op, has_table_privilege('rep', 'cora.webhooks', 'SELECT') AS rep, pg_get_userbyid(relowner)::text AS owner FROM pg_class WHERE oid = 'cora.webhooks'::regclass");
+        expect(now).toEqual({ op: false, rep: true, owner: "own" });
     });
 
     it.each([["\"a%b\""], ["\"%s %I\""], ["\"Op's \"\"x\"\"\""]])("are closed, and named with SQL that runs, when the grantor is called %s", async (op) => {

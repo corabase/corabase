@@ -1185,13 +1185,13 @@ export function describeOpenFrameworkTables(
                             : takes.length > 0 ? `"${holder}" passed its grant on, so Corabase does not take it back.`
                                 : may ? "They were not taken back." : "This connection may not take that back.";
         const who = how === "owner" || how === "membership" ? "a superuser"
-            : owner ? `a superuser or a role that may switch to "${grantor}" and "${owner}"`
+            : owner ? `a superuser or a role that may switch to "${grantor}" and "${owner}", which then both need CREATE on the schema`
             : grantor === undefined || ends ? "the table's owner or a superuser"
                 : `a superuser or a role that may switch to "${grantor}"${needs ? ` (one with ADMIN on it gets that with ${needs})` : ""}`;
         const also = [
-            ...(owner ? [`makes everything "${grantor}" granted on them the owner's`] : []),
             ...(ends ? [`ends the right of ${names(ends)} to grant access to them`] : []),
-            ...(takes.length > 0 ? [`takes away what ${names(takes)} got that way`] : [])
+            ...(takes.length > 0 ? [`takes away what ${names(takes)} got that way`] : []),
+            ...(owner ? [`makes what "${grantor}" granted on them the owner's, and "${grantor}"'s own grants on them become the owner's; grant them again by name if it needs them`] : [])
         ];
         const run = `Run this as ${who}${also.length > 0 ? `; it also ${also.join(" and ")}` : ""}:`;
         const entry = said.get(`${why} ${run}`) ?? { run, statements: new Set<string>() };
