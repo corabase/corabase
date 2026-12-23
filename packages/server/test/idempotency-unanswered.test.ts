@@ -21,7 +21,11 @@ const UNANSWERED: [name: string, error: Error, code: string][] = [
     ["a connection too slow to open", failedQuery(new Error("Connection terminated due to connection timeout")), "DB_CONNECT_TIMEOUT"],
     ["the server out of connections", pgError("53300"), "DB_CONNECTIONS_EXHAUSTED"],
     ["a database that takes no writes now", pgError("25006"), "DATABASE_READ_ONLY"],
-    ["the server out of memory", pgError("53200"), "DATABASE_UNAVAILABLE"]
+    ["the server out of memory", pgError("53200"), "DATABASE_UNAVAILABLE"],
+    ["no answer in the client's time limit", failedQuery(new Error("Query read timeout")), "DATABASE_UNAVAILABLE"],
+    ["a connection closed under it", failedQuery(new Error("Connection terminated")), "DATABASE_UNAVAILABLE"],
+    ["a client that was closed", failedQuery(new Error("Client was closed and is not queryable")), "DATABASE_UNAVAILABLE"],
+    ["a failure nobody named", failedQuery(new Error("…")), "DATABASE_UNAVAILABLE"]
 ];
 
 /** A store whose first statement matching `failing` fails as given, `times` over. */

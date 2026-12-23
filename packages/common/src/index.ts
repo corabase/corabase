@@ -220,6 +220,8 @@ export {
     DEFAULT_MAX_PAGES,
     DEFAULT_PAGE_SIZE
 } from "./data/paginate";
+/** @internal Not part of the public API; shared by the framework's own packages. */
+export { uncodedConnectionFailure } from "./util/connection-failures";
 export {
     CursorError,
     CursorMismatchError,

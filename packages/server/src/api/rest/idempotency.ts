@@ -3,7 +3,7 @@ import { revokeInternalTableSql } from "@corabase/common";
 import { ApiError, extractDbError, isDatabaseUnreachable, isPassingDatabaseState } from "../errors";
 import { logger } from "../../utils/logger";
 import { DDL_ATTEMPTS, isAlreadyThere, isConcurrentDdlRace } from "../../boot/ddl-bootstrap";
-import { gotNoAnswer } from "../../cron/database-away";
+import { leavesUnanswered } from "../../cron/database-away";
 import { sha256Hex } from "../../utils/portable-crypto";
 
 /**
@@ -93,10 +93,14 @@ function keyTooLong(key: string): ApiError {
     );
 }
 
+const KEY_NOT_KNOWN =
+    "The database did not say whether this Idempotency-Key was already used, so nothing was written. " +
+    "Send the request again shortly, with the same key.";
+
 /**
  * What to refuse a write with when `error` leaves open whether its key is
  * free: no connection to ask over, or a state of the database that passes.
- * `undefined` when the error is an answer, or not one this can read.
+ * `undefined` when the error is an answer.
  *
  * Writing anyway would drop the key in silence, on a write that may be the
  * second sending of one already stored.
@@ -104,10 +108,10 @@ function keyTooLong(key: string): ApiError {
 function unknownKeyRefusal(error: unknown): unknown {
     if (isDatabaseUnreachable(error)) return ApiError.databaseUnavailable();
     // The error handler answers these 503 by their own name, with their own wait.
-    if (gotNoAnswer(error)) return error;
-    const code = extractDbError(error)?.code;
-    if (code === undefined || SAYS_NO.test(code)) return undefined;
-    return isPassingDatabaseState(error) ? error : ApiError.databaseUnavailable();
+    if (isPassingDatabaseState(error)) return error;
+    return leavesUnanswered(error) || !SAYS_NO.test(extractDbError(error)?.code ?? "")
+        ? ApiError.databaseUnavailable(KEY_NOT_KNOWN)
+        : undefined;
 }
 
 /**

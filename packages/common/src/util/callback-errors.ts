@@ -1,4 +1,5 @@
 import { CorabaseApiError } from "@corabase/types";
+import { uncodedConnectionFailure } from "./connection-failures";
 
 /**
  * The code a write carries when a collection callback rejected it and did not
@@ -11,14 +12,6 @@ import { CorabaseApiError } from "@corabase/types";
  * write did not happen and which hook decided that.
  */
 export const CALLBACK_REJECTED = "CALLBACK_REJECTED";
-
-/** What node-postgres and its pool say when no connection could be had, or one was lost, in the words they set no code on. */
-const CONNECTION_FAILURES = new Set([
-    "Connection terminated unexpectedly",
-    "Client has encountered a connection error and is not queryable",
-    "Connection terminated due to connection timeout",
-    "timeout exceeded when trying to connect"
-]);
 
 /**
  * Did the callback run into a failure of the database, or of a service it
@@ -35,7 +28,7 @@ function isFailureUnderneath(thrown: unknown): boolean {
         const code: unknown = Reflect.get(error, "code");
         const message: unknown = Reflect.get(error, "message");
         if (typeof Reflect.get(error, "syscall") === "string") return true;
-        if (typeof message === "string" && CONNECTION_FAILURES.has(message)) return true;
+        if (uncodedConnectionFailure(message)) return true;
         // A SQLSTATE always has a digit; `EPIPE` and an application's own five letters do not.
         if (typeof code === "string" && /^(?=.*\d)[0-9A-Z]{5}$/.test(code)) {
             const itsOwnWords = error !== thrown && typeof Reflect.get(Object(thrown), "query") !== "string";

@@ -1,5 +1,6 @@
 import type { Context, ErrorHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { uncodedConnectionFailure } from "@corabase/common";
 import type { HonoEnv } from "./types";
 import { logger } from "../utils/logger";
 import { hostEnv } from "../utils/host";
@@ -213,9 +214,14 @@ const DATABASE_STATES: ReadonlyMap<string, DatabaseState> = new Map([
     }]
 ]);
 
-/** Whether the database is up and refused the statement for a state that passes: read-only, no disk, a lock or a time limit. */
+/**
+ * Whether the statement failed for a state that passes and that the error
+ * handler answers by name: read-only, no disk, a lock or a time limit, or no
+ * connection to be had.
+ */
 export function isPassingDatabaseState(error: unknown): boolean {
-    return DATABASE_STATES.has(extractDbError(error)?.code ?? "");
+    const dbError = extractDbError(error);
+    return dbError ? DATABASE_STATES.has(dbError.code ?? "") || connectionLimitOf(dbError) !== undefined : poolFailureOf(error) !== undefined;
 }
 
 let diskFullAt = Number.NEGATIVE_INFINITY;
@@ -266,19 +272,9 @@ export function isDataException(error: unknown): boolean {
  * a client nothing to back off on; as a 503 with `Retry-After` the SDK's
  * existing retry path takes them (`offline-connectivity.ts`).
  */
-const POOL_FAILURES: ReadonlyArray<{ message: string; code: "DB_POOL_EXHAUSTED" | "DB_CONNECT_TIMEOUT" }> = [
-    { message: "timeout exceeded when trying to connect", code: "DB_POOL_EXHAUSTED" },
-    { message: "Connection terminated due to connection timeout", code: "DB_CONNECT_TIMEOUT" }
-];
-
 function poolFailureOf(error: unknown, depth = 0): "DB_POOL_EXHAUSTED" | "DB_CONNECT_TIMEOUT" | undefined {
     if (!error || typeof error !== "object" || depth > 8) return undefined;
-    const message = Reflect.get(error, "message");
-    if (typeof message === "string") {
-        const match = POOL_FAILURES.find(failure => message === failure.message);
-        if (match) return match.code;
-    }
-    return poolFailureOf(Reflect.get(error, "cause"), depth + 1);
+    return uncodedConnectionFailure(Reflect.get(error, "message"))?.code ?? poolFailureOf(Reflect.get(error, "cause"), depth + 1);
 }
 
 /** Seconds a client is asked to wait after a pool failure — one pool timeout's worth is too long to make a person wait. */
@@ -308,15 +304,6 @@ const CONNECTION_LIMIT_RETRY_AFTER_SECONDS = 2;
  * starting.
  */
 const UNREACHABLE_SQLSTATES = new Set(["57P01", "57P02", "57P03"]);
-
-/**
- * What node-postgres says when the socket under a client closed, in the words
- * it sets no code on.
- */
-const CONNECTION_LOST_MESSAGES = new Set([
-    "Connection terminated unexpectedly",
-    "Client has encountered a connection error and is not queryable"
-]);
 
 /** The socket failures Node raises when a host cannot be reached or drops the connection. */
 const SOCKET_FAILURE_CODES = new Set([
@@ -386,8 +373,7 @@ function databaseReport(error: object, depth = 0): boolean | undefined {
     if (typeof code === "string" && SQLSTATE_RE.test(code) && !SOCKET_FAILURE_CODES.has(code)) {
         return code.startsWith("08") || UNREACHABLE_SQLSTATES.has(code);
     }
-    const message = Reflect.get(error, "message");
-    if (typeof message === "string" && CONNECTION_LOST_MESSAGES.has(message)) return true;
+    if (uncodedConnectionFailure(Reflect.get(error, "message"))?.lost) return true;
     const cause = Reflect.get(error, "cause");
     return depth < 8 && typeof cause === "object" && cause !== null ? databaseReport(cause, depth + 1) : undefined;
 }
@@ -409,7 +395,7 @@ function describeConnectionFailure(error: unknown, depth = 0): string {
         if (address !== undefined) return `${code} at ${String(address)}${port !== undefined ? `:${String(port)}` : ""}`;
         if (typeof hostname === "string") return `${code} for ${hostname}`;
     }
-    if (typeof message === "string" && (CONNECTION_LOST_MESSAGES.has(message) ||
+    if (typeof message === "string" && (uncodedConnectionFailure(message)?.lost ||
         (typeof code === "string" && (code.startsWith("08") || UNREACHABLE_SQLSTATES.has(code))))) {
         return typeof code === "string" ? `${message} (${code})` : message;
     }

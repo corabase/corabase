@@ -7,6 +7,7 @@
  * need different answers, because the first invites the caller to send the
  * write again and the second must not without a way to recognise it.
  */
+import { uncodedConnectionFailure } from "@corabase/common";
 import { ApiError, DATABASE_UNAVAILABLE_MESSAGE } from "@corabase/server";
 
 /**
@@ -16,15 +17,6 @@ import { ApiError, DATABASE_UNAVAILABLE_MESSAGE } from "@corabase/server";
  */
 export type ConnectionLoss = "unsent" | "ended" | "silent";
 
-const UNSENT_MESSAGES = new Set([
-    "Client has encountered a connection error and is not queryable",
-    "Client was closed and is not queryable"
-]);
-const SILENT_MESSAGES = new Set([
-    "Connection terminated unexpectedly",
-    "Connection terminated",
-    "Query read timeout"
-]);
 /** The session ended by an administrator, a shutdown, or one of its own timeouts. */
 const ENDED_SQLSTATES = new Set(["57P01", "57P05", "25P03", "25P04"]);
 export const SQLSTATE = /^[0-9A-Z]{5}$/;
@@ -41,11 +33,9 @@ export function connectionLossOf(error: unknown, depth = 0): ConnectionLoss | un
         if (code === "57P02" || code.startsWith("08")) return "silent";
         if (SQLSTATE.test(code)) return undefined;
     }
-    const message: unknown = Reflect.get(error, "message");
-    if (typeof message === "string") {
-        if (UNSENT_MESSAGES.has(message)) return "unsent";
-        if (SILENT_MESSAGES.has(message)) return "silent";
-    }
+    const failure = uncodedConnectionFailure(Reflect.get(error, "message"));
+    // One the pool had no connection for lost none.
+    if (failure && !failure.code) return failure.sent ? "silent" : "unsent";
     return connectionLossOf(Reflect.get(error, "cause"), depth + 1);
 }
 

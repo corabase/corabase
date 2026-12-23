@@ -52,6 +52,8 @@ describe("toCallbackError", () => {
             ["a failed query of the hook's", query(coded("duplicate key value", { code: "23505" }))],
             ["a nested write the driver put into words", wrapped("Database error in \"notes\" [57014]", query(coded("canceling statement", { code: "57014" })))],
             ["a connection lost under a query", query(new Error("Connection terminated unexpectedly"))],
+            ["no answer to a query in time", query(new Error("Query read timeout"))],
+            ["a connection closed under a query", query(new Error("Connection terminated"))],
             ["no connection free in time", new Error("timeout exceeded when trying to connect")],
             ["the database refusing connections", query(coded("connect ECONNREFUSED 10.0.0.3:5432", { code: "ECONNREFUSED", syscall: "connect" }))],
             ["a broken pipe, whose code has a SQLSTATE's shape", coded("write EPIPE", { code: "EPIPE", syscall: "write" })],

@@ -9,7 +9,7 @@
 
 import { ApiError, DATABASE_UNAVAILABLE_MESSAGE, declaredErrorAnswer, isDatabaseUnreachable, logger } from "@corabase/server";
 import type { TableDescriptor } from "@corabase/types";
-import { columnBySqlName, keyForColumn } from "@corabase/common";
+import { columnBySqlName, keyForColumn, uncodedConnectionFailure } from "@corabase/common";
 import { toWireKey } from "@corabase/utils";
 import { extractCauseMessage } from "./error-cause";
 
@@ -155,20 +155,15 @@ export function noteTransactionAccess(error: unknown, access: "read only" | "rea
     Reflect.defineProperty(pgError, TRANSACTION_ACCESS, { value: access });
 }
 
-/** What the pool says of a request it had no connection for, in the words it sets no code on, and REST's code for each. */
-const NO_CONNECTION_IN_TIME = new Map([
-    ["timeout exceeded when trying to connect", "DB_POOL_EXHAUSTED"],
-    ["Connection terminated due to connection timeout", "DB_CONNECT_TIMEOUT"]
-]);
-
+/** REST's code for a request the pool had no connection for. */
 function noConnectionInTime(error: unknown, depth = 0): string | undefined {
     if (!(error instanceof Error) || depth > 8) return undefined;
-    return NO_CONNECTION_IN_TIME.get(error.message) ?? noConnectionInTime(error.cause, depth + 1);
+    return uncodedConnectionFailure(error.message)?.code ?? noConnectionInTime(error.cause, depth + 1);
 }
 
 /**
  * The answer for a database that is up and cannot take the request now, as
- * REST gives it (`DATABASE_STATES` and `POOL_FAILURES` in the server's
+ * REST gives it (`DATABASE_STATES` and the pool's failures in the server's
  * `api/errors.ts`), for the socket and its subscriptions. Undefined for any
  * other failure.
  */

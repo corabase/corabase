@@ -26,6 +26,7 @@
  *
  * @module
  */
+import { uncodedConnectionFailure } from "@corabase/common";
 import { logger } from "@corabase/server";
 
 /** How reads are routed, from `CORABASE_READ_STICKY_MS` / `CORABASE_READ_MAX_LAG_MS`. */
@@ -123,14 +124,6 @@ const REPLICA_NETWORK_CODES = new Set([
     "ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "ETIMEDOUT", "EPIPE"
 ]);
 
-const REPLICA_POOL_MESSAGES = [
-    "timeout exceeded when trying to connect",
-    "Connection terminated due to connection timeout",
-    "Connection terminated unexpectedly",
-    "Client has encountered a connection error and is not queryable",
-    "Query read timeout"
-];
-
 /**
  * Whether a read that failed on the standby should be run again on the
  * primary: the standby (or the way to it) failed, anywhere down the cause
@@ -144,8 +137,7 @@ export function isReplicaFallbackError(error: unknown, depth = 0): boolean {
     if (typeof code === "string" && (REPLICA_NETWORK_CODES.has(code) || (/^[0-9A-Z]{5}$/.test(code) && isReplicaSqlState(code)))) {
         return true;
     }
-    const message = Reflect.get(error, "message");
-    if (typeof message === "string" && REPLICA_POOL_MESSAGES.some(m => message.startsWith(m))) return true;
+    if (uncodedConnectionFailure(Reflect.get(error, "message"))) return true;
     if (error instanceof AggregateError && error.errors.some(e => isReplicaFallbackError(e, depth + 1))) return true;
     return isReplicaFallbackError(Reflect.get(error, "cause"), depth + 1);
 }
