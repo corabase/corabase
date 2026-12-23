@@ -8,7 +8,7 @@
 import { runChecks } from "../../rls-check/src/checks";
 import { remediationFor } from "../../rls-check/src/remediation";
 import type { DbPolicy, DbRole, DbSnapshot } from "../../rls-check/src/types";
-import { col, defineAuthTable, defineTable, type AnyTableDef, type SQLAdmin, type TableRls } from "@corabase/types";
+import { col, defineAuthTable, defineTable, type AnyTableDef, type SQLAdmin, type RlsPosture } from "@corabase/types";
 import { createDbInsightsRoutes, type AdvisorFinding } from "../src/baas/db-insights-routes";
 import { compileSchemaDefs } from "../src/schema/load-schema";
 
@@ -47,8 +47,8 @@ function database(tables: string[], policies: DbPolicy[], overrides: Partial<DbS
     };
 }
 
-const openRead: TableRls = [{ operation: "select", access: "public" }];
-const tags = (rls: TableRls = openRead) => defineTable("tags", { columns: { id: col.uuid().primaryKey(), name: col.text() }, rls });
+const openRead: RlsPosture = [{ operation: "select", access: "public" }];
+const tags = (rls: RlsPosture = openRead) => defineTable("tags", { columns: { id: col.uuid().primaryKey(), name: col.text() }, rls });
 
 async function advise(snapshot: DbSnapshot, tables: AnyTableDef[], authRequired?: boolean): Promise<AdvisorFinding[]> {
     const admin: SQLAdmin = { executeSql: async () => [] };
