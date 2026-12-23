@@ -74,10 +74,24 @@ const ENSURE_RETRY_COOLDOWN_MS = 30_000;
 
 /**
  * SQLSTATE classes in which the database says there is no table to keep a key
- * in — missing, out of date, not this role's, no such statement — or that it
- * cannot hold this key. A key is then ignored; nothing a retry does changes it.
+ * in: missing, out of date, not this role's, no such statement. A key is then
+ * ignored; nothing a retry does changes it.
  */
 const SAYS_NO = /^(?:22|42|3F|0A|54)/;
+
+/** `program_limit_exceeded`: the key is more than one entry of the table's index holds, about 2,700 bytes. */
+const KEY_DOES_NOT_FIT = "54000";
+/** A key this long always fits, whoever sends it. */
+const KEY_ALWAYS_FITS = 255;
+
+/** The refusal of a key the database cannot keep: a write made without it would be made again by its retry. */
+function keyTooLong(key: string): ApiError {
+    return ApiError.badRequest(
+        `The Idempotency-Key is ${key.length} characters long, more than the database can keep, so nothing was written. ` +
+        `Use a key of ${KEY_ALWAYS_FITS} characters or fewer, such as a UUID.`,
+        "IDEMPOTENCY_KEY_TOO_LONG"
+    );
+}
 
 /**
  * What to refuse a write with when `error` leaves open whether its key is
@@ -458,6 +472,7 @@ export function createIdempotencyStore(
                 // Waited too long for the row: the write holding it is committing.
                 const code = extractDbError(error)?.code;
                 if (code === "55P03" || code === "57014") return { status: "in-flight" };
+                if (code === KEY_DOES_NOT_FIT) throw keyTooLong(key);
                 const refusal = unknownKeyRefusal(error);
                 if (refusal !== undefined) throw refusal;
                 // No table after all: no idempotency, as without one.

@@ -79,7 +79,7 @@ export async function pgliteStand(defs: Parameters<typeof compileSchema>[0], see
     await db.exec(seed);
 
     const routes = new RestApiGenerator({ descriptors: compiled.map(table => table.descriptor) }, driver).generateRoutes();
-    const rest = async (user: User, path: string, method = "GET", body?: unknown): Promise<{ status: number; body: RestBody }> => {
+    const rest = async (user: User, path: string, method = "GET", body?: unknown, extra: Record<string, string> = {}): Promise<{ status: number; body: RestBody }> => {
         const app = new Hono<HonoEnv>();
         app.onError(errorHandler);
         app.use("/api/data/*", async (c, next) => {
@@ -90,7 +90,7 @@ export async function pgliteStand(defs: Parameters<typeof compileSchema>[0], see
         app.route("/api/data", routes);
         const response = await app.request(`/api/data/${path}`, {
             method,
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...extra },
             ...(body === undefined ? {} : { body: JSON.stringify(body) })
         });
         const text = await response.text();

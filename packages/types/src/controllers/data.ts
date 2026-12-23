@@ -1377,7 +1377,9 @@ export interface WriteOptions {
      * scope it to, so the key is ignored there. A retry sent while the first
      * attempt is still being answered gets `IDEMPOTENCY_KEY_IN_PROGRESS` (409)
      * and should be sent again. A server that cannot store keys ignores the
-     * header rather than refusing the write.
+     * header rather than refusing the write. A key of 255 characters always
+     * fits; one longer than the database can keep is refused with
+     * `IDEMPOTENCY_KEY_TOO_LONG` (400).
      *
      * The in-process accessor (`context.data`, `corabase.data`) has no store to
      * keep keys in, and refuses one with `UNSUPPORTED_OPTION` rather than
