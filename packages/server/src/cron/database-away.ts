@@ -31,10 +31,13 @@ export function gotNoAnswer(error: unknown): boolean {
  * SQLSTATEs of a state that passes: the connection (08), resources (53), an
  * operator's hand or a time limit (57), a transaction undone for another's
  * sake (40), the system around the server (58), its own internals (XX, under
- * which a pooler also reports that it is full), a session ended for being idle,
- * a lock not had in time, and a database that takes no writes just now.
+ * which a pooler also reports that it is full), a login refused (28) or a
+ * database not there (3D), which stop the write as well while they last, a
+ * session ended for being idle, a lock not had in time, a database that takes
+ * no writes just now, and what a pooler's shared connection was left with: a
+ * failed transaction, or other prepared statements than this client's.
  */
-const PASSES = /^(?:08|40|53|57|58|XX)|^(?:25P03|25P04|55P03|25006)$/;
+const PASSES = /^(?:08|28|3D|40|53|57|58|XX)|^(?:25P02|25P03|25P04|26000|42P05|55P03|25006)$/;
 
 /**
  * Whether a failure leaves open what its statement asked: it got no answer,

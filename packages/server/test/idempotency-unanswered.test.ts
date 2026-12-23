@@ -24,6 +24,13 @@ const UNANSWERED: [name: string, error: Error, code: string][] = [
     ["the server out of memory", pgError("53200"), "DATABASE_UNAVAILABLE"],
     ["a pooler that is full", pgError("XX000"), "DATABASE_UNAVAILABLE"],
     ["a disk that fails", pgError("58030"), "DATABASE_UNAVAILABLE"],
+    ["a login refused", pgError("28000"), "DATABASE_UNAVAILABLE"],
+    ["a password changed first there", pgError("28P01"), "DATABASE_UNAVAILABLE"],
+    ["a database that is not there", pgError("3D000"), "DATABASE_UNAVAILABLE"],
+    ["a database closed to connections", pgError("55000", 'database "app" is not currently accepting connections'), "DATABASE_UNAVAILABLE"],
+    ["a pooled connection left in a failed transaction", pgError("25P02"), "DATABASE_UNAVAILABLE"],
+    ["a statement prepared on another pooled connection", pgError("26000"), "DATABASE_UNAVAILABLE"],
+    ["a statement a pooled connection has already", pgError("42P05"), "DATABASE_UNAVAILABLE"],
     ["no answer in the client's time limit", failedQuery(new Error("Query read timeout")), "DATABASE_UNAVAILABLE"],
     ["a connection closed under it", failedQuery(new Error("Connection terminated")), "DATABASE_UNAVAILABLE"],
     ["a client that was closed", failedQuery(new Error("Client was closed and is not queryable")), "DATABASE_UNAVAILABLE"],
@@ -89,7 +96,7 @@ describe("a key the database did not answer about", () => {
             expect(await claim()).toEqual(KEYED);
         });
 
-        it.each(["42P01", "42501", "3F000", "P0001"])("lets the write through unkeyed for %s, which no retry changes, and says so once", async (code) => {
+        it.each(["42P01", "42501", "42P10", "3F000", "55000", "P0001"])("lets the write through unkeyed for %s, which no retry changes, and says so once", async (code) => {
             const { claim } = storeFailing(statement, pgError(code), { ...options, times: Infinity });
             jest.useFakeTimers({ now: 0 });
             for (let i = 0; i < 3; i++) {
