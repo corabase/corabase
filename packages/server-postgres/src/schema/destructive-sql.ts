@@ -30,7 +30,6 @@
  * without Atlas or a database.
  */
 
-import { warnDeprecated } from "@corabase/common";
 import { readSql } from "../utils/sql-lexer";
 import type { ExistingConstraint } from "./undeclarable-constraints";
 
@@ -667,40 +666,12 @@ export function renamedColumnHint(found: readonly DestructiveStatement[]): strin
 export type PushDecision = "apply" | "confirm" | "refuse";
 
 /**
- * The flag that opted a push into destructive changes, as it was given —
- * `--allow-destructive`, or its alias `--yes` / `-y` — or `undefined` for
- * none. The line that says why a destructive push went ahead names the one
- * the user typed: "because --allow-destructive was passed" to someone who
- * typed `--yes` reads like a flag they never set.
+ * What a refused push says to whoever passed `--yes`. Until 1.0 it was an
+ * alias of `--allow-destructive`; it means "take the defaults" everywhere
+ * else, and agents pass it by reflex, so one habitual flag dropped a column.
  */
-export function destructiveOptInFlag(args: { "--allow-destructive"?: boolean; "--yes"?: boolean }): "--allow-destructive" | "--yes" | undefined {
-    if (args["--allow-destructive"] === true) return "--allow-destructive";
-    if (args["--yes"] === true) return "--yes";
-    return undefined;
-}
-
-/**
- * What a destructive push approved by `--yes` says, once per process.
- *
- * `--yes` is an alias of `--allow-destructive` on `db push`, and nothing else
- * spells it that way: on `cora init` it means "take the defaults", and an
- * agent passes it by reflex to get past prompts — so one habitual flag
- * dropped a column ("Proceeding because --yes was passed" → DROP COLUMN). It
- * keeps working for one release, as the deprecate-before-removing rule asks,
- * and says what changes next.
- */
-export const YES_APPROVES_DESTRUCTIVE_DEPRECATION =
-    "`cora db push --yes` approved a change that destroys data. Next release, --yes will only approve " +
-    "non-destructive pushes; pass --allow-destructive to apply destructive changes.";
-
-/**
- * Warn — once per process, through `warnDeprecated` — when it was `--yes`, not
- * `--allow-destructive`, that let destructive statements through.
- */
-export function warnIfYesApprovedDestructive(optIn: "--allow-destructive" | "--yes" | undefined, destructiveCount: number): void {
-    if (optIn !== "--yes" || destructiveCount === 0) return;
-    warnDeprecated("db push --yes approves destructive changes", YES_APPROVES_DESTRUCTIVE_DEPRECATION);
-}
+export const YES_DOES_NOT_APPROVE_DESTRUCTIVE =
+    "--yes does not approve a change that destroys data (until 1.0 it did). Read the plan, then pass --allow-destructive.";
 
 /**
  * Decide how `db push` should proceed given the plan's destructiveness and

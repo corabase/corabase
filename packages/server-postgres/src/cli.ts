@@ -77,7 +77,7 @@ import type { GrantsMode } from "./security/rls-settings";
 import { ADMIN_POLICY_ROLE_SQL, dropLegacyAuthSchema, RLS_BOOTSTRAP_SQL, REQUEST_ROLE_FUNCTION_SQL } from "./schema/rls-bootstrap-sql";
 import { declaredRlsPolicyShape, CORABASE_ADMIN_ROLE } from "@corabase/types";
 
-import { describeDestructiveFindings, detectDestructiveStatements, decidePushSafety, destructiveOptInFlag, extractPlanStatements, renamedColumnHint, warnIfYesApprovedDestructive, type DestructiveStatement, type ExistingColumnType } from "./schema/destructive-sql";
+import { describeDestructiveFindings, detectDestructiveStatements, decidePushSafety, extractPlanStatements, renamedColumnHint, YES_DOES_NOT_APPROVE_DESTRUCTIVE, type DestructiveStatement, type ExistingColumnType } from "./schema/destructive-sql";
 import type { LegacyRename } from "./schema/push-legacy-renames";
 import { declaredIndexesIfNotExists, indexAdoptionStatement, type IndexAdoption } from "./schema/index-adoption";
 import {
@@ -1431,7 +1431,6 @@ async function dbSchemaCommand(
                     for (const line of destructiveLines(confirmable)) outWarn(line);
                     outWarn("");
                     outWarn(chalk.yellow("  Applying them needs `cora db push --allow-destructive`. Back up first: cora db backup"));
-                    outWarn(chalk.gray("  (`--yes` still approves them in this release, with a deprecation warning; from the next it will not.)"));
                     outWarn("");
                 }
                 if (databaseUrl) {
@@ -1471,10 +1470,9 @@ async function dbSchemaCommand(
             }
 
             reportRemovals(removals);
-            const optIn = destructiveOptInFlag(argsList);
             const decision = decidePushSafety({
                 destructiveCount: destructive.length + pruned.length,
-                allowDestructive: optIn !== undefined,
+                allowDestructive: argsList["--allow-destructive"] === true,
                 interactive: process.stdin.isTTY === true
             });
 
@@ -1499,6 +1497,7 @@ async function dbSchemaCommand(
                 if (decision === "refuse") {
                     outError(chalk.red("  ✗ Aborting: destructive changes require confirmation."));
                     outError(chalk.gray("    Re-run interactively, or pass --allow-destructive to proceed. Back up first: cora db backup"));
+                    if (argsList["--yes"] === true) outError(chalk.gray(`    ${YES_DOES_NOT_APPROVE_DESTRUCTIVE}`));
                     throw new CommandStopped("Destructive changes need confirmation.");
                 }
                 if (decision === "confirm") {
@@ -1513,9 +1512,7 @@ async function dbSchemaCommand(
                         throw new CommandStopped("The destructive push was declined.");
                     }
                 } else {
-                    // decision === "apply" via --allow-destructive or --yes
-                    outWarn(chalk.yellow(`  Proceeding because ${optIn ?? "--allow-destructive"} was passed.`));
-                    warnIfYesApprovedDestructive(optIn, destructive.length + pruned.length);
+                    outWarn(chalk.yellow("  Proceeding because --allow-destructive was passed."));
                 }
             }
 

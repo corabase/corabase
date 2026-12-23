@@ -224,6 +224,12 @@ describe("db push destructive-change gate E2E", () => {
         expect(await noteColumnExists()).toBe(true);
         expect(await scratchDatabases()).toEqual([]);
 
+        // ── 2c. `--yes` is not the opt-in, and says what is ───────────────
+        const yes = await runPush(["--yes"]);
+        expect(yes.exitCode, yes.all).not.toBe(0);
+        expect(yes.all ?? "").toMatch(/--yes does not approve a change that destroys data.*pass --allow-destructive/);
+        expect(await noteColumnExists()).toBe(true);
+
         // ── 3. Opt in explicitly → the drop is applied ───────────────────
         const allowed = await runPush(["--allow-destructive"]);
         expect(allowed.exitCode).toBe(0);
