@@ -726,7 +726,7 @@ export type {
 export {
     MAX_IMPORTED_USER_ID_LENGTH
 } from "./users";
-/** @internal Shared by the server and its Postgres driver; not part of the public API. */
+/** Shared by the server and its Postgres driver, so their types need it; not part of the public API. */
 export {
     isReservedUserId,
     reservedUserIdProblem
