@@ -651,13 +651,15 @@ export async function runPipelinedTransaction<T, TSchema extends Record<string, 
         await transaction.commit();
         return result;
     } catch (error) {
+        // A read stores nothing: how it failed is all there is to say.
+        const writes = config?.accessMode !== "read only";
         if (transaction.outcomeUnknown) {
             broken = true;
-            throw writeOutcomeUnknown(error);
+            if (writes) throw writeOutcomeUnknown(error);
         }
         const beside = outcomeUnknownBeside(error);
         if (beside) throw beside;
-        if (config?.accessMode !== "read only" && transaction.undoneByLoss && connectionLossOf(error)) throw writeNotServed(error);
+        if (writes && transaction.undoneByLoss && connectionLossOf(error)) throw writeNotServed(error);
         throw error;
     } finally {
         client.release(broken || isWaiting(client));

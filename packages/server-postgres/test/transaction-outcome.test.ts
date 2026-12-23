@@ -6,12 +6,15 @@
  * sent, and the caller who sent it again stored it twice.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { isNativeError } from "node:util/types";
 import pg, { Pool } from "pg";
 import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { logger } from "@corabase/server";
+import type { PgTransactionConfig } from "drizzle-orm/pg-core";
+import { Hono } from "hono";
+import { errorHandler, logger, type HonoEnv } from "@corabase/server";
 import { createPostgresDatabaseConnection, keepPoolThroughLostConnections } from "../src/connection";
-import { inTransaction } from "../src/pipelined-transaction";
+import { inTransaction, pipelineTarget, runPipelinedTransaction } from "../src/pipelined-transaction";
 import { PostgresBackendDriver } from "../src/PostgresBackendDriver";
 import { RealtimeService } from "../src/services/realtimeService";
 import { returnClientsOfTransactions } from "../src/transaction-clients";
@@ -116,6 +119,45 @@ describe.each(Object.keys(handles))("%s", (which) => {
         const failure: unknown = await db.transaction((tx) => tx.execute(statement), { accessMode: "read only" }).catch((error: unknown) => error);
         expect(failure).toHaveProperty("message");
         expect(failure).not.toHaveProperty("statusCode");
+    });
+});
+
+/** A request's reads that send a `COMMIT`: several, from one moment. One read alone sends none. */
+const reads: Record<string, () => Promise<unknown>> = {
+    "a pipelined transaction": () => readOnly({ isolationLevel: "repeatable read" }),
+    "a drizzle transaction": () => db.transaction((tx) => tx.execute(statement), { accessMode: "read only", isolationLevel: "repeatable read" })
+};
+function readOnly(config: PgTransactionConfig): Promise<unknown> {
+    const target = pipelineTarget(db);
+    if (!target) throw new Error("not a pool of ours");
+    return runPipelinedTransaction(target.db, target.pool, [{ text: "select set_config('a.b', 'c', true)" }], { accessMode: "read only", ...config }, (tx) => tx.execute(statement));
+}
+
+describe.each(["the server's pool", "a pool the application made"])("a request that reads, on %s", (which) => {
+    beforeEach(() => handles[which]());
+
+    /** What the REST API answers to a GET that runs `read`. */
+    const answerTo = async (read: () => Promise<unknown>) => {
+        const app = new Hono<HonoEnv>();
+        app.get("/", (c) => read().then(() => c.json({}), (error: unknown) => {
+            // Not `onError`: Hono asks whether it is an `Error`, and a socket's is not one of jest's.
+            if (!isNativeError(error)) throw error;
+            return errorHandler(error, c);
+        }));
+        const answer = await app.request("/");
+        const { error }: { error?: { code: string } } = await answer.json();
+        return { status: answer.status, code: error?.code, retry: answer.headers.has("Retry-After") };
+    };
+
+    it.each(Object.keys(reads).flatMap((read) => (["reset", "ended", "silent"] as const).map((how) => [read, how] as const)))("%s: lost at the COMMIT it answers as lost before it (%s)", async (read, how) => {
+        server.fail("select", how);
+        const before = await answerTo(reads[read]);
+        if (how !== "silent") expect(before).toEqual({ status: 503, code: "DATABASE_UNAVAILABLE", retry: true });
+        server.fail("commit", how);
+        expect(await answerTo(reads[read])).toEqual(before);
+        // Its connection is gone, and another serves the next.
+        server.heal();
+        expect((await answerTo(reads[read])).status).toBe(200);
     });
 });
 

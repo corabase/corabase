@@ -234,8 +234,16 @@ describe("a write whose connection is lost while it commits", () => {
     });
 
     it("lost while reading: the 503 it always was", async () => {
-        relay.loseAnswerTo(/select/i);
+        // Only the request's: the server asks the database things of its own meanwhile.
+        relay.loseAnswerTo(/select[^]*notes/i);
         expect(await send("GET", "/api/data/notes")).toMatchObject({ status: 503, code: "DATABASE_UNAVAILABLE" });
+    });
+
+    it("lost at the COMMIT of reads from one moment: the same 503", async () => {
+        const lost = relay.lost();
+        relay.loseAnswerTo(COMMIT);
+        expect(await send("GET", "/api/data/notes")).toMatchObject({ status: 503, code: "DATABASE_UNAVAILABLE", retryAfter: "5" });
+        expect(relay.lost()).toBe(lost + 1);
     });
 
     it.each([
