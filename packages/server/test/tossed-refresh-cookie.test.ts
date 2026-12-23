@@ -248,6 +248,22 @@ describe("a session of before the upgrade", () => {
         expect(browser.jar.map(cookie => cookie.name).sort()).toEqual(["__Host-corabase_refresh", LEGACY]);
     });
 
+    it("ends with a sign-out while the question is out, for good", async () => {
+        const w = await world();
+        const browser = w.browser();
+        browser.receive(`${LEGACY}=${await w.older(w.victim.user.uid)}; Path=/; HttpOnly; Secure`);
+        const planted = await w.older(w.mallory.user.uid);
+        browser.toss(LEGACY, planted, "/");
+        browser.answeredBy = url => url.includes("?") ? async () => {} : undefined;
+        await browser.load();
+        browser.answeredBy = () => undefined;
+        await browser.post("/auth/logout");
+        browser.toss(LEGACY, `%${planted.charCodeAt(0).toString(16)}${planted.slice(1)}`, "/auth");
+        expect(await browser.load()).toMatchObject(NOBODY);
+        // The first is the session `member()` opened.
+        expect(w.store.refreshTokens.filter(row => row.uid === w.victim.user.uid && !row.revoked)).toHaveLength(1);
+    });
+
     it("goes on for a program that keeps cookies and names no origin", async () => {
         const w = await world();
         const program = w.browser();

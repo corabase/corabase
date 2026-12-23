@@ -266,9 +266,15 @@ export function readRefreshTokens(c: Context<HonoEnv>, body: { refreshToken?: st
     const tokens: string[] = [];
     if (config) {
         const hostName = hostCookieName(config);
-        for (const name of [...(hostName ? [hostName] : []), ...refreshCookieNamesRead(config)]) {
-            for (const value of cookieValues(c, name)) tokens.push(decodeCookieValue(value) ?? "");
+        const add = (name: string) => tokens.push(...cookieValues(c, name).map(value => decodeCookieValue(value) ?? ""));
+        if (hostName) {
+            add(hostName);
+            // Asked whose it was, the browser may hold its own only in the note.
+            const trial = cookieValues(c, trialCookieName(hostName))[0]?.split("!");
+            const plain = cookieValues(c, getCookieSettings(config).name);
+            if (trial && plain.includes(trial[0])) tokens.push(whichWasOurs(trial, plain) ?? "");
         }
+        refreshCookieNamesRead(config).forEach(add);
     }
     const fromCookies = tokens.some(Boolean);
     if (!fromCookies && body.refreshToken && !(config && couldBeForged(c))) tokens.push(body.refreshToken);
