@@ -184,11 +184,6 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
     let asking: Person;
     /** Whose token the server refuses, until they sign in again. */
     const lockedOut = new Set<Person>();
-    /**
-     * Rows made online that name another by a temporary id the app still held
-     * after that row was numbered, which the docs leave to the app.
-     */
-    const heldTooLong = new Set<unknown>();
     /** Anything sent, or reported, to somebody else than who made it. */
     const crossed: string[] = [];
     world.state.fault = (request) => {
@@ -199,9 +194,6 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
         // A call made online as somebody signs in may go out as them; one that
         // was queued signed out may not.
         if (madeBy.some((person) => person !== asking && (fromQueue || person !== undefined))) crossed.push(`${request.op} ${JSON.stringify(request.data ?? request.id)} as ${asking}`);
-        if ((days || people) && !fromQueue) {
-            for (const row of [request.data].flat() as (Row | undefined)[]) if (isTemporary(row?.parent)) heldTooLong.add(row?.uid);
-        }
         if (badDeploy && badDeploys % 3 === 1) return crashed();
         if (badDeploy && badDeploys % 3 === 0) return rolledBack();
         if (badDeploy && !request.op.startsWith("find")) return behind();
@@ -475,8 +467,9 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
     const waiting = async () => writes.some((write) => !write.settled) || (await disk.listQueue("")).length > 0;
     for (const person of people ? PEOPLE : [undefined]) {
         if (people) await signIn(person);
-        // With what they were not told of yet.
-        const theirs = async () => (await Promise.all(["", "~refused|"].map((area) => disk.listQueue(`${area}${person ?? "anon"}|`)))).flat().length > 0;
+        // With what they were not told of yet, and what is still being made: it
+        // is queued for its author, who may have left by then.
+        const theirs = async () => writes.some((write) => write && !write.settled) || (await Promise.all(["", "~refused|"].map((area) => disk.listQueue(`${area}${person ?? "anon"}|`)))).flat().length > 0;
         for (let i = 0; i < 90 && (people ? await theirs() : await waiting()); i++) await jest.advanceTimersByTimeAsync(10_000);
     }
     // Long enough for a tab that last found the server gone to try it again.
@@ -508,7 +501,6 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
                 || targets.some((key) => broken.has(key))
                 || write.rows.some(({ data }) => data?.parent !== undefined && neverMade.has(keyOf(data.parent as Id)))
                 || (creates ? targets.some((key) => table.has(key)) : targets.some((key) => !table.has(key)))
-                || write.rows.some((row) => isTemporary(row.id))
                 || (write.refusal instanceof CorabaseApiError && write.refusal.status === 503)
                 || (write.refusal instanceof CorabaseApiError && write.refusal.status === 429);
             if (!fair) doubtful.push(`${write.seq} ${write.kind} ${targets.join()}: ${write.refusal.message}`);
@@ -534,7 +526,7 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
     expect(doubtful.filter((line) => ![...unsure].some((key) => line.includes(key)))).toEqual([]);
     // A reference to a row that was numbered later goes by its number.
     for (const row of world.rows("posts").values()) {
-        if (isTemporary(row.parent) && !heldTooLong.has(row.uid) && table.has(keyOf(row.parent as Id))) throw new Error(`${String(row.uid)} still names ${String(row.parent)}`);
+        if (isTemporary(row.parent) && table.has(keyOf(row.parent as Id))) throw new Error(`${String(row.uid)} still names ${String(row.parent)}`);
     }
     const times = new Map<number, number>();
     for (const request of world.applied) for (const mark of new Set(marksIn(request.data))) times.set(mark, (times.get(mark) ?? 0) + 1);

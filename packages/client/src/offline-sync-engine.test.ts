@@ -1086,9 +1086,10 @@ describe("a write whose answer was lost before it was queued", () => {
         expect(server.sent[2]).toEqual(server.sent[0]);
         expect(errors).toEqual([]);
         expect(offline.api.status().pending).toBe(0);
-        // The local row has moved to the id the server gave it.
-        expect(await posts.findById("srv-1")).toMatchObject({ title: "Hello" });
-        expect(await posts.findById(String((local as Row).id))).toBeUndefined();
+        // The local row has moved to the id the server gave it, and is found
+        // there by whoever still holds the temporary one.
+        expect((await posts.find()).data).toEqual([{ id: "srv-1", title: "Hello" }]);
+        expect(await posts.findById(String((local as Row).id))).toMatchObject({ id: "srv-1", title: "Hello" });
     });
 
     it("sends the caller's own write options, and replays under the caller's key", async () => {

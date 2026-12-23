@@ -497,7 +497,8 @@ const retryAfterMs = (error: unknown): number | undefined =>
  * columns are references.
  */
 function replaceMintedId(value: unknown, from: string | number, to: string | number): { value: unknown; changed: boolean } {
-    if (value === from) return { value: to, changed: true };
+    // As text too, which is what a form or a URL makes of a number.
+    if (value === from || (typeof from === "number" && value === String(from))) return { value: to, changed: true };
     if (Array.isArray(value)) {
         let changed = false;
         const out = value.map((item) => {
@@ -972,6 +973,14 @@ interface Observer {
 // all 1,700 lines of it in silence.
 const MISSING = "\u0000missing";
 
+/** Every value in lists and plain objects, as text. */
+function scalarsIn(value: unknown, found = new Set<string>()): Set<string> {
+    if (Array.isArray(value)) value.forEach((item) => scalarsIn(item, found));
+    else if (isPlainObject(value)) Object.values(value).forEach((item) => scalarsIn(item, found));
+    else found.add(String(value));
+    return found;
+}
+
 /** Every string and number in what a write sends, as text. Kept: a queue is gone through again and again. */
 const scalarsOf = (() => {
     const known = new WeakMap<PendingMutation, ReadonlySet<string>>();
@@ -1155,7 +1164,11 @@ export class OfflineManager {
      * another; read back when a replay starts.
      */
     private renumberedRows = new Map<string, RenumberedRow[]>();
+    /** What is subscribed to under an id that may be replaced — see {@link follow}. */
+    private readonly followers = new Set<() => void>();
     private queueLoad?: Promise<void>;
+    /** Whether {@link queueLoad} is done. */
+    private queueReady = false;
     /**
      * Every reading and changing of the stored queue, one after the other — see
      * {@link inTurn}.
@@ -1403,6 +1416,7 @@ export class OfflineManager {
         this.nothingWaits();
         this.renumberedRows.clear();
         this.queueLoad = undefined;
+        this.queueReady = false;
         this.queue = [];
         this.resetCollections();
         this.patchStatus({ pending: 0, lastError: undefined });
@@ -1471,7 +1485,7 @@ export class OfflineManager {
         write: (ticket: ScopeTicket, line: WriteInLine) => Promise<T>
     ): Promise<T> {
         const held = this.ticket();
-        const ids = rows === "any" ? undefined : new Set(rows.map(String));
+        const ids = rows === "any" ? undefined : new Set(rows.flatMap((id) => [String(id), String(this.currentId(slug, id))]));
         const ahead = [...this.writing].filter((other) =>
             other.slug === slug && (!ids || !other.ids || [...ids].some((id) => other.ids?.has(id))));
         let release = () => {};
@@ -1494,9 +1508,9 @@ export class OfflineManager {
         if (!this.sendsWrites(ticket)) return;
         await this.ensureQueueLoaded();
         await (this.shared ? this.reloadQueue() : this.queueTurn);
-        // Another tab may have had rows numbered that the queue still names by
-        // their temporary ids.
-        if (this.shared && this.queue.length > 0) await this.loadRenumberedRows(ticket);
+        // Another tab may have had rows numbered that the queue, or the app
+        // itself, still names by their temporary ids.
+        if (this.shared) await this.loadRenumberedRows(ticket);
     }
 
     /**
@@ -1526,7 +1540,7 @@ export class OfflineManager {
             && (op.sent.onConflict !== undefined
                 || mintedIdsOf(op).some((id) => (typeof id === "number" || numbered)
                     && this.queue.slice(i + 1).some((later) => this.touches(later, slug, String(id))))))) return true;
-        return this.queue.some((op) => mintedIdsOf(op).some((id) => replaceMintedId(values, id, "").changed));
+        return this.namesQueuedRow(values);
     }
 
     /**
@@ -1631,6 +1645,7 @@ export class OfflineManager {
             // A channel that is already closed is not a problem.
         }
         this.observers.clear();
+        this.followers.clear();
         this.queueListeners.clear();
         this.statusListeners.clear();
     }
@@ -1654,6 +1669,7 @@ export class OfflineManager {
         const findPage = async (params: FindParams<M> | undefined, walk: boolean): Promise<FindResult<M>> => {
             const ticket = this.ticket() ?? await this.nextTicket();
             const state = await this.ensureCollection(slug);
+            params = this.withCurrentIds(params);
             if (this.connectivity.shouldAttempt()) {
                 try {
                     const res = await inner.find(params);
@@ -1676,7 +1692,7 @@ export class OfflineManager {
                         // A 5xx or a rate limit still deserves the cached
                         // answer rather than an exception the app has to
                         // special-case, but only when we have one.
-                        if (isRetryableError(error) && this.hasLocalAnswer(state, slug, params)
+                        if ((isRetryableError(error) || this.isOverQueuedRow(error, params)) && this.hasLocalAnswer(state, slug, params)
                             && !(walk && !this.snapshotFor(slug, params))) {
                             const answer = this.answer<M>(slug, params, this.snapshotFor(slug, params));
                             return { data: answer.data, meta: answer.meta };
@@ -1712,6 +1728,7 @@ export class OfflineManager {
             findById: async (id: string | number, options?: ByIdReadOptions) => {
                 const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
+                id = this.currentId(slug, id);
                 if (this.connectivity.shouldAttempt()) {
                     try {
                         const row = await inner.findById(id, options);
@@ -1743,8 +1760,8 @@ export class OfflineManager {
                             ? withETag({ ...local }, etag)
                             : local;
                     } catch (error) {
-                        if (!isNetworkError(error)) throw error;
-                        this.connectivity.markFailure();
+                        if (isNetworkError(error)) this.connectivity.markFailure();
+                        else if (!this.isOverQueuedRow(error, id)) throw error;
                     }
                 }
                 const local = this.localRow<M>(slug, id);
@@ -1778,6 +1795,7 @@ export class OfflineManager {
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
                 await this.readQueueAhead(ticket);
+                data = this.withCurrentIds(data);
                 if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, namedIds([id ?? (data as AnyRow).id]), data)) {
                     try {
                         const row = await inner.create(data, id, { ...options, idempotencyKey });
@@ -1822,6 +1840,7 @@ export class OfflineManager {
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
                 await this.readQueueAhead(ticket);
+                data = this.withCurrentIds(data);
                 if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, targets, data)) {
                     try {
                         const rows = await inner.createMany(data, { ...options, idempotencyKey });
@@ -1892,6 +1911,7 @@ export class OfflineManager {
                 let sent = false;
                 let sendFailure: unknown;
                 await this.readQueueAhead(ticket);
+                data = this.withCurrentIds(data);
                 if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, target, data)) {
                     try {
                         const row = await inner.upsert(data, { ...options, idempotencyKey });
@@ -1968,6 +1988,7 @@ export class OfflineManager {
                 let sent = false;
                 let sendFailure: unknown;
                 await this.readQueueAhead(ticket);
+                updates = updates.map((u) => ({ id: this.currentId(slug, u.id), data: this.withCurrentIds(u.data) }));
                 if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, rowIds(updates), updates.map((u) => u.data))) {
                     try {
                         const rows = await inner.updateMany(updates, { ...options, idempotencyKey });
@@ -2006,7 +2027,7 @@ data: u.data as AnyRow })),
                 await this.readQueueAhead(ticket);
                 if (this.authorLeft(ticket)) throw accountChangedError();
                 this.assertOnlineForFilteredWrite(slug, "updateWhere", [query, data]);
-                const rows = await inner.updateWhere(query, data, options);
+                const rows = await inner.updateWhere(this.withCurrentIds(query), this.withCurrentIds(data), options);
                 this.connectivity.markSuccess();
                 await this.ingest(slug, rows, ticket);
                 this.notifyCollection(slug);
@@ -2018,7 +2039,7 @@ data: u.data as AnyRow })),
                 await this.readQueueAhead(ticket);
                 if (this.authorLeft(ticket)) throw accountChangedError();
                 this.assertOnlineForFilteredWrite(slug, "deleteWhere", query);
-                const deleted = await inner.deleteWhere(query, options);
+                const deleted = await inner.deleteWhere(this.withCurrentIds(query), options);
                 this.connectivity.markSuccess();
                 this.scheduleRefresh(slug);
                 return deleted;
@@ -2032,6 +2053,7 @@ data: u.data as AnyRow })),
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
                 await this.readQueueAhead(ticket);
+                ids = ids.map((id) => this.currentId(slug, id));
                 if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, ids)) {
                     try {
                         await inner.deleteMany(ids, { ...options, idempotencyKey });
@@ -2074,6 +2096,8 @@ data: u.data as AnyRow })),
                 // back 404 — the caller's edit failing on a row they could see.
                 // Queuing keeps the order the app issued the writes in.
                 await this.readQueueAhead(ticket);
+                id = this.currentId(slug, id);
+                data = this.withCurrentIds(data);
                 if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, [id], data)) {
                     try {
                         const row = await inner.update(id, data, { ...options, idempotencyKey });
@@ -2121,6 +2145,7 @@ data: u.data as AnyRow })),
                 // queued create, or it 404s and the create then lands behind
                 // it, leaving the row the caller just deleted.
                 await this.readQueueAhead(ticket);
+                id = this.currentId(slug, id);
                 if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, [id])) {
                     try {
                         await inner.delete(id, { ...options, idempotencyKey });
@@ -2148,6 +2173,7 @@ data: u.data as AnyRow })),
             count: async (params?: FindParams<M>): Promise<number> => {
                 const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
+                params = this.withCurrentIds(params);
                 if (this.connectivity.shouldAttempt()) {
                     try {
                         const n = await inner.count(params);
@@ -2239,7 +2265,7 @@ data: u.data as AnyRow })),
         // the current user's — once it is known who that is. Before then a
         // frame is handed on as the server sent it, and kept nowhere.
         if (!isUnsupported(inner.listen)) {
-            wrapped.listen = (params, onUpdate, onError) => inner.listen(
+            wrapped.listen = (asked, onUpdate, onError) => this.follow(asked, (params) => this.withCurrentIds(params), (params) => inner.listen(
                 params,
                 (response) => {
                     const ticket = this.ticket();
@@ -2262,10 +2288,10 @@ data: u.data as AnyRow })),
                     });
                 },
                 onError
-            );
+            ));
         }
         if (!isUnsupported(inner.listenById)) {
-            wrapped.listenById = (id, onUpdate, onError, options) => inner.listenById(
+            wrapped.listenById = (asked, onUpdate, onError, options) => this.follow(asked, (id) => this.currentId(slug, id), (id) => inner.listenById(
                 id,
                 (row) => {
                     const ticket = this.ticket();
@@ -2295,7 +2321,7 @@ data: u.data as AnyRow })),
                 },
                 onError,
                 options
-            );
+            ));
         }
 
         return wrapped;
@@ -2358,6 +2384,7 @@ data: u.data as AnyRow })),
             restore: async (id: string | number, options?: RestoreOptions<M>) => {
                 const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
+                id = this.currentId(slug, id);
                 await settleQueued("restore", [id]);
                 const row = await online("restore()", () => inner.trash.restore(id, options), ticket);
                 await restored(row ? [row] : [], ticket);
@@ -2367,6 +2394,7 @@ data: u.data as AnyRow })),
                 const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
                 if (!Array.isArray(ids)) throw invalidBulkBody("trash.restoreMany expects an array of ids.");
+                ids = ids.map((id) => this.currentId(slug, id));
                 await settleQueued("restore", ids);
                 const rows = await online("restoreMany()", () => inner.trash.restoreMany(ids, options), ticket);
                 await restored(rows, ticket);
@@ -2375,6 +2403,7 @@ data: u.data as AnyRow })),
             purge: async (id: string | number, options?: WriteOptions) => {
                 const ticket = this.ticket() ?? await this.nextTicket();
                 await this.ensureCollection(slug);
+                id = this.currentId(slug, id);
                 await settleQueued("purge", [id]);
                 await online("purge()", () => inner.trash.purge(id, options), ticket);
                 purged([id], ticket);
@@ -2384,6 +2413,7 @@ data: u.data as AnyRow })),
                 await this.ensureCollection(slug);
                 if (!Array.isArray(ids)) throw invalidBulkBody("trash.purgeMany expects an array of ids.");
                 if (ids.length === 0) return;
+                ids = ids.map((id) => this.currentId(slug, id));
                 await settleQueued("purge", ids);
                 await online("purgeMany()", () => inner.trash.purgeMany(ids, options), ticket);
                 purged(ids, ticket);
@@ -2403,15 +2433,17 @@ data: u.data as AnyRow })),
         options?: ObserveOptions
     ): () => void {
         let closed = false;
+        const asked = params;
         let unlisten: (() => void) | undefined;
 
         const observer: Observer = {
             slug,
             params,
             settled: false,
-            refresh: () => wrapped.find(params).catch(() => undefined),
+            refresh: () => wrapped.find(asked).catch(() => undefined),
             emit: () => {
                 if (closed || !this.collections.get(slug)?.ready) return;
+                const params = this.withCurrentIds(asked);
                 const result = this.answer<M>(slug, params, this.snapshotFor(slug, params));
                 // Every field the callback receives has to be in the
                 // signature, or a change to one of them is deduplicated away —
@@ -2449,7 +2481,7 @@ data: u.data as AnyRow })),
         })();
 
         if (options?.realtime !== false && !isUnsupported(inner.listen)) {
-            unlisten = inner.listen(params, (response) => {
+            unlisten = this.follow(asked, (params) => this.withCurrentIds(params), (params) => inner.listen(params, (response) => {
                 // Whose rows these are is not known yet — or not confirmed,
                 // and the socket has no credentials. The observer reads the
                 // query itself once it is.
@@ -2459,7 +2491,7 @@ data: u.data as AnyRow })),
                     this.recordSnapshot(slug, params, response, ticket);
                     this.notifyCollection(slug, false);
                 });
-            }, onError);
+            }, onError));
         }
 
         return () => {
@@ -2482,11 +2514,12 @@ data: u.data as AnyRow })),
         const read = byIdRead(options);
         let closed = false;
         let unlisten: (() => void) | undefined;
+        const asked = id;
         /** The server's row when it has no `id` to be kept under (see {@link hasId}). */
         let unkept: { row: M; ticket: ScopeTicket } | undefined;
         const load = async (): Promise<void> => {
             const ticket = this.ticket() ?? await this.nextTicket();
-            const row = await wrapped.findById(id, read);
+            const row = await wrapped.findById(asked, read);
             unkept = row !== undefined && !hasId(row) ? { row, ticket } : undefined;
         };
         const observer: Observer = {
@@ -2496,6 +2529,7 @@ data: u.data as AnyRow })),
             refresh: () => load().then(() => observer.emit(), () => undefined),
             emit: () => {
                 if (closed || !this.collections.get(slug)?.ready) return;
+                const id = this.currentId(slug, asked);
                 const live = unkept && this.isCurrent(unkept.ticket) ? unkept.row : undefined;
                 if (live) {
                     const signature = JSON.stringify(live);
@@ -2522,7 +2556,7 @@ data: u.data as AnyRow })),
         void (async () => {
             await this.ensureCollection(slug);
             if (closed) return;
-            if (this.localRow<M>(slug, id) !== undefined) observer.emit();
+            if (this.localRow<M>(slug, this.currentId(slug, asked)) !== undefined) observer.emit();
             try {
                 await load();
             } catch (error) {
@@ -2536,7 +2570,7 @@ data: u.data as AnyRow })),
         })();
 
         if (options?.realtime !== false && !isUnsupported(inner.listenById)) {
-            unlisten = inner.listenById(id, (row) => {
+            unlisten = this.follow(asked, (id) => this.currentId(slug, id), (id) => inner.listenById(id, (row) => {
                 // As in `observe`: before the scope is known, the observer's
                 // own read is what fills it in.
                 const ticket = this.ticket();
@@ -2553,7 +2587,7 @@ data: u.data as AnyRow })),
                     return;
                 }
                 void this.ingest(slug, [row], ticket).then(() => this.notifyCollection(slug, false));
-            }, onError, read);
+            }, onError, read));
         }
 
         return () => {
@@ -2629,7 +2663,8 @@ data: u.data as AnyRow })),
                 const [rows, snapshots, absent] = await Promise.all([
                     this.store.listCacheEntries(`${scope}|row|${slug}|`).catch(() => []),
                     this.store.listCacheEntries(`${scope}|q|${slug}|`).catch(() => []),
-                    this.store.listCache(`${scope}|abs|${slug}|`).catch(() => [])
+                    this.store.listCache(`${scope}|abs|${slug}|`).catch(() => []),
+                    this.loadRenumberedRows(this.currentTicket())
                 ]);
                 // A scope switch mid-load must not graft the previous user's
                 // rows onto the new one.
@@ -3187,6 +3222,7 @@ data: u.data as AnyRow })),
                 // user's queue onto the new one.
                 if (this.scope !== scope) return;
                 this.queue = queue;
+                this.queueReady = true;
                 this.patchStatus({ pending: queue.length });
                 this.notifyQueue();
                 // Left by an earlier visit: nothing was set in this one to send it.
@@ -4258,13 +4294,7 @@ data: u.data as AnyRow })),
     /** A queued write with every temporary id the server has since replaced ({@link renumberedRows}). */
     private withServerIds(op: PendingMutation): PendingMutation {
         if (this.renumberedRows.size === 0) return op;
-        const named = new Set<string>();
-        const note = (value: unknown): void => {
-            if (Array.isArray(value)) value.forEach(note);
-            else if (isPlainObject(value)) Object.values(value).forEach(note);
-            else named.add(String(value));
-        };
-        note([this.targetsOf(op), op.data, op.updates?.map((u) => u.data)]);
+        const named = scalarsIn([this.targetsOf(op), op.data, op.updates?.map((u) => u.data)]);
         // Not the rows it creates itself. A replay cut short while they were
         // being renumbered has to be this same request again: with other ids in
         // it, its key was refused, and rows that had been saved were undone.
@@ -4281,7 +4311,6 @@ data: u.data as AnyRow })),
         if (!this.isCurrent(ticket)) return;
         const stale = entries.filter((entry) => entry.cachedAt < Date.now() - RENUMBERED_KEPT_MS);
         if (stale.length > 0) void this.deleteCache(stale.map((entry) => entry.key));
-        this.renumberedRows.clear();
         for (const entry of entries) {
             if (!stale.includes(entry)) this.noteRenumbered(entry.value as RenumberedRow);
         }
@@ -4289,7 +4318,75 @@ data: u.data as AnyRow })),
 
     private noteRenumbered(moved: RenumberedRow): void {
         const id = String(moved.from);
-        this.renumberedRows.set(id, [...(this.renumberedRows.get(id) ?? []), moved]);
+        const noted = this.renumberedRows.get(id) ?? [];
+        if (!noted.some(({ collection }) => collection === moved.collection)) this.renumberedRows.set(id, [...noted, moved]);
+    }
+
+    /**
+     * The id a row goes by now. The app may hold a temporary one for as long
+     * as the row is on screen, and use it after the server has replaced it.
+     */
+    private currentId(slug: string, id: string | number): string | number {
+        return this.renumberedRows.get(String(id))?.find(({ collection }) => collection === slug)?.to ?? id;
+    }
+
+    /** The same for every temporary id that values, or a query, name. */
+    private withCurrentIds<T>(value: T): T {
+        if (this.renumberedRows.size === 0) return value;
+        let current: unknown = value;
+        for (const id of scalarsIn(value)) {
+            for (const { from, to } of this.renumberedRows.get(id) ?? []) current = replaceMintedId(current, from, to).value;
+        }
+        return current as T;
+    }
+
+    /** Whether `value` names a row still queued to be created, by the temporary id the server does not know. */
+    private namesQueuedRow(value: unknown): boolean {
+        return this.queue.some((op) => mintedIdsOf(op).some((id) => replaceMintedId(value, id, "").changed));
+    }
+
+    /** A question the server cannot answer, since it is about a row it was not told of yet. */
+    private isOverQueuedRow(error: unknown, value: unknown): boolean {
+        return error instanceof CorabaseApiError && error.code === "INVALID_FILTER_VALUE" && this.namesQueuedRow(value);
+    }
+
+    /**
+     * A subscription to a row, or to a query, that may be named by a temporary
+     * id. It is opened once the server knows the row, under the id it has there.
+     */
+    private follow<K>(asked: K, now: (target: K) => K, open: (target: K) => () => void): () => void {
+        let target = asked;
+        let key: string | undefined;
+        let close: (() => void) | undefined;
+        const check = () => {
+            // From the last one: a user who leaves takes what is known with them.
+            target = now(target);
+            const wanted = JSON.stringify(target) ?? "";
+            if (wanted === key || this.namesQueuedRow(target)) return;
+            close?.();
+            // First: what it opens may answer at once.
+            key = wanted;
+            close = open(target);
+        };
+        const start = () => {
+            this.followers.add(check);
+            check();
+        };
+        let closed = false;
+        // On a page just loaded, whether an id is temporary is not known yet.
+        const inDoubt = !this.queueReady && !this.scopeHold
+            && [...scalarsIn(asked)].some((id) => Number(id) < -1e12 || looksMinted(id, 0));
+        if (!inDoubt) start();
+        else {
+            void this.ensureQueueLoaded()
+                .then(() => this.loadRenumberedRows(this.currentTicket()))
+                .then(() => { if (!closed) start(); });
+        }
+        return () => {
+            closed = true;
+            this.followers.delete(check);
+            close?.();
+        };
     }
 
     /** Change a queued write in place, if it is still queued. */
@@ -4452,6 +4549,7 @@ data: u.data as AnyRow })),
         const serverId = row.id as string | number | undefined;
         if (localId !== undefined && serverId !== undefined && String(serverId) !== String(localId)) {
             const oldKey = String(localId);
+            const shown = this.isCurrent(ticket) ? this.rawLocalRow(slug, localId) : undefined;
             this.removeLocalRow(slug, localId, ticket);
             // A minted id names nothing but this row, so wherever another
             // queued write carries it — a post's `author_id`, in any
@@ -4465,6 +4563,8 @@ data: u.data as AnyRow })),
                 // Before the queue is moved: a write that misses that joins
                 // the queue later, and is sent later.
                 if (this.isCurrent(ticket)) this.noteRenumbered(moved);
+                // On screen until the queue has been moved as well.
+                if (shown) this.setLocalRow(slug, serverId, { ...row, ...shown, id: serverId }, ticket);
                 await this.writeCache(`${ticket.scope}|alias|${slug}|${oldKey}`, moved);
             }
             await this.changeQueueAnyway(ticket, undefined, (entries) => ({
@@ -4472,6 +4572,14 @@ data: u.data as AnyRow })),
                     .flatMap((queued) => renumbered(queued, moved) ?? []),
                 result: undefined
             }));
+            await this.ingestReplaced(op, serverId, row, ticket);
+            // What is open on this row, or on rows that name it, is about its new id now.
+            for (const [open, observers] of this.isCurrent(ticket) ? this.observers : []) {
+                if (![...observers].some(({ id, params }) => replaceMintedId([id, params], localId, serverId).changed)) continue;
+                this.notifyCollection(open);
+                this.scheduleRefresh(open);
+            }
+            return;
         }
         await this.ingestReplaced(op, serverId ?? localId!, row, ticket);
     }
@@ -4868,7 +4976,8 @@ data: u.data as AnyRow })),
         const [rows, snapshots, absent] = await Promise.all([
             this.store.listCacheEntries(`${scope}|row|${slug}|`).catch(() => []),
             this.store.listCacheEntries(`${scope}|q|${slug}|`).catch(() => []),
-            this.store.listCache(`${scope}|abs|${slug}|`).catch(() => [])
+            this.store.listCache(`${scope}|abs|${slug}|`).catch(() => []),
+            this.loadRenumberedRows(this.currentTicket())
         ]);
         if (this.scope !== scope || this.collections.get(slug) !== state) return;
         const next = new Map<string, RowEntry>();
@@ -4895,6 +5004,13 @@ data: u.data as AnyRow })),
             const scope = this.scope;
             const queue = await this.readQueue(`${scope}|`).catch(() => undefined);
             if (!queue || this.scope !== scope) return;
+            // Created by another tab since: under which ids has to be known
+            // before anything asks the server about those rows.
+            const left = new Set(queue.map((op) => op.mutationId));
+            if (this.queue.some((op) => !left.has(op.mutationId) && mintedIdsOf(op).length > 0)) {
+                await this.loadRenumberedRows(this.currentTicket());
+                if (this.scope !== scope) return;
+            }
             const resized = queue.length !== this.currentStatus.pending;
             this.queue = queue;
             if (resized) this.afterQueueChange(false);
@@ -4905,6 +5021,7 @@ data: u.data as AnyRow })),
 
     private afterQueueChange(broadcast = true): void {
         this.patchStatus({ pending: this.queue.length });
+        for (const check of [...this.followers]) check();
         this.notifyQueue();
         if (broadcast) this.broadcast({ type: "queue" });
     }
