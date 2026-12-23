@@ -204,10 +204,14 @@ describe("a declared server while the next version's policies come in", () => {
     });
 
     it("refuses it while no policy stands, with its columns as they were, and serves it again once one does", async () => {
+        const warnings = () => said.filter(line => /WARN.*"orders".*still served/s.test(line)).length;
         await reread("DROP POLICY v2_read ON orders");
         expect(await read()).toBe("TABLE_WITHHELD");
+        const before = warnings();
         await reread("CREATE POLICY v2_read ON orders FOR SELECT USING (state = 'open')");
         expect(await read()).toEqual([1]);
+        // Said again: it had stopped being true in between.
+        expect(warnings()).toBe(before + 1);
     });
 
     it("reads them again although the notices do not stop", async () => {

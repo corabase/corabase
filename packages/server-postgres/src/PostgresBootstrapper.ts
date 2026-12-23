@@ -1170,7 +1170,8 @@ async function openDriver(
     // enforces one: see `security/served-table-protection`. Run on the boot's
     // registry after the policies step, and on a refresh's before its swap.
     const readCatalogue: RawSqlRunner = async (text) => (await rawClient.query(text)).rows;
-    const keptSaid = new Set<string>();
+    /** What was said of the tables kept all the same, until one is whole again or withheld. */
+    let keptSaid: ReadonlySet<string> = new Set();
     type ProtectionOptions = { compareDefinitions?: boolean; serving?: ReadonlySet<string> };
     /** Withholds in `target` what the database does not protect, and names only what is served all the same. */
     const judgeProtectionIn = async (target: PostgresTableRegistry, { compareDefinitions, serving }: ProtectionOptions) => {
@@ -1186,10 +1187,9 @@ async function openDriver(
             serving
         });
         withholdUnprotectedTables(target, protection.unprotected);
-        for (const line of protection.kept.map(describeKept)) {
-            if (!keptSaid.has(line)) logger.warn(line);
-            keptSaid.add(line);
-        }
+        const kept = new Set(protection.kept.map(describeKept));
+        for (const line of kept) if (!keptSaid.has(line)) logger.warn(line);
+        keptSaid = kept;
         return protection;
     };
     /** Answers the tables the request role is not to be granted. */
