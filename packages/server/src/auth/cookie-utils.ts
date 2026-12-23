@@ -335,6 +335,16 @@ const MAX_LOOKUPS = 5;
  * Nor is a page on `http://localhost`, whose browser may keep no `__Host-`
  * cookie. Any other page is, on http too: a sibling host may serve one, and
  * have it post a form here.
+ *
+ * REMOVE IN 2.0. The asking is for tokens of 0.43 alone, and the last of those
+ * runs out `JWT_REFRESH_EXPIRES_IN` (30 days) after a deployment has upgraded.
+ * Then the `__Host-` cookie answers by itself, and these go, a third of this
+ * file: `askWhoSetIt`, `whichWasOurs`, `forgetQuestion`, `noted`, the `look` of
+ * this function, the 307 of `/refresh`, `isMarkedRefreshToken`, and the plain
+ * cookie written beside the `__Host-` one, except for `http://localhost`.
+ * It costs: whoever goes from 0.43 straight to 2.0 signs in once more, and a
+ * rollback to 0.43 signs everybody out. `refresh-cookie-model.test.ts` has to
+ * pass without its scenes of 0.43.
  */
 export async function presentedRefreshToken(
     c: Context<HonoEnv>,

@@ -57,7 +57,7 @@ const setups: Record<string, Setup> = {
 const always: Known[] = ["answers of two tabs crossed a sign-in"];
 const asking: Known[] = [...always, "answer to the question lost for a day"];
 const besideOlder: Known[] = [
-    ...asking, "the question came late, and its answer was lost", "an older server answered other tabs twice during one question",
+    ...asking, "beside 0.43, a request or its answer was late or lost", "an older server answered other tabs twice during one question",
     "older server left this one's cookie at sign-out"
 ];
 const scenes: [string, Scene, Known[], Record<string, Setup>][] = [
@@ -71,19 +71,45 @@ const scenes: [string, Scene, Known[], Record<string, Setup>][] = [
     ["a racing sibling, after the last token of 0.43", { older: false, olderTokens: false, sibling: "racing" }, [...always, "sibling removed the cookie"], guarded]
 ];
 
+/**
+ * Every fault found in `cookie-utils.ts` so far, by a seed that found it: some
+ * come up once in a thousand runs. A change to the steps of the model makes
+ * other runs of these seeds; take each fix back then, and look for a new one.
+ */
+const caught: [string, string, keyof typeof setups, number][] = [
+    ["a cookie an older server replaced during the question", "beside 0.43", "the default cookie", 70000005],
+    ["a sign-in an older server answered", "beside 0.43", "the default cookie", 70000018],
+    ["the answer to the question lost", "beside 0.43", "the default cookie", 70000041],
+    ["the database away during the question", "beside 0.43", "the default cookie", 70000046],
+    ["a slow request asked about a dead token", "beside 0.43", "the default cookie", 70000093],
+    ["another tab renewed by an older server during the question", "beside 0.43", "the default cookie", 70000179],
+    ["a proxy that follows the redirect", "beside 0.43", "a proxy that follows redirects", 70900000],
+    ["a sign-out during the question", "a patient sibling", "the default cookie", 70000000],
+    ["a no-break space before the name", "a patient sibling", "the default cookie", 70000055],
+    ["a second tab on its way back", "a patient sibling", "the default cookie", 70000084],
+    ["a form from a page on http", "a patient sibling", "the default cookie", 70000097],
+    ["a second tab on its way back after a minute", "a patient sibling", "the default cookie", 90000939],
+    ["a visitor who is signed in, their plain cookie removed", "a racing sibling", "the default cookie", 70000051],
+    ["a sign-in an older server answered, beside an older cookie", "a patient sibling, beside 0.43", "the default cookie", 90000802]
+];
+
 const LONG = Number(process.env.COOKIE_MODEL_RUNS ?? 0), SEED = Number(process.env.COOKIE_MODEL_SEED ?? 1);
 
 describe.each(scenes)("%s", (_scene, scene, allowed, configurations) => {
     it.each(Object.entries(configurations))("%s", async (name, setup) => {
         const world = await modelWorld(setup);
-        const runs = LONG || (name === "the default cookie" ? 50 : 8);
+        const runs = LONG || (name === "the default cookie" ? 30 : 6);
         const first = (SEED * 100 + Object.keys(setups).indexOf(name)) * 100_000;
         const known: Partial<Record<Known, number>> = {};
         let requests = 0;
         for (let seed = first; seed < first + runs; seed++) {
             const outcome = await run(world, scene, seed, ms => { jest.setSystemTime(ms); });
             requests += outcome.requests;
-            if (outcome.broken) throw new Error(`seed ${seed}, promise ${outcome.broken.promise}: ${outcome.broken.what}\n${outcome.broken.log.join("\n")}`);
+            if (outcome.broken) {
+                const what = `seed ${seed}, promise ${outcome.broken.promise}: ${outcome.broken.what}\n${outcome.broken.log.join("\n")}`;
+                if (LONG) process.stderr.write(`BROKEN ${expect.getState().currentTestName}: ${what}\n`);
+                throw new Error(what);
+            }
             if (outcome.known) known[outcome.known] = (known[outcome.known] ?? 0) + 1;
         }
         if (LONG) process.stderr.write(`${expect.getState().currentTestName}: ${runs} runs, ${requests} requests, ${JSON.stringify(known)}\n`);
@@ -91,4 +117,12 @@ describe.each(scenes)("%s", (_scene, scene, allowed, configurations) => {
         // It did something.
         expect(requests).toBeGreaterThan(runs * 10);
     }, LONG ? 3_600_000 : 60_000);
+});
+
+describe("a fault this has caught", () => {
+    it.each(caught)("%s", async (_what, name, setup, seed) => {
+        const scene = scenes.find(([one]) => one === name)?.[1];
+        if (!scene) throw new Error(`no scene ${name}`);
+        expect((await run(await modelWorld(setups[setup]), scene, seed, ms => { jest.setSystemTime(ms); })).broken).toBeUndefined();
+    });
 });

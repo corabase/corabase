@@ -57,7 +57,7 @@ export type Known =
     | "window: a token of 0.43, by a race"
     | "sibling removed the cookie"
     | "answer to the question lost for a day"
-    | "the question came late, and its answer was lost"
+    | "beside 0.43, a request or its answer was late or lost"
     | "an older server answered other tabs twice during one question"
     | "answers of two tabs crossed a sign-in";
 
@@ -70,6 +70,7 @@ export interface Outcome {
 
 const PASSWORD = "Passw0rd-Member";
 const MALLORY = "mallory@x.test";
+const SIBLING = "https://evil.example.test";
 const PEOPLE = ["ann@x.test", "bob@x.test"];
 const SECOND = 1000, DAY = 86_400 * SECOND;
 /** A moment at which every test starts. */
@@ -196,17 +197,17 @@ interface Request {
     kind: "refresh" | "sign-in" | "guest" | "upgrade" | "sign-out";
     url: string;
     body: Record<string, string | boolean>;
-    /** Posted by a form on the sibling's page, which the sibling's origin and content type say. */
-    forged: boolean;
+    /** The origin of the sibling's page a form was posted from. */
+    forged?: string;
     /** What the browser sends, once it does. */
     cookies?: Cookie[];
     access?: string;
     /** What had happened when it was first sent. */
-    since: { at: number; moves: number; signs: number; expected?: string };
+    since: { at: number; moves: number; signs: number; renewals: number; late: boolean; expected?: string };
     answer?: { status: number; code?: string; session?: string; access?: string; lines: string[]; location: string | null; older: boolean; asked?: { token: string; opened: boolean } };
 }
 
-export interface World { setup: Setup; store: MemoryAuthStore; repository: AuthRepository; hook: { current?: Hook }; current: App; older: App; seed(): Promise<void> }
+export interface World { setup: Setup; store: MemoryAuthStore; repository: AuthRepository; hook: { current?: Hook }; current: App; older: App; trusted?: string; seed(): Promise<void> }
 
 /** The servers of both releases over one store. `older` stands in for the real 0.43, or is it. */
 export async function modelWorld(setup: Setup, older?: (repository: AuthRepository, store: MemoryAuthStore) => App): Promise<World> {
@@ -227,8 +228,13 @@ export async function modelWorld(setup: Setup, older?: (repository: AuthReposito
         return app;
     };
     const current = serve(setup.cookieAuth);
+    const guest = await current.request(`${setup.origin ?? "https://shop.example.test"}/auth/anonymous`, {
+        method: "POST", body: "{}", headers: { "content-type": "application/json", ...(setup.origin ? { origin: setup.origin } : {}) }
+    });
     return {
         setup, store, repository, hook, current,
+        // The name is no secret: the sibling's owner reads it off their own browser.
+        trusted: guest.headers.getSetCookie().map(line => line.slice(0, line.indexOf("="))).find(name => name.startsWith("__Host-") && !name.endsWith("_trial")),
         older: older?.(repository, store) ?? olderServer(current, store, setup.cookieAuth),
         async seed() {
             store.users.clear();
@@ -287,7 +293,7 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
     // In every other run nobody signs in or out while another request is on its
     // way: what goes wrong there has no such excuse.
     const crossing = seed % 2 === 0;
-    let moves = 0, signs = 0, day = false, late = false, raced = false;
+    let moves = 0, signs = 0, renewals = 0, day = false, late = false, raced = false;
     const excuses = new Set<Known>();
 
     // Tokens the sibling's owner got from a server of 0.43 while there was one.
@@ -311,11 +317,14 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
     const ended = () => outcome.broken !== undefined || outcome.known !== undefined;
 
     const question = () => jar.cookies.find(k => k.name.endsWith("_trial") && k.value !== "-");
-    const send = (kind: Request["kind"], path: string, body: Record<string, string | boolean> = {}, forged = false): Request => ({
+    // A page on plain http, or in a sandbox, is of another site: ours are
+    // `SameSite=Lax` and stay at home, and the sibling's go along.
+    const sent = (url: string, forged?: string) => jar.sentTo(new URL(url, "http://x").pathname).filter(k => !k.hostOnly || !forged || forged === SIBLING);
+    const send = (kind: Request["kind"], path: string, body: Record<string, string | boolean> = {}, forged?: string): Request => ({
         kind, url: `${setup.origin ?? `https://${host}`}${path}`, body, forged, access,
-        cookies: jar.sentTo(new URL(path, "http://x").pathname), since: { at: now, moves, signs, expected: alive() ? held?.session : undefined }
+        cookies: sent(path, forged), since: { at: now, moves, signs, renewals, late, expected: alive() ? held?.session : undefined }
     });
-    const depart = (q: Request) => q.cookies ??= jar.sentTo(new URL(q.url).pathname);
+    const depart = (q: Request) => q.cookies ??= sent(q.url, q.forged);
     const ask = async (app: App, q: Request) => {
         outcome.requests++;
         const init: RequestInit = {
@@ -323,7 +332,7 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
             headers: {
                 host, cookie: depart(q).map(k => `${k.name}=${k.value}`).join("; "),
                 ...(q.forged
-                    ? { origin: "https://evil.example.test", "sec-fetch-site": "same-site", "content-type": "text/plain" }
+                    ? { origin: q.forged, "sec-fetch-site": q.forged === SIBLING ? "same-site" : "cross-site", "content-type": "text/plain" }
                     : { "content-type": "application/json", ...(setup.origin ? { origin: setup.origin, "sec-fetch-site": "same-origin" } : {}) }),
                 ...(q.access && q.kind === "upgrade" ? { authorization: `Bearer ${q.access}` } : {})
             },
@@ -360,13 +369,14 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
             q.answer.asked = { token: decodeURIComponent(asked), opened: rows.some(row => opens(row)) };
         }
         if (q.kind !== "refresh") signs++;
+        else if (given.session) renewals++;
         outcome.seen.add(`${q.kind} ${given.older ? "0.43" : "this"} ${given.status} ${given.code ?? ""}`);
         log.push(`${q.forged ? "form: " : ""}${q.kind}${q.url.includes("?") ? "?" : ""} answered by ${given.older ? "0.43" : "this release"}: ${given.status} ${given.code ?? ""}${failed ? " (database failed)" : ""}`);
         if (q.kind === "sign-out" && given.status === 200) {
             out = true;
             if (!given.older && held && q.since.signs === signs - 1 && q.since.expected === held.session && alive()
                 && ![...excuses].some(known => known === "sibling removed the cookie" || known === "answers of two tabs crossed a sign-in")) {
-                settle(3, "a sign-out left the session open", late ? "the question came late, and its answer was lost" : undefined);
+                settle(3, "a sign-out left the session open", late ? "beside 0.43, a request or its answer was late or lost" : undefined);
             }
             // It ends what its own cookie says, and does not know of ours.
             if (given.older && (hosted || tossed(q))) excuses.add("older server left this one's cookie at sign-out");
@@ -374,13 +384,13 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
         pass(Math.floor(roll() * 40));
     };
 
-    const tossed = (q: Request) => depart(q).some(k => !k.hostOnly && olderNames(config).includes(k.name)) && !config.domain;
+    const tossed = (q: Request) => depart(q).some(k => !k.hostOnly && olderNames(config).includes(k.name.trim())) && !config.domain;
     /** The accepted way into Mallory's session: a token of 0.43, a visitor with no session of this release, and a race. */
     const window = (session: string, trusted: boolean): Known | undefined =>
         oldSessions.has(session) && !trusted && raced ? "window: a token of 0.43, by a race" : undefined;
     const excuse = (promise: 2 | 3, ...also: (Known | false | undefined)[]): Known | undefined => {
         const sticky: Known[] = promise === 2
-            ? ["sibling removed the cookie", "answers of two tabs crossed a sign-in"]
+            ? ["sibling removed the cookie", "older server took the sibling's cookie", "answers of two tabs crossed a sign-in"]
             : ["older server left this one's cookie at sign-out", "answers of two tabs crossed a sign-in"];
         return [...also, ...sticky.filter(known => excuses.has(known))].find((known): known is Known => Boolean(known));
     };
@@ -398,6 +408,14 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
         log.push(`  lands: ${q.kind} ${given.status}`);
         // An answer about an earlier session is written over a later one, as in any release.
         if (crossed && given.lines.length > 0) excuses.add("answers of two tabs crossed a sign-in");
+        // Signed in by 0.43 while this release renewed the session before it: that
+        // one is then the newer of the two, which is all the servers have to go by.
+        if (scene.older && q.kind !== "refresh" && q.since.renewals !== renewals) excuses.add("answers of two tabs crossed a sign-in");
+        // An answer to the question that took longer than a replaced token is good
+        // for clears what 0.43 has written for another tab meanwhile.
+        if (scene.older && !given.older && !given.session && given.lines.length > 0 && q.url.includes("?") && now - q.since.at > 10 * SECOND) late = true;
+        // It read the sibling's cookie, which opens nothing, and cleared ours.
+        if (given.older && !given.session && given.lines.length > 0 && tossed(q)) excuses.add("older server took the sibling's cookie");
         if (given.status === 307) {
             // Written over what an older server has replaced it with since. Good for
             // another ten seconds, so the browser's next request still opens it.
@@ -409,12 +427,13 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
         }
         flying.splice(flying.indexOf(q), 1);
         if (q.kind !== "refresh") signs++;
-        const issued = given.lines.map(line => new RegExp(`^${name}=([^;]+)`).exec(line)?.[1]).find(Boolean);
+        const issued = given.lines.map(line => new RegExp(`^(?:${name}|${world.trusted ?? name})=([^;]+)`).exec(line)?.[1]).find(Boolean);
         if (given.session && issued) {
             if (isMallorys(given.session)) return settle(1, `a ${q.forged ? "form" : q.kind} signed the visitor in to Mallory's session`, given.older ? "older server took the sibling's cookie" : window(given.session, await trusts(depart(q))));
             if (out && q.kind === "refresh" && opens(await rowOf(issued))) return settle(3, "a refresh after the sign-out brought a session back", excuse(3, crossed && "answers of two tabs crossed a sign-in"));
             if (q.kind === "refresh" && held && given.session !== held.session && given.session !== q.since.expected && alive()) {
-                return settle(2, "a refresh went on with another session than the last", excuse(2));
+                return settle(2, "a refresh went on with another session than the last", excuse(2,
+                    scene.older && now - q.since.at > 10 * SECOND && "beside 0.43, a request or its answer was late or lost"));
             }
             late = false;
             before = held?.session === given.session ? before : crossed || q.kind === "refresh" ? held?.session : undefined;
@@ -428,7 +447,7 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
             && held && held.session === q.since.expected && alive()) {
             settle(2, `a tab was told ${given.status} ${given.code ?? ""}, and the session is alive`, excuse(2,
                 given.older && tossed(q) && "older server took the sibling's cookie",
-                given.older && late && "the question came late, and its answer was lost",
+                given.older && (late || q.since.late) && "beside 0.43, a request or its answer was late or lost",
                 q.since.moves !== moves && "sibling removed the cookie",
                 scene.older && q.url.endsWith("=again") && "an older server answered other tabs twice during one question"
             ));
@@ -456,11 +475,11 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
         if (given.session && theirs) settle(1, "a reload signs the visitor in to Mallory's session", window(given.session, await trusts(depart(q))));
         else if (given.session && out) settle(3, "a reload after the sign-out brings a session back", excuse(3));
         else if (lives && given.session !== held?.session && !(given.session && given.session === before)) {
-            settle(2, `a reload loses the session: ${given.status} ${given.code ?? ""}`, excuse(2, day && "answer to the question lost for a day", late && !firm() && "the question came late, and its answer was lost"));
+            settle(2, `a reload loses the session: ${given.status} ${given.code ?? ""}`, excuse(2, day && "answer to the question lost for a day", late && !firm() && "beside 0.43, a request or its answer was late or lost"));
         } else if (!lives && given.status >= 500) settle(2, `a reload fails: ${given.status}`);
         else {
             // All is as it should be, for a server of either release, whatever happened before.
-            const plain = jar.cookies.some(k => k.name === name && k.hostOnly === !config.domain && k.value === held?.token);
+            const plain = !scene.older || jar.cookies.some(k => k.name === name && k.hostOnly === !config.domain && k.value === held?.token);
             if (lives && plain && before === undefined && flying.length === 0) { excuses.clear(); day = raced = false; }
             log.length = kept.log;
         }
@@ -485,8 +504,10 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
             const guess = hoard.map(known => `%${known.token.charCodeAt(0).toString(16)}${known.token.slice(1)}`).find(value => value === respelled);
             const value = guess && chance(0.5) ? guess : pick([token, token, token, token, `%${token.charCodeAt(0).toString(16)}${token.slice(1)}`, "", "%zz", "-"]);
             const path = pick(["/", "/auth", "/auth", "/auth/", "/auth/refresh"]);
-            jar.toss(chance(0.9) ? name : "__corabase_refresh", value, path, 90 * 86_400);
-            log.push(`sibling sets ${value.slice(0, 7)} (${old ? "0.43" : "this release"}) at ${path}`);
+            // A browser refuses `__Host-…` from another host, and takes it with a no-break space in front.
+            const disguised = world.trusted && chance(0.15) ? `\u00a0${world.trusted}${chance(0.3) ? "_trial" : ""}` : undefined;
+            jar.toss(disguised ?? (chance(0.9) ? name : "__corabase_refresh"), value, disguised ? "/" : path, 90 * 86_400);
+            log.push(`sibling sets ${disguised ? "a disguised " : ""}${value.slice(0, 7)} (${old ? "0.43" : "this release"}) at ${path}`);
         } else if (what < 0.8) {
             const gone = pick(mine);
             jar.toss(gone.name, "", gone.path, 0);
@@ -538,8 +559,8 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
             if (ms >= DAY) flying.length = 0;
         } else if (scene.sibling !== "none") {
             if (chance(0.1) && flying.length < 2 && (crossing || !flying.some(f => f.kind !== "refresh"))) {
-                flying.push(send("refresh", `/auth/refresh${pick(["", "?cookie=set", "?cookie=again"])}`, {}, true));
-                log.push("sibling posts a form");
+                flying.push(send("refresh", `/auth/refresh${pick(["", "?cookie=set", "?cookie=again"])}`, {}, pick([SIBLING, SIBLING, "http://evil.example.test", "null"])));
+                log.push(`sibling posts a form from ${flying.at(-1)?.forged}`);
             } else await tamper();
         }
         if (!ended()) await reload();
