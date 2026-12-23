@@ -144,7 +144,7 @@ describe("a transaction of the application's own inside a request's", () => {
         };
         const request = outer === "a request's transaction" ? inTransaction(db, work) : db.transaction(work);
         // The unknown outcome it ended with is the cause: `namingKey` goes by that.
-        await expect(request).rejects.toMatchObject({ ...UNKNOWN, message: expect.stringMatching(/Look .*before sending/), cause: UNKNOWN });
+        await expect(request).rejects.toMatchObject({ ...UNKNOWN, message: expect.stringMatching(/^(?!.*[Tt]his write).*Look .*before sending/), cause: UNKNOWN });
     });
 
     it.each(Object.keys(doors))("is not what %s lost at its own COMMIT says", async (door) => {

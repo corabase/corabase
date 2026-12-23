@@ -58,8 +58,8 @@ export function writeOutcomeUnknown(cause: unknown): ApiError {
 
 /**
  * What a transaction says that was rolled back because its work threw `error`,
- * the unknown outcome of another: one that a hook opened for itself, on a
- * connection of its own. `undefined` for any other error.
+ * the unknown outcome of another opened within it, on a connection of its
+ * own, by a hook or by the application's own code. `undefined` for any other error.
  *
  * What that one wrote may be stored and this one's key does not cover it, so
  * the caller has to hear of it, and must not be told that a second sending is
@@ -70,10 +70,10 @@ export function outcomeUnknownBeside(error: unknown): ApiError | undefined {
     const beside = new ApiError(
         504,
         "WRITE_OUTCOME_UNKNOWN",
-        "The connection to the database was lost while a transaction that a hook opened for itself was being " +
-        "committed, so it is not known whether what it wrote was stored. This write was rolled back. Look for what " +
-        "the hook wrote before sending this write again: also under the same `Idempotency-Key`, all of it runs again, " +
-        "its hooks included."
+        "The connection to the database was lost while a transaction opened from within this one, such as a hook's " +
+        "own, was being committed, so it is not known whether what it wrote was stored. This one was rolled back. " +
+        "Look for what the other wrote before sending it again: also under the same `Idempotency-Key`, all of it " +
+        "runs again, hooks included."
     );
     beside.cause = error;
     return beside;
