@@ -28,7 +28,7 @@
 
 import { sql } from "drizzle-orm";
 import { revokeInternalTableSql } from "@corabase/common";
-import { gotNoAnswer } from "../utils/pg-error-utils";
+import { leavesUnanswered } from "@corabase/server";
 import { drizzleDdlBootstrapper } from "../schema/drizzle-ddl";
 import type { PgSqlDatabase } from "../interfaces";
 
@@ -72,7 +72,7 @@ export class ChannelPresenceStore {
         if (this.tablesReady) return true;
 
         this.unanswered = false;
-        const noteFailure = (error: unknown) => { if (gotNoAnswer(error)) this.unanswered = true; };
+        const noteFailure = (error: unknown) => { if (leavesUnanswered(error)) this.unanswered = true; };
         const ddl = drizzleDdlBootstrapper(this.db, "channel-presence", noteFailure);
 
         // A backend that changes nothing in its database uses the roster table

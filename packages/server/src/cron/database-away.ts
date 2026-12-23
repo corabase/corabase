@@ -38,8 +38,9 @@ const PASSES = /^(?:08|40|53|57)|^(?:25P03|25P04|55P03|25006)$/;
  * Whether a failure leaves open what its statement asked: it got no answer,
  * was refused for a state that passes, or carries no SQLSTATE, which the
  * database gives with every answer. Any other failure is the answer, and the
- * next try gets it too.
+ * next try gets it too — as is a statement this backend was told not to send.
  */
 export function leavesUnanswered(error: unknown): boolean {
+    if (hasInCauseChain(error, e => e.code === "CORABASE_PROVISIONING_OFF")) return false;
     return gotNoAnswer(error) || PASSES.test(extractDbError(error)?.code ?? "08");
 }

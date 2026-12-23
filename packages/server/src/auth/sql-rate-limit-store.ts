@@ -57,7 +57,7 @@ import { revokeInternalTableSql, firstSqlRow } from "@corabase/common";
 import { logger } from "../utils/logger.js";
 import { timerDelay } from "../utils/timer-delay.js";
 import { createDdlBootstrapper, provisioningExec, type SqlExec } from "../boot/ddl-bootstrap.js";
-import { gotNoAnswer } from "../cron/database-away.js";
+import { leavesUnanswered } from "../cron/database-away.js";
 import { MemoryRateLimitStore, type RateLimitDecision, type RateLimitStore } from "./rate-limit-store.js";
 
 const SCHEMA = "cora";
@@ -126,7 +126,7 @@ export function createSqlRateLimitStore(
     /** Whether a statement of the preparation under way got no answer, which says nothing about the table. */
     let unanswered = false;
     const preparing: SqlExec = (sqlText, execOptions) => exec(sqlText, execOptions).catch((error: unknown) => {
-        if (gotNoAnswer(error)) unanswered = true;
+        if (leavesUnanswered(error)) unanswered = true;
         throw error;
     });
     const ddl = createDdlBootstrapper(preparing, "rate-limit-store");
@@ -158,7 +158,7 @@ export function createSqlRateLimitStore(
      * The result is cached even on failure: a store that cannot create its table
      * must not retry the DDL on every request, which would turn one broken
      * permission into a per-request query storm. A database that could not be
-     * asked — no connection, or none free — refused nothing: it is asked again
+     * asked, or not just then, refused nothing: it is asked again
      * after {@link ASK_AGAIN_MS}, or one lost connection would leave this
      * process counting on its own for as long as it lives.
      *

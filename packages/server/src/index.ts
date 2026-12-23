@@ -340,6 +340,8 @@ export {
     errorHandler,
     isDatabaseUnreachable
 } from "./api/errors";
+/** @internal Not part of the public API; shared with the database drivers. */
+export { leavesUnanswered } from "./cron/database-away";
 export type {
     CorabaseApiError,
     DeclaredErrorAnswer,
