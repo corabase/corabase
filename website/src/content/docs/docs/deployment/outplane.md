@@ -81,7 +81,7 @@ COPY . .
 RUN npx -y pnpm@11 install --frozen-lockfile && npx -y pnpm@11 run build
 
 # The published runtime, with nothing added but the bundle
-FROM corabase/server:0.43.0
+FROM corabase/server:0.43.1
 COPY --from=build --chown=node:node /app/dist-bundle /bundle
 ```
 

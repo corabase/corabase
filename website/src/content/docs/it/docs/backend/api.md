@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ef0259d4c56a9f5
+sourceHash: 46713d35d5da5c94
 title: REST API
 sidebar_label: REST API
 description: Endpoint API REST generati automaticamente per ogni tabella, con filtri, ordinamento, paginazione e inclusione delle relazioni.
@@ -374,7 +374,7 @@ GET /api/meta/contract
 ```
 
 ```json
-{ "schemaVersion": "v2:…", "runtime": { "version": "0.43.0", "contract": 1 }, "tables": [ … ] }
+{ "schemaVersion": "v2:…", "runtime": { "version": "0.43.1", "contract": 1 }, "tables": [ … ] }
 ```
 
 Richiede lo scope **`schema:read`**, posseduto dagli amministratori, e nelle installazioni prive di autenticazione configurata non viene fornito affatto (404 `CONTRACT_UNAVAILABLE`) per evitare di esporre lo schema pubblicamente. Dalla versione 0.31 le versioni dello schema iniziano con `v2:`: essendo calcolate a partire dalle tabelle compilate, la versione di ogni progetto è cambiata una volta. L'endpoint correlato restituisce una stringa di versione che identifica lo schema senza descriverlo, ed è accessibile senza alcuna credenziale — ideale per il polling da parte dei job di CI:

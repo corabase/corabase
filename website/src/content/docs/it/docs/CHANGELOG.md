@@ -11,6 +11,8 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 
 ## [Unreleased]
 
+## [0.43.1] - 2026-12-23
+
 ### Fixed
 
 - **`deleteWhere`, `updateWhere` and reads keep every condition of a filter group.** A value with a line break or a space at its end, or an empty list, made the server lose or misread a condition of an `or(…)`, `and(…)` or `not(…)`, so a delete or an update reached rows the filter left out. A group the server cannot read is now a 400. So is a filter that states no condition, from a live list or an `include`, where it was ignored and answered every row; an `include`'s `where` takes the same spellings as the top-level one. The fix is on the server: clients need no update.

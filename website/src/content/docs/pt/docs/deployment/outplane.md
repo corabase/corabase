@@ -1,5 +1,5 @@
 ---
-sourceHash: 124ebdb92f63e904
+sourceHash: ca336117901942c6
 title: Implantando o Corabase no Out Plane
 description: Faça o deploy de um projeto cora init no Out Plane — um app compilado a partir do seu repositório, PostgreSQL gerenciado do Out Plane e uploads de arquivos em um bucket do Out Plane.
 sidebar_label: Out Plane
@@ -82,7 +82,7 @@ COPY . .
 RUN npx -y pnpm@11 install --frozen-lockfile && npx -y pnpm@11 run build
 
 # The published runtime, with nothing added but the bundle
-FROM corabase/server:0.43.0
+FROM corabase/server:0.43.1
 COPY --from=build --chown=node:node /app/dist-bundle /bundle
 ```
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: bbed5e361b51d6c5
+sourceHash: 4991ff32f0bbfd3d
 title: Auto-hébergement
 sidebar_label: Auto-hébergement
 description: Exécutez Corabase n'importe où avec l'image runtime officielle et le bundle de votre projet — Docker Compose, Fly, Railway ou un simple VPS.
@@ -84,7 +84,7 @@ Puisqu'elles sont déjà présentes, vous pouvez monter le bundle en lecture seu
 Pour un véritable déploiement, préférez intégrer les deux dans une image, ce qui fige également exactement ce qui s'exécute :
 
 ```dockerfile
-FROM corabase/server:0.43.0
+FROM corabase/server:0.43.1
 COPY dist-bundle /bundle
 ```
 
@@ -200,7 +200,7 @@ Le runtime est un conteneur standard qui écoute sur `$PORT`, donc tout système
 
 ```toml
 [build]
-  dockerfile = "Dockerfile"   # FROM corabase/server:0.43.0 + COPY dist-bundle /bundle
+  dockerfile = "Dockerfile"   # FROM corabase/server:0.43.1 + COPY dist-bundle /bundle
 
 [http_service]
   internal_port = 8080
@@ -331,7 +331,7 @@ Tout ce qui précède décrit un conteneur unique servant l'intégralité du pro
 ## Mise à niveau
 
 ```yaml
-image: corabase/server:0.43.0
+image: corabase/server:0.43.1
 ```
 
 Redémarrez. Votre bundle reste inchangé. Au sein d'une même version majeure du contrat de runtime, un bundle validé continue de fonctionner — voir [Compatibilité](/docs/architecture/runtime-and-bundles/#compatibility).
