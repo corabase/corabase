@@ -864,7 +864,14 @@ export class CorabaseRealtimeChannel {
                 this.emptyTailSeq = null;
                 this.catchUpInFlight = false;
                 // A client with no position and an empty answer has missed
-                // nothing: the first message held back is where it starts.
+                // nothing up to the end the answer names: it starts there, or
+                // at a message held back that is older. With no end named, the
+                // first message held back is where it starts.
+                const startsAtEnd = retained && !wasPositioned && entries.length === 0 && latestSeq !== undefined;
+                if (startsAtEnd) {
+                    const oldest = this.pendingLive.reduce((min, { seq }) => Math.min(min, seq ?? min), latestSeq + 1);
+                    this.lastSeq = Math.max(this.lastSeq, oldest - 1);
+                }
                 if (firstNew) {
                     this.fruitlessAnswers = 0;
                     this.askAgainAt = 0;
@@ -872,7 +879,7 @@ export class CorabaseRealtimeChannel {
                     this.fruitlessAnswers = this.holdsPastHole() ? this.fruitlessAnswers + 1 : 0;
                     this.askAgainAt = Date.now() + HISTORY_RETRY_MS;
                 }
-                const positioned = wasPositioned || entries.length > 0;
+                const positioned = wasPositioned || entries.length > 0 || startsAtEnd;
                 if (!this.watchesForGaps()) {
                     this.flushPendingLive("deliver", positioned);
                 } else if (!retained || this.fruitlessAnswers >= HISTORY_TRIES) {

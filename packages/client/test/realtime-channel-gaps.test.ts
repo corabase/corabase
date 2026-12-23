@@ -366,5 +366,20 @@ describe("gaps on a retained channel", () => {
                 expect(new Set(seqs()).size).toBe(seqs().length);
                 expect(gaps).toHaveLength(601);
             });
+
+        it("counts from an empty history's own end: the first messages of a new channel are not lost", async () => {
+            const fake = fakeTransport(["channel_seq"]);
+            const channel = new CorabaseRealtimeChannel(CHANNEL, fake.transport, { history: true });
+            channel.onBroadcast((event) => received.push(event));
+            await channel.join();
+            await settle();
+            // 1 and 2 were lost between instances, after the history was read.
+            fake.push(live(3));
+            fake.push(history([], true, 0));
+            expect(seqs()).toEqual([]);
+            await jest.advanceTimersByTimeAsync(1_000);
+            fake.push(history([1, 2, 3], true, 3));
+            expect(seqs()).toEqual([1, 2, 3]);
+        });
     });
 });
