@@ -253,6 +253,28 @@ describe("a list on screen whose last read failed, with nothing queued", () => {
         expect(requests()).toBe(settled);
     });
 
+    it("is read again as soon after an outage among a dozen lists as on its own", async () => {
+        const back = async (lists: number) => {
+            const opened = tab();
+            const { screen } = watch(opened);
+            for (let i = 1; i < lists; i++) opened.table("posts").observe({ limit: 50 + i }, () => undefined);
+            await pass(1_000);
+            world.state.online = false;
+            world.state.gate = () => new Promise((resolve) => setTimeout(resolve, 10));
+            void Promise.all(Array.from({ length: lists }, (_, i) => opened.table("posts").find({ limit: 50 + i }).catch(() => undefined)));
+            await opened.table("tags").create({ title: "new" }, String(lists));
+            await pass(3_000);
+            world.state.online = true;
+            const from = Date.now();
+            while (!world.rows("tags").has(String(lists)) && Date.now() - from < 2 * MINUTE) await pass(100);
+            expect(screen.result).toBeDefined();
+            opened.offline.dispose();
+            return Date.now() - from;
+        };
+        expect(await back(1)).toBeLessThan(5_000);
+        expect(await back(12)).toBeLessThan(5_000);
+    });
+
     it("is read again after another request found the server gone", async () => {
         const opened = tab();
         const { screen } = watch(opened);

@@ -241,9 +241,18 @@ export class ConnectivityMonitor {
     /** Whether what waits is a queued write the server answered that it had no time for. */
     private busy = false;
 
-    /** A request did not reach the server: we are offline until proven otherwise. */
+    /**
+     * A request did not reach the server: we are offline until proven
+     * otherwise. One that fails while the next attempt is waited for was made
+     * along with the one that set the wait, and says nothing new: counted
+     * again, a dozen lists took the wait to its maximum at once.
+     */
     markFailure(): void {
         this.failures++;
+        if (this.state === "offline" && this.now() < this.retryAt) {
+            this.ensureRetry();
+            return;
+        }
         this.deferRetry();
         this.setState("offline");
     }
@@ -322,6 +331,8 @@ export class ConnectivityMonitor {
         if (!this.onRetryDue) return;
         this.timer = this.setTimer(() => {
             this.timer = undefined;
+            // A timer can be a moment early; the wait is over all the same.
+            this.retryAt = Math.min(this.retryAt, this.now());
             this.onRetryDue?.();
         }, Math.min(delay, MAX_TIMER_DELAY_MS));
         // A retry timer must never be the reason a Node script refuses to exit.
