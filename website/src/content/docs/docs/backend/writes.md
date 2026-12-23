@@ -72,6 +72,10 @@ earlier soft delete is a different request, not a replay. The order of its
 parameters does not matter.
 
 Honoured on `POST`, `PATCH`, `DELETE`, all three `/bulk` routes and `/_batch`.
+Send the same key again after `504 WRITE_OUTCOME_UNKNOWN`, or when no answer came:
+the write is done once, whichever way its answer was lost. (A table in
+[another database](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
+has one gap.)
 Keys live for 24 hours and are scoped to the signed-in caller; an
 unauthenticated request has no principal to scope one to, so the header is
 ignored there. A backend that cannot store keys ignores the header rather than

@@ -26,8 +26,8 @@ dispatcher validates the destination, signs the payload, bounds every attempt wi
 retries failures.
 
 Give it the backend's job queue and each delivery becomes a row in `cora.jobs`: it survives a
-deploy or a crash, it is retried with backoff by whichever instance's worker claims it, and a
-receiver that is down for a day costs rows, not memory. Turn the queue on with
+deploy or a crash, it is retried for about a day by whichever instance's worker claims it, and a
+receiver that is down costs rows, not memory. Turn the queue on with
 `jobs: { enabled: true }` in `initializeCorabaseBackend`, and wire the dispatcher once it has
 returned:
 
@@ -46,10 +46,11 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
         jobQueue: backend.jobQueue,
         // Queued deliveries return nothing to the caller, so this is where their
         // failures surface. Without it, a receiver that has been down for a week
-        // looks exactly like one that is working.
+        // looks exactly like one that is working. It is called after every
+        // attempt; `givenUp` marks the last one.
         onDelivery: (result) => {
-            if (!result.success) {
-                console.error(`Webhook ${result.webhookId} failed: ${result.statusCode} ${result.responseBody}`);
+            if (result.givenUp) {
+                console.error(`Webhook ${result.webhookId} gave up: ${result.statusCode} ${result.responseBody}`);
             }
         }
     });
@@ -72,8 +73,8 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
     backend.setTableHooks("orders", {
         afterSave: async ({ values, id, status }) => {
             if (status === "new") {
-                // Returns void, immediately. The job is written after the
-                // write commits, so the transaction is not waiting on it.
+                // Returns void, immediately. The job is a row in the write's own
+                // transaction, and nothing is sent until that commits.
                 dispatcher.enqueueEntityChange("orders", "INSERT", String(id), values);
             }
         }
@@ -83,7 +84,7 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
 
 Only the webhook's id is stored on the job, so its signing secret never sits in `cora.jobs`. A
 destination the dispatcher refuses, or a receiver that answers with a redirect, is dead-lettered
-after one attempt with the reason; anything else is retried like any job. See
+after one attempt with the reason. Anything else gets 15 attempts over about a day, then `failed`. See
 [Durable webhooks](/docs/backend/jobs#durable-webhooks).
 
 `setTableHooks` **replaces** the hooks the `orders` table declares. If it

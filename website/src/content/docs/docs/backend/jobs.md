@@ -138,6 +138,12 @@ timeout only decides how soon a dead worker's jobs come back. An attempt that
 lost its claim cannot overwrite the job's outcome either: its success or failure
 is logged and dropped, and whichever attempt holds the claim decides.
 
+Jobs taken back from a dead worker are handed out one at a time per worker, so a
+job that kills its worker does not use up the attempts of the others.
+
+If the database goes away while a job runs, the worker keeps trying to store its
+outcome for a minute, so a job that succeeded is not recorded as failed.
+
 ```typescript no-verify
 jobs: {
     enabled: true,
@@ -146,6 +152,10 @@ jobs: {
     visibilityTimeoutMs: 300_000 // how long an unrenewed claim holds
 }
 ```
+
+A worker with handlers for more than one task never gives them all its slots to
+one: with `concurrency: 5`, one task runs at most four jobs at once, so a long
+backlog of one kind leaves room for the others.
 
 ### A handler that never finishes
 
@@ -225,7 +235,25 @@ the same `X-Webhook-Delivery`, so a receiver can deduplicate the retries.
 A delivery the dispatcher refuses to send (a loopback, link-local, private or
 non-`http(s)` destination), or one the receiver answers with a redirect, fails
 the same way every time. It is dead-lettered after one attempt, with the reason
-in `last_error`. Any other failure is retried like any job.
+in `last_error`.
+
+Any other failure is tried again on a schedule of its own, whatever `attempts`
+your other jobs have: 15 attempts over about 25 hours. The waits are 5 seconds,
+30 seconds, 2, 10 and 30 minutes, 1 and 2 hours, then 3 hours each. So a receiver
+that is down for a day still gets what it missed. `onDelivery` is called after
+each attempt that was sent, and `givenUp: true` marks the last one. A receiver
+that ran into the timeout three times in a row is left alone for 30 seconds at a
+time, so its deliveries do not fill the worker.
+
+A delivery whose webhook no process knows is retried for about a quarter of an
+hour, which covers a deploy that adds the webhook, and is then left `failed`. One
+whose webhook is disabled fails at once. When both your dispatcher and Studio's
+webhooks are on the queue, each delivery goes to the one that knows its webhook.
+
+The delivery is stored in the same transaction as the write it reports, so
+neither exists without the other. For a table in
+[another database](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
+it is stored just after the commit instead.
 
 ## Shutdown
 

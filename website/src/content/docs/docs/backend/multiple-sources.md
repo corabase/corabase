@@ -344,6 +344,18 @@ Sources declared with `transport: "direct"` are skipped entirely: the client
 talks to those itself, so the backend holds no connection and demands no
 configuration for them.
 
+## What a second database does not share
+
+Corabase's own tables are in the default database. A write to a table in another
+database cannot be in one transaction with them, so two guarantees are weaker
+there:
+
+- **Idempotency keys.** The answer to an `Idempotency-Key` is saved just after the
+  write rather than with it. If the server stops in between, a retry more than a
+  minute later can make the write a second time.
+- **Webhooks.** A delivery is queued just after the commit rather than with it. A
+  crash in between loses it.
+
 ## Storage access control
 
 Storage keys share one flat namespace and are not under row-level security, so
