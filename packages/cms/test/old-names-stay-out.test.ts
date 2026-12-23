@@ -26,12 +26,22 @@ const OLD_NAMES = new Set([
 ]);
 const OLD_TYPES = new Set(["EntityStatus", "EntityHistoryEntry"]);
 
-/** What takes a record as `row` and its id as `rowId`. `entity` and `entityId` are good names anywhere else. */
+/**
+ * What takes a record as the admin holds it as `adminRow`, and its id as
+ * `rowId`. `entity`, `entityId` and `row` are good names anywhere else: a
+ * `row` is the one the server sends, and here it is a mistake that compiles
+ * wherever the record is optional.
+ */
 const TAKES_A_ROW = new Set([
     "AdminRowForm", "CollectionRowActions", "DetailViewBinding", "EditFormActions", "EditViewBinding", "EntityFormActions",
     "PropertyTableCell", "RowCardBinding", "RowFormBinding", "RowPreviewBinding", "RowViewBinding",
     "useEntityDisplay", "useEntityDisplayValues", "useHistory", "useRowTitle"
 ]);
+
+/** The names of those that are one mistake or another in {@link TAKES_A_ROW}. */
+const NOT_THE_ADMINS = new Set(["entity", "entityId", "row"]);
+/** The forms, which take the row the server sends. */
+const TAKES_THE_SERVERS = new Set(["AdminRowForm", "RowFormBinding"]);
 
 /** The callbacks of an app's that are handed an object with a renamed member. A test may stand in for the panel. */
 const HANDED = new Set([
@@ -46,8 +56,12 @@ const EXEMPT = new Set([
     "packages/cms/src/components/CollectionViewBinding/builtin_action_props.ts#parentEntityIds",
     // The kit has no dependency to take the helper from, and reads the old prop itself.
     "packages/ui/src/views/ListView.tsx#selectedEntityId",
+    // It is not `onRowClick` by another name: this is what tells them apart.
+    "packages/app/src/hooks/useRowClick.ts#onEntityClick",
+    "packages/app/src/hooks/slot_old_names.ts#onEntityClick",
     // The tests that the old names work.
-    ...[...OLD_NAMES].map(name => `packages/cms/test/old_prop_names.test.tsx#${name}`),
+    "packages/cms/test/components/row_click_is_one_shape.test.tsx#onEntityClick",
+    ...[...OLD_NAMES].filter(name => name !== "onEntityClick").map(name => `packages/cms/test/old_prop_names.test.tsx#${name}`),
     "packages/cms/test/old_prop_names.test.tsx#entityId",
     "packages/app/test/hooks/slot_old_names.test.tsx#parentEntityIds",
     "packages/cms-types/test/renamed_members.test.ts#parentEntityIds",
@@ -122,14 +136,14 @@ function oldNamesIn(text: string, fileName = "x.tsx"): Finding[] {
         if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && TAKES_A_ROW.has(node.tagName.getText(source))) {
             for (const attribute of node.attributes.properties) {
                 const name = attribute.name?.getText(source);
-                if (name === "entity" || name === "entityId") add(attribute, name, `is an old prop of ${node.tagName.getText(source)}`);
+                if (name && NOT_THE_ADMINS.has(name) && !(name === "row" && TAKES_THE_SERVERS.has(node.tagName.getText(source)))) add(attribute, name, `is not a prop of ${node.tagName.getText(source)}`);
             }
         }
         if ((ts.isVariableDeclaration(node) || ts.isJsxAttribute(node) || ts.isPropertyAssignment(node)) && HANDED.has(node.name.getText(source))) {
             const parameter = functionIn(node.initializer)?.parameters[0]?.name;
             for (const element of parameter && ts.isObjectBindingPattern(parameter) ? parameter.elements : []) {
                 const name = (element.propertyName ?? element.name).getText(source);
-                if (name === "entity" || name === "entityId") add(element, name, `is an old name of what ${node.name.getText(source)} is handed`);
+                if (NOT_THE_ADMINS.has(name)) add(element, name, `is not a name of what ${node.name.getText(source)} is handed`);
             }
         }
         if (ts.isCallExpression(node)) {
@@ -138,7 +152,7 @@ function oldNamesIn(text: string, fileName = "x.tsx"): Finding[] {
                 for (const argument of node.arguments) {
                     for (const property of literal(argument, source)?.properties ?? []) {
                         const name = property.name?.getText(source);
-                        if (name === "entity" || name === "entityId") add(property, name, `is an old name of what ${callee} takes`);
+                        if (name && NOT_THE_ADMINS.has(name)) add(property, name, `is not a name of what ${callee} takes`);
                     }
                 }
             }
@@ -159,6 +173,7 @@ describe("the names the panel's props had before", () => {
         expect(names("const { onEntityClick } = props; type T = Omit<P, \"highlightedEntities\">;")).toEqual(["onEntityClick", "highlightedEntities"]);
         expect(names("import type { EntityStatus } from \"@corabase/types\";")).toEqual(["EntityStatus"]);
         expect(names("const a = [<RowCardBinding entity={e}/>, <RowMeta entity={e}/>];")).toEqual(["entity"]);
+        expect(names("const params = { collection, row: entity }; useEntityDisplay(\"title\", params);")).toEqual(["row"]);
         expect(names("const params = { collection, entity }; useEntityDisplay(\"title\", params);")).toEqual(["entity"]);
         expect(names("useHistory({ slug, entityId: id }); barActions?.({ path }); plugin.hooks!.onColumnsReorder!({ path });"))
             .toEqual(["entityId", "barActions", "onColumnsReorder"]);
@@ -168,7 +183,7 @@ describe("the names the panel's props had before", () => {
         const names = (text: string) => oldNamesIn(text).map(({ name }) => name);
         expect(names("const tableRowActionsBuilder = useCallback(({ entity, size }) => null, []);")).toEqual(["entity"]);
         expect(names("const a = <X onTabChange={({ entityId: id }) => go(id)}/>;")).toEqual(["entityId"]);
-        expect(names("const tableRowActionsBuilder = ({ row: entity }) => null;")).toEqual([]);
+        expect(names("const tableRowActionsBuilder = ({ adminRow: entity }) => null;")).toEqual([]);
     });
 
     it("may be declared deprecated, and written in a table for the helpers", () => {

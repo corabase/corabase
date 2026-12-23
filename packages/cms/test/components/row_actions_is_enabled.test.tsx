@@ -83,7 +83,7 @@ function publishAction(collapsed: boolean): RowAction {
 function renderRow(action: RowAction) {
     return render(
         <CollectionRowActions
-            row={published}
+            adminRow={published}
             collection={posts}
             path="posts"
             width={140}
@@ -148,7 +148,7 @@ describe("CollectionRowActions — path", () => {
         const address: AdminRow<Record<string, unknown>> = { id: "a1", path: "users/u1/addresses", values: { status: "draft" } };
         render(
             <CollectionRowActions
-                row={address}
+                adminRow={address}
                 collection={{ ...posts, slug: "addresses" }}
                 width={140}
                 size="m"

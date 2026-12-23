@@ -22,7 +22,6 @@ import {
     RowFormBinding,
     RowPreviewBinding,
     RowViewBinding,
-    SelectableTable,
     useRowTitle
 } from "../src";
 import { resolveNavigationFrom } from "../src/hooks/useResolvedNavigationFrom";
@@ -38,6 +37,8 @@ import { fakeCollectionRegistry, fakeFormContext, fakeNavigationState } from "./
  * A prop, and a member of what the panel hands an app, that was renamed goes on
  * working under the name it had, and says once what to write instead. How is
  * `cms-types/test/renamed_members.test.ts`; this is that each of them does.
+ * `onEntityClick` is handed something else than `onRowClick`, and has
+ * `components/row_click_is_one_shape.test.tsx`.
  */
 let warned: unknown[] = [];
 const warnings = () => warned.map(String).filter(message => message.startsWith("[Corabase] Deprecated"));
@@ -73,21 +74,21 @@ function given(component: unknown, props: object): string[] {
 }
 
 const PARENTS = { parentEntityIds: ["parentRowIds", ["1"]] } as const;
-const ROW = { entity: ["row", row] } as const;
-const CLICKED = { onEntityClick: ["onRowClick", () => undefined] } as const;
+const ROW = { entity: ["adminRow", row] } as const;
 const HIGHLIGHTED = { highlightedEntities: ["highlightedRows", [row]] } as const;
 const ACTIONS = { ...PARENTS, collectionEntitiesCount: ["rowCount", 3] } as const;
 const FORM = { ...PARENTS, EntityFormActionsComponent: ["RowFormActionsComponent", () => null] } as const;
-const hook = (use: (props: never) => unknown) => function Hook(props: object) {
-    use(props as never);
+/** A component that hands its props to a hook: whatever they are, as {@link given} does. */
+const hook = (use: unknown) => function Hook(props: object) {
+    (use as (given: object) => unknown)(props);
     return null;
 };
 
 const COMPONENTS: [string, unknown, Readonly<Record<string, readonly [string, unknown]>>][] = [
     ["AdminRowForm", AdminRowForm, FORM],
-    ["CollectionCardViewBinding", CollectionCardViewBinding, { ...CLICKED, ...HIGHLIGHTED }],
+    ["CollectionCardViewBinding", CollectionCardViewBinding, HIGHLIGHTED],
     ["CollectionRowActions", CollectionRowActions, ROW],
-    ["CollectionTableBinding", CollectionTableBinding, { ...CLICKED, ...HIGHLIGHTED }],
+    ["CollectionTableBinding", CollectionTableBinding, HIGHLIGHTED],
     ["CollectionViewActions", CollectionViewActions, ACTIONS],
     ["CollectionViewBinding", CollectionViewBinding, { ...PARENTS, selectedEntityId: ["selectedRowId", "1"] }],
     ["DetailViewBinding", DetailViewBinding, { ...PARENTS, entityId: ["rowId", "1"] }],
@@ -99,7 +100,6 @@ const COMPONENTS: [string, unknown, Readonly<Record<string, readonly [string, un
     ["RowFormBinding", RowFormBinding, FORM],
     ["RowPreviewBinding", RowPreviewBinding, ROW],
     ["RowViewBinding", RowViewBinding, ROW],
-    ["SelectableTable", SelectableTable, CLICKED],
     ["form.action-bar", EditFormActions, ROW],
     ["form.action-bar", EntityFormActions, ROW],
     ["useDataTableController", hook(useDataTableController), { entitiesDisplayedFirst: ["rowsDisplayedFirst", [row]] }],
@@ -149,9 +149,9 @@ describe("a renamed member of what an app is handed", () => {
         };
         const [, resolved] = await resolveNavigationFrom({ path: "posts/1", context });
         if (resolved.type !== "entity") throw new Error("not a row");
-        expect([resolved.row, resolved.rowId]).toEqual([row, "1"]);
+        expect([resolved.adminRow, resolved.rowId]).toEqual([row, "1"]);
         expect(warnings()).toEqual([]);
         expect([resolved.entity, resolved.entityId]).toEqual([row, "1"]);
-        expect(warnings()).toEqual([says("resolveNavigationFrom", "entity", "row"), says("resolveNavigationFrom", "entityId", "rowId")]);
+        expect(warnings()).toEqual([says("resolveNavigationFrom", "entity", "adminRow"), says("resolveNavigationFrom", "entityId", "rowId")]);
     });
 });

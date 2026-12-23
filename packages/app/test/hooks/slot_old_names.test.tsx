@@ -58,11 +58,11 @@ describe("a slot's props under the names they had before", () => {
     });
 
     it("pass through a wrapper to the part below it without a word", () => {
-        const Part = ({ row }: Pick<SlotComponentProps<"collection.card">, "row">) => <i>{String(row?.id)}</i>;
+        const Part = ({ adminRow: row }: Pick<SlotComponentProps<"collection.card">, "adminRow">) => <i>{String(row?.id)}</i>;
         const Wrapper = ({ OriginalComponent, ...props }: SlotComponentProps<"collection.card">) => <b><OriginalComponent {...props}/></b>;
         const Cards = () => {
             const Card = useSlotComponent("collection.card", Part);
-            return <Card collection={{ slug: "posts", name: "Posts", properties: {} }} row={{ id: "1", path: "posts", values: {} }}/>;
+            return <Card collection={{ slug: "posts", name: "Posts", properties: {} }} adminRow={{ id: "1", path: "posts", values: {} }}/>;
         };
         expect(within([{ slot: "collection.card", Component: Wrapper }], <Cards/>)).toBe("<b><i>1</i></b>");
         expect(warn).not.toHaveBeenCalled();
@@ -91,7 +91,7 @@ describe("a slot's props under the names they had before", () => {
                 const props = checker.getTypeOfSymbol(slot);
                 for (const member of checker.getPropertiesOfType(props)) {
                     const tag = member.declarations?.map(declaration => ts.getJSDocDeprecatedTag(declaration)).find(Boolean);
-                    const now = tag && /^Use `(\w+)` instead\.$/.exec(ts.getTextOfJSDocComment(tag.comment) ?? "")?.[1];
+                    const now = tag && /^Use `(\w+)` instead\b/.exec(ts.getTextOfJSDocComment(tag.comment) ?? "")?.[1];
                     if (now) declared[slot.name] = { ...declared[slot.name], [member.name]: now };
                 }
             }

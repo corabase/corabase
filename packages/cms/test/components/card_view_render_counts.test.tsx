@@ -45,7 +45,7 @@ jest.mock("@corabase/app", () => {
             if (!wrapped.has(Default)) {
                 wrapped.set(Default, function CountedCard(props: Record<string, unknown>) {
                     mockCounts.cardRenders++;
-                    mockCounts.renderedIds.push(String((props.row as AdminRow).id));
+                    mockCounts.renderedIds.push(String((props.adminRow as AdminRow).id));
                     return ReactActual.createElement(Default, props);
                 });
             }
@@ -78,7 +78,7 @@ const row = (i: number): AdminRow => ({
     values: { name: `Product ${i}`, description: `A product called ${i}`, status: i % 2 ? "a" : "b", price: i }
 });
 
-function Grid({ data, loading, onRowClick }: { data: AdminRow[]; loading: boolean; onRowClick?: (e: AdminRow) => void }) {
+function Grid({ data, loading, onRowClick }: { data: AdminRow[]; loading: boolean; onRowClick?: (row: Record<string, unknown>, id: string) => void }) {
     const selectionController = useEntitySelectionController();
     const tableController = React.useMemo(() => ({
         data,
@@ -159,7 +159,7 @@ describe("the card grid draws again only the cards that changed", () => {
         const clicked: string[] = [];
         let view!: ReturnType<typeof render>;
         await act(async () => {
-            view = render(<Grid data={rows} loading={false} onRowClick={(e) => clicked.push(String(e.id))}/>);
+            view = render(<Grid data={rows} loading={false} onRowClick={(_row, id) => clicked.push(id)}/>);
         });
         const checkboxes = () => Array.from(view.container.querySelectorAll<HTMLElement>("[role=\"checkbox\"]"));
 

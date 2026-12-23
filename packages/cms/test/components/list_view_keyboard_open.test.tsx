@@ -43,7 +43,7 @@ import { useEntitySelectionController } from "../../src/components/CollectionVie
 const collection: AdminCollection = { slug: "products", name: "Products", properties: { name: { type: "string", name: "Name" } } };
 const rows: AdminRow[] = [0, 1, 2].map((i) => ({ id: `id_${i}`, path: "products", values: { name: `Product ${i}` } }));
 
-function List({ onRowClick }: { onRowClick: (entity: AdminRow) => void }) {
+function List({ onRowClick }: { onRowClick: (row: Record<string, unknown>, id: string) => void }) {
     const selectionController = useEntitySelectionController();
     const tableController = React.useMemo(() => ({
         data: rows, dataLoading: false, noMoreToLoad: true, itemCount: rows.length,
@@ -59,7 +59,7 @@ function List({ onRowClick }: { onRowClick: (entity: AdminRow) => void }) {
 }
 
 async function renderList() {
-    const onRowClick = jest.fn<(entity: AdminRow) => void>();
+    const onRowClick = jest.fn<(row: Record<string, unknown>, id: string) => void>();
     await act(async () => {
         render(<List onRowClick={onRowClick}/>);
     });
@@ -80,7 +80,7 @@ describe("a list-view row from the keyboard", () => {
         const { row, onRowClick } = await renderList();
         fireEvent.keyDown(row, { key: "Enter" });
         expect(onRowClick).toHaveBeenCalledTimes(1);
-        expect(onRowClick.mock.calls[0][0].id).toBe("id_1");
+        expect(onRowClick.mock.calls[0][1]).toBe("id_1");
         fireEvent.keyDown(row, { key: " " });
         expect(onRowClick).toHaveBeenCalledTimes(2);
     });

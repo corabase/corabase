@@ -188,7 +188,7 @@ describe("inline editing a key inside a map", () => {
                     property={streetProperty}
                     height={40}
                     width={200}
-                    row={row}
+                    adminRow={row}
                     path={"customers"}
                     disabled={false}/>
             </SelectableTableContext.Provider>;

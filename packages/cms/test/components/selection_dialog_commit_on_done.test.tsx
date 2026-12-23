@@ -44,9 +44,9 @@ const rows: AdminRow<Tag>[] = [
 jest.mock("../../src/components/CollectionTableBinding", () => ({
     CollectionTableBinding: ({ actions, onRowClick }: {
         actions?: React.ReactNode,
-        onRowClick?: (entity: AdminRow<Tag>) => void
+        onRowClick?: (row: Tag, id: string) => void
     }) => <div>
-        {rows.map(row => <button key={row.id} onClick={() => onRowClick?.(row)}>{`row ${row.values.name}`}</button>)}
+        {rows.map(row => <button key={row.id} onClick={() => onRowClick?.(row.values, String(row.id))}>{`row ${row.values.name}`}</button>)}
         {actions}
     </div>,
     CollectionRowActions: () => null

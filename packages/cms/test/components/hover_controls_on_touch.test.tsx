@@ -69,7 +69,7 @@ describe("hover-revealed controls on a touch screen", () => {
 
     it("a table row shows its selection checkbox and actions", () => {
         render(<CollectionRowActions
-            row={post}
+            adminRow={post}
             collection={posts}
             width={120}
             size="m"

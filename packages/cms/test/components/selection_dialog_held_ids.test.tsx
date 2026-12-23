@@ -40,11 +40,11 @@ jest.mock("../../src/components/SideDialogs", () => {
 jest.mock("../../src/components/CollectionTableBinding", () => ({
     CollectionTableBinding: ({ actions, onRowClick, selectionController }: {
         actions?: React.ReactNode,
-        onRowClick?: (entity: AdminRow<Tag>) => void,
+        onRowClick?: (row: Tag, id: string) => void,
         selectionController: AdminSelectionController<Tag>
     }) => <div>
         {rows.map(row => <React.Fragment key={row.id}>
-            <button onClick={() => onRowClick?.(row)}>{`row ${row.values.name}`}</button>
+            <button onClick={() => onRowClick?.(row.values, String(row.id))}>{`row ${row.values.name}`}</button>
             <input type="checkbox" aria-label={`check ${row.values.name}`}
                 checked={selectionController.isEntitySelected(row)}
                 onChange={event => selectionController.toggleEntitySelection(row, event.target.checked)}/>

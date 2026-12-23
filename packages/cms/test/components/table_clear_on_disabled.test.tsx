@@ -83,7 +83,7 @@ function Cell({ property, readonly, onValueChange }: {
             property={property}
             height={40}
             width={200}
-            row={entity}
+            adminRow={entity}
             path={"things"}
             disabled={false}/>
     </SelectableTableContext.Provider>;

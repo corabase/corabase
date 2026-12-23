@@ -78,7 +78,7 @@ describe("an admin.display resolver", () => {
             seen.push(row);
             return `${String(row.customerId)} on ${String(row.placed_on)}`;
         });
-        const { result } = renderHook(() => useEntityDisplay<string>("subtitle", { collection, row: order("o1") }));
+        const { result } = renderHook(() => useEntityDisplay<string>("subtitle", { collection, adminRow: order("o1") }));
 
         await waitFor(() => expect(result.current.value).toBe("c7 on 2026-11-08"));
         expect(seen[0]).toEqual({
@@ -97,7 +97,7 @@ describe("an admin.display resolver", () => {
             return id;
         });
         const row: AdminRow = { id: 42, path: "row_orders", values: { placed_on: new Date("2026-11-08") } };
-        const { result } = renderHook(() => useEntityDisplay<string>("subtitle", { collection, row }));
+        const { result } = renderHook(() => useEntityDisplay<string>("subtitle", { collection, adminRow: row }));
         await waitFor(() => expect(result.current.value).toBe("42"));
         expect(ids[0]).toBe("42");
     });
@@ -107,7 +107,7 @@ describe("an admin.display resolver", () => {
             const customer = row.customer;
             return customer !== null && typeof customer === "object" && "name" in customer ? String(customer.name) : "not loaded";
         });
-        const { result } = renderHook(() => useEntityDisplay<string>("subtitle", { collection, row: order("o2") }));
+        const { result } = renderHook(() => useEntityDisplay<string>("subtitle", { collection, adminRow: order("o2") }));
         await waitFor(() => expect(result.current.value).toBe("Ada"));
     });
 });
@@ -117,7 +117,7 @@ describe("a display resolver's answer after a write", () => {
         const collection = ordersWith(({ row }) => `placed ${String(row.placed_on)}`);
         const first: AdminRow = { id: "o-write", path: "row_orders", values: { placed_on: new Date("2026-11-08") } };
         const { result, rerender } = renderHook(
-            ({ row }: { row: AdminRow }) => useEntityDisplay<string>("subtitle", { collection, row }),
+            ({ row }: { row: AdminRow }) => useEntityDisplay<string>("subtitle", { collection, adminRow: row }),
             { initialProps: { row: first } }
         );
         await waitFor(() => expect(result.current.value).toBe("placed 2026-11-08"));

@@ -72,6 +72,17 @@ describe("an object handed to an app, one of whose members was renamed", () => {
         expect(warn).toHaveBeenCalledTimes(1);
     });
 
+    it("gives the old name what it held, where the new one holds something else", () => {
+        const now = (row: object, id: string) => [row, id];
+        const before = (record: { id: string }) => record.id;
+        const props = withOldNames("collection.table", { onRow: now }, { onRecord: "onRow" }, { onRecord: before });
+        expect(props.onRow).toBe(now);
+        expect(warn).not.toHaveBeenCalled();
+        expect(Object.entries(props)).toEqual([["onRow", now], ["onRecord", before]]);
+        expect(props.onRecord).toBe(before);
+        expect(warn).toHaveBeenCalledTimes(1);
+    });
+
     it("has no old name where it has no new one", () => {
         const props: { path: string; parentRowIds?: string[] } = { path: "a" };
         expect(withOldNames("x", props, RENAMED)).toBe(props);

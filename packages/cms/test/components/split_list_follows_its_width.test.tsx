@@ -43,7 +43,7 @@ const tableController = fakeTableController(data);
 let splitWidth = 1200;
 const rect = (width: number): DOMRect => ({ x: 0, y: 0, top: 0, left: 0, bottom: 600, right: width, width, height: 600, toJSON: () => ({}) });
 
-function renderSplit(onRowClick?: (entity: unknown) => void) {
+function renderSplit(onRowClick?: (row: Record<string, unknown>, id: string) => void) {
     return render(
         <SplitListView
             collection={{ slug: "products", name: "Products", properties: {} }}
@@ -100,6 +100,6 @@ describe("SplitListView — on the kit's SplitView", () => {
         act(() => {
             document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
         });
-        expect(onRowClick).toHaveBeenCalledWith(data[1]);
+        expect(onRowClick).toHaveBeenCalledWith(data[1].values, "6");
     });
 });

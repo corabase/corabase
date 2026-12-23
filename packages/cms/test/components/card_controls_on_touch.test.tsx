@@ -64,7 +64,7 @@ describe("hover-revealed card controls on a touch screen", () => {
 
     it("the collection card shows its action bar and checkbox", () => {
         render(<RowCardBinding
-            row={entity}
+            adminRow={entity}
             collection={collection}
             selectionEnabled
             renderActions={() => <button type="button">More actions</button>}/>);
