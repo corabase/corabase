@@ -440,10 +440,7 @@ function keysOfTable(table: RuntimeTable, registry: PostgresTableRegistry) {
  */
 function assertBatchRowFound(stored: Record<string, unknown> | undefined, id: unknown): void {
     if (stored) return;
-    throw Object.assign(new Error(`No row with id ${JSON.stringify(id)}`), {
-        statusCode: 404,
-        code: "NOT_FOUND"
-    });
+    throw ApiError.notFound(`No row with id ${JSON.stringify(id)}`);
 }
 
 /**
