@@ -996,8 +996,8 @@ async function generatedColumnsBlocking(
     try {
         const { Client } = await import("pg");
         const client = new Client({ connectionString: databaseUrl, connectionTimeoutMillis: 5000 });
-        await client.connect();
         client.on("error", () => undefined);
+        await client.connect();
         try {
             const res = await client.query<GeneratedColumnBlocker>(`
                 SELECT n.nspname AS "schema", c.relname AS "table", gen.attname AS "column", dep.attname AS "reads"
@@ -1155,8 +1155,8 @@ async function duplicateValues(
     try {
         const { Client } = await import("pg");
         const client = new Client({ connectionString: databaseUrl, connectionTimeoutMillis: 5000 });
-        await client.connect();
         client.on("error", () => undefined);
+        await client.connect();
         try {
             // Identifiers from the failed statement, quoted; no value is interpolated.
             const res = await client.query<{ values: string; count: number }>(
@@ -1208,8 +1208,8 @@ async function countRows(databaseUrl: string | undefined, table: string): Promis
     try {
         const { Client } = await import("pg");
         const client = new Client({ connectionString: databaseUrl, connectionTimeoutMillis: 5000 });
-        await client.connect();
         client.on("error", () => undefined);
+        await client.connect();
         try {
             // Identifier interpolation, and it has to be: the name comes from
             // PostgreSQL's own error text, and `count(*)` takes no parameter in
