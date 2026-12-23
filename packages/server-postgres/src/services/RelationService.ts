@@ -7,6 +7,7 @@ import { joinConditions, type JoinStep } from "@corabase/types";
 import type { RelationOfKind } from "@corabase/common";
 import { DrizzleConditionBuilder, joinColumn } from "../utils/drizzle-conditions";
 import {
+    idCanAddressTable,
     requireTableAt,
     parseIdValues,
     buildCompositeId,
@@ -933,6 +934,9 @@ export class RelationService {
     async isRelated(hop: NestedPathHop, targetId: string | number, withDeleted?: WithDeleted): Promise<boolean> {
         const targetTable = catalogueTableOf(this.registry, hop.target);
         const targetPks = keysOfTable(this.registry, hop.target);
+        // An id either key cannot hold names no row.
+        if (!idCanAddressTable(targetId, targetTable, targetPks)
+            || !idCanAddressTable(hop.parentId, catalogueTableOf(this.registry, hop.parent), keysOfTable(this.registry, hop.parent))) return false;
         const parsedTargetId = parseIdValues(targetId, targetPks);
 
         const identity: SQL[] = targetPks.map(pk => {

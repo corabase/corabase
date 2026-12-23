@@ -553,6 +553,8 @@ export class PersistService {
      * `parent-visibility.ts`.
      */
     private async parentIsVisible(hop: NestedPathHop): Promise<boolean> {
+        // An id the key cannot hold names no parent.
+        if (!idCanAddressTable(hop.parentId, pgTableOf(hop.parent, this.registry), requirePrimaryKeys(hop.parent, this.registry))) return false;
         const visible = await visibleParents(this.registry, this.callContext, hop);
         if (!visible) return true;
         const [row] = await this.db.select({ one: sql`1` }).from(pgTableOf(hop.parent, this.registry)).where(visible).limit(1);

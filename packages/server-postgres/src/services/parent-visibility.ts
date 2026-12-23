@@ -21,6 +21,9 @@ export function relationScope(
     hop: Pick<NestedPathHop, "parent" | "parentId" | "relation" | "target">
 ): SQL {
     const parentPks = requirePrimaryKeys(hop.parent, registry);
+    // An id the key cannot hold names no parent, which has no rows.
+    const parentTable = registry.getPgTable(hop.parent.descriptor.table);
+    if (parentTable && !idCanAddressTable(hop.parentId, parentTable, parentPks)) return sql`FALSE`;
     const parsedParent = parseIdValues(hop.parentId, parentPks);
     // What a single-column link compares against. A link from a composite
     // key has no such value, and `findRelationDefects` refuses one at boot.
