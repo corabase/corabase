@@ -24,10 +24,9 @@ import type { TsMorph } from "./row-names";
  * `@gone what to do` is the project's to finish. A function tagged
  * `@options a b c` takes one object of those keys where it took them in order.
  * `@since version` is the release with the new name: a project moving to an
- * older one keeps the old name.
- *
- * `onEntityClick` of a table is in none of them: `onRowClick` is handed the row
- * and its id, so what the project wrote is not the same under the new name.
+ * older one keeps the old name. `@yours what to write` is a member that still
+ * works, deprecated, and whose successor is not the same thing by a new name:
+ * `onRowClick` is handed the row and its id, where `onEntityClick` had a record.
  */
 const AMBIENT = takingTypeArguments(`
 interface Array<T> { [index: number]: T; length: number; forEach(each: (value: T, index: number) => void): void; map<U>(each: (value: T, index: number) => U): U[]; filter(each: (value: T, index: number) => unknown): T[]; }
@@ -174,6 +173,13 @@ declare module "corabase:members" {
         rowId?: any;
         [member: string]: any;
     }
+    interface HasRowClick {
+        /** @yours \`onEntityClick\` is deprecated: write \`onRowClick\`, which is handed \`(row, id)\`, the row as the server sends it, where this was handed the panel's \`{ id, path, values }\`
+         * @since 0.44.0 */
+        onEntityClick?: any;
+        onRowClick?: any;
+        [member: string]: any;
+    }
     interface HasHighlights {
         /** @now highlightedRows
          * @since 0.44.0 */
@@ -187,6 +193,7 @@ declare module "corabase:members" {
         collectionEntitiesCount?: any;
         rowCount?: any;
     }
+    export type CollectionToolbarProps = HasParents;
     export type CollectionCustomViewParams = HasParents;
     export type RowCustomViewParams = HasParents;
     export type CollectionEmptyStateProps = HasParents;
@@ -200,6 +207,11 @@ declare module "corabase:members" {
     export type RowFormActionsProps = HasAdminRow;
     export type RowPreviewSlots = HasRowsId;
     export type GetPropertyForProps = HasAdminRow;
+    export type UniqueFieldValidator = (params: HasRowsId) => any;
+    export type CustomFieldValidator = (params: HasRowsId) => any;
+    export type NavigationViewRowInternal = HasRowsId;
+    export type NavigationViewRowCustomInternal = HasRowsId;
+    export interface ResolvedNavigationRow extends HasAdminRow, HasRowsId {}
 
     interface ViewsOfRow {
         /** @now selectedRowId
@@ -248,7 +260,7 @@ declare module "corabase:members" {
     export function useRowSlots(...args: any[]): HasRowsId;
     export function useHistory(params: HasRowsId): any;
 
-    export interface SelectableTableProps {
+    export interface SelectableTableProps extends HasRowClick {
         [member: string]: any;
         tableRowActionsBuilder?: (params: HasAdminRow) => any;
     }
@@ -256,7 +268,7 @@ declare module "corabase:members" {
         getPropertyFor?: (params: HasAdminRow) => any;
         uniqueFieldValidator?: (params: HasRowsId) => any;
     }
-    export interface CollectionCardViewBindingProps extends HasHighlights {}
+    export interface CollectionCardViewBindingProps extends HasHighlights, HasRowClick {}
     export function SelectableTable(props: SelectableTableProps): JSX.Element;
     export function CollectionTableBinding(props: CollectionTableBindingProps): JSX.Element;
     export function CollectionCardViewBinding(props: CollectionCardViewBindingProps): JSX.Element;
@@ -374,7 +386,7 @@ export function rewriteRemovedMembers(files: ReadonlyMap<string, string>, tsm: T
     return { texts, leftovers };
 }
 
-type Verdict = { now: string } | { gone: string };
+type Verdict = { now: string } | { gone: string; /** The message says it all: the member is still there. */ kept?: true };
 
 class MembersOfFile {
     private readonly out: TextChange[] = [];
@@ -430,6 +442,7 @@ class MembersOfFile {
                 const text = (typeof tag.comment === "string" ? tag.comment : ts.getTextOfJSDocComment(tag.comment)) ?? "";
                 if (tag.tagName.text === "now") return { now: text.trim() };
                 if (tag.tagName.text === "gone") return { gone: text.trim() };
+                if (tag.tagName.text === "yours") return { gone: `${text.trim()}.`, kept: true };
             }
         }
         return undefined;
@@ -452,8 +465,8 @@ class MembersOfFile {
         return !expected || (expected.flags & ts.TypeFlags.Any) !== 0;
     }
 
-    private goneMessage(name: string, what: string): string {
-        return `\`${name}\` is gone in 0.43: ${what}.`;
+    private goneMessage(name: string, { gone, kept }: { gone: string; kept?: true }): string {
+        return kept ? gone : `\`${name}\` is gone in 0.43: ${gone}.`;
     }
 
     // ── Reading a member ────────────────────────────────────────────────
@@ -471,7 +484,7 @@ class MembersOfFile {
         if (!ts.isLiteralTypeNode(node.indexType) || !ts.isStringLiteral(node.indexType.literal)) return;
         const verdict = this.memberOf(this.checker.getTypeFromTypeNode(node.objectType), node.indexType.literal.text);
         if (verdict && "now" in verdict) this.replace(node.indexType.literal, JSON.stringify(verdict.now));
-        else if (verdict) this.report(node, this.goneMessage(node.indexType.literal.text, verdict.gone));
+        else if (verdict) this.report(node, this.goneMessage(node.indexType.literal.text, verdict));
     }
 
     /** `{ rebase }`, `{ rebase: db }`: the member unpacked into a variable. */
@@ -524,7 +537,7 @@ class MembersOfFile {
             const verdict = this.memberOf(expected, name.text)
                 ?? (opensPanel && name.text === "entityId" ? { now: "id" } : undefined);
             if (!verdict) continue;
-            if ("gone" in verdict) this.report(name, this.goneMessage(name.text, verdict.gone));
+            if ("gone" in verdict) this.report(name, this.goneMessage(name.text, verdict));
             else if (ts.isShorthandPropertyAssignment(property)) this.replace(name, `${verdict.now}: ${name.text}`);
             else this.replace(name, verdict.now);
         }
@@ -544,7 +557,7 @@ class MembersOfFile {
             names.set(attribute.name.text, attribute);
             const verdict = this.memberOf(props, attribute.name.text);
             if (verdict && "now" in verdict) this.replace(attribute.name, verdict.now);
-            else if (verdict) this.report(attribute, this.goneMessage(attribute.name.text, verdict.gone));
+            else if (verdict) this.report(attribute, this.goneMessage(attribute.name.text, verdict));
         }
         // `<CollectionPanel path="orders">`: the path was the collection where that was not given.
         const path = names.get("path");

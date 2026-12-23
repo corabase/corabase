@@ -21,6 +21,7 @@ import {
     applyUpgradePlan,
     detectInstaller,
     downgradedPins,
+    findChangedBehaviour,
     findLegacyCliCommands,
     findLegacyRuntimeVersionPins,
     installCommand,
@@ -392,6 +393,12 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
     const source = isDowngrade(NAMES_CHANGED_SINCE, plan.target)
         ? NOTHING_REWRITTEN
         : await rewriteSource(projectRoot, dryRun, drafts, plan.changed.some(pin => isDowngrade(NAMES_CHANGED_SINCE, pin.from)), plan.target);
+    // On the move past the release, or on the run that finishes one whose install failed before it could say so.
+    if (!isDowngrade(BEHAVIOUR_CHANGED_SINCE, plan.target) &&
+        (plan.changed.some(pin => isDowngrade(BEHAVIOUR_CHANGED_SINCE, pin.from)) || (plan.changed.length === 0 && pinsNotInstalled(projectRoot, plan).length > 0))) {
+        source.nameLeftovers = [...source.nameLeftovers, ...await findChangedBehaviour(projectRoot, undefined, drafts)]
+            .sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+    }
     if (!json) for (const line of sourceLines(source, dryRun)) console.log(chalk.gray(line));
     // The runtime image is published as corabase/server: the project's compose
     // file, Dockerfile and the like follow, or they pull a repository that is gone.
@@ -485,8 +492,9 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
     }
 
     const leftovers = [...source.nameLeftovers, ...source.slotLeftovers];
+    const typeCheck = packagesToTypeCheck(projectRoot);
     printOutcome(plan, {
-        dryRun, wrote, installed, installLine, owedInstall, cloud,
+        dryRun, wrote, installed, installLine, owedInstall, cloud, typeCheck,
         wouldRefuse: dryRun ? downgradeRefusal : null,
         migrateFirst: legacyNotice.length > 0,
         leftovers: leftovers.length
@@ -517,15 +525,19 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
             ? "  A real run leaves them to you too."
             : `  When they are done: ${nextStepsLine({
                 cloud,
+                typeCheck,
                 migrateFirst: legacyNotice.length > 0,
                 install: (wrote || owedInstall.length > 0) && !installed ? installLine : undefined
-            }).replace(/^Then /, "")}`));
+            }).replace(/^[A-Z]/, first => first.toLowerCase())}`));
         console.log("");
     }
 }
 
 /** The release that removed the old names: a project moving to it, or past it, has them renamed. Its prereleases included. */
 const NAMES_CHANGED_SINCE = "0.43.0-0";
+
+/** The release from which some calls and flags do something else under the name they had: {@link findChangedBehaviour}. */
+const BEHAVIOUR_CHANGED_SINCE = "0.44.0-0";
 
 /** What the rewrites of the project's own source did, as {@link UpgradeResult} carries it. */
 type SourceRewrite = Pick<UpgradeResult, "removedNames" | "nameLeftovers" | "rowNames" | "slots" | "slotLeftovers">;
@@ -620,7 +632,7 @@ export function skillsRefreshNotice(skills: SkillsRefresh | null): string[] {
 export function leftoversNotice(leftovers: readonly NameLeftoverInFile[]): string[] {
     if (leftovers.length === 0) return [];
     return [
-        `⚠ ${leftovers.length} place${leftovers.length === 1 ? "" : "s"} in your source to finish by hand. The project may not build until ${leftovers.length === 1 ? "it is" : "they are"} done:`,
+        `⚠ ${leftovers.length} place${leftovers.length === 1 ? "" : "s"} in your source to finish by hand. The project may not build, or not work as it did, until ${leftovers.length === 1 ? "it is" : "they are"} done:`,
         ...leftovers.map(({ file, line, message }) => `    ${file}:${line}  ${message}`)
     ];
 }
@@ -766,6 +778,8 @@ function printOutcome(
         owedInstall: string[];
         /** Linked to Corabase Cloud ({@link cloudLinked}): the next step is `cora cloud deploy`. */
         cloud: boolean;
+        /** {@link packagesToTypeCheck}. */
+        typeCheck: string;
         wouldRefuse: UpgradeRefusal | null;
         /** The project must run the collections codemod before it builds: see {@link legacyLayoutNotice}. */
         migrateFirst?: boolean;
@@ -791,7 +805,7 @@ function printOutcome(
         if (outcome.installed) {
             console.log(done(
                 `The pins were already on ${plan.target}; installed the ${packages} package${packages === 1 ? "" : "s"} an earlier run had not.`));
-            if (outcome.leftovers === 0) console.log(chalk.gray(`  ${nextStepsLine({ cloud: outcome.cloud, migrateFirst: outcome.migrateFirst === true })}`));
+            if (outcome.leftovers === 0) console.log(chalk.gray(`  ${nextStepsLine({ cloud: outcome.cloud, typeCheck: outcome.typeCheck, migrateFirst: outcome.migrateFirst === true })}`));
         } else {
             console.log(chalk.yellow(
                 `⚠ The pins are on ${plan.target}, but node_modules is not: ${outcome.owedInstall.join(", ")} ${packages === 1 ? "is" : "are"} missing or older.`));
@@ -848,10 +862,17 @@ function printOutcome(
     // contradict it with "build" as the next thing to type.
     if (outcome.leftovers === 0) console.log(chalk.gray(`  ${nextStepsLine({
         cloud: outcome.cloud,
+        typeCheck: outcome.typeCheck,
         migrateFirst: outcome.migrateFirst === true,
         install: outcome.installed ? undefined : outcome.installLine
     })}`));
     console.log("");
+}
+
+/** What there is to type-check after a move: the packages a scaffold has, by name, or the project where it is laid out another way. */
+function packagesToTypeCheck(projectRoot: string): string {
+    const packages = ["backend", "frontend"].filter(name => fs.existsSync(path.join(projectRoot, name, "tsconfig.json")));
+    return packages.length > 0 ? packages.map(name => `\`${name}\``).join(" and ") : "the project";
 }
 
 /** The deploy step of a project that is not on Corabase Cloud: its own, whatever that is. */
@@ -906,15 +927,13 @@ export function cloudLinked(projectRoot: string): boolean {
  * needs it, then `cora build` and `cora cloud deploy` on a project linked to
  * Corabase Cloud ({@link cloudLinked}), or its own build and deploy otherwise.
  */
-export function nextStepsLine(steps: { cloud: boolean; migrateFirst: boolean; install?: string }): string {
-    const commands = [
-        ...(steps.migrateFirst ? [`\`${MIGRATE_COMMAND}\``] : []),
-        ...(steps.cloud ? ["`cora build`", "`cora cloud deploy`"] : [])
-    ];
-    const run = commands.length > 0 ? `run ${commands.join(", then ")}` : "";
-    const rest = [run, steps.cloud ? "" : OWN_DEPLOY].filter(Boolean).join(", then ");
-    const sentence = steps.install
-        ? `Install with \`${steps.install}\`, then ${rest}`
-        : run ? rest : `Then ${rest}`;
+export function nextStepsLine(steps: { cloud: boolean; typeCheck: string; migrateFirst: boolean; install?: string }): string {
+    const sentence = [
+        ...(steps.install ? [`install with \`${steps.install}\``] : []),
+        ...(steps.migrateFirst ? [`run \`${MIGRATE_COMMAND}\``] : []),
+        // What the rewrites could not see, the compiler does.
+        `type-check ${steps.typeCheck}`,
+        steps.cloud ? "run `cora build`, then `cora cloud deploy`" : OWN_DEPLOY
+    ].join(", then ");
     return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`;
 }

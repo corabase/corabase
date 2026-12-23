@@ -36,6 +36,7 @@ import { upgradeUiTablePreferences } from "@corabase/types";
 import { rewriteRowNamesInProse, rewriteRowNamesInSource, type TsMorph } from "./codemod/row-names";
 import { rewriteRemovedMembers } from "./codemod/removed-members";
 import { rewriteRemovedExports, rewriteRemovedNamesInProse } from "./codemod/removed-names";
+import { findChangedCalls } from "./codemod/changed-calls";
 import { rewriteSlotWrappers } from "./codemod/slot-wrappers";
 import { rewriteSlotsInProse, rewriteSlotsInSource } from "./codemod/slots";
 
@@ -1539,6 +1540,60 @@ export function findLegacyCliCommands(projectRoot: string, git: GitRunner = runG
         });
     });
     return found.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+}
+
+/** `cora api … --field`, `cora functions invoke … --raw-field`, the CLI run by its command or its package. */
+const TYPED_FIELD_COMMAND = /(?:(?<![\w/.-])(?:cora|corabase|rebase)|@(?:corabase|rebasepro)\/cli(?:@[\w.-]+)?)\s(?:.*\s)?(?:api|functions\s+invoke)\s.*--(?:raw-)?field\b/;
+const SHELL_SCRIPT = /(?:\.(?:sh|bash|zsh)|^(?:Makefile|makefile|GNUmakefile|[Jj]ustfile))$/;
+
+/**
+ * The command lines that pass `--field` or `--raw-field`, whose meanings 1.0
+ * swapped: a `package.json` script, a CI step, a Dockerfile, a shell script, a
+ * Makefile. Reported by the line the command starts on, never rewritten: once
+ * written the new way, such a line looks the same as before.
+ */
+export function findSwappedFieldFlags(projectRoot: string, git: GitRunner = runGit): NameLeftoverInFile[] {
+    const found: NameLeftoverInFile[] = [];
+    walkProjectSource(projectRoot, git, (full, name, dir) => {
+        if (name !== "package.json" && !isCiDefinition(name, dir) && !DOCKERFILE.test(name) && !SHELL_SCRIPT.test(name)) return;
+        let text: string;
+        try {
+            text = fs.readFileSync(full, "utf8");
+        } catch {
+            return;
+        }
+        let command = "";
+        let start = 0;
+        text.split(/\r?\n/).forEach((content, index) => {
+            if (command === "") start = index + 1;
+            command += content.replace(/\\$/, " ");
+            if (content.endsWith("\\")) return;
+            if (TYPED_FIELD_COMMAND.test(command) && !/^\s*#/.test(command)) {
+                found.push({
+                    file: relativeTo(projectRoot, full),
+                    line: start,
+                    message: "`--field` is typed now and `--raw-field` sends a string: swap the two names in this command. `-F` and `-f` are as they were (upgrade guide, section 208)."
+                });
+            }
+            command = "";
+        });
+    });
+    return found;
+}
+
+/**
+ * The places that meet what 1.0 answers differently under the same name: the
+ * calls ({@link findChangedCalls}) and the command lines
+ * ({@link findSwappedFieldFlags}). Nothing in the project says whether one was
+ * seen to already, so this is asked once, on the move to that release.
+ */
+export async function findChangedBehaviour(projectRoot: string, git: GitRunner = runGit, drafts: SourceDrafts = new Map()): Promise<NameLeftoverInFile[]> {
+    const { source } = readProjectSource(projectRoot, git, drafts);
+    const calls = findChangedCalls(source, await import("ts-morph"));
+    return [
+        ...[...calls].flatMap(([file, found]) => found.map(leftover => ({ file, ...leftover }))),
+        ...findSwappedFieldFlags(projectRoot, git)
+    ];
 }
 
 /** A compose file that tags the runtime image with the pre-rename variable, as {@link findLegacyRuntimeVersionPins} reports it. */

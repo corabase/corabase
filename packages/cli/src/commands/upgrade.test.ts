@@ -427,7 +427,7 @@ describe("cora upgrade, for a person", () => {
 
         // eslint-disable-next-line no-control-regex
         const text = stdout.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
-        expect(text).toContain("Run `cora migrate collections-to-tables`, then `cora build`, then `cora cloud deploy`.");
+        expect(text).toContain("Run `cora migrate collections-to-tables`, then type-check the project, then run `cora build`, then `cora cloud deploy`.");
         expect(text).toContain("tables are still in config/collections");
         expect(text).not.toContain("Run `cora build`, then");
     });
@@ -538,7 +538,7 @@ describe("the next step cora upgrade names", () => {
             write(link, JSON.stringify({ projectId: "p1", url: "https://app.corabase.dev" }));
             stdout = [];
             expect(await run(["--to", "0.21.0"], io())).toBe(0);
-            expect(stdout.join("\n")).toContain("Run `cora build`, then `cora cloud deploy`.");
+            expect(stdout.join("\n")).toContain("Type-check the project, then run `cora build`, then `cora cloud deploy`.");
             // The upgrade moves a legacy `.rebase/` to `.corabase/`.
             fs.rmSync(path.join(root, ".corabase", "cloud.json"), { force: true });
             fs.rmSync(path.join(root, link), { force: true });
@@ -551,7 +551,7 @@ describe("the next step cora upgrade names", () => {
         expect(await run(["--to", "0.21.0"], io())).toBe(0);
 
         const text = stdout.join("\n");
-        expect(text).toContain("Then build and deploy it the way this project does.");
+        expect(text).toContain("Type-check the project, then build and deploy it the way this project does.");
         expect(text).not.toContain("cora cloud deploy");
     });
 
@@ -562,21 +562,22 @@ describe("the next step cora upgrade names", () => {
         expect(await run(["--to", "0.32.0"], io())).toBe(0);
         const text = stdout.join("\n");
         expect(text).toContain("commit, then build and deploy it the way this project does.");
-        expect(text).toContain("Run `cora migrate collections-to-tables`, then build and deploy it the way this project does.");
+        expect(text).toContain("Run `cora migrate collections-to-tables`, then type-check the project, then build and deploy it the way this project does.");
         expect(text).not.toContain("cora cloud deploy");
     });
 
     it("spells every combination as one sentence", () => {
-        expect(nextStepsLine({ cloud: true, migrateFirst: false })).toBe("Run `cora build`, then `cora cloud deploy`.");
-        expect(nextStepsLine({ cloud: true, migrateFirst: true }))
-            .toBe("Run `cora migrate collections-to-tables`, then `cora build`, then `cora cloud deploy`.");
-        expect(nextStepsLine({ cloud: true, migrateFirst: false, install: "pnpm install" }))
-            .toBe("Install with `pnpm install`, then run `cora build`, then `cora cloud deploy`.");
-        expect(nextStepsLine({ cloud: false, migrateFirst: false })).toBe("Then build and deploy it the way this project does.");
-        expect(nextStepsLine({ cloud: false, migrateFirst: false, install: "npm install" }))
-            .toBe("Install with `npm install`, then build and deploy it the way this project does.");
-        expect(nextStepsLine({ cloud: false, migrateFirst: true, install: "npm install" }))
-            .toBe("Install with `npm install`, then run `cora migrate collections-to-tables`, then build and deploy it the way this project does.");
+        const typeCheck = "`backend` and `frontend`";
+        expect(nextStepsLine({ cloud: true, typeCheck, migrateFirst: false }))
+            .toBe("Type-check `backend` and `frontend`, then run `cora build`, then `cora cloud deploy`.");
+        expect(nextStepsLine({ cloud: true, typeCheck, migrateFirst: true }))
+            .toBe("Run `cora migrate collections-to-tables`, then type-check `backend` and `frontend`, then run `cora build`, then `cora cloud deploy`.");
+        expect(nextStepsLine({ cloud: true, typeCheck, migrateFirst: false, install: "pnpm install" }))
+            .toBe("Install with `pnpm install`, then type-check `backend` and `frontend`, then run `cora build`, then `cora cloud deploy`.");
+        expect(nextStepsLine({ cloud: false, typeCheck, migrateFirst: false }))
+            .toBe("Type-check `backend` and `frontend`, then build and deploy it the way this project does.");
+        expect(nextStepsLine({ cloud: false, typeCheck, migrateFirst: true, install: "npm install" }))
+            .toBe("Install with `npm install`, then run `cora migrate collections-to-tables`, then type-check `backend` and `frontend`, then build and deploy it the way this project does.");
     });
 
     it("takes only a link file that holds a JSON object as a link", () => {
@@ -949,7 +950,7 @@ describe("the names 0.43 removed", () => {
         const text = stdout.join("\n");
         expect(text).toContain("Renamed what 0.43 removed");
         expect(text).toContain("✓ Moved 2 entries");
-        expect(text).toContain("Then build and deploy it the way this project does.");
+        expect(text).toContain("Type-check the project, then build and deploy it the way this project does.");
     });
 
     it("are listed last, with no tick, when one is left to the project", async () => {
@@ -962,7 +963,7 @@ describe("the names 0.43 removed", () => {
         const end = stdout.filter(line => line !== "").slice(-3).join("\n");
         expect(end).toContain("1 place in your source to finish by hand");
         expect(end).toContain("backend/functions/hello.ts:2  `callerScopes` is no longer exported by `@corabase/server`: write `getScopes(c) ?? []`");
-        expect(end).toContain("When they are done: build and deploy it the way this project does.");
+        expect(end).toContain("When they are done: type-check the project, then build and deploy it the way this project does.");
 
         // The next run, with nothing to move, still does not say the project is ready.
         installedPackages("0.43.0");
@@ -993,6 +994,69 @@ describe("the names 0.43 removed", () => {
         expect(read("backend/functions/hello.ts")).toContain("status: EntityStatus");
         expect(await run(["--to", "0.44.0-canary.1"], io())).toBe(0);
         expect(read("backend/functions/hello.ts")).toContain("status: RowStatus");
+    });
+
+    /** A project on 0.43 that meets each change 1.0 makes under the same name. */
+    function onTheOldAnswers(): void {
+        project();
+        write("package.json", JSON.stringify({ scripts: { order: "cora functions invoke order --field sku=7", ls: "cora api /x -F a=1" }, devDependencies: { "@corabase/cli": "0.43.0" } }, null, 2) + "\n");
+        write("backend/package.json", JSON.stringify({ dependencies: { "@corabase/server": "^0.43.0" } }, null, 2) + "\n");
+        write("backend/tsconfig.json", "{}\n");
+        write("frontend/tsconfig.json", "{}\n");
+        write("pnpm-workspace.yaml", "packages:\n  - backend\n");
+        write("scripts/api.sh", "#!/bin/sh\n# cora api /x --field a=1\npnpm exec cora functions invoke hello \\\n    --raw-field name=007 \"$@\"\ngh api /x --field a=1\n");
+        write("frontend/src/Account.tsx", [
+            "import { CollectionCardViewBinding } from \"@corabase/cms\";",
+            "import type { CollectionToolbarProps } from \"@corabase/cms-types\";",
+            "export const Bar = ({ parentEntityIds, path }: CollectionToolbarProps) => <i>{parentEntityIds.at(-1)}{path}</i>;",
+            "export const Cards = (props: any) => <CollectionCardViewBinding {...props} onEntityClick={(entity) => open(entity.id)}/>;",
+            "export async function secure(client: any, email: string, password: string) {",
+            "    await client.auth.changeEmail(email);",
+            "    await client.auth.mfa.enroll({ friendlyName: \"Phone\" });",
+            "    const { user } = await client.auth.linkAnonymous(email, password);",
+            "    return user.uid;",
+            "}",
+            ""
+        ].join("\n"));
+    }
+
+    it("are followed, on the move to 1.0, by what keeps its name and does something else", async () => {
+        onTheOldAnswers();
+        expect(await run(["--to", "1.0.0"], io())).toBe(0);
+        expect(read("frontend/src/Account.tsx")).toContain("({ parentRowIds, path }: CollectionToolbarProps) => <i>{parentRowIds.at(-1)}");
+
+        const lines = stdout.filter(line => line !== "");
+        expect(lines.join("\n")).not.toContain("✓");
+        const listed = lines.slice(lines.findIndex(line => line.includes("6 places in your source to finish by hand")) + 1);
+        expect(listed.map(line => line.trim().replace(/^(\S+ +`[^`]+`).*/, "$1"))).toEqual([
+            "frontend/src/Account.tsx:4  `onEntityClick`",
+            "frontend/src/Account.tsx:6  `changeEmail()`",
+            "frontend/src/Account.tsx:7  `enroll()`",
+            "frontend/src/Account.tsx:8  `linkAnonymous()`",
+            "package.json:3  `--field`",
+            "scripts/api.sh:3  `--field`",
+            "When they are done: type-check `backend` and `frontend`, then build and deploy it the way this project does."
+        ]);
+    });
+
+    it("lists those once: not on a project already there, nor on a move to a release before", async () => {
+        onTheOldAnswers();
+        expect(await run(["--to", "0.43.1", "--json"], io())).toBe(0);
+        expect(JSON.parse(stdout.join("\n")).nameLeftovers).toEqual([]);
+
+        // An install that fails ends the run before it can list them, so the one that finishes it does.
+        const failing = io();
+        failing.install.mockRejectedValueOnce(new Error("offline"));
+        expect(await run(["--to", "1.0.0", "--json"], failing)).toBe(1);
+        stdout = [];
+        expect(await run(["--to", "1.0.0", "--json"], io())).toBe(0);
+        expect(JSON.parse(stdout.join("\n")).nameLeftovers).toHaveLength(6);
+
+        installedPackages("1.0.0");
+        stdout = [];
+        expect(await run(["--to", "1.0.0", "--json"], io())).toBe(0);
+        // The deprecated prop is read from the source, and stays until it is gone.
+        expect(JSON.parse(stdout.join("\n")).nameLeftovers).toEqual([expect.objectContaining({ line: 4 })]);
     });
 
     it("stay as they are on a move to a release that still has them", async () => {

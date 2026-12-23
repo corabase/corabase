@@ -313,7 +313,8 @@ describe("what 0.44 renamed and keeps, deprecated", () => {
 
     it("is written the way 0.44 has it, and the project's own names stay", () => {
         const { files, left } = upgrade(OLD);
-        expect(left).toEqual([]);
+        // The one whose successor is handed something else.
+        expect(left).toEqual([expect.stringMatching(/^frontend\/src\/views\/Pages\.tsx:7 `onEntityClick` is deprecated: write `onRowClick`/)]);
         expect(files["frontend/src/cms/posts.tsx"].split("\n").slice(3)).toEqual([
             "    Actions: [({ rowCount, parentRowIds: parents }) => <i>{rowCount}{parents.join()}</i>],",
             "    rowViews: [{ key: \"a\", name: \"A\", Builder: (props) => <i>{props.parentRowIds}</i> }],",
@@ -353,8 +354,42 @@ describe("what 0.44 renamed and keeps, deprecated", () => {
         ]);
     });
 
+    it("is known on every type the panel exports with it", () => {
+        // The declarations themselves: a type added with an old name is one the upgrade has to know.
+        const packages = path.resolve(import.meta.dirname, "../../..");
+        const exported = fs.readFileSync(path.join(packages, "../contracts/surfaces/exports.txt"), "utf8");
+        const cases: { type: string; old: string; now: string }[] = [];
+        // Not the type's own: what a function in it is handed, which the tests above have.
+        const inside = new Set(["PluginHooks.parentEntityIds", "CollectionTableBindingProps.entity", "SelectableTableProps.entity"]);
+        for (const name of ["cms-types", "cms", "app", "ui"]) {
+            for (const file of fs.readdirSync(path.join(packages, name, "src"), { recursive: true, encoding: "utf8" })) {
+                if (!/\.tsx?$/.test(file) || /\.test\./.test(file)) continue;
+                const text = fs.readFileSync(path.join(packages, name, "src", file), "utf8");
+                for (const match of text.matchAll(/@deprecated Use `(\w+)` instead\. \*\/\s*(\w*(?:entit)\w*)\??:/gi)) {
+                    const type = [...text.slice(0, match.index).matchAll(/^(export )?(?:interface|type|function) (\w+)/gm)].at(-1);
+                    if (!type?.[1] || !(name === "cms-types" || new RegExp(`^(?:type|interface) ${type[2]}\\b`, "m").test(exported)) || inside.has(`${type[2]}.${match[2]}`)) continue;
+                    cases.push({ type: type[2], old: match[2], now: match[1] });
+                }
+            }
+        }
+        expect(cases.length).toBeGreaterThan(30);
+        const missed = cases.filter(({ type, old, now }) => {
+            // A type of a function has the name on what the function is handed.
+            const text = (member: string): string => [
+                `import type { ${type} } from "@corabase/cms-types";`,
+                `export const a = (props: ${type}<Post>) => props.${member};`,
+                `export const b: ${type} = ({ ${member}: value }) => value;`
+            ].join("\n");
+            const { files, left } = upgrade({ "a.tsx": text(old) });
+            const [, a, b] = files["a.tsx"].split("\n");
+            const [, thenA, thenB] = text(now).split("\n");
+            return !(old === "onEntityClick" ? left.length > 0 : a === thenA || b === thenB);
+        });
+        expect(missed).toEqual([]);
+    });
+
     it("keeps its name on a move to a release that has only that one", () => {
-        expect(upgrade(OLD, true, () => false).files).toEqual(OLD);
+        expect(upgrade(OLD, true, () => false)).toEqual({ files: OLD, left: [] });
     });
 
     it("is renamed to a type the package exports, which keeps the old one", () => {
