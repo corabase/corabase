@@ -18,9 +18,10 @@
  *    transaction when the connection closes. The keepalives are for a machine
  *    that goes away without closing it.
  *
- * It is a courtesy, not a gate. Not taken within {@link GIVE_UP_AFTER_MS}, or
- * not takeable at all (no connection to spare), the work goes ahead as it did
- * before there was a lock, and says so: the statements still retry the race.
+ * It is a courtesy, not a gate. Not taken within {@link GIVE_UP_AFTER_MS}, not
+ * takeable at all, or holding the only connection a pooler has, which the work
+ * itself needs, the work goes ahead as it did before there was a lock, and says
+ * so: the statements still retry the race.
  *
  * Loaded by the CLI, so nothing here imports `@corabase/server`.
  */
@@ -32,6 +33,8 @@ export const PROVISIONING_LOCK_KEY = 1668248161;
 const SAY_WAITING_AFTER_MS = 5_000;
 const SAY_AGAIN_EVERY_MS = 30_000;
 const GIVE_UP_AFTER_MS = 5 * 60_000;
+/** For a second connection to be served while the lock is held. */
+const ANSWER_WITHIN_MS = 5_000;
 
 /** `version()` names it: `PostgreSQL 17.5 (PGlite 0.3.14) …`. */
 const PGLITE_VERSION_RE = /\(PGlite\b/i;
@@ -70,7 +73,7 @@ export interface ProvisioningLockOptions {
     /** A word for a person: who is being waited for, or why there is no lock. */
     warn(message: string): void;
     /** For the tests. */
-    timing?: { sayAfterMs?: number; giveUpAfterMs?: number };
+    timing?: { sayAfterMs?: number; giveUpAfterMs?: number; answerWithinMs?: number };
 }
 
 /** The backends each boot holds a lock with. */
@@ -95,6 +98,8 @@ export async function holdProvisioningLock(connection: ClientConfig, options: Pr
         password: connection.password,
         application_name: `corabase ${options.purpose} (pid ${process.pid})`,
         connectionTimeoutMillis: 10_000,
+        // A pooler with no connection free lets the client in and leaves its first statement waiting.
+        query_timeout: 10_000,
         keepAlive: true
     });
     // Closed under us (a restart, a pooler's own timeout): the lock is gone and
@@ -108,7 +113,12 @@ export async function holdProvisioningLock(connection: ClientConfig, options: Pr
             return null;
         }
         const outcome = await waitForLock(client, options);
-        if (outcome === "held") {
+        if (outcome === "held" && !await servesAnother(connection, options.timing?.answerWithinMs ?? ANSWER_WITHIN_MS)) {
+            options.warn(
+                "The lock that keeps two processes from provisioning this database at once leaves no connection for the work itself. Going on without it: " +
+                "start one process at a time, give the pooler more than one server connection, or name the database itself in DATABASE_DIRECT_URL."
+            );
+        } else if (outcome === "held") {
             const forget = await remember(client, options.boot);
             return async () => {
                 forget();
@@ -123,6 +133,28 @@ export async function holdProvisioningLock(connection: ClientConfig, options: Pr
     }
     await end(client);
     return async () => undefined;
+}
+
+/**
+ * Whether the database serves one more connection beside the lock's. A pooler
+ * with a single server connection has none left, and whatever comes next would
+ * wait for the lock to be given back, which happens after it.
+ */
+async function servesAnother(connection: ClientConfig, withinMs: number): Promise<boolean> {
+    const { Client } = await import("pg");
+    const client = new Client({
+        ...connection, password: connection.password, connectionTimeoutMillis: withinMs, query_timeout: withinMs
+    });
+    client.on("error", () => undefined);
+    try {
+        await client.connect();
+        await client.query("SELECT 1");
+        return true;
+    } catch {
+        return false;
+    } finally {
+        await end(client);
+    }
 }
 
 /** Notes that `boot` holds the lock through `client`, until the returned function is called. */

@@ -9,6 +9,7 @@ import { createCorabaseBackend } from "@corabase/server";
 import { col, defineTable } from "@corabase/types";
 import { createPostgresAdapter, createPostgresBootstrapper, createPostgresDatabaseConnection } from "../../src/index.js";
 import { holdProvisioningLock, PROVISIONING_LOCK_KEY } from "../../src/schema/provisioning-lock.js";
+import { smallPooler } from "../helpers/small-pooler.js";
 import { CliProjects, type CliProject } from "./cli-project.js";
 
 let projects: CliProjects;
@@ -178,6 +179,33 @@ describe("provisioning one database from several processes", () => {
         await release?.();
         await holdProvisioningLock({ connectionString: "postgres://nobody@127.0.0.1:1/none" }, options);
         expect(said.at(-1)).toContain("Could not take the lock");
+    }, 60_000);
+
+    it.each([1, 2, 3])("boots through a pooler with %i server connection(s)", async size => {
+        const project = await projects.create(`pooled_${size}`);
+        const pooler = await smallPooler(project.url, size);
+        try {
+            const outcome = await Promise.race([boot(pooler.url), new Promise(resolve => setTimeout(() => resolve("still waiting"), 30_000))]);
+            expect(outcome).toBe("booted");
+            expect((await project.client.query("SELECT to_regclass('public.items') IS NOT NULL AS made")).rows).toEqual([{ made: true }]);
+        } finally {
+            await pooler.close();
+        }
+    }, 60_000);
+
+    it("does not keep the only connection a pooler has, and says so", async () => {
+        const project = await projects.create("pooled_words");
+        for (const [size, kept] of [[1, 0], [2, 1]]) {
+            const pooler = await smallPooler(project.url, size);
+            const said: string[] = [];
+            const started = Date.now();
+            const release = await holdProvisioningLock({ connectionString: pooler.url }, { purpose: "boot", warn: message => said.push(message), timing: { answerWithinMs: 500 } });
+            expect(Date.now() - started).toBeLessThan(5_000);
+            await expect.poll(() => holders(project)).toHaveLength(kept);
+            expect(said.join()).toEqual(kept ? "" : expect.stringContaining("leaves no connection for the work itself"));
+            await release?.();
+            await pooler.close();
+        }
     }, 60_000);
 
     it("holds a boot, a push and a migrate back until it is free", async () => {
