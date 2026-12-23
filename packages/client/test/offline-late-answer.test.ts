@@ -32,6 +32,8 @@ function lateServer() {
         /** How long a request takes to get there, and its answer to get back. */
         travel: (_op: string): [number, number] => [0, 0],
         frame: () => 0,
+        /** How long a subscription waits for more changes before it reads its query again. */
+        gather: 0,
         fault: (_op: string): Error | undefined => undefined
     };
     let version = 0;
@@ -74,13 +76,27 @@ function lateServer() {
     }, key);
     const subscribe = <T>(read: () => T, onUpdate: (value: T) => void): () => void => {
         let last = Promise.resolve();
-        const subscription = () => {
+        let sent: string | undefined;
+        let gathering = false;
+        const deliver = () => {
+            gathering = false;
             const value = structuredClone(read());
+            // As the server: what reads the same as last time is not sent again.
+            const said = JSON.stringify(value) ?? "none";
+            if (said === sent) return;
+            sent = said;
             const arrives = wait(state.frame());
             last = last.then(() => arrives).then(() => { if (subscriptions.has(subscription)) onUpdate(value); });
         };
+        const subscription = () => {
+            if (state.gather === 0) deliver();
+            else if (!gathering) {
+                gathering = true;
+                setTimeout(deliver, state.gather);
+            }
+        };
         subscriptions.add(subscription);
-        subscription();
+        deliver();
         return () => { subscriptions.delete(subscription); };
     };
     const page = (params?: FindParams): FindResult<Row> => runLocalQuery([...rows.values()], params);
@@ -296,6 +312,128 @@ describe("an answer that something newer overtook", () => {
         expect(shown.at(-1)).toBeUndefined();
     });
 
+    describe("a read that shows what was undone before realtime could say so", () => {
+        const reads = (op = "find") => server.requests.filter((request) => request === op).length;
+        const SETTLED = 60_000;
+        beforeEach(() => { server.state.gather = 50; });
+        const watched = async (posts: ReturnType<typeof tab>["posts"]) => {
+            const screen: { list?: Row[]; row?: Row } = {};
+            posts.observe(realtime, (result) => { screen.list = result.data; });
+            posts.observeById("2", (row) => { screen.row = row; });
+            await jest.advanceTimersByTimeAsync(5_000);
+            return screen;
+        };
+
+        it.each([
+            ["the list", () => ({ read: (posts: ReturnType<typeof tab>["posts"]) => posts.find(realtime) })],
+            ["another list", () => ({ read: (posts: ReturnType<typeof tab>["posts"]) => posts.find() })],
+            ["the row", () => ({ read: (posts: ReturnType<typeof tab>["posts"]) => posts.findById("2") })]
+        ])("of %s, does not leave a row that was created and deleted", async (_, how) => {
+            const { posts } = tab();
+            const screen = await watched(posts);
+            server.others.put("2", { title: "short", state: "open" });
+            void how().read(posts);
+            await jest.advanceTimersByTimeAsync(5);
+            server.others.remove("2");
+            await jest.advanceTimersByTimeAsync(SETTLED);
+            expect(screen.list?.map((row) => row.title)).toEqual(["before"]);
+            expect(screen.row).toBeUndefined();
+        });
+
+        it("does not leave a value that was changed and changed back", async () => {
+            const { posts } = tab();
+            server.others.put("2", { title: "second", state: "open" });
+            const screen = await watched(posts);
+            const held = { ...server.rows.get("2") };
+            server.others.put("2", { title: "short" });
+            void posts.findById("2");
+            await jest.advanceTimersByTimeAsync(5);
+            server.rows.set("2", held);
+            await jest.advanceTimersByTimeAsync(SETTLED);
+            expect(screen.list?.map((row) => row.title)).toEqual(["before", "second"]);
+            expect(screen.row?.title).toBe("second");
+        });
+
+        it("does not leave it in another tab that took the page from the store", async () => {
+            const disconnect = connectTabs();
+            try {
+                const store = new MemoryOfflineStore();
+                const [first, second] = [tab({ store, crossTab: true }), tab({ store, crossTab: true })];
+                const screen = await watched(first.posts);
+                server.others.put("2", { title: "short", state: "open" });
+                void second.posts.find(realtime);
+                await jest.advanceTimersByTimeAsync(5);
+                server.others.remove("2");
+                await jest.advanceTimersByTimeAsync(5);
+                // Something of the table is written, which is what the first tab hears of.
+                void second.posts.update("1", { title: "mine" });
+                await jest.advanceTimersByTimeAsync(SETTLED);
+                expect(screen.list?.map((row) => row.title)).toEqual(["mine"]);
+                expect(screen.row).toBeUndefined();
+            } finally {
+                disconnect();
+            }
+        });
+
+        it("costs no request where realtime follows", async () => {
+            const { posts } = tab();
+            await watched(posts);
+            const before = server.requests.length;
+            void posts.update("1", { title: "mine" });
+            await jest.advanceTimersByTimeAsync(5_000);
+            server.others.put("1", { title: "theirs" });
+            void posts.find(realtime);
+            await jest.advanceTimersByTimeAsync(5_000);
+            void posts.find(realtime);
+            void posts.findById("1");
+            await jest.advanceTimersByTimeAsync(SETTLED);
+            expect(server.requests.slice(before)).toEqual(["update", "find", "find", "findById"]);
+        });
+
+        it("is asked for once where reads and realtime never agree", async () => {
+            const { posts } = tab();
+            server.state.gather = 0;
+            await watched(posts);
+            // A hook of the read, say: what it adds, no frame has.
+            const find = server.client.find;
+            server.client.find = async (params) => {
+                const result = await find(params);
+                return { ...result, data: result.data.map((row) => ({ ...row, title: "as read" })) };
+            };
+            const before = reads();
+            for (let i = 1; i <= 3; i++) {
+                void posts.find(realtime);
+                await jest.advanceTimersByTimeAsync(SETTLED);
+                expect(reads() - before).toBe(i + 1);
+            }
+            // And where no two reads agree, each is confirmed once and no more.
+            let serial = 0;
+            server.client.find = async (params) => {
+                const result = await find(params);
+                return { ...result, data: result.data.map((row) => ({ ...row, title: `read ${++serial}` })) };
+            };
+            const since = reads();
+            void posts.find(realtime);
+            void posts.find();
+            await jest.advanceTimersByTimeAsync(10 * SETTLED);
+            expect(reads() - since).toBeLessThanOrEqual(3);
+        });
+
+        it("is not asked for once nobody looks", async () => {
+            const { posts } = tab();
+            const close = posts.observe(realtime, () => undefined);
+            await jest.advanceTimersByTimeAsync(5_000);
+            server.others.put("2", { title: "short", state: "open" });
+            void posts.find(realtime);
+            await jest.advanceTimersByTimeAsync(5);
+            server.others.remove("2");
+            close();
+            const before = server.requests.length;
+            await jest.advanceTimersByTimeAsync(SETTLED);
+            expect(server.requests).toHaveLength(before);
+        });
+    });
+
     // ── At random ──
 
     /** mulberry32: a small generator, so a seed names one run. */
@@ -335,6 +473,7 @@ describe("an answer that something newer overtook", () => {
         for (let id = 1; id <= 5; id++) server.others.put(id, values());
         server.state.travel = () => [below(60), pick([0, below(60), below(400)])];
         server.state.frame = () => pick([0, below(60), below(200)]);
+        server.state.gather = pick([0, 50]);
         let trouble = 0;
         server.state.fault = () => random() < trouble ? new CorabaseApiError("Busy", { status: 503 }) : undefined;
         const store = new MemoryOfflineStore();

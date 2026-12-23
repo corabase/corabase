@@ -929,6 +929,25 @@ interface PendingIds {
     first: Map<string, PendingMutation>;
 }
 
+/** What a subscription last said of the read it is for. */
+interface LiveFrame {
+    rows: Map<string, AnyRow>;
+    page: PageOutline;
+    /** For one row's subscription, the row: `rows` lacks it when there is none. */
+    about?: string;
+    /** The differences a read has shown, and the read was made again for. */
+    asked: Set<string>;
+    timer?: ReturnType<typeof setTimeout>;
+    /** It is being made again now. */
+    confirming: boolean;
+}
+
+/** Which rows a read has, in order, and how many there are in all. */
+interface PageOutline {
+    ids: string;
+    total?: number;
+}
+
 interface RowEntry {
     row: AnyRow;
     cachedAt: number;
@@ -980,6 +999,8 @@ interface CollectionState {
     repeats: number;
     repeatedAt: number;
     repeating: boolean;
+    /** What realtime last said of the reads on screen, by {@link OfflineManager.readKey}. */
+    frames: Map<string, LiveFrame>;
     loaded?: Promise<void>;
     /**
      * True once the persisted rows are in memory. Observers must not emit
@@ -1002,6 +1023,7 @@ function emptyCollection(ready: boolean): CollectionState {
         repeats: 0,
         repeatedAt: 0,
         repeating: false,
+        frames: new Map(),
         ready
     };
 }
@@ -1010,6 +1032,14 @@ function emptyCollection(ready: boolean): CollectionState {
 function contradicts(held: AnyRow, answered: AnyRow): boolean {
     return Object.keys(answered).some((column) => column in held
         && JSON.stringify(held[column]) !== JSON.stringify(answered[column]));
+}
+
+function outlineOf(rows: readonly AnyRow[], total?: number): PageOutline {
+    return { ids: JSON.stringify(rows.map((row) => hasId(row) ? String(row.id) : row)), total };
+}
+
+function rowsById(rows: readonly AnyRow[]): Map<string, AnyRow> {
+    return new Map(rows.filter(hasId).map((row) => [String(row.id), row]));
 }
 
 interface Observer {
@@ -1123,6 +1153,9 @@ const FRAME_DELAY_MS = 10_000;
 
 /** How far apart the frames of two subscriptions about one change arrive. */
 const FRAMES_APART_MS = 1_000;
+
+/** How long realtime is left to say what a read has said, before the read is made again. */
+const CONFIRM_AFTER_MS = 2_000;
 
 /** How long a tab leaves another to send what it queued. */
 const OTHERS_QUEUE_WAIT_MS = 60_000;
@@ -1874,9 +1907,7 @@ export class OfflineManager {
                         }
                         // No `id` to keep it under: the server's answer is all there is.
                         if (row !== undefined && !hasId(row)) return row;
-                        const overtaken = row !== undefined
-                            ? await this.ingest(slug, [row], ticket, { read: asOf })
-                            : this.takeAbsence(slug, id, ticket, asOf);
+                        const overtaken = await this.takeRow(slug, id, row, ticket, asOf);
                         this.notifyCollection(slug, false);
                         if (overtaken) {
                             if (read > 0) this.askAgain(slug, this.readKey(slug, { id }));
@@ -2726,6 +2757,8 @@ data: u.data as AnyRow })),
                 const ticket = this.ticket();
                 if (!ticket || ticket.unverified) return;
                 heardAt = this.tick();
+                const key = this.readKey(slug, { id });
+                if (!row || hasId(row)) this.noteFrame(slug, key, row ? [row] : [], outlineOf(row ? [row] : []), String(id));
                 if (!row) {
                     unkept = undefined;
                     if (!this.hasPending(slug, id)) this.removeLocalRow(slug, id, ticket, true);
@@ -2737,7 +2770,7 @@ data: u.data as AnyRow })),
                     observer.emit();
                     return;
                 }
-                void this.ingest(slug, [row], ticket, { frame: this.readKey(slug, { id }) }).then((inDoubt) => {
+                void this.ingest(slug, [row], ticket, { frame: key }).then((inDoubt) => {
                     this.notifyCollection(slug, false);
                     if (inDoubt) this.askAgain(slug);
                 });
@@ -3141,6 +3174,17 @@ data: u.data as AnyRow })),
         return false;
     }
 
+    /** Keep the server's answer about one row, or answer that something newer is known. */
+    private async takeRow(slug: string, id: string | number, row: AnyRow | undefined, ticket: ScopeTicket, asOf: number): Promise<boolean> {
+        const overtaken = row
+            ? await this.ingest(slug, [row], ticket, { read: asOf })
+            : this.takeAbsence(slug, id, ticket, asOf);
+        if (!overtaken && this.isCurrent(ticket)) {
+            this.confirmAgainstFrames(slug, new Map([[String(id), row]]), { key: this.readKey(slug, { id }), page: outlineOf(row ? [row] : []) });
+        }
+        return overtaken;
+    }
+
     private noteRow(state: CollectionState, key: string, news: RowNews): void {
         const known = state.news.get(key);
         // Set anew, so the map stays in the order the news came and gives up
@@ -3279,12 +3323,105 @@ data: u.data as AnyRow })),
         const asOf = sentAt ?? this.tick();
         const source = sentAt === undefined ? { frame: key } : { read: sentAt };
         // Rows only an older answer has may be the ones that have left since.
-        const doubted = !this.isAnsweredSince(slug, key, asOf)
-            && await this.ingest(slug, result.data ?? [], ticket, source, isProjection(params));
+        const newest = !this.isAnsweredSince(slug, key, asOf);
+        const rows = result.data ?? [];
+        const doubted = newest && await this.ingest(slug, rows, ticket, source, isProjection(params));
         const snapshot = this.recordSnapshot(slug, params, result, ticket, asOf);
+        if (newest && this.isCurrent(ticket) && !ticket.unverified) {
+            const page = outlineOf(rows, result.meta?.total);
+            if (sentAt === undefined) this.noteFrame(slug, key, rows, page);
+            else this.confirmAgainstFrames(slug, rowsById(rows), { key, page });
+        }
         // A frame's rows are on other screens as well by now.
         if (doubted) this.askAgain(slug, sentAt === undefined ? undefined : key);
         return snapshot;
+    }
+
+    private noteFrame(slug: string, key: string, rows: readonly AnyRow[], page: PageOutline, about?: string): void {
+        const { frames } = this.collectionState(slug);
+        const before = frames.get(key);
+        if (before) this.cancelConfirm(before);
+        frames.delete(key);
+        if (!this.observerOf(slug, key)) return;
+        frames.set(key, { rows: rowsById(rows), page, about, asked: new Set(), confirming: false });
+    }
+
+    private cancelConfirm(frame: LiveFrame): void {
+        if (!frame.timer) return;
+        clearTimeout(frame.timer);
+        this.repeatTimers.delete(frame.timer);
+        frame.timer = undefined;
+    }
+
+    /**
+     * Have what is on screen read once more where a read differs from what
+     * realtime last said of it, and realtime does not follow.
+     *
+     * It mostly does, within moments. But of a row created and deleted at once,
+     * or a value changed and changed back, it says nothing: the query reads as
+     * it did when the server last sent it. A read made in between had it, and
+     * it stayed on screen.
+     *
+     * Once per difference, and never for what the second read says: where a
+     * hook makes the two differ for good, no number of reads would settle it.
+     * A row that is `undefined` is gone; `read` is the read they are all of,
+     * `stored` where another tab made it and `rows` is what is new here.
+     */
+    private confirmAgainstFrames(
+        slug: string,
+        rows: ReadonlyMap<string, AnyRow | undefined>,
+        read?: { key: string; page: PageOutline; stored?: true }
+    ): void {
+        const frames = this.collections.get(slug)?.frames;
+        if (!frames || (read && frames.get(read.key)?.confirming)) return;
+        for (const [key, frame] of frames) {
+            const differs: unknown[] = [...rows].filter(([id, row]) => {
+                const live = frame.rows.get(id);
+                if (!live) return row !== undefined && frame.about === id;
+                return row === undefined || contradicts(live, row);
+            });
+            if (read?.key === key) {
+                const { ids, total } = read.page;
+                if (ids !== frame.page.ids) differs.push(ids);
+                if (total !== undefined && frame.page.total !== undefined && total !== frame.page.total) differs.push(total);
+                if (differs.length === 0 && !read.stored) {
+                    // Whatever it was, it has passed.
+                    this.cancelConfirm(frame);
+                    frame.asked.clear();
+                }
+            }
+            if (differs.length === 0) continue;
+            const difference = JSON.stringify(differs);
+            if (frame.asked.has(difference)) continue;
+            frame.asked.add(difference);
+            this.confirmLater(slug, key, frame);
+        }
+    }
+
+    private confirmLater(slug: string, key: string, frame: LiveFrame): void {
+        const { frames } = this.collectionState(slug);
+        if (frame.timer || this.disposed) return;
+        const timer = setTimeout(() => {
+            this.repeatTimers.delete(timer);
+            frame.timer = undefined;
+            if (this.collections.get(slug)?.frames.get(key) !== frame) return;
+            const observer = this.observerOf(slug, key);
+            if (!observer) {
+                frames.delete(key);
+                return;
+            }
+            // Back online, everything on screen is read again.
+            if (!this.connectivity.shouldAttempt()) return;
+            frame.confirming = true;
+            void observer.refresh().then(() => { frame.confirming = false; });
+        }, CONFIRM_AFTER_MS);
+        unref(timer);
+        frame.timer = timer;
+        this.repeatTimers.add(timer);
+    }
+
+    private observerOf(slug: string, key: string): Observer | undefined {
+        return [...this.observers.get(slug) ?? []].find((observer) => this.readKey(slug, observer) === key);
     }
 
     private isAnsweredSince(slug: string, key: string, asOf: number): boolean {
@@ -5154,8 +5291,7 @@ data: u.data as AnyRow })),
             const asOf = this.tick();
             const row = await this.innerFor(slug).findById(id);
             if (this.isCurrent(ticket)) {
-                if (row) await this.ingest(slug, [row], ticket, { read: asOf });
-                else this.takeAbsence(slug, id, ticket, asOf);
+                await this.takeRow(slug, id, row, ticket, asOf);
                 this.notifyCollection(slug);
             }
         } catch {
@@ -5366,16 +5502,27 @@ data: u.data as AnyRow })),
         // for, though what it stored may be older than what this one just heard.
         const time = Date.now();
         let inDoubt = this.isStraddled(state, writtenAt);
+        const changed = new Map<string, AnyRow | undefined>();
         for (const [key, { row, rev }] of next) {
             const held = state.rows.get(key);
             if (held?.rev === rev) continue;
             if (held && this.isInDoubt(state, key, { frame: "another tab" }) && contradicts(held.row, row)) inDoubt = true;
             this.noteRow(state, key, { asOf, time });
+            if (!this.hasPending(slug, key)) changed.set(key, row);
         }
-        for (const key of gone) if (!state.absent.has(key)) this.noteRow(state, key, { asOf, time });
+        for (const key of gone) {
+            if (state.absent.has(key)) continue;
+            this.noteRow(state, key, { asOf, time });
+            changed.set(key, undefined);
+        }
         state.rows = next;
         state.snapshots = pages;
         state.absent = gone;
+        // A read the other tab made, which realtime may say nothing of either.
+        this.confirmAgainstFrames(slug, changed);
+        for (const [key, { ids, rows, total }] of pages) {
+            if (state.frames.has(key)) this.confirmAgainstFrames(slug, changed, { key, page: outlineOf(rows ?? ids.map((id) => ({ id })), total), stored: true });
+        }
         if (inDoubt) this.askAgain(slug);
         this.notifyCollection(slug, false);
     }
