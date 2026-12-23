@@ -24,6 +24,18 @@ describe("a call that now asks for the current password", () => {
         )).toEqual(["1 changeEmail 201", "2 enroll 202", "3 enroll 202", "4 linkProvider 202", "5 createKey 203", "6 changeEmail 201", "7 changeEmail 201", "8 approveDeviceLogin 203"]);
     });
 
+    it("is listed through a key in brackets and through a variable of another name", () => {
+        expect(listed(
+            "await client[\"auth\"].changeEmail(email);",
+            "await client.auth[\"changeEmail\"](email);",
+            "const a = client.auth; await a.changeEmail(email); await a.mfa.enroll();",
+            "const session = useAuthController(); await session.changeEmail(email);",
+            "const { auth: b } = client; const c = b; await c.changeEmail(email);",
+            "let d = d.auth; await d.changeEmail(email); const e = f; const f = e; e.changeEmail(email);",
+            "const m = client.mailer; await m.changeEmail(email); await client[\"mailer\"].changeEmail(email);"
+        )).toEqual(["1 changeEmail 201", "2 changeEmail 201", "3 changeEmail 201", "3 enroll 202", "4 changeEmail 201", "5 changeEmail 201", "6 changeEmail 201"]);
+    });
+
     it("is not listed where one is given, may be, or the function is another", () => {
         expect(listed(
             "await client.auth.changeEmail(email, { password });",

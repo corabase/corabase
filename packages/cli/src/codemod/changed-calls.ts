@@ -5,8 +5,9 @@
  *
  * A client reaches a call through too many hands to be told by its type
  * (nothing is installed when this runs), so a call is told by its name on a
- * value of the name it always has: `….auth.changeEmail()`. One the project
- * declares itself is another function, and is not listed.
+ * value of the name it always has: `….auth.changeEmail()`, or on a variable set
+ * to one. A call the project declares itself is another function, and is not
+ * listed.
  */
 import type { ts as TS } from "ts-morph";
 import { eachNode, lineOf, projectProgram } from "./project-program";
@@ -55,20 +56,21 @@ function changedCall(ts: typeof TS, checker: TS.TypeChecker, call: TS.CallExpres
     const callee = calleeOf(ts, checker, call.expression);
     if (!callee) return undefined;
     if (callee.name === "linkAnonymous") {
-        if (!AUTH.test(callee.on) || isDiscarded(ts, call) || call.getSourceFile().text.includes("confirmationRequired")) return undefined;
+        if (!callee.on.some(name => AUTH.test(name)) || isDiscarded(ts, call) || call.getSourceFile().text.includes("confirmationRequired")) return undefined;
         return "`linkAnonymous()` with `requireEmailVerification` mails a link and answers `user: null`: check `confirmationRequired` before you read `user` (upgrade guide, section 204).";
     }
     if (!Object.hasOwn(ASKS_FOR_PASSWORD, callee.name)) return undefined;
     const { on, at, takes, section } = ASKS_FOR_PASSWORD[callee.name];
-    if (!on.test(callee.on) || !lacks(ts, call.arguments, at, takes)) return undefined;
+    if (!callee.on.some(value => on.test(value)) || !lacks(ts, call.arguments, at, takes)) return undefined;
     return `\`${callee.name}()\` asks for the account's current password: pass ${takes.map(key => `\`${key}\``).join(" or ")} in its options, or it can answer 403 REAUTHENTICATION_REQUIRED (upgrade guide, section ${section}).`;
 }
 
-/** The name called, and the name of the value it is called on or was unpacked from. */
-function calleeOf(ts: typeof TS, checker: TS.TypeChecker, expression: TS.Expression): { name: string; on: string } | undefined {
-    if (ts.isPropertyAccessExpression(expression)) {
-        const declared = checker.getSymbolAtLocation(expression.name)?.declarations;
-        return declared?.length ? undefined : { name: expression.name.text, on: lastName(ts, expression.expression) };
+/** The name called, and the names of the value it is called on or was unpacked from. */
+function calleeOf(ts: typeof TS, checker: TS.TypeChecker, expression: TS.Expression): { name: string; on: string[] } | undefined {
+    const key = keyOf(ts, expression);
+    if (key && (ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression))) {
+        const declared = checker.getSymbolAtLocation(key)?.declarations;
+        return declared?.length ? undefined : { name: key.text, on: namesOf(ts, checker, expression.expression) };
     }
     if (!ts.isIdentifier(expression)) return undefined;
     // `const { changeEmail } = useAuthController();`
@@ -76,15 +78,30 @@ function calleeOf(ts: typeof TS, checker: TS.TypeChecker, expression: TS.Express
     if (!element || !ts.isBindingElement(element) || !ts.isVariableDeclaration(element.parent.parent)) return undefined;
     const { initializer } = element.parent.parent;
     const read = element.propertyName ?? element.name;
-    return initializer && ts.isIdentifier(read) ? { name: read.text, on: lastName(ts, initializer) } : undefined;
+    return initializer && ts.isIdentifier(read) ? { name: read.text, on: namesOf(ts, checker, initializer) } : undefined;
 }
 
-/** `client.auth!` is `auth`, and `useAuthController()` what it answers: `AuthController`. */
-function lastName(ts: typeof TS, expression: TS.Expression): string {
-    if (ts.isParenthesizedExpression(expression) || ts.isNonNullExpression(expression) || ts.isAsExpression(expression)) return lastName(ts, expression.expression);
-    if (ts.isPropertyAccessExpression(expression)) return expression.name.text;
-    if (ts.isCallExpression(expression)) return lastName(ts, expression.expression).replace(/^use(?:Corabase)?/, "");
-    return ts.isIdentifier(expression) ? expression.text : "";
+/** What `client.auth` and `client["auth"]` read. */
+function keyOf(ts: typeof TS, expression: TS.Expression): TS.MemberName | TS.StringLiteralLike | undefined {
+    if (ts.isPropertyAccessExpression(expression)) return expression.name;
+    return ts.isElementAccessExpression(expression) && ts.isStringLiteralLike(expression.argumentExpression) ? expression.argumentExpression : undefined;
+}
+
+/**
+ * `client.auth!` is `auth`, `useAuthController()` what it answers,
+ * `AuthController`, and a variable its own name and what it was set to.
+ */
+function namesOf(ts: typeof TS, checker: TS.TypeChecker, expression: TS.Expression, seen: readonly TS.Node[] = []): string[] {
+    if (ts.isParenthesizedExpression(expression) || ts.isNonNullExpression(expression) || ts.isAsExpression(expression)) return namesOf(ts, checker, expression.expression, seen);
+    const key = keyOf(ts, expression);
+    if (key) return [key.text];
+    if (ts.isCallExpression(expression)) return namesOf(ts, checker, expression.expression, seen).map(name => name.replace(/^use(?:Corabase)?/, ""));
+    if (!ts.isIdentifier(expression)) return [];
+    const variable = checker.getSymbolAtLocation(expression)?.valueDeclaration;
+    if (!variable || seen.includes(variable)) return [expression.text];
+    if (ts.isBindingElement(variable) && variable.propertyName && ts.isIdentifier(variable.propertyName)) return [expression.text, variable.propertyName.text];
+    if (!ts.isVariableDeclaration(variable) || !variable.initializer) return [expression.text];
+    return [expression.text, ...namesOf(ts, checker, variable.initializer, [...seen, variable])];
 }
 
 /** Whether the options at `at` are missing, or are written out there without any of `takes`. What cannot be read is taken to have it. */

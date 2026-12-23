@@ -936,6 +936,22 @@ describe("the runtime image from before the rename", () => {
         expect(read("docker-compose.prod.yml")).toBe(compose);
     });
 
+    it("reads Docker Hub's own address, and a # inside quotes, for what they are", () => {
+        write("docker-compose.yml", [
+            "  a: { image: docker.io/rebasepro/server:1 }",
+            "  b: { labels: { note: \"x # 1\" }, image: 'rebasepro/server:1' } # not rebasepro/server",
+            "  c: { note: don't } # it's no longer 'rebasepro/server'",
+            ""
+        ].join("\n"));
+        rewriteLegacyRuntimeImage(root);
+        expect(read("docker-compose.yml").split("\n")).toEqual([
+            "  a: { image: docker.io/corabase/server:1 }",
+            "  b: { labels: { note: \"x # 1\" }, image: 'corabase/server:1' } # not rebasepro/server",
+            "  c: { note: don't } # it's no longer 'rebasepro/server'",
+            ""
+        ]);
+    });
+
     it("leaves another registry's path, longer names and other files alone", () => {
         const compose = [
             "services:",

@@ -1666,10 +1666,10 @@ const RUNTIME_IMAGE_FILE = /^(?:(?:docker-)?compose[\w.-]*\.ya?ml|Dockerfile[\w.
 
 /**
  * The Docker Hub repository the runtime image was published under before it
- * was `corabase/server`. Only the bare repository: a registry path that ends in
+ * was `corabase/server`, bare or behind Docker Hub's own address: a registry path that ends in
  * it (`…/rebase-saas-images/rebasepro/server`) is another registry's, and stays.
  */
-const LEGACY_RUNTIME_IMAGE = /(?<![\w./-])rebasepro\/server(?![\w-])/g;
+const LEGACY_RUNTIME_IMAGE = /(?<![\w./-])((?:(?:index\.)?docker\.io\/)?)rebasepro\/server(?![\w-])/g;
 
 /**
  * Rewrite the project's references to the runtime image `rebasepro/server`
@@ -1691,8 +1691,10 @@ export function rewriteLegacyRuntimeImage(projectRoot: string, dryRun = false, g
             return;
         }
         const next = text.split("\n").map(line => {
-            const comment = /(?:^|\s)#/.exec(line)?.index ?? line.length;
-            return line.slice(0, comment).replace(LEGACY_RUNTIME_IMAGE, "corabase/server") + line.slice(comment);
+            // A `#` in a quoted value starts none.
+            const unquoted = line.replace(/(?<!\w)(["']).*?\1/g, quoted => "_".repeat(quoted.length));
+            const comment = /(?:^|\s)#/.exec(unquoted)?.index ?? line.length;
+            return line.slice(0, comment).replace(LEGACY_RUNTIME_IMAGE, "$1corabase/server") + line.slice(comment);
         }).join("\n");
         if (next === text) return;
         if (!dryRun) fs.writeFileSync(full, next);
