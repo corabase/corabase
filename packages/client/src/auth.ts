@@ -318,14 +318,17 @@ export function createAuth(transport: Transport, options?: CreateAuthOptions) {
     /**
      * `fetch` for the auth routes: the transport's, carrying {@link flowHeaders}.
      * A request that can set the refresh cookie first waits for the end of a
-     * sign-out being finished (see {@link holdSignIns}).
+     * sign-out being finished (see {@link holdSignIns}), and of a refresh on
+     * its way: the cookie that brings, landing after its own, would turn the
+     * browser back to the account before it.
      */
     function getFetch(): typeof fetch {
         const fetchFn = sessionFetch();
-        if (!signInsHeld) return fetchFn;
+        if (authFlowMode !== "cookie") return fetchFn;
         return async (input: RequestInfo | URL, init?: RequestInit) => {
-            if (init?.credentials === "include") await signInsHeld;
-            return fetchFn(input, init);
+            if (init?.credentials !== "include") return fetchFn(input, init);
+            if (signInsHeld) await signInsHeld;
+            return withRefreshLock(() => fetchFn(input, init), inFlightRefresh);
         };
     }
 
@@ -1184,22 +1187,35 @@ redirectUri });
     const REFRESH_LOCK_NAME = "corabase-auth-refresh";
     const REFRESH_LOCK_TIMEOUT_MS = 5000;
 
-    async function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+    async function withRefreshLock<T>(fn: () => Promise<T>, inFlight: Promise<unknown> | null = null): Promise<T> {
         const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
-        if (!locks?.request) return fn();
+        if (!locks?.request) {
+            // Without locks, only this tab's own refresh can be waited for.
+            if (inFlight) {
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, REFRESH_LOCK_TIMEOUT_MS); });
+                await Promise.race([inFlight.catch(() => undefined), timeout]);
+                clearTimeout(timer);
+            }
+            return fn();
+        }
 
         const controller = new AbortController();
         const giveUp = setTimeout(() => controller.abort(), REFRESH_LOCK_TIMEOUT_MS);
+        let asked = false;
         try {
             return await locks.request(
                 REFRESH_LOCK_NAME,
                 { signal: controller.signal },
-                async () => fn()
+                async () => {
+                    asked = true;
+                    return fn();
+                }
             ) as T;
         } catch (e) {
             // AbortError means only that we waited long enough for the lock.
             // Anything the callback itself threw has to keep propagating.
-            if ((e as { name?: string })?.name !== "AbortError") throw e;
+            if (asked || (e as { name?: string })?.name !== "AbortError") throw e;
             return fn();
         } finally {
             clearTimeout(giveUp);

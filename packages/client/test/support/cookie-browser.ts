@@ -50,6 +50,8 @@ export function createCookieBrowser() {
         accessTtl: HOUR,
         /** Awaited before a request to this path is answered. */
         gates: new Map<string, Promise<void>>(),
+        /** Awaited before the answer to a request to this path, already made, arrives with its cookie. */
+        late: new Map<string, Promise<void>>(),
         /** Every auth request, in order. */
         auth: [] as string[],
         /** Every other request: what it was, and whose token it carried. */
@@ -106,7 +108,10 @@ export function createCookieBrowser() {
                 return body.probe ? new Response(null, { status: 204 }) : refusal(401, "NO_SESSION");
             }
             if (!browser.sessions.get(carried)?.live) return refusal(401, "SESSION_REVOKED");
-            return mint(carried, browser.refreshNamesUser);
+            const answer = mint(carried, browser.refreshNamesUser);
+            await browser.late.get(path);
+            browser.jar = carried;
+            return answer;
         }
         if (!session?.live) return refusal(401, "SESSION_REVOKED");
         if (path === "/auth/me") return json({ user: { uid: session.uid, email: `${session.uid}@x.test` } });

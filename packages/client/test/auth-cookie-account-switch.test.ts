@@ -266,3 +266,82 @@ describe("writes queued offline by the first account", () => {
         expect(await texts(store, "alice")).toEqual(["alice's"]);
     });
 });
+
+describe("signing in while a refresh is on its way", () => {
+    /** Bob's session, and a refresh of it the server has answered whose cookie has not arrived. */
+    async function bobRefreshing() {
+        const tab = await b.load();
+        await tab.auth.signInWithEmail("bob@x.test", "p");
+        const slow = deferred();
+        b.browser.late.set("/auth/refresh", slow.promise);
+        const refresh = tab.auth.refreshSession().catch(() => undefined);
+        await flush();
+        b.browser.auth.length = 0;
+        return { tab, slow, refresh };
+    }
+
+    it("leaves the browser with the one who signed in last", async () => {
+        const { tab, slow, refresh } = await bobRefreshing();
+        const signIn = tab.auth.signInWithEmail("ann@x.test", "p");
+        await flush();
+        slow.resolve();
+        await Promise.all([refresh, signIn]);
+        expect(tab.auth.getSession()?.user.uid).toBe("ann");
+        await tab.auth.refreshSession();
+        expect(tab.auth.getSession()?.user.uid).toBe("ann");
+        expect((await b.load()).auth.getSession()?.user.uid).toBe("ann");
+    });
+
+    it("does not wait for ever for a refresh that is never answered", async () => {
+        const { tab } = await bobRefreshing();
+        jest.useFakeTimers();
+        const signIn = tab.auth.signInWithEmail("ann@x.test", "p");
+        await jest.advanceTimersByTimeAsync(4000);
+        expect(b.browser.auth).toEqual([]);
+        await jest.advanceTimersByTimeAsync(1500);
+        expect((await signIn).user.uid).toBe("ann");
+    });
+
+    /** Web Locks, as far as a refresh uses them. */
+    async function withLocks(run: () => Promise<void>) {
+        let last: Promise<unknown> = Promise.resolve();
+        const request = (_name: string, _options: unknown, callback: () => Promise<unknown>) => {
+            const mine = last.then(callback);
+            last = mine.catch(() => undefined);
+            return mine;
+        };
+        const had = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+        Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks: { request } } });
+        try {
+            await run();
+        } finally {
+            if (had) Object.defineProperty(globalThis, "navigator", had);
+            else Reflect.deleteProperty(globalThis, "navigator");
+        }
+    }
+
+    it("waits for one of another tab too, where the browser has locks", () => withLocks(async () => {
+        const { slow, refresh } = await bobRefreshing();
+        const other = b.open();
+        const signIn = other.auth.signInWithEmail("ann@x.test", "p");
+        await flush();
+        expect(b.browser.auth).toEqual([]);
+        slow.resolve();
+        await Promise.all([refresh, signIn]);
+        expect(other.auth.getSession()?.user.uid).toBe("ann");
+        expect((await b.load()).auth.getSession()?.user.uid).toBe("ann");
+    }));
+
+    it("sends a sign-in that the app's own fetch gave up on only once", () => withLocks(async () => {
+        const sent: string[] = [];
+        const tab = await b.load({
+            fetch: async (input, init) => {
+                if (!String(input).endsWith("/login")) return b.fetchFn(input, init);
+                sent.push("login");
+                throw new DOMException("Timed out", "AbortError");
+            }
+        });
+        await expect(tab.auth.signInWithEmail("ann@x.test", "p")).rejects.toThrow("Timed out");
+        expect(sent).toEqual(["login"]);
+    }));
+});
