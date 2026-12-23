@@ -146,6 +146,23 @@ describe("what checks a bcrypt hash", () => {
         jest.dontMock("node:worker_threads");
     });
 
+    it("is the request thread for a check another one died in, and the next one starts afresh", async () => {
+        jest.resetModules();
+        const real = jest.requireActual<typeof import("node:worker_threads")>("node:worker_threads");
+        let started = 0;
+        class Dying extends real.Worker {
+            constructor(code: string, options: import("node:worker_threads").WorkerOptions) {
+                super(++started === 1 ? 'require("node:worker_threads").parentPort.once("message", () => { throw new Error("out of memory"); })' : code, options);
+            }
+        }
+        jest.doMock("node:worker_threads", () => ({ ...real, Worker: Dying }));
+        const mortal = await import("../src/auth/password");
+        expect(await mortal.verifyPassword(PASSWORD, COST_4)).toBe(true);
+        expect(await mortal.verifyPassword("Wrong-Passw0rd", COST_4)).toBe(false);
+        expect(started).toBe(2);
+        jest.dontMock("node:worker_threads");
+    });
+
     it("is a project's own `verifyPassword`, once, where it has one", async () => {
         const asked: string[] = [];
         const w = await identityWorld({

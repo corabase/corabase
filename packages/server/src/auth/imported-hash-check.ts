@@ -185,10 +185,18 @@ async function checkOnThread(password: string, storedHash: string): Promise<Chec
         });
         return checkHere(password, storedHash);
     }
-    const checked = await answerFrom(thread, { password, storedHash }).catch((error: unknown) => {
+    let checked: Checked | undefined;
+    try {
+        checked = await answerFrom(thread, { password, storedHash });
+    } catch (error) {
+        // Out of memory, or killed: the next check starts another. This one is
+        // made here, or a right password would be a 500 for as long as threads die.
         thread = undefined;
-        throw error;
-    });
+        logger.warn("The thread that checks imported password hashes ended during a check, which is made on the request thread instead", {
+            error: error instanceof Error ? error.message : error
+        });
+        return checkHere(password, storedHash);
+    }
     if (!checked) {
         endThread();
         logger.error(`An imported password hash took longer than ${GIVE_UP_MS / 1000} s to check and was refused; its account has to reset the password`, {
