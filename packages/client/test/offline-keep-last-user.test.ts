@@ -48,6 +48,8 @@ function backend() {
         dataReachable: true,
         /** Off for a server with `requireAuth: false`, where row-level security answers a visitor. */
         requireAuth: true,
+        /** What a request without credentials waits for before it is answered. */
+        holdVisitor: (): Promise<void> | undefined => undefined,
         refresh: (): Response | Promise<Response> => refused()
     };
     const posts = new Map<string, Record<string, unknown>>();
@@ -65,6 +67,7 @@ function backend() {
         if (url.includes("/data/posts")) {
             if (!state.dataReachable) throw new TypeError("Failed to fetch");
             const anonymous = !new Headers(init?.headers).get("Authorization");
+            if (anonymous) await state.holdVisitor();
             if (method !== "GET") writes.push({ method, authorization: new Headers(init?.headers).get("Authorization") });
             if (anonymous && state.requireAuth) {
                 return jsonResponse({ error: { message: "Authentication required", code: "UNAUTHORIZED" } }, 401);
@@ -414,6 +417,30 @@ describe("offline.keepLastUser", () => {
             await jest.advanceTimersByTimeAsync(2 * MINUTE);
             expect(corabase.offline!.status().unverifiedUser).toBeUndefined();
             expect(shown.at(-1)).toEqual(["changed since"]);
+        });
+
+        it("where only the refresh failed, a read from before it answered does not make the list a cached one again", async () => {
+            const server = backend();
+            const store = new MemoryOfflineStore();
+            await earlierVisitOf(server, store);
+            server.state.refresh = busy;
+            const posts = client(server, store, true, MINUTE).data.table("posts");
+            const cached: boolean[] = [];
+            posts.observe(undefined, ({ fromCache }) => { cached.push(fromCache); });
+            await settle();
+            const answers: (() => void)[] = [];
+            server.state.holdVisitor = () => new Promise((resolve) => { answers.push(resolve); });
+            const early = posts.find();
+            await settle();
+            expect(answers).toHaveLength(1);
+
+            back(server, "u1");
+            await jest.advanceTimersByTimeAsync(2 * MINUTE);
+            expect(cached.at(-1)).toBe(false);
+            for (const answer of answers) answer();
+            await early;
+            await settle();
+            expect(cached.at(-1)).toBe(false);
         });
 
         it("where the browser says too early that the connection is back", async () => {

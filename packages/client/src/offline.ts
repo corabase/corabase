@@ -1909,7 +1909,7 @@ export class OfflineManager {
                 }
             }
             if (walk && !this.snapshotFor(slug, params)) throw unwalkable();
-            const answer = this.localFind<M>(slug, params);
+            const answer = this.localFind<M>(slug, params, asOf);
             // Falling back is a state change even when the rows are the
             // same — it is how a "showing cached data" badge lights up.
             this.notifyCollection(slug, false);
@@ -3130,11 +3130,14 @@ data: u.data as AnyRow })),
         };
     }
 
-    private localFind<M extends AnyRow>(slug: string, params?: FindParams): LiveResult<M> {
+    /** Answer from this device a read that was made at `asOf`. */
+    private localFind<M extends AnyRow>(slug: string, params?: FindParams, asOf = this.tick()): LiveResult<M> {
         const state = this.collections.get(slug);
         const snapshot = this.snapshotFor(slug, params);
-        // However recent it looks, this answer did not come from the server.
-        state?.fresh.delete(buildQueryString(params));
+        // However recent it looks, this answer did not come from the server;
+        // unless the server has answered a later read meanwhile.
+        const key = buildQueryString(params);
+        if (!this.isAnsweredSince(slug, key, asOf)) state?.fresh.delete(key);
         if (!snapshot && !this.hasLocalAnswer(state, slug, params)) {
             throw offlineError(`Offline: no cached data for "${slug}".`);
         }
