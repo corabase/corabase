@@ -388,6 +388,10 @@ export async function presentedRefreshToken(
     // Back with the note alone: an older server has renewed the session for
     // another tab in between. Worth asking once more, about that one.
     if (back !== undefined && !(trial && back === "set")) return otherwise;
+    // Not about tokens that open nothing: a request that hung while an older
+    // server renewed the session would have its cookie written over the new one.
+    const rows = await Promise.all(older.slice(0, MAX_LOOKUPS).map(look));
+    if (!rows.some(row => row?.usable)) return otherwise;
     askWhoSetIt(c, config, trialName, older);
     return { redirect: `?${TRIAL_PARAM}=${back === undefined ? "set" : "again"}` };
 }

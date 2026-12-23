@@ -367,6 +367,22 @@ describe("an older server beside this one", () => {
         expect(renewed).toBe(true);
     });
 
+    // A request that hung for as long as the reuse window, on a phone changing
+    // networks, shows a token that opens nothing any more.
+    it("renews the session for another tab before a slow request of this one is read", async () => {
+        const w = await world();
+        const browser = w.browser();
+        browser.receive(`${LEGACY}=${await w.older(w.victim.user.uid)}; Path=/; HttpOnly; Secure`);
+        const sent = browser.jar.map(k => `${k.name}=${k.value}`).join("; ");
+        await olderServerRefreshes(w, browser);
+        const slow = await w.app.request(`https://${HOST}/auth/refresh`, {
+            method: "POST", headers: { "content-type": "application/json", origin: `https://${HOST}`, cookie: sent }, body: "{}"
+        });
+        expect(slow.status).toBe(401);
+        for (const line of slow.headers.getSetCookie()) browser.receive(line);
+        expect(await browser.load()).toMatchObject(VICTIM);
+    });
+
     it("reads the session of a browser this one has begun to ask about", async () => {
         const w = await world();
         const browser = w.browser();
