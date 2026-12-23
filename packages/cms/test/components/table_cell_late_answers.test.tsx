@@ -18,12 +18,15 @@ import type { DataCollectionTableController, OnCellValueChangeParams } from "@co
  * does in the record's form, and the cell says the value was updated elsewhere.
  */
 
+const toasts: { title?: string; message: React.ReactNode }[] = [];
+
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
         useAuthController: () => ({ user: null }),
         useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, locale: undefined }),
         useData: () => ({ table: () => ({}) }),
+        useSnackbarController: () => ({ open: (toast: (typeof toasts)[number]) => toasts.push(toast), close: () => undefined }),
         useTranslation: () => ({ t: (key: string) => key })
     };
     return new Proxy({}, {
@@ -47,6 +50,7 @@ const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsy
 
 beforeEach(() => {
     jest.useFakeTimers();
+    toasts.length = 0;
 });
 afterEach(async () => {
     await wait(0);
@@ -73,7 +77,7 @@ function setup(property: StringProperty | NumberProperty | DateProperty, initial
         selectionStore: store,
         select: store.select,
         size: "m",
-        onValueChange: ({ value, onValueUpdated }: OnCellValueChangeParams<unknown, AdminRow<Record<string, unknown>>>) => {
+        onValueChange: ({ value, onValueUpdated, setError }: OnCellValueChangeParams<unknown, AdminRow<Record<string, unknown>>>) => {
             sent.push(value);
             return new Promise<void>((resolve, reject) => {
                 answers.push({
@@ -81,7 +85,10 @@ function setup(property: StringProperty | NumberProperty | DateProperty, initial
                         onValueUpdated(stored);
                         resolve();
                     },
-                    refuse: () => reject(new Error("refused"))
+                    refuse: () => {
+                        setError(new Error("refused"));
+                        reject(new Error("refused"));
+                    }
                 });
             });
         }
@@ -119,6 +126,8 @@ function setup(property: StringProperty | NumberProperty | DateProperty, initial
             fireEvent.keyDown(editor(), { key: "Escape" });
             store.select(undefined);
         }),
+        /** The table stops drawing the row. */
+        scrollAway: () => view.unmount(),
         shown: () => view.container.textContent,
         leave: () => act(() => store.select(undefined)),
         type: (typed: string) => fireEvent.input(editor(), { target: { value: editor().value + typed } }),
@@ -319,6 +328,27 @@ describe("Escape", () => {
         await wait(450);
         expect(cell.sent).toEqual([]);
         expect(cell.shown()).toBe("theirs");
+    });
+});
+
+describe("a save the server refuses", () => {
+
+    it("says so when the cell has scrolled out of the table", async () => {
+        const cell = setup(text, "a");
+        cell.type("b");
+        cell.scrollAway();
+        await wait(0);
+        await cell.refuse(0);
+        expect(cell.sent).toEqual(["ab"]);
+        expect(toasts).toEqual([expect.objectContaining({ title: "error_saving_entity", message: "Title: refused" })]);
+    });
+
+    it("is the cell's own to say while it is there", async () => {
+        const cell = setup(text, "a");
+        cell.type("b");
+        await wait(450);
+        await cell.refuse(0);
+        expect(toasts).toEqual([]);
     });
 });
 

@@ -20,12 +20,13 @@ import { EntityTableCellActions } from "./internal/EntityTableCellActions";
 import { useCellValue } from "./internal/useCellValue";
 
 import { useSelectableTableController } from "../SelectableTable/SelectableTableContext";
-import { getRowHeight, useTranslation } from "@corabase/app";
+import { getRowHeight, useSnackbarController, useTranslation } from "@corabase/app";
 import { isDisabled, isReadOnly } from "@corabase/app";
 import { RowTableCellOpener } from "./internal/EntityTableCell";
 import { TableCellOpenerKind } from "./internal/TableCellOpener";
 import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
 import { ROW } from "../../util/old_names";
+import { errorReason } from "../../util/error_reason";
 
 export interface PropertyTableCellProps<T> {
     propertyKey: string;
@@ -153,6 +154,20 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
             () => getColumnSchema(property, propertyKey, t, i18n?.language, customFieldValidator),
             [property, propertyKey, t, i18n?.language, customFieldValidator]);
 
+        // A cell scrolled out of the table is gone, and an edit left behind in
+        // it can still be refused: with no cell to turn red, a snackbar says so.
+        const snackbarController = useSnackbarController();
+        const gone = useRef(false);
+        useEffect(() => {
+            gone.current = false;
+            return () => { gone.current = true; };
+        }, []);
+        const reportUnsaved = (reason: string) => snackbarController.open({
+            type: "error",
+            title: t("error_saving_entity"),
+            message: `${property.name ?? propertyKey}: ${reason}`
+        });
+
         const onFollow = useCallback(() => {
             setValidationError(undefined);
             setEdited(false);
@@ -178,6 +193,7 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
             if (!result.success) {
                 write.failed();
                 setValidationError(result.error);
+                if (gone.current) reportUnsaved(result.error.issues[0].message);
                 return;
             }
             setValidationError(undefined);
@@ -186,11 +202,18 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
 
         const send = async (written: unknown, write: ReturnType<typeof startWrite>) => {
             let stored: unknown;
+            // A refused save both calls `setError` and rejects.
+            let told = false;
+            const fail = (e: Error) => {
+                setError(e);
+                if (gone.current && !told) reportUnsaved(errorReason(e));
+                told = true;
+            };
             try {
                 await onValueChange?.({
                     value: written,
                     propertyKey,
-                    setError,
+                    setError: (e) => e ? fail(e) : setError(undefined),
                     onValueUpdated: (saved) => {
                         stored = saved;
                         onValueUpdated();
@@ -201,7 +224,7 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
             } catch (e: unknown) {
                 write.failed();
                 console.error("onValueChange error", e);
-                setError(e instanceof Error ? e : new Error(String(e)));
+                fail(e instanceof Error ? e : new Error(String(e)));
             }
         };
 
