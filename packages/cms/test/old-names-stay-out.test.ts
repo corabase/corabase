@@ -53,6 +53,7 @@ const HANDED = new Set([
 const EXEMPT = new Set([
     // Which slots' props have an old name, said in a type.
     "packages/cms-types/src/types/slots.tsx#parentEntityIds",
+    "packages/cms/src/types/slots.ts#parentEntityIds",
     "packages/cms/src/components/CollectionViewBinding/builtin_action_props.ts#parentEntityIds",
     // The kit has no dependency to take the helper from, and reads the old prop itself.
     "packages/ui/src/views/ListView.tsx#selectedEntityId",
@@ -61,6 +62,7 @@ const EXEMPT = new Set([
     "packages/app/src/hooks/slot_old_names.ts#onEntityClick",
     // The tests that the old names work.
     "packages/cms/test/components/row_click_is_one_shape.test.tsx#onEntityClick",
+    "packages/cms/test/components/slot_components_of_043.test.tsx#parentEntityIds",
     ...[...OLD_NAMES].filter(name => name !== "onEntityClick").map(name => `packages/cms/test/old_prop_names.test.tsx#${name}`),
     "packages/cms/test/old_prop_names.test.tsx#entityId",
     "packages/app/test/hooks/slot_old_names.test.tsx#parentEntityIds",
