@@ -135,4 +135,22 @@ describe("a transaction of the application's own inside a request's", () => {
         const request = outer === "a request's transaction" ? inTransaction(db, work) : db.transaction(work);
         await expect(request).rejects.toMatchObject(UNKNOWN);
     });
+
+    it.each(["a request's transaction", "a drizzle transaction"])("is told apart from %s, which was rolled back", async (outer) => {
+        const work = async (tx: { execute: (query: typeof statement) => PromiseLike<unknown> }) => {
+            await tx.execute(statement);
+            server.fail("commit", "reset");
+            await db.transaction((own) => own.execute(statement));
+        };
+        const request = outer === "a request's transaction" ? inTransaction(db, work) : db.transaction(work);
+        // The unknown outcome it ended with is the cause: `namingKey` goes by that.
+        await expect(request).rejects.toMatchObject({ ...UNKNOWN, message: expect.stringMatching(/Look .*before sending/), cause: UNKNOWN });
+    });
+
+    it.each(Object.keys(doors))("is not what %s lost at its own COMMIT says", async (door) => {
+        server.fail("commit", "reset");
+        const failure: unknown = await doors[door]().catch((error: unknown) => error);
+        expect(failure).toMatchObject(UNKNOWN);
+        expect(failure).not.toMatchObject({ cause: UNKNOWN });
+    });
 });

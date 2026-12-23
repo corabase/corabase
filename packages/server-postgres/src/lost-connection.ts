@@ -57,13 +57,30 @@ export function writeOutcomeUnknown(cause: unknown): ApiError {
 }
 
 /**
- * `503 DATABASE_UNAVAILABLE` for a write known to have been rolled back with
- * its connection. Not when `cause` is the unknown outcome of a transaction the
- * application ran inside this one, on a connection of its own: that write may
- * be stored, and is what the caller has to hear of.
+ * What a transaction says that was rolled back because its work threw `error`,
+ * the unknown outcome of another: one that a hook opened for itself, on a
+ * connection of its own. `undefined` for any other error.
+ *
+ * What that one wrote may be stored and this one's key does not cover it, so
+ * the caller has to hear of it, and must not be told that a second sending is
+ * done once. `error` is the cause: the REST API names no key by that.
  */
+export function outcomeUnknownBeside(error: unknown): ApiError | undefined {
+    if (typeof error !== "object" || error === null || Reflect.get(error, "code") !== "WRITE_OUTCOME_UNKNOWN") return undefined;
+    const beside = new ApiError(
+        504,
+        "WRITE_OUTCOME_UNKNOWN",
+        "The connection to the database was lost while a transaction that a hook opened for itself was being " +
+        "committed, so it is not known whether what it wrote was stored. This write was rolled back. Look for what " +
+        "the hook wrote before sending this write again: also under the same `Idempotency-Key`, all of it runs again, " +
+        "its hooks included."
+    );
+    beside.cause = error;
+    return beside;
+}
+
+/** `503 DATABASE_UNAVAILABLE` for a write known to have been rolled back with its connection. */
 export function writeNotServed(cause: unknown): ApiError {
-    if (cause instanceof ApiError && cause.code === "WRITE_OUTCOME_UNKNOWN") return cause;
     const error = new ApiError(503, "DATABASE_UNAVAILABLE", DATABASE_UNAVAILABLE_MESSAGE);
     error.cause = cause;
     return error;

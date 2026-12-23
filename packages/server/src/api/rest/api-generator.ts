@@ -192,11 +192,14 @@ function isWriteOutcomeUnknown(error: unknown): boolean {
 
 /**
  * `504 WRITE_OUTCOME_UNKNOWN` with the key to send the write again under, which
- * the caller may not know: its SDK may have made it. Any other error as it is.
+ * the caller may not know: its SDK may have made it. Any other error as it is,
+ * and so is a 504 caused by another: the outcome that is not known is then that
+ * of a transaction a hook opened for itself, which the key does not cover.
  */
 function namingKey(error: unknown, idempotencyKey: string): unknown {
     const declared = declaredErrorAnswer(error);
     if (declared?.code !== "WRITE_OUTCOME_UNKNOWN") return error;
+    if (error instanceof Error && declaredErrorAnswer(error.cause)?.code === "WRITE_OUTCOME_UNKNOWN") return error;
     const named = new ApiError(declared.status, declared.code, declared.message, { idempotencyKey });
     named.cause = error instanceof Error ? error.cause : undefined;
     return named;

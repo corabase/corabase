@@ -14,7 +14,7 @@
  * never sent, which is an invitation to send a write again that may be stored.
  */
 import type { PoolClient } from "pg";
-import { connectionLossOf, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
+import { connectionLossOf, outcomeUnknownBeside, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
 
 /** A pg client, on its own or checked out. */
 type SingleClient = Pick<PoolClient, "query" | "connect">;
@@ -98,6 +98,8 @@ class Outcome {
     /** What to tell of the transaction, for which drizzle threw `thrown`. */
     told(thrown: unknown, config: unknown): unknown {
         const error = this.failure ? this.failure.error : thrown;
+        const beside = outcomeUnknownBeside(error);
+        if (beside) return beside;
         // A read stores nothing: how it failed is all there is to say.
         if (typeof config === "object" && config !== null && Reflect.get(config, "accessMode") === "read only") return error;
         if (this.unknown) return writeOutcomeUnknown(error);

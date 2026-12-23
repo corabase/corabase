@@ -60,7 +60,7 @@ describe("a write whose connection is lost while it commits", () => {
     const app = new Hono<HonoEnv>();
     const originalNodeEnv = process.env.NODE_ENV;
 
-    interface Answer { status: number; code?: string; message?: string; retryAfter: string | null }
+    interface Answer { status: number; code?: string; message?: string; details?: unknown; retryAfter: string | null }
 
     async function send(method: string, path: string, body?: unknown, headers: Record<string, string> = { Authorization: `Bearer ${SERVICE_KEY}` }): Promise<Answer> {
         const response = await app.request(path, {
@@ -69,8 +69,8 @@ describe("a write whose connection is lost while it commits", () => {
             ...(body !== undefined && { body: JSON.stringify(body) })
         });
         const text = await response.text();
-        const parsed: { error?: { code?: string; message?: string } } = text ? JSON.parse(text) : {};
-        return { status: response.status, code: parsed.error?.code, message: parsed.error?.message, retryAfter: response.headers.get("Retry-After") };
+        const parsed: { error?: { code?: string; message?: string; details?: unknown } } = text ? JSON.parse(text) : {};
+        return { status: response.status, code: parsed.error?.code, message: parsed.error?.message, details: parsed.error?.details, retryAfter: response.headers.get("Retry-After") };
     }
 
     async function titled(title: string, table: "notes" | "hooked" = "notes"): Promise<number> {
@@ -105,6 +105,7 @@ describe("a write whose connection is lost while it commits", () => {
         if (container) await stopPgContainer(container.containerName);
     }, 60_000);
 
+    const keyed = (key: string) => ({ Authorization: `Bearer ${SERVICE_KEY}`, "Idempotency-Key": key });
     const unknown = {
         status: 504,
         code: "WRITE_OUTCOME_UNKNOWN",
@@ -176,8 +177,51 @@ describe("a write whose connection is lost while it commits", () => {
             relay.loseAnswerTo(COMMIT);
             await connection.db.transaction((tx) => tx.execute(sql`INSERT INTO notes (id, title) VALUES (gen_random_uuid(), 'own in a hook')`));
         };
-        expect(await send("POST", "/api/data/hooked", { title: "around it" })).toEqual(unknown);
+        expect(await send("POST", "/api/data/hooked", { title: "around it" })).toEqual({
+            ...unknown, message: expect.stringMatching(/not known whether what it wrote was stored.*Look/)
+        });
         expect([await titled("around it", "hooked"), await titled("own in a hook")]).toEqual([0, 1]);
+    });
+
+    it("one that a hook opened, under a key: the key is not offered, and sent again it runs all of it again", async () => {
+        let lose = true;
+        inHook = async () => {
+            if (lose) relay.loseAnswerTo(COMMIT);
+            lose = false;
+            await connection.db.transaction((tx) => tx.execute(sql`INSERT INTO notes (id, title) VALUES (gen_random_uuid(), 'beside the key')`));
+        };
+        const first = await send("POST", "/api/data/hooked", { title: "under a key" }, keyed("beside"));
+        expect(first).toMatchObject({ status: 504, code: "WRITE_OUTCOME_UNKNOWN" });
+        expect(first.details).toBeUndefined();
+        expect(first.message).not.toMatch(/done once/);
+        expect(first.message).toMatch(/Look .*before sending.*same `Idempotency-Key`.*again/);
+
+        expect(await send("POST", "/api/data/hooked", { title: "under a key" }, keyed("beside"))).toMatchObject({ status: 201 });
+        expect([await titled("under a key", "hooked"), await titled("beside the key")]).toEqual([1, 2]);
+    });
+
+    it("a statement that a hook sent on its own connection, under a key: the key is not offered", async () => {
+        inHook = async () => {
+            relay.loseAnswerTo(/'by itself'/);
+            await connection.db.execute(sql`INSERT INTO notes (id, title) VALUES (gen_random_uuid(), 'by itself')`);
+        };
+        const answer = await send("POST", "/api/data/hooked", { title: "around a statement" }, keyed("by-itself"));
+        expect(answer).toMatchObject({ status: 504, code: "WRITE_OUTCOME_UNKNOWN" });
+        expect(answer.details).toBeUndefined();
+        expect([await titled("around a statement", "hooked"), await titled("by itself")]).toEqual([0, 1]);
+    });
+
+    it("the request's own, its hook writing through context.data, under a key: offered, and it is done once", async () => {
+        let lose = true;
+        inHook = async (write) => {
+            await write("with the key");
+            if (lose) relay.loseAnswerTo(COMMIT);
+            lose = false;
+        };
+        expect(await send("POST", "/api/data/hooked", { title: "keyed" }, keyed("within")))
+            .toEqual({ ...unknown, details: { idempotencyKey: "within" } });
+        expect(await send("POST", "/api/data/hooked", { title: "keyed" }, keyed("within"))).toMatchObject({ status: 201 });
+        expect([await titled("keyed", "hooked"), await titled("with the key")]).toEqual([1, 1]);
     });
 
     it("a list of statements run as one", async () => {

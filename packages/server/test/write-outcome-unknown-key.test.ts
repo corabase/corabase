@@ -79,6 +79,13 @@ describe("a write whose outcome is unknown", () => {
         expect(answer.details).toBeUndefined();
     });
 
+    it("names no key when it is the outcome of a transaction of a hook's own, which the key does not cover", async () => {
+        const beside = () => Object.assign(new ApiError(504, "WRITE_OUTCOME_UNKNOWN", "Look first."), { cause: unknown() });
+        const answer = await appWith({ fails: beside })("POST", "/posts", { title: "a" }, "mut-1");
+        expect(answer).toMatchObject({ status: 504, code: "WRITE_OUTCOME_UNKNOWN", message: "Look first.", retryAfter: expect.any(String) });
+        expect(answer.details).toBeUndefined();
+    });
+
     it("a write known not to be stored names none", async () => {
         const answer = await appWith({ fails: () => ApiError.databaseUnavailable() })("POST", "/posts", { title: "a" }, "mut-1");
         expect(answer).toMatchObject({ status: 503, code: "DATABASE_UNAVAILABLE" });
