@@ -16,7 +16,9 @@
  * The answer follows PostgREST: a set-returning function answers an array (of
  * rows, or of values for `SETOF integer`), any other the row or the value
  * (`null` for `void`, or a row that is all nulls). Its values are spelled as
- * `/api/data` spells them (`apiValues`).
+ * `/api/data` spells them (`apiValues`), and a declared table's rows have the
+ * columns it serves the caller (`rowsOf`); a function that means to give more
+ * returns a type of its own.
  *
  * @module
  */
@@ -24,8 +26,14 @@ import type { AnyRpcDef } from "@corabase/types";
 import { ApiError } from "../api/errors";
 import { bytesOf, BYTES_TAKEN } from "../utils/bytes";
 
+/** The table or view a function's result is a row of. */
+export interface RpcRowType {
+    schema: string;
+    name: string;
+}
+
 /** Runs one statement as the caller: `getSql(c)`. */
-export type RpcSqlRunner = (query: string, options?: { params?: unknown[]; write?: boolean; apiValues?: boolean }) => Promise<Record<string, unknown>[]>;
+export type RpcSqlRunner = (query: string, options?: { params?: unknown[]; write?: boolean; apiValues?: boolean; rowsOf?: RpcRowType | null }) => Promise<Record<string, unknown>[]>;
 
 /** One parameter of a function, as `pg_proc` lists it. */
 export interface RpcParameter {
@@ -43,6 +51,8 @@ export interface RpcCandidate {
     returnsSet: boolean;
     /** What one result row is: a row of columns, a single value, or nothing (`void`). */
     returns: "row" | "value" | "void";
+    /** The table or view whose row type it returns; absent for any other type. */
+    rowsOf?: RpcRowType;
     /** How many trailing input parameters have a `DEFAULT`. */
     defaultCount: number;
     /** Every parameter, in order. */
@@ -56,6 +66,9 @@ export interface RpcCandidate {
 const CATALOGUE_QUERY = `SELECT p.proretset AS returns_set,
        t.typtype::text AS return_kind,
        t.typname::text AS return_type,
+       (SELECT json_build_object('schema', tn.nspname, 'name', c.relname)
+          FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace tn ON tn.oid = c.relnamespace
+         WHERE c.oid = t.typrelid AND c.relkind <> 'c') AS rows_of,
        p.pronargdefaults::int AS default_count,
        COALESCE((
            SELECT json_agg(json_build_object('name', a.name, 'type', format_type(a.type, NULL), 'mode', COALESCE(a.mode::text, 'i')) ORDER BY a.position)
@@ -83,6 +96,12 @@ function readParameters(raw: unknown): RpcParameter[] {
     });
 }
 
+function readRowType(raw: unknown): RpcRowType | undefined {
+    const read: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (typeof read !== "object" || read === null) return undefined;
+    return { schema: String(Reflect.get(read, "schema")), name: String(Reflect.get(read, "name")) };
+}
+
 /** A catalogue row as a {@link RpcCandidate}. */
 export function candidateFromCatalogue(row: Record<string, unknown>): RpcCandidate {
     const kind = String(row.return_kind ?? "");
@@ -90,9 +109,11 @@ export function candidateFromCatalogue(row: Record<string, unknown>): RpcCandida
     const returns: RpcCandidate["returns"] = kind === "p" && type === "void"
         ? "void"
         : kind === "c" || (kind === "p" && type === "record") ? "row" : "value";
+    const rowsOf = readRowType(row.rows_of);
     return {
         returnsSet: row.returns_set === true,
         returns,
+        ...(rowsOf ? { rowsOf } : {}),
         defaultCount: Number(row.default_count ?? 0),
         parameters: readParameters(row.parameters)
     };

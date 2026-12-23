@@ -21,7 +21,8 @@
  * (`SELECT u FROM users u`, `to_jsonb(u)`), a `UNION`, the merged column of a
  * `FULL JOIN … USING (hash)`, what a view or a function returns, and a
  * partition or an inheriting child read by its own name, which is a table no
- * declaration speaks of. That is the query text's business, and the query text is
+ * declaration speaks of. (An RPC says what its function returns, `rowsOf`, and
+ * a declared table's rows are held to it.) That is the query text's business, and the query text is
  * the application's (see `caller-sql.ts`).
  *
  * The columns served are an allow list: a column added to the table while the
@@ -160,6 +161,15 @@ export function callerSqlTable(table: RuntimeTable, defaultSchema: string): Call
     };
     judged.set(table, made);
     return made;
+}
+
+/** `rows` of `table`, without the columns it does not serve `viewer`. Changed in place and returned. */
+export function withServedColumnsOnly(rows: Record<string, unknown>[], { descriptor, declared }: CallerSqlTable, viewer: FieldViewer): Record<string, unknown>[] {
+    const { refused } = restrictedKeys(descriptor, viewer, "read");
+    for (const row of rows) {
+        for (const name of Object.keys(row)) if (refused.has(name) || !declared.has(name)) delete row[name];
+    }
+    return rows;
 }
 
 /** Whether the statement names the table `schema.table`, quoted or not. Not one reached through a view or a function. */

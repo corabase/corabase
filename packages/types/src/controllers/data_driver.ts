@@ -579,6 +579,16 @@ export interface CallerSqlOptions {
      * the text Postgres sent, with every digit.
      */
     apiValues?: boolean;
+    /**
+     * What the rows are, for a statement whose columns the database gives no
+     * origin, as those of a function's result: whole rows of this table or
+     * view, or `null` for rows of a type of their own. Rows of a declared
+     * table come back with the columns it serves this caller, and the
+     * statement is refused, before it runs, for one the server withholds.
+     * Absent, each column is judged by the origin the database gives it.
+     * @outsidePromise Between the RPC routes and the driver.
+     */
+    rowsOf?: { schema: string; name: string } | null;
 }
 
 /**

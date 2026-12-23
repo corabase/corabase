@@ -79,7 +79,7 @@ import { rowsOfResult, withInstantsAsRfc3339 } from "./utils/result-rows";
 import { applyAuthContext, authContextStatement } from "./security/rls-enforcement";
 import type { RequestIdentity } from "./security/rls-settings";
 import { assertCallerSql, maskSqlLiterals } from "./security/caller-sql";
-import { callerSqlTable, ColumnOrigins, fieldsOfResult, names, withoutUnreadableColumns } from "./security/caller-sql-columns";
+import { callerSqlTable, ColumnOrigins, fieldsOfResult, names, withoutUnreadableColumns, withServedColumnsOnly } from "./security/caller-sql-columns";
 import { viewRowsName } from "./schema/plan/view-names";
 import { currentFieldViewer, withFieldViewer } from "./services/field-viewer";
 import { scanOtherTables } from "./services/other-tables-scan";
@@ -4385,7 +4385,18 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
     async sql(rawQuery: string, options?: CallerSqlOptions): Promise<Record<string, unknown>[]> {
         const query = inCurrentSchema(rawQuery, message => logger.warn(message));
         assertCallerSql(query);
-        this.delegate.registry?.refuseOpenTables(table => names(maskSqlLiterals(query), table));
+        const { registry } = this.delegate;
+        registry?.refuseOpenTables(table => names(maskSqlLiterals(query), table));
+        const { key, schema } = this.delegate.source;
+        // Asked again after the statement: the tables may have been read anew under it.
+        const declared = () => (registry?.declaredTables() ?? [])
+            .filter(({ descriptor }) => key === undefined || (descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === key)
+            .map(table => callerSqlTable(table, schema));
+        const rowsOf = options?.rowsOf;
+        const returned = () => rowsOf ? declared().find(({ name }) => name === `${rowsOf.schema}.${rowsOf.name}`) : undefined;
+        // Refused here when it is withheld, before a function writes anything.
+        const slug = returned()?.descriptor.slug;
+        if (slug !== undefined) registry?.requireTable(slug);
         return this.withTransaction(async delegate => {
             // A lone statement: a write sends its COMMIT in the same batch,
             // so it is one round trip, as the owner's `corabase.sql` is. What
@@ -4394,17 +4405,20 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
             if (options?.write) commitWithNextStatement();
             const result = await delegate.dataService.executeSqlResult(query, options?.params);
             if (options?.write && !dropsTemporary) await delegate.dataService.executeSql(DROP_TEMPORARY);
-            const { key, schema } = this.delegate.source;
+            // Instants as `/api/data` returns them, not Postgres's text.
+            const rows = withInstantsAsRfc3339(result, rowsOfResult(result), options?.apiValues === true);
+            const viewer = { roles: this.user?.roles ?? [] };
+            if (rowsOf !== undefined) {
+                const table = returned();
+                return table ? withServedColumnsOnly(rows, table, viewer) : rows;
+            }
             // Per-field read rules are the driver's, not Postgres's: the
             // columns this caller may not read come out, as the API's do.
             return withoutUnreadableColumns(
-                // Instants as `/api/data` returns them, not Postgres's text.
-                withInstantsAsRfc3339(result, rowsOfResult(result), options?.apiValues === true),
+                rows,
                 fieldsOfResult(result),
-                { roles: this.user?.roles ?? [] },
-                (this.delegate.registry?.declaredTables() ?? [])
-                    .filter(({ descriptor }) => key === undefined || (descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === key)
-                    .map(table => callerSqlTable(table, schema)),
+                viewer,
+                declared(),
                 this.delegate.columnOrigins,
                 (text, params) => delegate.dataService.executeSql(text, params),
                 query
