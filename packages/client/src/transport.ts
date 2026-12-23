@@ -748,6 +748,23 @@ export function parseRetryAfter(header: string | null): number | undefined {
     return Math.max(0, Math.round((at - Date.now()) / 1000));
 }
 
+/**
+ * The body of an answer that has begun. One cut off mid-way rejects with the
+ * runtime's own `TypeError`; it is the network failing, and told as that.
+ *
+ * @internal
+ */
+export async function readAnswer<T>(body: Promise<T>): Promise<T> {
+    try {
+        return await body;
+    } catch (e) {
+        throw new CorabaseApiError(
+            `The connection failed while the server's answer was being read: ${e instanceof Error ? e.message : String(e)}`,
+            { status: 0, code: "NETWORK_ERROR", cause: e }
+        );
+    }
+}
+
 function resolveBaseUrl(configured?: string): string {
     if (configured) return configured.replace(/\/$/, "");
     if (typeof window !== "undefined" && window.location?.origin) return window.location.origin;
@@ -1108,12 +1125,7 @@ headers: getHeaders(retryToken, init) });
 
         // Not caught: a body cut off mid-way is a network failure of a request
         // the server may have applied, and `""` would read as an empty answer.
-        const text = await res.text().catch((e: unknown) => {
-            throw new CorabaseApiError(
-                `The connection failed while the server's answer was being read: ${e instanceof Error ? e.message : String(e)}`,
-                { status: 0, code: "NETWORK_ERROR", cause: e }
-            );
-        });
+        const text = await readAnswer(res.text());
         /**
          * `undefined` when the body was there and could not be read as JSON.
          *

@@ -57,6 +57,17 @@ describe("a transport failure is a CorabaseApiError like everything else", () =>
         expect((error as CorabaseApiError).code).toBe("NETWORK_ERROR");
     });
 
+    it("wraps a function's text or file that breaks off", async () => {
+        const transport = createTransport({
+            baseUrl: "http://127.0.0.1:1",
+            fetch: async () => new Response(new ReadableStream({ start(controller) { controller.error(new TypeError("terminated")); } }))
+        });
+        const functions = createFunctionsClient(transport);
+        for (const responseType of ["text", "blob"] as const) {
+            await expect(functions.invoke("report", {}, { responseType })).rejects.toMatchObject({ status: 0, code: "NETWORK_ERROR" });
+        }
+    });
+
     it("does not re-wrap an error this client already raised", async () => {
         const already = new CorabaseApiError("nope", { status: 418, code: "TEAPOT" });
         const transport = downstream(already);

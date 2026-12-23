@@ -1,4 +1,4 @@
-import type { Transport } from "./transport";
+import { readAnswer, type Transport } from "./transport";
 import { CorabaseClientError } from "@corabase/types";
 
 /**
@@ -170,8 +170,8 @@ export function createFunctionsClient(transport: Transport): FunctionsClient {
                 // Blob or the Response — as with the JSON default; an
                 // unconstrained T is the caller's claim, so it cannot be checked.
                 if (responseType === "response") return res as T;
-                if (responseType === "blob") return (await res.blob()) as T;
-                return (await res.text()) as T;
+                if (responseType === "blob") return (await readAnswer(res.blob())) as T;
+                return (await readAnswer(res.text())) as T;
             }
 
             // The function's body, verbatim: nothing here reaches in for a

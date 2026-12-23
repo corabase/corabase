@@ -1,4 +1,4 @@
-import { Transport } from "./transport";
+import { readAnswer, Transport } from "./transport";
 import { CorabaseApiError, type BackupDownloadLink, type BackupListing } from "@corabase/types";
 
 export interface CreateBackupsOptions {
@@ -106,7 +106,7 @@ export function createBackups(transport: Transport, options?: CreateBackupsOptio
         } catch (error: unknown) {
             if (!(error instanceof CorabaseApiError) || error.status === undefined || !NO_LINKS.has(error.status)) throw error;
             const { stream: body, name } = await stream(key);
-            const objectUrl = URL.createObjectURL(await new Response(body).blob());
+            const objectUrl = URL.createObjectURL(await readAnswer(new Response(body).blob()));
             try {
                 saveFrom(objectUrl, name);
             } finally {

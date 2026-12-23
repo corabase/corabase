@@ -554,6 +554,13 @@ fileNotFound: true });
             });
         });
 
+        it("is a NETWORK_ERROR when the download breaks off", async () => {
+            const storage = createStorage(mockTransport.transport);
+            const broken = new ReadableStream({ start(controller) { controller.error(new TypeError("terminated")); } });
+            mockTransport.fetchFn.mockResolvedValueOnce(new Response(broken, { status: 200 }));
+            await expect(storage.getObject("big.bin")).rejects.toMatchObject({ name: "CorabaseApiError", status: 0, code: "NETWORK_ERROR" });
+        });
+
         it("strips local:// prefix", async () => {
             const storage = createStorage(mockTransport.transport);
             const mockBlob = new Blob(["x"]);

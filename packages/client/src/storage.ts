@@ -10,7 +10,7 @@ import {
     type ResumableUploadSend,
     warnDeprecated
 } from "@corabase/common";
-import { defaultCodeForStatus, Transport, type ResponseMeta } from "./transport";
+import { defaultCodeForStatus, readAnswer, Transport, type ResponseMeta } from "./transport";
 
 /**
  * Create a StorageSource that talks to the Corabase backend REST API.
@@ -368,7 +368,7 @@ export function createStorage(transport: Transport, storageId?: string): ClientS
             });
         }
 
-        const blob = await response.blob();
+        const blob = await readAnswer(response.blob());
         const fileName = (bucket ? `${bucket}/${key}` : key).split("/").pop() || "file";
         return new File([blob], fileName, { type: blob.type });
     }
