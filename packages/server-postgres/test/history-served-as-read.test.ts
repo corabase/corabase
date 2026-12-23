@@ -57,6 +57,22 @@ const contacts = defineTable("contacts", {
     rls: [{ operation: "all", ownerField: "ownerId" }]
 });
 
+/** The same table after its columns were closed: what was open when the entries were written. */
+const contactsClosed = defineTable("contacts", {
+    columns: {
+        id: col.serial().primaryKey(),
+        name: col.text().private(),
+        email: col.text().access({ read: ["admin"] }),
+        handle: col.text().access({ read: ["admin"], mask: { kind: "redact", value: "[hidden]" } }),
+        secret: col.text().private(),
+        salary: col.integer().access({ read: ["admin"] }),
+        ownerId: col.text("owner_id"),
+        shared: col.boolean()
+    },
+    history: true,
+    rls: [{ operation: "all", ownerField: "ownerId" }]
+});
+
 const contactsPg = pgTable("contacts", {
     id: serial("id").primaryKey(),
     name: text("name"),
@@ -74,15 +90,16 @@ const READER = testUser({ uid: "u-reader", roles: ["user"] });
 const ADMIN = testUser({ uid: "u-admin", roles: ["admin"] });
 
 const COMPILED = compileSchema([contacts]);
-const DESCRIPTORS = COMPILED.map(table => table.descriptor);
+let served = COMPILED;
 
 let db: PGlite;
 let base: PostgresBackendDriver;
 let historyService: HistoryService;
 
-async function boot(): Promise<void> {
+async function boot(compiledTables = COMPILED): Promise<void> {
+    served = compiledTables;
     const registry = buildTableRegistry({
-        compiledTables: COMPILED,
+        compiledTables,
         tables: { contacts: contactsPg }
     });
     const orm = pgliteNodePg(db, { schema: { contacts: contactsPg } });
@@ -103,7 +120,7 @@ function app(user: User): Hono<HonoEnv> {
     });
     router.route("/api/data", createHistoryRoutes({
         historyService,
-        tables: () => ({ descriptors: DESCRIPTORS }),
+        tables: () => ({ descriptors: served.map(table => table.descriptor) }),
         driver: base
     }));
     return router;
@@ -263,6 +280,40 @@ describe("GET /:slug/:id/history, as a caller who may read the row", () => {
     it("keeps who made each version: the history route answers who changed this row", async () => {
         const { data } = await history(READER, 1);
         expect(data.map(entry => entry.updated_by)).toEqual(expect.arrayContaining([OWNER.uid, "u-legacy"]));
+    });
+});
+
+describe("a column closed after the entries were written", () => {
+    beforeEach(() => boot(compileSchema([contactsClosed])));
+
+    it("is withheld or masked in every snapshot, and not named, as a read of the row now does", async () => {
+        const { status, data } = await history(READER, 1);
+        expect(status).toBe(200);
+        expect(data).toHaveLength(3);
+        for (const s of snapshots(data)) {
+            // `name` is private now, `email` for admins, `code` no column at all.
+            for (const key of ["name", "email", "code", "secret", "salary"]) expect(s).not.toHaveProperty(key);
+        }
+        for (const entry of data) {
+            for (const key of ["name", "email", "code", "secret", "salary"]) expect(entry.changed_fields ?? []).not.toContain(key);
+        }
+        const handles = snapshots(data).map(s => s.handle).filter(h => h !== undefined);
+        expect(handles.length).toBeGreaterThan(0);
+        expect(JSON.stringify(data)).not.toMatch(/annlee|"ann"|ann@|ann\.lee@/i);
+    });
+
+    it("is served to the role it was left open to, and a private one to nobody", async () => {
+        const { data } = await history(ADMIN, 1);
+        expect(snapshots(data).map(s => s.email)).toContain("ann.lee@example.com");
+        for (const s of snapshots(data)) expect(s).not.toHaveProperty("name");
+    });
+
+    it("is not written back by a caller who cannot read it", async () => {
+        const { data } = await history(OWNER, 1);
+        const first = data.find(entry => entry.updated_by === null);
+        await db.query(`UPDATE contacts SET name = 'now', email = 'now@example.com' WHERE id = 1`);
+        await revert(OWNER, 1, first!.id);
+        expect(await stored(1)).toMatchObject({ name: "now", email: "now@example.com" });
     });
 });
 
