@@ -1,5 +1,5 @@
 ---
-sourceHash: 506b571ca2559878
+sourceHash: 71408345ce9a3e35
 title: Génération de schéma
 sidebar_label: Génération de schéma
 description: Générez des schémas Drizzle ORM à partir des tables dans backend/schema, créez des migrations SQL, introspectez une base de données existante dans des fichiers defineTable, et maintenez votre base de données synchronisée avec la CLI Corabase.
@@ -207,7 +207,7 @@ cora db push
   Elle demande confirmation dans un terminal, où Ctrl-C ou Ctrl-D répond non, et refuse
   sinon ; `--allow-destructive` l'applique tout de même. `--yes` ne le fait pas.
   Un plan qui supprime ou change quelque chose que le projet ne déclare pas arrête le push,
-  et aucune option ne l'approuve. Un push qui
+  et aucune option ne l'approuve. Il en va de même pour un plan que Corabase n'a pas pu lire en entier, ou pour une instruction du plan qu'il ne connaît pas. Un push qui
   s'arrête là supprime sa base temporaire `<db>_dev_diff` en quittant
 - Active la sécurité au niveau des lignes pour chaque table déclarée, jointures incluses, juste après la
   modification du schéma et avant toute étape susceptible d'échouer, de sorte qu'un push interrompu en cours de route laisse une nouvelle table
@@ -221,8 +221,8 @@ cora db push
   manuellement (`ALTER TABLE … DROP CONSTRAINT …`). Les déclencheurs (triggers) et fonctions que vous avez écrits
   ne sont pas touchés non plus
 - Fait correspondre
-  exactement le nom de tout ce qu'elle laisse intact, y compris s'il contient
-  un `.`, `[`, `]` ou `*`
+  exactement le nom de tout ce qu'elle laisse intact, y compris s'il contient un `.`, une virgule, un guillemet ou un crochet
+- Laisse un enum en place quand une table que vous ne déclarez pas l'utilise encore, et dit laquelle
 - Construit tout
   [index de clé étrangère dérivé par Corabase](/docs/backend/indexes#foreign-keys-are-indexed-for-you)
   manquant sur une table existante **avant** la planification, avec

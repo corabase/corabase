@@ -1,5 +1,5 @@
 ---
-sourceHash: 9bca4132a3e8e926
+sourceHash: 62eabec55719a3b3
 slug: fr/docs/cli/migrations
 title: "Migrations"
 sidebar_label: "Migrations"
@@ -46,8 +46,7 @@ fichier. Supprimez la clause avant `cora db migrate`, ou laissez
 base de données et conserve la contrainte.
 
 Les migrations générées sont de simples fichiers SQL — vous pouvez les inspecter et les modifier avant de les appliquer.
-Après une modification, mettez à jour la somme de contrôle dans `atlas.sum`. Sans cela, `cora db migrate`
-s'arrête sur `checksum mismatch` :
+Après une modification, mettez à jour la somme de contrôle dans `atlas.sum`. Sans cela, `cora db migrate` s'arrête, dit que le fichier a été modifié après sa génération et affiche cette commande. Ne l'exécutez que si aucune base de données n'a encore exécuté le fichier. Si l'une l'a déjà fait, remettez le fichier comme il était et écrivez le changement dans une nouvelle migration.
 
 ```bash
 cd backend

@@ -118,6 +118,8 @@ itself is refused (`extension "vector" is not available`, or a permission
 error), the config is already right and what is missing is the library on the
 server or a role allowed to run `CREATE EXTENSION vector;`.
 
+`cora db generate` replays your migrations in a scratch database, and needs a role that may create the extension there. `CORABASE_ATLAS_DEV_URL` can name an empty database on a server where one can.
+
 ## The database refused the statement
 
 ```

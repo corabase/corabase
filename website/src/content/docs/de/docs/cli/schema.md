@@ -1,5 +1,5 @@
 ---
-sourceHash: 506b571ca2559878
+sourceHash: 71408345ce9a3e35
 title: Schema-Generierung
 sidebar_label: Schema-Generierung
 description: Generieren Sie Drizzle-ORM-Schemas aus den Tabellen in backend/schema, erstellen Sie SQL-Migrationen, introspektieren Sie eine bestehende Datenbank in defineTable-Dateien und halten Sie Ihre Datenbank mit der Corabase-CLI synchron.
@@ -194,7 +194,7 @@ cora db push
   Er fragt auf einem Terminal nach, wo Strg-C oder Strg-D mit Nein antwortet, und verweigert die Ausführung
   andernfalls; `--allow-destructive` wendet die Änderungen dennoch an. `--yes` tut das nicht.
   Ein Plan, der etwas löscht oder ändert, das das Projekt nicht deklariert, stoppt den Push,
-  und kein Flag genehmigt ihn. Ein Push, der an dieser Stelle abbricht, löscht seine temporäre
+  und kein Flag genehmigt ihn. Dasselbe gilt für einen Plan, den Corabase nicht vollständig lesen konnte, oder für eine Anweisung darin, die es nicht kennt. Ein Push, der an dieser Stelle abbricht, löscht seine temporäre
   `<db>_dev_diff`-Datenbank beim Beenden
 - Schaltet Row-Level-Security für jede deklarierte Tabelle ein, einschließlich Junctions, direkt nach der
   Schemaänderung und vor jedem Schritt, der fehlschlagen kann, sodass ein unvollständiger Push eine neue Tabelle
@@ -206,8 +206,8 @@ cora db push
   geschrieben oder von einer Datenbank übernommen wurden, die `schema introspect` übernommen hat; um ein Constraint
   zu entfernen, löschen Sie es manuell (`ALTER TABLE … DROP CONSTRAINT …`). Von Ihnen geschriebene Trigger und Funktionen
   werden ebenfalls nicht angetastet
-- Gleicht die Namen von allem, was unverändert bleibt, exakt ab, einschließlich
-  darin enthaltener `.`, `[`, `]` oder `*`
+- Gleicht die Namen von allem, was unverändert bleibt, exakt ab, einschließlich eines `.`, eines Kommas, eines Anführungszeichens oder einer Klammer darin
+- Belässt ein Enum, wenn eine Tabelle, die Sie nicht deklarieren, es noch verwendet, und sagt, welche
 - Erstellt jeden
   [Fremdschlüsselindex, den Corabase ableitet](/docs/backend/indexes#foreign-keys-are-indexed-for-you),
   der einer bestehenden Tabelle fehlt, **vor** der Planung mit

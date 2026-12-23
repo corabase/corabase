@@ -27,8 +27,11 @@ export const products = defineTable("products", {
 ```
 
 `col.vector({ dimensions })` is a pgvector `vector(dimensions)` column, read and
-written as a `number[]`. It gets an approximate-nearest-neighbour index unless
-`index` says otherwise:
+written as a `number[]`. It gets an approximate-nearest-neighbour index unless `index` says otherwise.
+
+Taking the column out of the table drops it on the next `cora db push --allow-destructive`. A push does not convert it to another type: remove it, push, then declare it again.
+
+The options of `index`:
 
 | `index` option | Default | What it does |
 |---|---|---|

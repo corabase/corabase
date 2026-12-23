@@ -1,5 +1,5 @@
 ---
-sourceHash: 506b571ca2559878
+sourceHash: 71408345ce9a3e35
 title: Geração de Schema
 sidebar_label: Geração de Schema
 description: Gere schemas Drizzle ORM a partir das tabelas em backend/schema, crie migrações SQL, faça introspecção de um banco de dados existente em arquivos defineTable e mantenha seu banco de dados sincronizado com a Corabase CLI.
@@ -204,7 +204,7 @@ cora db push
   A confirmação é solicitada no terminal (onde Ctrl-C ou Ctrl-D recusam a ação), e
   a operação é cancelada em ambientes sem terminal interativo; `--allow-destructive` força a aplicação. `--yes` não.
   Um plano que remove ou altera algo que o projeto não declara interrompe o push,
-  e nenhuma flag o aprova. Pushes
+  e nenhuma flag o aprova. O mesmo vale para um plano que o Corabase não conseguiu ler por inteiro, ou para uma instrução dele que não conhece. Pushes
   interrompidos nesse estágio removem o banco temporário de cálculo `<db>_dev_diff` ao encerrar
 - Ativa a segurança em nível de linha (RLS) em todas as tabelas declaradas, inclusive tabelas de junção, logo após a
   alteração de schema e antes de passos passíveis de falha. Dessa forma, caso o push seja interrompido na metade, novas tabelas
@@ -218,7 +218,8 @@ cora db push
   manualmente (`ALTER TABLE … DROP CONSTRAINT …`). Triggers e funções criados por você
   também não são modificados
 - Valida com precisão
-  o nome de tudo o que ignora, inclusive caracteres como `.`, `[`, `]` ou `*`
+  o nome de tudo o que ignora, inclusive um `.`, uma vírgula, uma aspa ou um colchete dentro dele
+- Deixa um enum no lugar quando uma tabela que você não declara ainda o usa, e diz qual
 - Constrói qualquer
   [índice de chave estrangeira derivado pelo Corabase](/docs/backend/indexes#foreign-keys-are-indexed-for-you)
   que falte em tabelas existentes **antes** de planejar as mudanças, usando

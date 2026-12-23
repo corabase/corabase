@@ -1,5 +1,5 @@
 ---
-sourceHash: 9542a18ddc4f6cac
+sourceHash: cf59a5f14d8e1be0
 slug: fr/docs/troubleshooting
 title: Dépannage
 description: Les erreurs qui empêchent un backend Corabase de démarrer ou de répondre — base de données inaccessible, mauvais identifiants, extension manquante, refus RLS, dérive de schéma, port occupé, fonction qui ne se charge pas — et à quoi ressemble chacune d'entre elles.
@@ -118,6 +118,8 @@ La base de données a également besoin d'une image incluant la bibliothèque. L
 elle-même est refusée (`extension "vector" is not available`, ou une erreur de permission),
 la configuration est déjà correcte et ce qui manque est la bibliothèque sur le serveur
 ou un rôle autorisé à exécuter `CREATE EXTENSION vector;`.
+
+`cora db generate` rejoue vos migrations dans une base de données temporaire, et a besoin d'un rôle qui peut y créer l'extension. `CORABASE_ATLAS_DEV_URL` peut désigner une base de données vide sur un serveur où un rôle le peut.
 
 ## La base de données a refusé l'instruction
 

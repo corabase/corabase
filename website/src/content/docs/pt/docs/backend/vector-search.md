@@ -1,5 +1,5 @@
 ---
-sourceHash: 5140440639b136c3
+sourceHash: a23be1006e41c86e
 title: Busca Vetorial
 sidebar_label: Busca Vetorial
 description: Busca pelo vizinho mais próximo em uma coluna col.vector() por meio da API REST — os parâmetros de consulta, limites, embeddings longos demais para uma URL e como os filtros se comportam em um índice HNSW.
@@ -28,8 +28,11 @@ export const products = defineTable("products", {
 ```
 
 `col.vector({ dimensions })` é uma coluna `vector(dimensions)` do pgvector, lida e
-gravada como um `number[]`. Ela recebe um índice de vizinhos mais próximos aproximados (approximate-nearest-neighbour), a menos que
-`index` especifique o contrário:
+gravada como um `number[]`. Ela recebe um índice de vizinhos mais próximos aproximados (approximate-nearest-neighbour), a menos que `index` especifique o contrário.
+
+Tirar a coluna da tabela a remove no próximo `cora db push --allow-destructive`. Um push não a converte para outro tipo: remova-a, faça push e declare-a de novo.
+
+As opções de `index`:
 
 | Opção de `index` | Padrão | O que faz |
 |---|---|---|

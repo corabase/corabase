@@ -1,5 +1,5 @@
 ---
-sourceHash: 9bca4132a3e8e926
+sourceHash: 62eabec55719a3b3
 slug: de/docs/cli/migrations
 title: "Migrationen"
 sidebar_label: "Migrationen"
@@ -42,8 +42,7 @@ es jedoch nicht aus der Datei. Löschen Sie die Klausel vor `cora db migrate`, o
 `cora db migrate --refuse-destructive` daran stoppen. `db push` liest die Datenbank und behält das Constraint bei.
 
 Die generierten Migrationen sind reine SQL-Dateien — Sie können sie vor dem Anwenden prüfen und anpassen.
-Bringen Sie nach einer Bearbeitung die Prüfsumme in `atlas.sum` auf den aktuellen Stand. Sonst stoppt
-`cora db migrate` mit `checksum mismatch`:
+Bringen Sie nach einer Bearbeitung die Prüfsumme in `atlas.sum` auf den aktuellen Stand. Sonst stoppt `cora db migrate`, meldet, dass die Datei nach ihrer Generierung geändert wurde, und gibt diesen Befehl aus. Führen Sie ihn nur aus, wenn noch keine Datenbank die Datei ausgeführt hat. Hat das schon eine getan, stellen Sie die Datei wieder her und schreiben Sie die Änderung als neue Migration.
 
 ```bash
 cd backend

@@ -44,8 +44,7 @@ file. Delete the clause before `cora db migrate`, or let
 database and keeps the constraint.
 
 The generated migrations are plain SQL files — you can inspect and modify them before applying.
-After an edit, bring the checksum in `atlas.sum` up to date. Without that, `cora db migrate` stops on
-`checksum mismatch`:
+After an edit, bring the checksum in `atlas.sum` up to date. Without that, `cora db migrate` stops, says that the file was changed after it was generated, and prints this command. Run it only if no database has run the file yet. If one has, put the file back and write the change as a new migration.
 
 ```bash
 cd backend

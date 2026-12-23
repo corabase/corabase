@@ -1,5 +1,5 @@
 ---
-sourceHash: 9bca4132a3e8e926
+sourceHash: 62eabec55719a3b3
 slug: es/docs/cli/migrations
 title: "Migraciones"
 sidebar_label: "Migraciones"
@@ -46,8 +46,7 @@ archivo. Borra la cláusula antes de ejecutar `cora db migrate`, o permite que
 base de datos y conserva la restricción.
 
 Las migraciones generadas son archivos SQL planos: puedes inspeccionarlos y modificarlos antes de aplicarlos.
-Después de una edición, pon al día la suma de comprobación de `atlas.sum`. Sin eso, `cora db migrate` se
-detiene con `checksum mismatch`:
+Después de una edición, pon al día la suma de comprobación de `atlas.sum`. Sin eso, `cora db migrate` se detiene, dice que el archivo se cambió después de generarse e imprime este comando. Ejecútalo solo si ninguna base de datos ha ejecutado aún el archivo. Si alguna ya lo hizo, deja el archivo como estaba y escribe el cambio como una migración nueva.
 
 ```bash
 cd backend

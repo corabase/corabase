@@ -206,7 +206,7 @@ cora db push
   It asks on a terminal, where Ctrl-C or Ctrl-D answers no, and refuses
   otherwise; `--allow-destructive` applies it anyway. `--yes` does not.
   A plan that drops or changes something the project does not declare stops the
-  push, and no flag approves it. A push that
+  push, and no flag approves it. So does a plan Corabase could not read in full, or a statement in it that it does not know. A push that
   stops there drops its scratch `<db>_dev_diff` database on the way out
 - Switches row-level security on for every declared table, junctions included, right after the
   schema change and before any step that can fail, so a push that stops part-way leaves a new table
@@ -220,8 +220,8 @@ cora db push
   by hand (`ALTER TABLE … DROP CONSTRAINT …`). Triggers and functions you wrote
   are not touched either
 - Matches the
-  name of everything it leaves alone exactly, a `.`, `[`, `]` or `*` in it
-  included
+  name of everything it leaves alone exactly, a `.`, a comma, a quote or a bracket in it included
+- Leaves an enum in place when a table you do not declare still uses it, and says which
 - Builds any
   [foreign-key index Corabase derives](/docs/backend/indexes#foreign-keys-are-indexed-for-you)
   that an existing table is missing **before** planning, with

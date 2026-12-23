@@ -1,5 +1,5 @@
 ---
-sourceHash: 5140440639b136c3
+sourceHash: a23be1006e41c86e
 title: Búsqueda vectorial
 sidebar_label: Búsqueda vectorial
 description: Búsqueda de vecinos más cercanos sobre una columna col.vector() a través de la API REST — los parámetros de consulta, umbrales, embeddings demasiado largos para una URL y cómo se comportan los filtros en un índice HNSW.
@@ -28,8 +28,11 @@ export const products = defineTable("products", {
 ```
 
 `col.vector({ dimensions })` es una columna pgvector de tipo `vector(dimensions)`, leída
-y escrita como un `number[]`. Obtiene un índice de vecinos más cercanos aproximados a menos
-que `index` indique lo contrario:
+y escrita como un `number[]`. Obtiene un índice de vecinos más cercanos aproximados a menos que `index` indique lo contrario.
+
+Quitar la columna de la tabla la elimina en el siguiente `cora db push --allow-destructive`. Un push no la convierte a otro tipo: quítala, haz push y declárala de nuevo.
+
+Las opciones de `index`:
 
 | Opción de `index` | Por defecto | Qué hace |
 |---|---|---|

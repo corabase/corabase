@@ -1,5 +1,5 @@
 ---
-sourceHash: 5140440639b136c3
+sourceHash: a23be1006e41c86e
 title: Recherche vectorielle
 sidebar_label: Recherche vectorielle
 description: Recherche des plus proches voisins sur une colonne col.vector() via l'API REST — paramètres de requête, seuils, embeddings trop longs pour une URL et comportement des filtres sur un index HNSW.
@@ -26,7 +26,11 @@ export const products = defineTable("products", {
 });
 ```
 
-`col.vector({ dimensions })` est une colonne pgvector `vector(dimensions)`, lue et écrite sous la forme d'un tableau `number[]`. Elle bénéficie d'un index de plus proches voisins approximatifs (ANN), à moins que `index` n'indique le contraire :
+`col.vector({ dimensions })` est une colonne pgvector `vector(dimensions)`, lue et écrite sous la forme d'un tableau `number[]`. Elle bénéficie d'un index de plus proches voisins approximatifs (ANN), à moins que `index` n'indique le contraire.
+
+Retirer la colonne de la table la supprime au prochain `cora db push --allow-destructive`. Un push ne la convertit pas vers un autre type : retirez-la, faites un push, puis déclarez-la de nouveau.
+
+Les options de `index` :
 
 | Option `index` | Par défaut | Description |
 |---|---|---|

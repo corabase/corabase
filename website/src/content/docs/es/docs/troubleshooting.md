@@ -1,5 +1,5 @@
 ---
-sourceHash: 9542a18ddc4f6cac
+sourceHash: cf59a5f14d8e1be0
 slug: es/docs/troubleshooting
 title: Solución de problemas
 description: Los fallos que impiden que un backend de Corabase se inicie o preste servicio — una base de datos inaccesible, credenciales incorrectas, una extensión faltante, un rechazo de RLS, desfase de esquema (schema drift), un puerto ocupado, una función que no carga — y el aspecto de cada uno de ellos.
@@ -77,6 +77,8 @@ database({ extensions: ["vector"] })
 ```
 
 La base de datos también necesita una imagen que incluya la biblioteca. La del scaffold, `pgvector/pgvector:pg18`, la incluye; una `postgres:18` genérica no. Si la instalación en sí es rechazada (`extension "vector" is not available`, o un error de permisos), la configuración ya es correcta y lo que falta es la biblioteca en el servidor o un rol autorizado para ejecutar `CREATE EXTENSION vector;`.
+
+`cora db generate` reproduce tus migraciones en una base de datos temporal, y necesita un rol que pueda crear allí la extensión. `CORABASE_ATLAS_DEV_URL` puede indicar una base de datos vacía en un servidor donde alguno pueda.
 
 ## La base de datos rechazó la sentencia
 

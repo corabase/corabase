@@ -1,5 +1,5 @@
 ---
-sourceHash: 9542a18ddc4f6cac
+sourceHash: cf59a5f14d8e1be0
 slug: it/docs/troubleshooting
 title: Risoluzione dei problemi
 description: Gli errori che impediscono a un backend Corabase di avviarsi o gestire le richieste — un database irraggiungibile, credenziali errate, un'estensione mancante, un rifiuto RLS, disallineamento dello schema, una porta occupata, una funzione che non si carica — e come si presenta ciascuno di essi.
@@ -118,6 +118,8 @@ Il database richiede inoltre un'immagine che includa la libreria. Quella dello s
 stessa viene rifiutata (`extension "vector" is not available`, o un errore di permessi),
 la configurazione è già corretta e ciò che manca è la libreria sul
 server oppure un ruolo autorizzato a eseguire `CREATE EXTENSION vector;`.
+
+`cora db generate` riesegue le tue migrazioni in un database temporaneo, e ha bisogno di un ruolo che possa crearvi l'estensione. `CORABASE_ATLAS_DEV_URL` può indicare un database vuoto su un server in cui un ruolo può farlo.
 
 ## Il database ha rifiutato l'istruzione
 

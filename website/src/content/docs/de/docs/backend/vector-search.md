@@ -1,5 +1,5 @@
 ---
-sourceHash: 5140440639b136c3
+sourceHash: a23be1006e41c86e
 title: Vektorsuche
 sidebar_label: Vektorsuche
 description: Nächste-Nachbarn-Suche über eine col.vector()-Spalte über die REST-API – die Abfrageparameter, Schwellenwerte, Embeddings, die zu lang für eine URL sind, und wie sich Filter auf einem HNSW-Index verhalten.
@@ -29,7 +29,11 @@ export const products = defineTable("products", {
 
 `col.vector({ dimensions })` ist eine pgvector-`vector(dimensions)`-Spalte, die als
 `number[]` gelesen und geschrieben wird. Sie erhält einen Approximate-Nearest-Neighbour-Index,
-sofern `index` nichts anderes festlegt:
+sofern `index` nichts anderes festlegt.
+
+Nehmen Sie die Spalte aus der Tabelle, löscht das nächste `cora db push --allow-destructive` sie. Ein Push wandelt sie nicht in einen anderen Typ um: Entfernen Sie sie, führen Sie einen Push aus, und deklarieren Sie sie dann neu.
+
+Die Optionen von `index`:
 
 | `index`-Option | Standard | Funktion |
 |---|---|---|
