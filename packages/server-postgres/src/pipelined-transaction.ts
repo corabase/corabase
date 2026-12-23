@@ -287,6 +287,7 @@ export function runsStatementByStatement(config: PgTransactionConfig | undefined
  */
 const DEFERRABLE = /^\s*(?:savepoint|release(?:\s+savepoint)?)\s+[A-Za-z_][A-Za-z0-9_]*\s*;?\s*$/i;
 
+const SAVEPOINT = /^\s*(savepoint|release)\s+(?:savepoint\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*;?\s*$/i;
 const ROLLBACK_TO = /^\s*rollback\s+to\s+(?:savepoint\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*;?\s*$/i;
 
 function settledWithoutSending(text: string): Promise<QueryResult> {
@@ -355,6 +356,10 @@ class TransactionOpening {
     private begun = false;
     /** Whether the next statement sent carries the `COMMIT` behind it. See {@link commitWithNext}. */
     private commitsWithNext = false;
+    /** The savepoints set and not released. */
+    private savepoints: string[] = [];
+    /** Those that ended with the transaction, at a `COMMIT` sent behind a statement, and that their callers are still to end. */
+    private endedSavepoints: string[] = [];
     /** Whether the connection was lost under the transaction. */
     private lost = false;
     /** Set when it was lost with the `COMMIT` sent and unanswered: the transaction may have committed. */
@@ -383,6 +388,17 @@ class TransactionOpening {
             ? { text: config, values }
             : values !== undefined ? { ...config, values } : config;
         const pipelinable = !cannotPipeline(statement);
+        const rollbackTo = ROLLBACK_TO.exec(statement.text);
+
+        const [, verb, name] = SAVEPOINT.exec(statement.text) ?? [];
+        const savepoint = name ?? rollbackTo?.[1];
+        if (verb?.toLowerCase() === "savepoint") {
+            this.savepoints.push(name);
+        } else if (savepoint && this.endedSavepoints.includes(savepoint) && !this.savepoints.includes(savepoint)) {
+            return this.endSavepoint(statement.text, rollbackTo !== null);
+        } else if (verb && this.savepoints.includes(name)) {
+            this.savepoints.length = this.savepoints.lastIndexOf(name);
+        }
 
         if (this.state !== "open") {
             if (this.statementByStatement && pipelinable && !NEEDS_TRANSACTION_BLOCK.test(statement.text)) {
@@ -395,7 +411,6 @@ class TransactionOpening {
 
         // Back to a savepoint that has not gone out yet: nothing ran after it,
         // so there is nothing to undo, and neither needs sending.
-        const rollbackTo = ROLLBACK_TO.exec(statement.text);
         if (rollbackTo) {
             const at = this.pending.findLastIndex(pending => pending.text.trim().toLowerCase() === `savepoint ${rollbackTo[1].toLowerCase()}`);
             if (at >= 0) {
@@ -411,6 +426,28 @@ class TransactionOpening {
             if (connectionLossOf(error)) this.lost = true;
             throw error;
         });
+    }
+
+    /**
+     * Release, or go back to, a savepoint of a transaction that has ended.
+     * There is nothing to release, and all there is to undo is what was sent
+     * since, which has a transaction of its own.
+     */
+    private async endSavepoint(text: string, undo: boolean): Promise<QueryResult> {
+        if (undo) {
+            await this.rollback();
+            this.state = "fresh";
+            this.begun = false;
+        }
+        return settledWithoutSending(text);
+    }
+
+    /** The `COMMIT` sent behind a statement was answered: what is sent from here on is a transaction of its own, opened as this one was. */
+    private ended(): void {
+        this.state = "fresh";
+        this.begun = false;
+        this.endedSavepoints = this.savepoints;
+        this.savepoints = [];
     }
 
     /**
@@ -437,11 +474,11 @@ class TransactionOpening {
                 // had gone on to the `COMMIT`.
                 const loss = connectionLossOf(error);
                 this.unknown = loss === "silent" || (loss === "ended" && batch.resultCompleted);
+                // The `COMMIT` was refused (a deferred constraint), which ends
+                // the transaction as well.
+                if (!loss && batch.resultCompleted) this.ended();
             }).then(result => {
-                // Committed: what is sent from here on is a transaction of
-                // its own, opened as this one was.
-                this.state = "fresh";
-                this.begun = false;
+                this.ended();
                 return result;
             });
         }

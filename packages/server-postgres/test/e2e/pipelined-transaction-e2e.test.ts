@@ -31,7 +31,7 @@ import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 
 import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.js";
 import { createPostgresBootstrapper, createPostgresDatabaseConnection, openCorabase, type OpenedCorabase } from "../../src/index.js";
-import { runPipelinedTransaction, pipelineTarget } from "../../src/pipelined-transaction.js";
+import { commitWithNextStatement, runPipelinedTransaction, pipelineTarget } from "../../src/pipelined-transaction.js";
 import { authContextStatement, CORABASE_USER_ROLE } from "../../src/security/rls-enforcement.js";
 import { tablesFromCollections } from "../helpers/tables.js";
 
@@ -176,6 +176,37 @@ describe("pipelined transactions (E2E)", () => {
         expect(await corabase.sql("SELECT count(*)::int AS n FROM public.notes WHERE title = 'kept by the batch'")).toEqual([{ n: 1 }]);
     });
 
+    it("answers a batch of one that matched nothing as one write does: a 404, on a connection left clean", async () => {
+        const ada = await corabase.withAuth({ uid: "ada", roles: ["user"] });
+        for (const { notes: table } of [ada.data, corabase.dataAsAdmin]) {
+            await expect(table.deleteMany([999])).rejects.toMatchObject({ statusCode: 404 });
+            await expect(table.updateMany([{ id: 999, data: { title: "nobody's" } }])).rejects.toMatchObject({ statusCode: 404 });
+        }
+        await expect(ada.data.notes.deleteMany([2])).rejects.toMatchObject({ statusCode: 404 });
+        const [state] = await corabase.sql("SELECT current_user AS role, now() = statement_timestamp() AS fresh") as Record<string, unknown>[];
+        expect(state.fresh).toBe(true);
+        expect(state.role).not.toBe(CORABASE_USER_ROLE);
+
+        const [one] = await ada.data.notes.createMany([{ ownerId: "ada", title: "one of one" }]);
+        expect(await ada.data.notes.updateMany([{ id: one.id as number, data: { title: "still one" } }])).toMatchObject([{ title: "still one" }]);
+        expect(await tripsOf(() => ada.data.notes.deleteMany([one.id as number]))).toMatchObject({ trips: 1 });
+        expect(await corabase.sql("SELECT count(*)::int AS n FROM public.notes WHERE title LIKE '%one'")).toEqual([{ n: 0 }]);
+    });
+
+    it("names the deferred constraint a batch of one breaks at the COMMIT sent behind it", async () => {
+        await corabase.sql("ALTER TABLE public.notes ADD CONSTRAINT notes_title_once UNIQUE (title) DEFERRABLE INITIALLY DEFERRED");
+        try {
+            const [first, second] = await corabase.dataAsAdmin.notes.createMany([{ ownerId: "service", title: "first" }, { ownerId: "service", title: "second" }]);
+            await expect(corabase.dataAsAdmin.notes.updateMany([{ id: second.id as number, data: { title: "first" } }]))
+                .rejects.toMatchObject({ statusCode: 409 });
+            await expect(corabase.dataAsAdmin.notes.createMany([{ ownerId: "service", title: "first" }])).rejects.toMatchObject({ statusCode: 409 });
+            expect(await corabase.sql("SELECT title FROM public.notes WHERE title IN ('first', 'second') ORDER BY title")).toEqual([{ title: "first" }, { title: "second" }]);
+            await corabase.dataAsAdmin.notes.deleteMany([first.id as number, second.id as number]);
+        } finally {
+            await corabase.sql("ALTER TABLE public.notes DROP CONSTRAINT notes_title_once");
+        }
+    });
+
     it("rolls a one-trip write back whole when its statement fails", async () => {
         const ada = await corabase.withAuth({ uid: "ada", roles: ["user"] });
         // A NOT NULL column set to null: the statement fails, the COMMIT behind it is skipped.
@@ -296,6 +327,23 @@ describe("pipelined transactions (E2E)", () => {
             });
             expect(titles).toEqual([{ title: "kept" }]);
             expect(await corabase.sql("SELECT title FROM public.notes WHERE title IN ('kept', 'undone')")).toEqual([{ title: "kept" }]);
+        });
+
+        it("goes back to a savepoint that the COMMIT behind a statement has ended, and sets another of its name", async () => {
+            const { db, pool } = target();
+            const left = await runPipelinedTransaction(db, pool, [context("ada", CORABASE_USER_ROLE)], { accessMode: "read write" }, async tx => {
+                await expect(tx.transaction(async nested => {
+                    commitWithNextStatement();
+                    await nested.execute("INSERT INTO public.notes (owner_id, title) VALUES ('ada', 'committed')");
+                    await nested.execute("SELECT 1 / 0");
+                })).rejects.toMatchObject({ cause: { code: "22012" } });
+                await expect(tx.transaction(async nested => {
+                    await nested.execute("INSERT INTO public.notes (owner_id, title) VALUES ('ada', 'undone')");
+                    throw new Error("after the write");
+                })).rejects.toThrow("after the write");
+                return (await tx.execute("SELECT title, cora.uid() AS uid FROM public.notes WHERE title IN ('committed', 'undone')")).rows;
+            });
+            expect(left).toEqual([{ title: "committed", uid: "ada" }]);
         });
 
         it("commits nothing when nothing was sent, and rolls back a failed write whole", async () => {
