@@ -655,6 +655,23 @@ function assertFilterValuePresent(op: WhereFilterOp, value: unknown, field: stri
     );
 }
 
+/**
+ * Refuse a group that is not one: the socket and an `include` hand over the
+ * JSON a caller sent. A string was a `TypeError`, a 500; a group of a type
+ * this server does not have was compiled as an `and`.
+ */
+function assertReadableCondition(condition: unknown): void {
+    if (typeof condition === "object" && condition !== null) {
+        if (!("type" in condition)) return;
+        const { type } = condition;
+        if ((type === "and" || type === "or" || type === "not") && "conditions" in condition && Array.isArray(condition.conditions)) return;
+    }
+    throw ApiError.badRequest(
+        "A filter group is `{ type: \"and\" | \"or\" | \"not\", conditions: [...] }`, and each condition in it another group or `{ column, operator, value }`.",
+        "INVALID_LOGICAL_GROUP"
+    );
+}
+
 export class DrizzleConditionBuilder {
 
     /**
@@ -1133,14 +1150,24 @@ export class DrizzleConditionBuilder {
         const conditions: SQL[] = [];
 
         for (const [field, filterParam] of Object.entries(filter)) {
-            if (!filterParam) continue;
+            // The documented way to skip a filter.
+            if (filterParam === undefined) continue;
 
             const target = this.resolveFilterTarget(table, field, collectionPath, mode, options);
             if (!target) continue;
 
             // One tuple or an array of them — the grammar, read the same way by
             // every compiler. See `toFilterTuples`.
-            for (const [op, value] of toFilterTuples(filterParam)) {
+            const tuples = toFilterTuples(filterParam);
+            if (tuples.length === 0) {
+                // A filter that was sent and states no condition is not "no filter".
+                throw ApiError.badRequest(
+                    `The filter on '${field}' states no condition. Write it as \`["==", value]\`, or a list of such tuples.`,
+                    "INVALID_FILTER_VALUE",
+                    { field }
+                );
+            }
+            for (const [op, value] of tuples) {
                 const condition = this.compileFilterTarget(target, op, value, field, collectionPath);
                 if (condition) {
                     conditions.push(condition);
@@ -1160,6 +1187,7 @@ export class DrizzleConditionBuilder {
         collectionPath: string,
         options: FilterCompilationOptions = {}
     ): SQL | null {
+        assertReadableCondition(cond);
         if ("type" in cond) {
             const subSQLs = cond.conditions
                 .map(c => this.buildLogicalConditions(c, table, collectionPath, options))

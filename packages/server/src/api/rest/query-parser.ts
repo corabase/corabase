@@ -746,6 +746,7 @@ export function parseQueryOptions(
             if (e instanceof OrderBySpecError) {
                 throw invalidParam(`Invalid \`include\`: ${e.message}`, "INVALID_INCLUDE");
             }
+            if (e instanceof UnknownFilterOperatorError) throw invalidParam(e.message, e.code, e.details);
             throw e;
         }
     }

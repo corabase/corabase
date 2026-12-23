@@ -2,6 +2,7 @@ import { describe, expect, it } from "@jest/globals";
 import { PgDialect, integer, jsonb, pgTable, serial, varchar } from "drizzle-orm/pg-core";
 import { ApiError } from "@corabase/server";
 import { deserializeInclude, normalizeInclude } from "@corabase/common";
+import type { FilterValues, LogicalCondition } from "@corabase/types";
 import { DrizzleConditionBuilder } from "../src/utils/drizzle-conditions";
 
 /**
@@ -101,6 +102,31 @@ describe("a filter value that is missing", () => {
             "posts"
         );
         expect(dialect.sqlToQuery(condition!).sql).toBe('("posts"."owner_id" IS NULL or "posts"."status" IS NOT NULL)');
+    });
+
+    it("refuses a filter that states no condition, rather than answering without it", () => {
+        // From JSON or plain JavaScript: neither is a tuple, and each compiled to nothing.
+        for (const param of ["eq.draft", [], {}, null, 3]) {
+            const filter: FilterValues<string> = JSON.parse(JSON.stringify({ status: param }));
+            expect(refusal(() => DrizzleConditionBuilder.buildFilterConditions(filter, posts, "posts")).code).toBe("INVALID_FILTER_VALUE");
+        }
+    });
+
+    it("refuses a `logical` that is not a group this server has", () => {
+        const leaf = { column: "status", operator: "==", value: "draft" };
+        for (const sent of ["or(status.eq.draft)", { type: "xor", conditions: [leaf] }, { type: "or" }, { type: "and", conditions: [null] }]) {
+            const logical: LogicalCondition = JSON.parse(JSON.stringify(sent));
+            expect(refusal(() => DrizzleConditionBuilder.buildLogicalConditions(logical, posts, "posts")).code).toBe("INVALID_LOGICAL_GROUP");
+        }
+    });
+
+    it("reads an include's `where` in the spellings the top-level one takes", () => {
+        // Kept as it came, the driver found no tuple in it and loaded every related row.
+        const node = normalizeInclude(deserializeInclude(JSON.stringify({
+            comments: { where: { status: "eq.draft", authorId: ["1", "2"], ownerId: null } }
+        })))?.tree.comments;
+        expect(node?.where).toEqual({ status: ["==", "draft"], authorId: ["in", ["1", "2"]], ownerId: ["==", null] });
+        expect(() => normalizeInclude({ comments: { where: JSON.parse("{\"status\":[\"~~\",\"x\"]}") } })).toThrow(/Unknown filter operator/);
     });
 
     it("still reads `null` as a null test", () => {
