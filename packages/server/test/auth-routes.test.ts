@@ -1419,9 +1419,10 @@ newPassword: "New1Pass" }),
     });
 
     it("GET /auth/me says the database did not answer, not that the session signed in with a password", async () => {
+        const app = createApp();
         mockAuthRepo.listRefreshTokensForUser.mockRejectedValueOnce(databaseDown());
         const token = await generateAccessToken("user-1", ["editor"], "aal1", undefined, false, "s1");
-        const res = await createApp().request("/auth/me", { headers: { Authorization: `Bearer ${token}` } });
+        const res = await app.request("/auth/me", { headers: { Authorization: `Bearer ${token}` } });
         expect(res.status).toBe(503);
     });
 
