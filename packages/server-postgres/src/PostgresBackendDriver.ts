@@ -94,8 +94,8 @@ import { describeUnmappedTables } from "./schema/introspect-tables";
 import { onOwnSession, openSqlCursorOnPool, readWithinBudget, refuseOversizedRows, RESET_SESSION_STATEMENTS, runSqlScriptOnPool, sqlScriptResultFromRows } from "./services/sql-script";
 import { PgNotifyListener } from "./services/pg-notify-listener";
 import { diffDatabaseBranch, mergeDatabaseBranch } from "./branching/branch-diff";
-import { isPooledPool, pooledTransactionSettings, transactionSettingsConfig, transactionSettingsStatements } from "./connection";
-import { commitWithNextStatement, inTransaction, pipelineTarget, recordOutcome, runPipelinedTransaction, type PipelineStatement } from "./pipelined-transaction";
+import { DROP_TEMPORARY, isPooledPool, pooledTransactionSettings, transactionSettingsConfig, transactionSettingsStatements, VALUE_FORMATS_LOCAL } from "./connection";
+import { commitWithNextStatement, dropTemporaryAtCommit, inTransaction, pipelineTarget, recordOutcome, runPipelinedTransaction, type PipelineStatement } from "./pipelined-transaction";
 import { connectionLossOf, mayBeStored, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
 import { isWaiting } from "./transaction-clients";
 import { assertTableWritable, assertViewReadable } from "./services/view-access";
@@ -4389,8 +4389,10 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
             // A lone statement: a write sends its COMMIT in the same batch,
             // so it is one round trip, as the owner's `corabase.sql` is. What
             // follows only reads the catalogue for the field rules below.
+            const dropsTemporary = options?.write === true && dropTemporaryAtCommit();
             if (options?.write) commitWithNextStatement();
             const result = await delegate.dataService.executeSqlResult(query, options?.params);
+            if (options?.write && !dropsTemporary) await delegate.dataService.executeSql(DROP_TEMPORARY);
             const { key, schema } = this.delegate.source;
             // Per-field read rules are the driver's, not Postgres's: the
             // columns this caller may not read come out, as the API's do.
@@ -4597,7 +4599,9 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 };
                 if (pipelined) {
                     const opening = authContextStatement(auth, this.delegate.rlsRequest ?? this.delegate.rlsUserRole, transactionSettingsConfig(pooledSettings));
-                    return runPipelinedTransaction(pipelined.db, pipelined.pool, [opening], config, runWork, record).catch(noted);
+                    // A path left as the application gave it, with the temporary tables last in it.
+                    const path = pooledSettings?.searchPath === false ? [{ text: VALUE_FORMATS_LOCAL }] : [];
+                    return runPipelinedTransaction(pipelined.db, pipelined.pool, [...path, opening], config, runWork, record).catch(noted);
                 }
                 return db.transaction(async (tx) => {
                     const transactionSettings = transactionSettingsStatements(pooledSettings);

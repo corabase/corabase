@@ -19,6 +19,9 @@
  * - leading with `SELECT`, `WITH`, `VALUES`, `TABLE`, `INSERT`, `UPDATE`,
  *   `DELETE` or `MERGE` — no `SET`, `RESET`, `DO`, `PREPARE`, DDL or
  *   transaction control;
+ * - no `SELECT … INTO`, which creates a table — a temporary one stays on the
+ *   pooled connection, where later requests would read it in place of the
+ *   served table of its name;
  * - never calling `set_config` or naming `pg_settings`, the two ways a query
  *   can write a setting;
  * - never calling a function of the `cora` schema but the identity readers
@@ -66,6 +69,32 @@ const CORABASE_FUNCTION_CALL = /(?:^|[^\w$])"?(cora|rebase)"?\s*\.\s*"?([A-Za-z_
 const RUNS_A_STRING_AS_SQL = /(?:^|[^\w$])"?(query_to_xml(?:schema|_and_xmlschema)?|cursor_to_xml(?:schema)?|ts_stat|ts_rewrite|crosstab\d?|connectby|dblink(?:_\w+)?)"?\s*\(/i;
 /** The doors by their bare names, for a `search_path` that reaches `cora` or `rebase`. */
 const NAMES_A_SERVER_DOOR = /(?:^|[^\w$.])"?(record_history|enqueue_job)"?\s*\(/i;
+
+/** A quoted name, a number (Postgres before 15 reads `1INTO` as two tokens), a word, or any other character. */
+const TOKEN = /"(?:[^"]|"")*"|\d[\d.]*(?:e[+-]?\d+)?|[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*|\S/gi;
+
+/**
+ * Whether the code has the `INTO` of a `SELECT`. The one of `INSERT INTO` and
+ * `MERGE INTO` is told by its verb, in a statement that is no `SELECT`: both
+ * verbs are column names as well (`SELECT insert INTO …`). `INTO` itself is a
+ * reserved word, a name only after `AS` or a dot.
+ */
+function selectsInto(code: string): boolean {
+    /** For each parenthesis open, and the statement itself: whether a `SELECT` is being read. */
+    const selecting = [false];
+    let before = "";
+    for (const [token] of code.matchAll(TOKEN)) {
+        const word = token.toLowerCase();
+        if (word === "(") selecting.push(false);
+        else if (word === ")" && selecting.length > 1) selecting.pop();
+        else if (before !== "." && before !== "as") {
+            if (word === "select") selecting[selecting.length - 1] = true;
+            else if (word === "into" && (selecting[selecting.length - 1] || (before !== "insert" && before !== "merge"))) return true;
+        }
+        before = word;
+    }
+    return false;
+}
 
 /** Masked out of the code: each becomes a space. */
 const NOT_CODE: ReadonlySet<SqlSpanKind> = new Set(["string", "dollar-quoted", "line-comment", "block-comment"]);
@@ -117,6 +146,7 @@ function assertCallerCode(code: string): void {
     if (!lead || !ALLOWED_LEADS.has(lead)) refuse(`\`${lead?.toUpperCase() ?? "?"}\` cannot run as the caller.`);
     // `U&"set\005fconfig"` spells a name in escapes no pattern here would read.
     if (/u&"/i.test(code)) refuse("The query spells an identifier with Unicode escapes (U&\"…\").");
+    if (selectsInto(code)) refuse("`SELECT … INTO` creates a table.");
     if (SETS_A_SETTING.test(code)) refuse("The query calls set_config.");
     if (NAMES_PG_SETTINGS.test(code)) refuse("The query names pg_settings.");
     for (const call of code.matchAll(CORABASE_FUNCTION_CALL)) {

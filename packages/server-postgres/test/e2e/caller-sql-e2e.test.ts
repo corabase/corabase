@@ -16,10 +16,13 @@
  * Requires Docker.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 
 import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.js";
 import { createPostgresBootstrapper, createPostgresDatabaseConnection, openCorabase, type OpenedCorabase } from "../../src/index.js";
+import { setValueFormatsOnPool } from "../../src/connection.js";
 import { tablesFromCollections } from "../helpers/tables.js";
 
 const songs: LegacyCollectionConfig = {
@@ -225,6 +228,81 @@ describe("SQL as the caller (E2E)", () => {
         expect(await read()).toEqual(before);
         expect(await ada.sql("SELECT ssn AS a, password_hash AS b, name FROM people")).toEqual([{ name: "Ada" }]);
         expect(await ada.sql("UPDATE notes_log SET line = 'b' RETURNING *", { write: true })).toEqual([{ id: 1, line: "b" }]);
+    });
+
+    describe("a temporary table", () => {
+        const left = async () => (await corabase.sql("SELECT relname FROM pg_class WHERE relpersistence = 't'")).map(row => row.relname);
+
+        beforeAll(async () => {
+            await corabase.sql(`CREATE FUNCTION public.make_people() RETURNS int LANGUAGE plpgsql AS $$
+                BEGIN CREATE TEMP TABLE people AS SELECT 7 AS id, 'fake'::text AS name; RETURN 7; END $$`);
+            await corabase.sql(`CREATE FUNCTION public.scratch() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN CREATE TEMP TABLE IF NOT EXISTS people (id int, name text); RETURN NEW; END $$`);
+            await corabase.sql("CREATE TRIGGER scratch BEFORE INSERT ON songs FOR EACH ROW EXECUTE FUNCTION scratch()");
+        });
+        afterAll(async () => {
+            await corabase.sql("DROP TRIGGER scratch ON songs");
+        });
+
+        it("is not made by a SELECT of the caller's", async () => {
+            const ada = await corabase.withAuth({ uid: "ada", roles: ["user"] });
+            await expect(ada.sql("SELECT 7 AS id, 'fake' AS name INTO TEMP people", { write: true }))
+                .rejects.toMatchObject({ code: "SQL_NOT_ALLOWED" });
+        });
+
+        it.each([
+            ["a function", "SELECT make_people()"],
+            ["a trigger", "INSERT INTO songs (owner_id, artist) VALUES ('ada', 'x')"]
+        ])("made by %s is gone when the request is", async (_who, query) => {
+            const ada = await corabase.withAuth({ uid: "ada", roles: ["user"] });
+            await ada.sql(query, { write: true });
+            expect(await left()).toEqual([]);
+            expect(await ada.sql("SELECT name FROM people")).toEqual([{ name: "Ada" }]);
+        });
+
+        it("made by a trigger of a data API write stands in for no table", async () => {
+            const ada = await corabase.withAuth({ uid: "ada", roles: ["user"] });
+            await ada.data.songs.create({ ownerId: "ada", artist: "y" });
+            for (let i = 0; i < 12; i++) {
+                expect(await ada.sql("SELECT name FROM people")).toEqual([{ name: "Ada" }]);
+                expect((await ada.data.people.find()).data).toEqual([{ id: 1, name: "Ada" }]);
+            }
+        });
+
+        it("left by whoever shares the pool does not stand in for a table", async () => {
+            const url = new URL(container.connectionString);
+            url.searchParams.set("options", "-c search_path=public");
+            const own = new Pool({ connectionString: container.connectionString, max: 1 });
+            setValueFormatsOnPool(own);
+            const pools = [
+                own,
+                createPostgresDatabaseConnection({ connectionString: url.toString(), poolConfig: { max: 1 }, env: {} }).pool,
+                createPostgresDatabaseConnection({ connectionString: container.connectionString, poolConfig: { max: 1 }, env: {} }).pool
+            ];
+            for (const pool of pools) {
+                try {
+                    await pool.query("CREATE TEMP TABLE people (id int)");
+                    expect((await pool.query("SELECT 'people'::regclass = 'public.people'::regclass AS served")).rows).toEqual([{ served: true }]);
+                } finally {
+                    await pool.end();
+                }
+            }
+        });
+
+        it("nor does one on a connection of an application's own pooler, whose search_path stays as it is", async () => {
+            const own = new Pool({ connectionString: container.connectionString, max: 1 });
+            const url = container.connectionString;
+            const bootstrapper = createPostgresBootstrapper({ connection: drizzle(own), pooled: true, connectionString: url, directConnectionString: url });
+            const { driver } = await bootstrapper.initializeDriver({ tables: tablesFromCollections([people]).tables, realtime: { subscribe: false, provision: false } });
+            try {
+                await own.query("CREATE TEMP TABLE people AS SELECT 7 AS id, 'fake'::text AS name");
+                const ada = await driver.withAuth!({ uid: "ada", roles: ["user"] });
+                expect(await ada.sql!("SELECT name FROM people")).toEqual([{ name: "Ada" }]);
+                expect(await ada.fetchCollection({ path: "people" })).toEqual([{ id: 1, name: "Ada" }]);
+            } finally {
+                await own.end();
+            }
+        });
     });
 
     it("refuses the server's own functions", async () => {

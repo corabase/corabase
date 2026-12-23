@@ -417,7 +417,7 @@ describe("a pooled pool", () => {
         expect(isPooledPool(pool)).toBe(true);
         expect(pooledTransactionSettings(pool)).toEqual({ searchPath: "public", statementTimeoutMs: 12_000 });
         expect(transactionSettingsStatements(pooledTransactionSettings(pool))).toEqual([
-            "SET LOCAL search_path TO \"public\"",
+            "SET LOCAL search_path TO \"public\", \"pg_temp\"",
             "SET LOCAL statement_timeout = 12000",
             ...FORMATS
         ]);

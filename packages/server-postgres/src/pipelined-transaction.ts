@@ -48,7 +48,7 @@ import { NodePgDatabase, NodePgSession, NodePgTransaction } from "drizzle-orm/no
 import { PgDialect, type PgTransactionConfig } from "drizzle-orm/pg-core";
 import type { ExtractTablesWithRelations, RelationalSchemaConfig, TablesRelationalConfig } from "drizzle-orm";
 import { declaredErrorAnswer } from "@corabase/server";
-import { isPooledPool, VALUE_FORMATS_LOCAL } from "./connection";
+import { DROP_TEMPORARY, isPooledPool, VALUE_FORMATS_LOCAL } from "./connection";
 import type { DrizzleClient } from "./interfaces";
 import { connectionLossOf, outcomeUnknownBeside, SQLSTATE, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
 import { isWaiting } from "./transaction-clients";
@@ -309,6 +309,8 @@ function settledWithoutSending(text: string): Promise<QueryResult> {
 }
 
 const COMMIT: PipelineStatement = { text: "commit" };
+/** Goes out right ahead of the `COMMIT`, in its batch. See {@link dropTemporaryAtCommit}. */
+const NOTHING_TEMPORARY: PipelineStatement = { text: DROP_TEMPORARY };
 
 const OUTCOME_SAVEPOINT: PipelineStatement = { text: "savepoint cora_outcome" };
 const BACK_TO_OUTCOME_SAVEPOINT: PipelineStatement = { text: "rollback to savepoint cora_outcome" };
@@ -369,6 +371,8 @@ class TransactionOpening {
     private begun = false;
     /** Whether the next statement sent carries the `COMMIT` behind it. See {@link commitWithNext}. */
     private commitsWithNext = false;
+    /** What goes out ahead of the `COMMIT`. */
+    private lastly: PipelineStatement[] = [];
     /** The savepoints set and not released. */
     private savepoints: string[] = [];
     /** Those that ended with the transaction, at a `COMMIT` sent behind a statement, and that their callers are still to end. */
@@ -481,6 +485,7 @@ class TransactionOpening {
     private ended(): void {
         this.state = "fresh";
         this.begun = false;
+        this.lastly = [];
         this.endedSavepoints = this.savepoints;
         this.savepoints = [];
     }
@@ -496,6 +501,11 @@ class TransactionOpening {
         return true;
     }
 
+    /** Send {@link NOTHING_TEMPORARY} ahead of the `COMMIT`, whichever statement it goes behind. */
+    dropTemporary(): void {
+        this.lastly = [NOTHING_TEMPORARY];
+    }
+
     /** `statement`, with everything pending in front of it. */
     private send(statement: ClientQueryConfig, pipelinable = true): Promise<QueryResult> {
         const lead = this.pending;
@@ -503,7 +513,7 @@ class TransactionOpening {
         if (lead.length > 0) this.begun = true;
         if (this.commitsWithNext && pipelinable) {
             this.commitsWithNext = false;
-            return runPipelined(this.client, lead, statement, [COMMIT], (error, batch) => {
+            return runPipelined(this.client, lead, statement, [...this.lastly, COMMIT], (error, batch) => {
                 // Ended by the database during the statement, the transaction
                 // is undone; the database's answer to the statement means it
                 // had gone on to the `COMMIT`.
@@ -527,6 +537,7 @@ class TransactionOpening {
         this.commitsWithNext = false;
         // Nothing reached the server: there is nothing to commit.
         if (this.state === "open" && this.begun) {
+            this.pending.push(...this.lastly);
             try {
                 await this.send({ text: "commit" });
             } catch (error) {
@@ -557,7 +568,7 @@ class TransactionOpening {
             this.begun = true;
             let refused = false;
             try {
-                await runPipelined(this.client, lead, toQueryConfig(statement), [ROLE_BEFORE, COMMIT], (error, batch) => {
+                await runPipelined(this.client, lead, toQueryConfig(statement), [ROLE_BEFORE, ...this.lastly, COMMIT], (error, batch) => {
                     const loss = connectionLossOf(error);
                     this.lost = loss !== undefined;
                     this.unknown = loss === "silent" || (loss === "ended" && batch.resultCompleted);
@@ -613,6 +624,20 @@ const currentTransaction = new AsyncLocalStorage<TransactionOpening>();
  */
 export function commitWithNextStatement(): boolean {
     return currentTransaction.getStore()?.commitWithNext() ?? false;
+}
+
+/**
+ * Have the current transaction drop its session's temporary tables as it
+ * commits, for one that runs an application's SQL: a table made by it or by a
+ * function it calls outlives the transaction, on a connection the next request
+ * gets. In the batch of the `COMMIT`, so no round trip is added.
+ *
+ * `false`, with nothing changed, outside a pipelined transaction.
+ */
+export function dropTemporaryAtCommit(): boolean {
+    const transaction = currentTransaction.getStore();
+    transaction?.dropTemporary();
+    return transaction !== undefined;
 }
 
 /**

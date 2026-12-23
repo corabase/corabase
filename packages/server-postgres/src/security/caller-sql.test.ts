@@ -48,6 +48,33 @@ describe("assertCallerSql", () => {
         refused("   ;  ");
     });
 
+    it("refuses a SELECT that creates a table, wherever its INTO stands", () => {
+        refused("SELECT 1 AS id, 'fake' AS name INTO TEMP people");
+        refused("SELECT 1 AS id INTO people");
+        refused("SELECT 1 AS id INTO TEMPORARY TABLE people");
+        refused("SELECT 1 AS id INTO pg_temp.people");
+        refused("SELECT 1 AS id INTO UNLOGGED people FROM songs");
+        refused("(SELECT * INTO TEMP people FROM songs)");
+        refused("WITH s AS (SELECT 1 AS id) SELECT id INTO TEMP people FROM s");
+        refused("SELECT id/**/into/**/temp people FROM songs");
+        refused("SELECT \"id\"INTO\"people\" FROM songs");
+        refused("SELECT $1INTO TEMP people");
+        refused("SELECT 1.5e3INTO TEMP people");
+        // The verbs are names as well.
+        refused("SELECT insert INTO TEMP people FROM (SELECT 1 AS insert) s");
+        refused("SELECT (1) merge INTO TEMP people");
+        refused("SELECT 1 AS into INTO TEMP people");
+        refused("SELECT s.into INTO TEMP people FROM s");
+    });
+
+    it("lets through an INTO that creates nothing", () => {
+        allowed("WITH s AS (SELECT 1 AS id) INSERT INTO songs (id) SELECT id FROM s");
+        allowed("WITH s AS (INSERT INTO songs (id) VALUES (1) RETURNING id) SELECT id FROM s");
+        allowed("WITH s AS (MERGE INTO songs USING (SELECT 1 AS id) v ON false WHEN NOT MATCHED THEN INSERT VALUES (v.id) RETURNING id) SELECT * FROM s");
+        allowed("INSERT INTO \"into\" SELECT 1");
+        allowed("SELECT s.into, s.into AS into, \"into\", into_date, 'INTO x' FROM s -- INTO y");
+    });
+
     it("refuses set_config and pg_settings however they are spelled", () => {
         refused("SELECT set_config('app.uid', 'bob', true)");
         refused("SELECT pg_catalog.set_config('role', 'postgres', true)");

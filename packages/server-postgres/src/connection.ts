@@ -154,9 +154,23 @@ export const VALUE_FORMATS: readonly (readonly [setting: string, value: string])
 ];
 
 /**
- * {@link VALUE_FORMATS} for the rest of a session. Not startup parameters:
- * those are applied before the database's own settings, whose order of day and
- * month is then lost.
+ * The schema a session's temporary tables are in. Postgres looks there before
+ * the whole `search_path` unless the path names it, so one left on a pooled
+ * connection stood in for the served table of its name.
+ */
+const TEMPORARY = "pg_temp";
+
+/** Drops them all. Runs inside a transaction too, unlike `DISCARD ALL`. */
+export const DROP_TEMPORARY = "DISCARD TEMP";
+
+/** The `search_path` as it is, with {@link TEMPORARY} last. */
+const TEMPORARY_LAST = `CASE WHEN current_setting('search_path') ~ '\\m${TEMPORARY}\\M' THEN current_setting('search_path') ` +
+    `ELSE concat_ws(', ', NULLIF(current_setting('search_path'), ''), '${TEMPORARY}') END`;
+
+/**
+ * {@link VALUE_FORMATS} for the rest of a session, and temporary tables looked
+ * up last. Not startup parameters: those are applied before the database's own
+ * settings, whose order of day and month is then lost.
  */
 export const VALUE_FORMATS_STATEMENT = valueFormatsStatement(false);
 
@@ -164,7 +178,8 @@ export const VALUE_FORMATS_STATEMENT = valueFormatsStatement(false);
 export const VALUE_FORMATS_LOCAL = valueFormatsStatement(true);
 
 function valueFormatsStatement(local: boolean): string {
-    return `SELECT ${VALUE_FORMATS.map(([setting, value]) => `set_config('${setting}', '${value}', ${local})`).join(", ")}`;
+    return `SELECT ${VALUE_FORMATS.map(([setting, value]) => `set_config('${setting}', '${value}', ${local})`).join(", ")}, ` +
+        `set_config('search_path', ${TEMPORARY_LAST}, ${local})`;
 }
 
 /**
@@ -270,7 +285,7 @@ export function transactionSettingsStatements(settings: PooledTransactionSetting
     if (!settings) return [];
     const statements: string[] = [];
     if (settings.searchPath !== false) {
-        statements.push(`SET LOCAL search_path TO ${searchPathList(settings.searchPath)}`);
+        statements.push(`SET LOCAL search_path TO ${searchPathList(`${settings.searchPath},${TEMPORARY}`)}`);
     }
     if (settings.statementTimeoutMs > 0) {
         statements.push(`SET LOCAL statement_timeout = ${Math.floor(settings.statementTimeoutMs)}`);
@@ -287,7 +302,7 @@ export function transactionSettingsStatements(settings: PooledTransactionSetting
 export function transactionSettingsConfig(settings: PooledTransactionSettings | undefined): [string, string][] {
     if (!settings) return [];
     const config: [string, string][] = [];
-    if (settings.searchPath !== false) config.push(["search_path", searchPathList(settings.searchPath)]);
+    if (settings.searchPath !== false) config.push(["search_path", searchPathList(`${settings.searchPath},${TEMPORARY}`)]);
     if (settings.statementTimeoutMs > 0) config.push(["statement_timeout", String(Math.floor(settings.statementTimeoutMs))]);
     for (const [setting, value] of VALUE_FORMATS) config.push([setting, value]);
     return config;

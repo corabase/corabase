@@ -1,7 +1,7 @@
 import { Client, DatabaseError, type Connection, type Pool, type PoolClient, type Submittable } from "pg";
 import type { SqlCursor, SqlScriptColumn, SqlScriptNotice, SqlScriptResult, SqlScriptTable, SqlStatementResult } from "@corabase/types";
 import { logger } from "@corabase/server";
-import { VALUE_FORMATS_STATEMENT } from "../connection";
+import { DROP_TEMPORARY, VALUE_FORMATS_STATEMENT } from "../connection";
 
 /**
  * Running a SQL script a person wrote — the Studio console — and saying what
@@ -373,13 +373,13 @@ function describedStatement(statement: StatementOutcome, described: FieldDescrip
 }
 
 /**
- * What puts a session back after caller SQL: the session user and role, then
- * every setting. One statement each, because the extended protocol refuses a
+ * What puts a session back after caller SQL: the session user and role, every
+ * setting, and the temporary tables it left. One statement each, because the extended protocol refuses a
  * multi-command string. Pinned settings (`search_path` from the connection's
  * startup options) come back as they were pinned; how values are spelled is
  * no startup option, and is set again.
  */
-export const RESET_SESSION_STATEMENTS = ["SET SESSION AUTHORIZATION DEFAULT", "RESET ALL", VALUE_FORMATS_STATEMENT] as const;
+export const RESET_SESSION_STATEMENTS = ["SET SESSION AUTHORIZATION DEFAULT", "RESET ALL", VALUE_FORMATS_STATEMENT, DROP_TEMPORARY] as const;
 
 /**
  * A connection's transaction state, as its last ReadyForQuery reported it:
