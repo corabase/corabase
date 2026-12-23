@@ -49,6 +49,7 @@ import { PgDialect, type PgTransactionConfig } from "drizzle-orm/pg-core";
 import type { ExtractTablesWithRelations, RelationalSchemaConfig, TablesRelationalConfig } from "drizzle-orm";
 import type { DrizzleClient } from "./interfaces";
 import { connectionLossOf, outcomeUnknownBeside, SQLSTATE, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
+import { isWaiting } from "./transaction-clients";
 
 /** A statement and its values, as the extended protocol sends it. */
 export interface PipelineStatement {
@@ -659,7 +660,7 @@ export async function runPipelinedTransaction<T, TSchema extends Record<string, 
         if (config?.accessMode !== "read only" && transaction.undoneByLoss && connectionLossOf(error)) throw writeNotServed(error);
         throw error;
     } finally {
-        client.release(broken);
+        client.release(broken || isWaiting(client));
     }
 }
 

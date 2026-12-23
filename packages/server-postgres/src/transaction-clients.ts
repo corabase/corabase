@@ -41,7 +41,7 @@ function isClientSession(session: unknown): session is PgSession<SingleClient> {
 }
 
 /** Whether a statement sent on `client` was never answered, only given up: the next one would wait behind it. */
-function isWaiting(client: PoolClient): boolean {
+export function isWaiting(client: PoolClient): boolean {
     return Boolean(Reflect.get(client, "_activeQuery"));
 }
 

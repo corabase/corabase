@@ -96,6 +96,7 @@ import { diffDatabaseBranch, mergeDatabaseBranch } from "./branching/branch-diff
 import { isPooledPool, pooledTransactionSettings, transactionSettingsConfig, transactionSettingsStatements } from "./connection";
 import { commitWithNextStatement, inTransaction, pipelineTarget, recordOutcome, runPipelinedTransaction, type PipelineStatement } from "./pipelined-transaction";
 import { connectionLossOf, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
+import { isWaiting } from "./transaction-clients";
 import { assertTableWritable, assertViewReadable } from "./services/view-access";
 import { isReplicaFallbackError, type ReadRouter } from "./read-routing";
 import { poolStatsOf, sampleDatabaseHealth } from "./database-health";
@@ -3669,7 +3670,7 @@ export class PostgresBackendDriver implements DataDriver {
                 await client.query("ROLLBACK").catch(() => { broken = true; });
                 throw loss ? writeNotServed(err) : err;
             } finally {
-                client.release(broken);
+                client.release(broken || isWaiting(client));
             }
             return;
         }

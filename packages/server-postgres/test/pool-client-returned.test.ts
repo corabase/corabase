@@ -5,7 +5,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { logger } from "@corabase/server";
 import { createPostgresDatabaseConnection, keepPoolThroughLostConnections } from "../src/connection";
 import { DatabasePoolManager } from "../src/databasePoolManager";
-import { inTransaction } from "../src/pipelined-transaction";
+import { commitWithNextStatement, inTransaction, runPipelinedTransaction } from "../src/pipelined-transaction";
 import { PostgresBackendDriver } from "../src/PostgresBackendDriver";
 import { RealtimeService } from "../src/services/realtimeService";
 import { returnClientsOfTransactions } from "../src/transaction-clients";
@@ -42,14 +42,14 @@ const doors: Record<string, () => Promise<unknown>> = {
 };
 
 /** The pools a drizzle handle comes on: the server's, one per database, one the application made. */
-const pools: Record<string, () => { pool: Pool; db: NodePgDatabase<Record<string, unknown>> }> = {
-    "the server's pool": () => createPostgresDatabaseConnection({
+const pools: Record<string, (connectionTimeoutMillis?: number) => { pool: Pool; db: NodePgDatabase<Record<string, unknown>> }> = {
+    "the server's pool": (connectionTimeoutMillis = TIMEOUT_MS) => createPostgresDatabaseConnection({
         connectionString: server.url,
-        poolConfig: { max: MAX, queryTimeout: TIMEOUT_MS, connectionTimeoutMillis: TIMEOUT_MS },
+        poolConfig: { max: MAX, queryTimeout: TIMEOUT_MS, connectionTimeoutMillis },
         env: {}
     }),
-    "a pool the application made": () => {
-        const own = new Pool({ connectionString: server.url, max: MAX, query_timeout: TIMEOUT_MS, connectionTimeoutMillis: TIMEOUT_MS });
+    "a pool the application made": (connectionTimeoutMillis = TIMEOUT_MS) => {
+        const own = new Pool({ connectionString: server.url, max: MAX, query_timeout: TIMEOUT_MS, connectionTimeoutMillis });
         // As the boot does for a connection it is given.
         keepPoolThroughLostConnections(own);
         const handle = drizzle(own);
@@ -119,6 +119,45 @@ describe.each(Object.keys(pools))("%s", (which) => {
         await open(async (run) => { for (let i = 0; i < 8; i++) await run().catch(() => undefined); }).catch(() => undefined);
         expect(Date.now() - startedAt).toBeLessThan(TIMEOUT_MS * 5);
         expect(await stillTaken()).toBe(0);
+    });
+});
+
+/** What takes the place of a request that lost its connection, waiting for it. */
+const waiting: Record<string, () => Promise<unknown>> = {
+    "a read": () => inTransaction(db, (tx) => tx.execute(sql`table x`)),
+    "a write": () => inTransaction(db, (tx) => {
+        commitWithNextStatement();
+        return tx.execute(sql`insert into x values (1)`);
+    }),
+    "a statement": () => pool.query("table x")
+};
+const lost: Record<string, () => Promise<unknown>> = {
+    ...doors,
+    "a request's read": () => runPipelinedTransaction(db, pool, [{ text: "select set_config('a.b', 'c', true)" }], { accessMode: "read only" }, (tx) => tx.execute(sql`select 1`)),
+    "a client handed back whatever happened": async () => {
+        const client = await pool.connect();
+        try {
+            await client.query("select 1");
+        } finally {
+            client.release();
+        }
+    }
+};
+
+describe.each(Object.keys(pools))("%s", (which) => {
+    beforeEach(() => { ({ pool, db } = pools[which](10_000)); });
+
+    describe.each(Object.keys(lost))("whose one free connection fails under %s", (door) => {
+        it.each(Object.keys(waiting).flatMap((next) => (["reset", "ended", "silent"] as const).map((how) => [next, how] as const)))("does not hand it to %s that waits (%s)", async (next, how) => {
+            const others = await Promise.all(Array.from({ length: MAX }, () => pool.connect()));
+            others.pop()?.release();
+            server.fail("select", how);
+            const failing = lost[door]();
+            const served = waiting[next]();
+            await expect(failing).rejects.toThrow();
+            await expect(served).resolves.toBeDefined();
+            for (const other of others) other.release();
+        });
     });
 });
 

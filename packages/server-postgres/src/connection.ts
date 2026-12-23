@@ -316,6 +316,18 @@ function isClientSet(value: unknown): value is { add(c: object): unknown; has(c:
 }
 
 /**
+ * Have `pool` close `client`, which it is being given back, instead of keeping
+ * it. Whether it will: pg-pool keeps expired clients in a WeakSet of its own
+ * (a plain object works too if upstream ever changes it — duck-type on add/has).
+ */
+function expire(pool: object, client: unknown): boolean {
+    const expired: unknown = Reflect.get(pool, "_expired");
+    if (!isClientSet(expired) || !client || typeof client !== "object") return false;
+    expired.add(client);
+    return true;
+}
+
+/**
  * Destroy pool clients that are released while still inside a transaction.
  *
  * pg-pool returns a client to the idle list whenever `release()` is called
@@ -341,11 +353,7 @@ export function guardPoolAgainstDirtyRelease(pool: Pool, label: string): void {
         const txStatus = (client as { _txStatus?: string | null })?._txStatus;
         if (typeof txStatus !== "string" || txStatus === TX_IDLE) return;
 
-        // pg-pool keeps expired clients in a WeakSet (a plain object works too
-        // if upstream ever changes it — duck-type on add/has).
-        const expired: unknown = Reflect.get(pool, "_expired");
-        if (isClientSet(expired) && client && typeof client === "object") {
-            expired.add(client);
+        if (expire(pool, client)) {
             logger.error(
                 `[${label}] Client released back to the pool while still in a transaction ` +
                 `(status '${txStatus}') — destroying it so the open transaction and its ` +
@@ -389,6 +397,12 @@ function wasGivenUp(error: unknown): boolean {
     const failure = uncodedConnectionFailure(error instanceof Error ? error.message : undefined);
     return failure?.sent === true && !failure.lost;
 }
+
+/**
+ * Whether nobody else may be handed `client`: its connection is closed, which
+ * pg notices only when the socket says so.
+ */
+const isSpent = (client: PoolClient): boolean => client.connection?.stream?.destroyed === true;
 
 /**
  * Close `client`'s connection with the first of its statements that is given
@@ -444,6 +458,8 @@ function closeWhenUnanswered(client: PoolClient): void {
  * package, drizzle's own transactions, or code that was given the pool. On
  * `acquire`, which also reaches the clients a pool opened before it came here.
  *
+ * One that is given back closed leaves the pool.
+ *
  * A pool with no `error` listener of its own ends the process the same way
  * when an idle connection drops, so an application's gets one.
  */
@@ -463,6 +479,9 @@ export function keepPoolThroughLostConnections(pool: unknown, label = "pg-pool")
         });
         closeWhenUnanswered(client);
     });
+    // Whoever releases it, and however: in the same turn it is handed to the
+    // next that waits, whose write would fail as one that may be stored.
+    pool.on("release", (_error, client) => { if (client && isSpent(client)) expire(pool, client); });
     if (pool.listenerCount("error") === 0) pool.on("error", (err) => reportPoolError(label, err));
 }
 
