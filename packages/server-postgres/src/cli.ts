@@ -2809,9 +2809,8 @@ async function branchCommand(rawArgs: string[]): Promise<void> {
     // `branch create` failed with "the source database has active connections".
     await closeAppClients();
 
-    const pool = new Pool({ connectionString: databaseUrl,
-max: 3 });
-    const { keepPoolThroughLostConnections } = await import("./connection");
+    const { keepPoolThroughLostConnections, valueFormatsOnConnect } = await import("./connection");
+    const pool = new Pool({ connectionString: databaseUrl, max: 3, onConnect: valueFormatsOnConnect(undefined) });
     const { returnClientsOfTransactions } = await import("./transaction-clients");
     keepPoolThroughLostConnections(pool);
     const db = drizzle(pool);

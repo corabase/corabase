@@ -441,6 +441,15 @@ async function openAppClient(databaseUrl: string, connectionTimeoutMillis?: numb
         client.on("error", forget);
         client.on("end", forget);
         await client.connect();
+        // A policy, a default or a predicate is read back in the session's
+        // spelling, and compared with what the server read on its own.
+        const { VALUE_FORMATS_STATEMENT } = await import("./connection");
+        try {
+            await client.query(VALUE_FORMATS_STATEMENT);
+        } catch (err) {
+            await client.end().catch(() => undefined);
+            throw err;
+        }
         return client;
     })();
     appClients.set(databaseUrl, opening);

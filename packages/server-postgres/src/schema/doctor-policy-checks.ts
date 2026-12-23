@@ -10,7 +10,7 @@ import chalk from "chalk";
 import { loadTables } from "./load-tables";
 import type { CompiledTable } from "@corabase/types";
 import { comparePolicyDefinitions } from "./push-policy-plan";
-import { pinSearchPath } from "../connection";
+import { pinSearchPath, setValueFormatsOnPool } from "../connection";
 import { checkPolicyDrift, formatPolicyDrift, hasDrift, resolveAdminPolicies, type PolicyDrift, type PolicyRef, type Queryable } from "../security/policy-drift";
 import { validatePolicyPgRoles, warnOnAnonymousGrants } from "../security/rls-enforcement";
 
@@ -90,6 +90,8 @@ export async function runPolicyChecks(schemaDir: string, databaseUrl?: string): 
     const { Pool } = await import("pg");
     const pool = new Pool({ connectionString: databaseUrl });
     pool.on("error", () => undefined);
+    // A date in a policy is read as the boot that stamped it read it.
+    setValueFormatsOnPool(pool);
     try {
         const tables = await loadTables(resolvedPath);
         const descriptors = tables.map(table => table.descriptor);
