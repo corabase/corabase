@@ -303,3 +303,16 @@ test("affectsDeclarations admits what tsc emits and nothing else", () => {
     for (const no of ["index.test.ts", "a.spec.tsx", "__tests__/h.ts", "README.md", "logo.svg", "data.json"])
         assert.equal(affectsDeclarations(no.split("/").join(path.sep)), false, no);
 });
+
+test("a type outside the promise is named and not described in a baseline of the promise, and whole in the runtime's", t => {
+    const dir = fs.mkdtempSync(path.join(ROOT, FIXTURES, "outside-"));
+    t.after(() => fs.rmSync(dir, { recursive: true }));
+    fs.writeFileSync(path.join(dir, "index.d.ts"), [
+        "/** @outsidePromise Our own packages' business. */",
+        "export interface Plumbing { pipe: string }",
+        "export interface Tap { open: boolean }"
+    ].join("\n"));
+    const target = { pkg: "@fixture/outside", dts: path.relative(ROOT, path.join(dir, "index.d.ts")) };
+    assert.deepEqual(extractSurface({ ...target, promised: true }).trim().split("\n"), ["interface Plumbing", "interface Tap { open }"]);
+    assert.deepEqual(extractSurface(target).trim().split("\n"), ["interface Plumbing { pipe }", "interface Tap { open }"]);
+});

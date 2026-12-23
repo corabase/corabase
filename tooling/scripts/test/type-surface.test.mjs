@@ -233,8 +233,22 @@ for (const [surface, holder, member, line] of REAL) {
     });
 }
 
+/** The exports of the admin packages and the Postgres driver that are tagged: no type surface walks those. */
+function outsideInTheAdmin() {
+    return ["app", "cms", "server-postgres", "studio", "ui"].flatMap(name => {
+        const src = path.join(ROOT, "packages", name, "src");
+        return fs.readdirSync(src, { recursive: true }).filter(file => /\.tsx?$/.test(file)).flatMap(file => {
+            const text = fs.readFileSync(path.join(src, file), "utf8");
+            if (!text.includes("@outsidePromise")) return [];
+            return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true).statements
+                .filter(node => ts.getJSDocTags(node).some(tag => tag.tagName.text === "outsidePromise"))
+                .map(node => node.name.text);
+        });
+    });
+}
+
 test("docs/compatibility.md names everything tagged outside the promise, and nothing untagged as such", () => {
-    const outside = ["sdk", "authoring"].flatMap(name => readTypeSurface(base, ROOT, name).outside);
+    const outside = ["sdk", "authoring"].flatMap(name => readTypeSurface(base, ROOT, name).outside).concat(outsideInTheAdmin());
     const page = fs.readFileSync(path.join(ROOT, "docs/compatibility.md"), "utf8");
     const tagged = [...new Set(outside)].map(name => name.replace(/^client\./, "")).sort();
     const list = page.match(/<!-- outsidePromise -->([\s\S]*?)<!-- \/outsidePromise -->/)?.[1] ?? "";

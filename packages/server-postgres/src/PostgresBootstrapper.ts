@@ -183,6 +183,8 @@ export interface PostgresDriverConfig {
 /**
  * Opaque internals bag that PostgresBootstrapper stores during `initializeDriver()`
  * and re-uses in subsequent lifecycle hooks.
+ *
+ * @outsidePromise What the driver keeps for its own boot.
  */
 export interface PostgresDriverInternals {
     db: NodePgDatabase<any>;

@@ -191,6 +191,7 @@ function useRelationSelector
 function useRestoreScroll { containerRef, direction, scroll }
 function useRlsSimulation
 function useRow
+function useRowClick
 function useRowCount
 function useRows
 function useRowWrites
@@ -236,9 +237,9 @@ interface HomePageSection { children, key, title }
 interface LoginViewProps { additionalComponent, allowSkipLogin, appleClientId, appleRedirectUri, authController, defaultEmail, defaultPassword, disableSignupScreen, disabled, githubClientId, googleClientId, layout, linkedinClientId, logo, logoDark, needsSetup, noUserComponent, notAllowedError, onNewsletterOptIn, registrationEnabled, subtitle, title, topComponent }
 interface McpConnectButtonProps { align, className, compact, portalContainer, side }
 interface ModeController { mode, setMode }
-interface NavigationViewCollectionInternal { collection, id, path, slug, type }
-interface NavigationViewRowCustomInternal { entityId, path, rowId, slug, type, view }
-interface NavigationViewRowInternal { entityId, parentCollection, path, rowId, slug, type }
+interface NavigationViewCollectionInternal
+interface NavigationViewRowCustomInternal
+interface NavigationViewRowInternal
 interface OnCellValueChangeParams { data, onValueUpdated, propertyKey, setError, value }
 interface PendingMfaSignIn { factors, mfaToken }
 interface PluginGenericProps { context }
@@ -498,23 +499,23 @@ interface NumberProperty { access, admin, callbacks, columnName, columnType, con
 interface PreviewSlot { property, propertyKey, role, value }
 interface PropertiesToColumnsParams { AdditionalHeaderWidget, dateFormatting, engine, fixedFilter, inlineEditing, properties, sortable }
 interface PropertyPreviewProps { compact, customProps, fill, height, hideLabel, interactive, property, propertyKey, size, textOnly, value, width }
-interface PropertyTableCellProps { align, columnIndex, customFieldValidator, disabled, enablePopupIcon, entity, frozen, height, isDraggable, isDragging, path, property, propertyKey, readonly, row, sortableAttributes, sortableNodeRef, sortableStyle, value, width }
+interface PropertyTableCellProps { adminRow, align, columnIndex, customFieldValidator, disabled, enablePopupIcon, entity, frozen, height, isDraggable, isDragging, path, property, propertyKey, readonly, sortableAttributes, sortableNodeRef, sortableStyle, value, width }
 interface RelationChipItem { displayName, id }
 interface RelationChipSlot { colorScheme, items, label, property, propertyKey, totalCount }
 interface ResolvedDisplayValue { loading, source, value }
 interface ResolvedNavigationCollection { collection, path, type }
-interface ResolvedNavigationRow { entity, entityId, parentCollection, path, row, rowId, type }
+interface ResolvedNavigationRow { adminRow, entity, entityId, parentCollection, path, rowId, type }
 interface ResolvedSelection { ids, rows }
 interface ResolveSelectionParams { collection, data, maxRows, onProgress, pageSize, selection, signal }
 interface RowAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
 interface RowActionState { disabledReason, enabled }
 interface RowCustomViewParams { collection, formContext, id, modifiedValues, parentCollectionSlugs, parentEntityIds, parentRowIds, row }
 interface RowFieldSlotProps { collection, context, id, path, property, propertyKey }
-interface RowFormActionsProps { collection, disabled, entity, formContext, formex, navigateBack, openRowMode, path, pluginActions, row, savingError, showDefaultActions, status }
+interface RowFormActionsProps { adminRow, collection, disabled, entity, formContext, formex, navigateBack, openRowMode, path, pluginActions, savingError, showDefaultActions, status }
 interface RowPreviewSlots { date, entityId, image, relations, rowId, status, subtitle, tags, title }
 interface RowTableCellOpener { focusOnSelect, kind, label, onToggle, open }
 interface RowTableCellProps { actions, align, allowScroll, cellRef, children, disabled, disabledTooltip, error, frozen, fullHeight, hideOverflow, isDraggable, isDragging, onSelect, opener, removePadding, savedTimestamp, selected, showExpandIcon, size, sortableAttributes, sortableNodeRef, sortableStyle, value, width }
-interface RowViewBindingProps { asPage, className, collection, entity, fields, formContext, openRowMode, path, row }
+interface RowViewBindingProps { adminRow, asPage, className, collection, entity, fields, formContext, openRowMode, path }
 interface SelectionProps { collection, description, fixedFilter, maxSelection, multiselect, onMultipleRowsSelected, onSelectionDone, onSingleRowSelected, path, selectedIds }
 interface SideDialogPanelProps { additional, component, key, onClose, parentUrlPath, urlPath, width }
 interface SideDialogsController { close, open, replace, setSidePanels, sidePanels }
@@ -524,7 +525,7 @@ interface SlotValueProps { fill, size, slot, textOnly }
 interface StringProperty { access, admin, autoValue, callbacks, columnName, columnType, conditions, databaseDefault, defaultValue, description, dynamicProps, email, enum, excludeFromApi, isId, metadata, name, propertyConfig, storage, type, url, userSelect, validation }
 interface TableCustomizationOptions { Actions, additionalFields, alwaysApplyDefaultValues, browserCallbacks, customViews, defaultFilter, defaultRowAction, defaultSelectedView, defaultSize, defaultViewMode, description, disableDefaultActions, display, enabledViews, exportable, fieldOrder, fields, filterPresets, fixedFilter, form, formAutoSave, formView, group, hideFromNavigation, hideFromRowViews, hideIdFromCollection, hideIdFromForm, icon, includeJsonView, inlineEditing, kanban, listFields, localChangesBackup, metadata, name, openRowMode, pagination, previewFields, resetPasswordAction, rowActions, rowViews, selectionController, selectionEnabled, sideDialogWidth, singularName, slots, sort }
 interface TableRowAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
-interface UseRowDisplayParams { collection, enabled, entity, row, values }
+interface UseRowDisplayParams { adminRow, collection, enabled, entity, values }
 interface UseRowHistoryResult { entries, error, hasMore, isLoading, loadMore, revert, total }
 type AdditionalFieldKey
 type AdminCollection
@@ -661,7 +662,7 @@ interface PolicyPlanOptions { adminRequestRoleAvailable, adminRoleAvailable }
 interface PostgresConnectionOptions { connectionString, env, poolConfig, schema }
 interface PostgresDriverConfig { adminConnectionString, connection, connectionString, directConnectionString, introspectionSchema, poolConfig, pooled, readConnectionString, readRouting, realtime, rls, schema, sqlDir, unknownFilterFields }
 interface PostgresDriverEnvOptions { env, sourceKey }
-interface PostgresDriverInternals { adminPoliciesLive, adminRequestPoliciesLive, db, driver, exposedInternalTables, managedTables, poolManager, provisionCdcForTables, provisioned, readDb, realtimeService, registry, rls, rlsEnforcement, withholdUnprotectedTables }
+interface PostgresDriverInternals
 interface PostgresPoolConfig { connectionTimeoutMillis, idleTimeoutMillis, keepAlive, max, pooled, queryTimeout, searchPath, statementTimeout }
 interface PostgresRlsConfig { adminPolicies, defaultPolicies, grants, identity, inheritRoles, policyTarget, provisionRole, requestRole, requestRoles, sharedRole }
 interface PostgresWebSocketOptions { accessModel, auth, authAdapter, dataRateLimit, driver, heartbeatIntervalMs, identityRecheckIntervalMs, maxPayload, maxSocketsPerUser, path, realtimeService, resolveApiKey, runInScope, server, verifyAccessToken }

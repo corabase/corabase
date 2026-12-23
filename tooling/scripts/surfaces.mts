@@ -378,7 +378,7 @@ function exportTargets(): { pkg: string; dts: string }[] {
 function collectExports(): Section[] {
     return exportTargets().map(target => ({
         name: target.pkg,
-        lines: nonEmpty("exports", target.pkg, String(extractSurface(target)).split("\n").filter(line => line.trim() && !line.startsWith("#")))
+        lines: nonEmpty("exports", target.pkg, String(extractSurface({ ...target, promised: true })).split("\n").filter(line => line.trim() && !line.startsWith("#")))
     }));
 }
 

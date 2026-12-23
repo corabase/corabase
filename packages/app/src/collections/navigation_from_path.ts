@@ -8,11 +8,17 @@ import { withOldNames } from "@corabase/cms-types";
 
 const ROW_ID = { entityId: "rowId" } as const;
 
+/**
+ * What a path of the admin's leads to, one entry for each step.
+ *
+ * @outsidePromise How the admin panel reads its own addresses.
+ */
 export type NavigationViewInternal<M extends Record<string, unknown> = Record<string, unknown>> =
     | NavigationViewRowInternal<M>
     | NavigationViewCollectionInternal<M>
     | NavigationViewRowCustomInternal<M>;
 
+/** @outsidePromise How the admin panel reads its own addresses. */
 export interface NavigationViewRowInternal<M extends Record<string, unknown>> {
     type: "entity";
     rowId: string | number;
@@ -23,6 +29,7 @@ export interface NavigationViewRowInternal<M extends Record<string, unknown>> {
     parentCollection: AdminCollection<M>;
 }
 
+/** @outsidePromise How the admin panel reads its own addresses. */
 export interface NavigationViewCollectionInternal<M extends Record<string, unknown>> {
     type: "collection";
     id: string;
@@ -31,6 +38,7 @@ export interface NavigationViewCollectionInternal<M extends Record<string, unkno
     collection: AdminCollection<M>;
 }
 
+/** @outsidePromise How the admin panel reads its own addresses. */
 export interface NavigationViewRowCustomInternal<M extends Record<string, unknown>> {
     type: "custom_view";
     slug: string;

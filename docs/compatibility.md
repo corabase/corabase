@@ -253,6 +253,12 @@ are tagged `@outsidePromise` in the types, and any release may change them:
   `ChannelBus`.
 - `ApiKeyStore`, `CronStore`: the server's own tables of API keys and cron runs.
   To manage them, use the client and the CLI.
+- `NavigationViewInternal`, `NavigationViewRowInternal`,
+  `NavigationViewCollectionInternal`, `NavigationViewRowCustomInternal`: how the
+  admin panel reads its own addresses. To open a row from your own code, use
+  `useSidePanel()`.
+- `PostgresDriverInternals`: what the Postgres driver keeps for its own boot. To
+  open the database in your own process, use `openCorabase()`.
 <!-- /outsidePromise -->
 
 If you implement one of these types, a driver or a store, any minor can add a
