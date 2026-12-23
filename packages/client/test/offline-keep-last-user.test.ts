@@ -497,14 +497,17 @@ describe("offline.keepLastUser", () => {
             expect(await corabase.offline!.sync()).toEqual({ flushed: 1, remaining: 0 });
         });
 
-        it("a refresh that never answers does not hold up a sign-in", async () => {
+        it("a refresh that never answers holds up a sign-in for five seconds, not longer", async () => {
             const server = backend();
             const { corabase } = await reloaded(server, new MemoryOfflineStore());
             const never = new Promise<Response>(() => undefined);
             server.state.refresh = () => never;
             await jest.advanceTimersByTimeAsync(MINUTE);
             server.state.dataReachable = true;
-            await corabase.auth.signInWithEmail("u1@x.test", "pw");
+            let signedIn = false;
+            void corabase.auth.signInWithEmail("u1@x.test", "pw").then(() => { signedIn = true; });
+            await jest.advanceTimersByTimeAsync(5100);
+            expect(signedIn).toBe(true);
             await jest.advanceTimersByTimeAsync(MINUTE);
             expect(corabase.offline!.status().pending).toBe(0);
         });
