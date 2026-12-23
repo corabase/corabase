@@ -34,11 +34,21 @@ type BulkOptions = { upsert?: boolean; onConflict?: readonly string[] } & WriteO
 export type Fault = Error | "lost" | { applied: Error } | undefined;
 
 export interface WorldOptions {
-    /** Ids are a serial the server assigns, whatever id a create carries. */
+    /**
+     * Ids are an `integer` identity, `generatedByDefaultAsIdentity()`: the
+     * server numbers a row that comes without one, and takes an id that is
+     * sent as the row's own. One it cannot hold is refused, as Postgres does.
+     */
     serialIds?: boolean;
+    /** Errors quote the value, as a server outside production words them. */
+    verbose?: boolean;
     /** Per table, the columns that must name a row of another table. */
     references?: Record<string, Record<string, string>>;
 }
+
+const MAX_INTEGER = 2_147_483_647;
+const valuesIn = (value: unknown): unknown[] =>
+    value !== null && typeof value === "object" ? Object.values(value).flatMap(valuesIn) : [value];
 
 export const refused = (message = "Unknown field") => new CorabaseApiError(message, { status: 400, code: "BAD_REQUEST" });
 export const inProgress = () => new CorabaseApiError("Still working on it", { status: 409, code: "IDEMPOTENCY_KEY_IN_PROGRESS" });
@@ -59,34 +69,63 @@ export function offlineWorld(options: WorldOptions = {}) {
         answerGate: undefined as ((request: Request) => Promise<unknown> | undefined) | undefined
     };
     let serial = 0;
+    /** Numbered by whoever wrote the row, which moves no sequence on. */
+    const byHand = new Set<string>();
     const rows = (table: string): Map<string, Row> => {
         let found = tables.get(table);
         if (!found) tables.set(table, found = new Map());
         return found;
     };
     const notFound = () => new CorabaseApiError("Not found", { status: 404, code: "NOT_FOUND" });
+    const tooBig = (value: unknown) => typeof value === "number" && Math.abs(value) > MAX_INTEGER;
+    /** An id an `integer` column cannot be compared with, where one is asked for. */
+    const comparable = (...ids: unknown[]) => {
+        const bad = options.serialIds ? ids.find(tooBig) : undefined;
+        if (bad !== undefined) throw new CorabaseApiError(`"${String(bad)}" is out of range for integer.`, { status: 400, code: "INVALID_FILTER_VALUE" });
+    };
+    const badValue = (table: string, code: string, what: string, said: string) =>
+        new CorabaseApiError(`${what} in "${table}"${options.verbose ? `: ${said}` : ""}.`, { status: 400, code });
+    /** The id a row is stored under: the one it came with, or the next in line. */
+    const idFor = (table: string, wanted: unknown): unknown => {
+        if (wanted === undefined || wanted === null) {
+            if (!options.serialIds) return `srv-${++serial}`;
+            do serial++; while (rows(table).has(String(serial)) && !byHand.has(`${table}|${serial}`));
+            return serial;
+        }
+        if (!options.serialIds) return wanted;
+        if (!/^-?\d+$/.test(String(wanted))) throw badValue(table, "PG_22P02", "Invalid data format", `invalid input syntax for type integer: "${String(wanted)}"`);
+        if (tooBig(Number(wanted))) throw badValue(table, "PG_22003", "Numeric value out of range for column \"unknown\"", `value "${String(wanted)}" is out of range for type integer`);
+        byHand.add(`${table}|${String(wanted)}`);
+        return Number(wanted);
+    };
 
     const checkReferences = (table: string, data: Row) => {
+        if (options.serialIds && Object.entries(data).some(([key, value]) => key !== "id" && tooBig(value))) {
+            throw badValue(table, "PG_22003", "Numeric value out of range for column \"unknown\"", "value out of range for type integer");
+        }
         for (const [column, target] of Object.entries(options.references?.[table] ?? {})) {
             const value = data[column];
             if (value !== undefined && value !== null && !rows(target).has(String(value))) {
-                throw new CorabaseApiError(`${column} ${String(value)} names no row of ${target}`, { status: 400, code: "23503" });
+                throw new CorabaseApiError(`${column} ${String(value)} names no row of ${target}`, { status: 400, code: "PG_23503" });
             }
         }
     };
     const insert = (table: string, data: Row, id: unknown, upsert = false): Row => {
         checkReferences(table, data);
-        const wanted = id ?? data.id;
-        const assigned = options.serialIds && !(typeof wanted === "number" && wanted > 0) ? ++serial : wanted ?? `srv-${++serial}`;
+        const assigned = idFor(table, id ?? data.id);
         const existing = rows(table).get(String(assigned));
-        if (existing && !upsert) throw new CorabaseApiError("Duplicate key", { status: 409, code: "23505" });
+        if (existing && !upsert) throw new CorabaseApiError("Duplicate key", { status: 409, code: "PG_23505" });
         const row = { ...(existing ?? {}), ...data, id: assigned };
         rows(table).set(String(assigned), row);
         return row;
     };
     const change = (table: string, id: string | number, data: Row): Row => {
+        comparable(id);
         const existing = rows(table).get(String(id));
         if (!existing) throw notFound();
+        if (data.id !== undefined && String(data.id) !== String(id)) {
+            throw new CorabaseApiError(`'id' is the key of '${table}', and an update cannot change it`, { status: 400, code: "KEY_IMMUTABLE" });
+        }
         checkReferences(table, data);
         const row = { ...existing, ...data, id: existing.id };
         rows(table).set(String(id), row);
@@ -145,8 +184,14 @@ export function offlineWorld(options: WorldOptions = {}) {
     );
 
     const client = (table: string) => fakeTableClient<Row>({
-        find: (params) => serve({ table, op: "find" }, () => runLocalQuery([...rows(table).values()], params), false),
-        findById: (id) => serve({ table, op: "findById", id }, () => rows(table).get(String(id)), false),
+        find: (params) => serve({ table, op: "find" }, () => {
+            comparable(...valuesIn(params?.where));
+            return runLocalQuery([...rows(table).values()], params);
+        }, false),
+        findById: (id) => serve({ table, op: "findById", id }, () => {
+            comparable(id);
+            return rows(table).get(String(id));
+        }, false),
         create: (data: Row, id?: string | number, o?: WriteOptions) =>
             serve({ table, op: "create", id: id ?? data.id, data, key: o?.idempotencyKey }, () => insert(table, data, id)),
         createMany: (data: Row[], o?: BulkOptions) => bulk(table, data, o),
@@ -159,11 +204,14 @@ export function offlineWorld(options: WorldOptions = {}) {
                 () => atomically(table, () => updates.map((u) => change(table, u.id, u.data)))),
         delete: (id: string | number, o?: WriteOptions) =>
             serve({ table, op: "delete", id, key: o?.idempotencyKey }, () => {
+                comparable(id);
                 if (!rows(table).delete(String(id))) throw notFound();
             }),
         deleteMany: (ids: (string | number)[], o?: WriteOptions) =>
             serve({ table, op: "deleteMany", id: ids, key: o?.idempotencyKey }, () => {
-                if (ids.some((id) => !rows(table).has(String(id)))) throw notFound();
+                comparable(...ids);
+                // The second time a row is named, it is gone.
+                if (ids.some((id) => !rows(table).has(String(id))) || new Set(ids.map(String)).size < ids.length) throw notFound();
                 for (const id of ids) rows(table).delete(String(id));
             })
     } as Parameters<typeof fakeTableClient<Row>>[0], table);

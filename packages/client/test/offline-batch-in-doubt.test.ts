@@ -22,7 +22,8 @@ describe("a batch of queued creates whose answer says nothing about them", () =>
         Object.defineProperty(navigator, "onLine", { value: onLine, configurable: true });
         world.state.online = true;
         let attempt = 0;
-        world.state.fault = ({ op }) => op === "createMany" ? fault(++attempt) : undefined;
+        // Refused first, over the temporary ids: the table was never read here.
+        world.state.fault = ({ op, data }) => op === "createMany" && !JSON.stringify(data).includes("\"id\"") ? fault(++attempt) : undefined;
         const titles = () => [...world.rows("posts").values()].map((row) => row.title);
         return { world, told, offline, titles };
     }
@@ -36,8 +37,9 @@ describe("a batch of queued creates whose answer says nothing about them", () =>
         await offline.sync();
         await offline.sync();
         expect(titles()).toEqual(["a", "b", "c"]);
-        const [first, ...again] = world.requests.filter((request) => request.op !== "find" && request.table === "posts").slice(-2);
-        expect(again).toEqual([first]);
+        const sent = world.requests.filter((request) => request.op !== "find" && request.table === "posts").slice(-4);
+        expect(sent.map(({ op }) => op)).toEqual(Array(4).fill("createMany"));
+        expect(sent.slice(2)).toEqual(sent.slice(0, 2));
         expect(await offline.api.pending()).toEqual([]);
         expect(told).toEqual([]);
         offline.dispose();
@@ -51,7 +53,7 @@ describe("a batch of queued creates whose answer says nothing about them", () =>
         world.state.fault = (request) => request.op === "create" && ++alone === 1 ? busy(503) : fault?.(request);
         for (let i = 0; i < 4; i++) await offline.sync();
         expect(titles()).toEqual([]);
-        const batches = () => world.writes().filter((line) => line.startsWith("createMany")).length;
+        const batches = () => world.writes().filter((line) => line.startsWith("createMany") && !line.includes("\"id\"")).length;
         expect(batches()).toBe(4);
         await offline.sync();
         expect(batches()).toBe(5);

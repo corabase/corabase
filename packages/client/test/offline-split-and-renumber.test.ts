@@ -107,10 +107,10 @@ describe("rows created together offline, which the server numbers itself", () =>
     it("are followed when they were queued by 0.43, which did not say which ids it made", async () => {
         const store = new MemoryOfflineStore();
         const { world, errors, manager, posts } = (({ offline: manager, ...rest }) => ({ ...rest, manager }))(setup(options, { store }));
-        const queued = (n: number, rest: Pick<PendingMutation, "collection" | "type" | "id" | "data">) =>
-            store.enqueue(`anon|00mxz1s0xj-000${n}-2wcrpvxq`, { ...rest, mutationId: `00mxz1s0xj-000${n}-2wcrpvxq`, queuedAt: 1, schemaVersion: 2 });
+        const queued = (n: number, rest: Pick<PendingMutation, "collection" | "type" | "id" | "generatedId" | "data">) =>
+            store.enqueue(`anon|00mxz1s0xj-000${n}-2wcrpvxq`, { ...rest, mutationId: `00mxz1s0xj-000${n}-2wcrpvxq`, queuedAt: 1_797_965_554_697, schemaVersion: 2 });
         await queued(1, { collection: "authors", type: "createMany", data: [{ id: -1797965554696964, name: "Ada" }] });
-        await queued(2, { collection: "posts", type: "create", id: -1797965554696965, data: { id: -1797965554696965, author_id: -1797965554696964 } });
+        await queued(2, { collection: "posts", type: "create", generatedId: true, id: -1797965554696965, data: { id: -1797965554696965, author_id: -1797965554696964 } });
         await posts.find();
         await manager.api.sync();
         const [ada] = world.rows("authors").values();

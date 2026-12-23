@@ -639,13 +639,54 @@ function mintedIdsOf(op: PendingMutation): readonly (string | number)[] {
     if (op.type === "create") return op.generatedId === true && op.id !== undefined ? [op.id] : [];
     if (op.type !== "createMany") return [];
     if (op.mintedIds) return op.mintedIds;
-    return op.upsert ? [] : rowIds(op.data as AnyRow[] | undefined ?? []).filter(looksMinted);
+    return op.upsert ? [] : rowIds(op.data as AnyRow[] | undefined ?? []).filter((id) => looksMinted(id, op.queuedAt));
 }
 
-/** Whether an id has the form {@link generateOfflineStringId} or {@link generateOfflineNumericId} gives one. */
-const looksMinted = (id: string | number): boolean => typeof id === "number"
-    ? id < -1e12
+/**
+ * Whether an id has the form {@link generateOfflineStringId} or
+ * {@link generateOfflineNumericId} gives one. A number holds the time it was
+ * made, which is when its row was queued: an app's own negative number is not
+ * taken for one.
+ */
+const looksMinted = (id: string | number, queuedAt: number): boolean => typeof id === "number"
+    ? Math.abs(-id / 1_000 - queuedAt) < MINTED_AROUND_MS
     : /^(off-|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$)/.test(id);
+
+const MINTED_AROUND_MS = 60 * 60 * 1_000;
+
+/** What a create sends, without the ids `left` holds: the server gives those rows their own. */
+function withoutIds<D extends PendingMutation["data"]>(data: D, left: readonly (string | number)[]): D;
+function withoutIds(data: PendingMutation["data"], left: readonly (string | number)[]): PendingMutation["data"] {
+    if (left.length === 0 || data === undefined) return data;
+    const ids = new Set<unknown>(left);
+    const bare = (row: AnyRow): AnyRow => {
+        if (!ids.has(row.id)) return row;
+        const { id: _, ...rest } = row;
+        return rest;
+    };
+    return Array.isArray(data) ? data.map(bare) : bare(data);
+}
+
+const isNumber = (id: string | number): id is number => typeof id === "number";
+
+/**
+ * Whether the server refused a create over an id minted here, which it tried
+ * to store: a UUID where rows turn out to be numbered, or a number in a request
+ * sent by 0.43. In production it does not say which value it means. When that
+ * was another column's, the create is refused over it without the id as well.
+ */
+function isOverMintedId(error: unknown, minted: readonly (string | number)[]): boolean {
+    if (minted.length === 0 || !(error instanceof CorabaseApiError)) return false;
+    const details: unknown = error.details;
+    const { dbCode, violations } = isPlainObject(details) ? details : {};
+    // `GENERATED ALWAYS`, in a table made elsewhere.
+    if (dbCode === "428C9") return true;
+    if (error.code !== "PG_22P02" && error.code !== "PG_22003") return false;
+    // It names a field only for an enum, which an id is not.
+    if (Array.isArray(violations) && violations.length > 0) return false;
+    const quoted = /: "([^"]*)"\.|value "([^"]*)" is out of range/.exec(error.message);
+    return !quoted || minted.map(String).includes(quoted[1] ?? quoted[2]);
+}
 
 /** Whether a queued write's payload mentions `id` anywhere — see {@link replaceMintedId}. */
 function mentionsMintedId(op: PendingMutation, id: string | number): boolean {
@@ -693,6 +734,14 @@ function isPreconditionFailed(error: unknown): error is CorabaseApiError {
 
 function isNotFoundError(error: unknown): boolean {
     return error instanceof CorabaseApiError && error.status === 404 && !isTableNotServed(error);
+}
+
+/**
+ * What a delete of a row that is not there is answered. An id the column cannot
+ * hold is refused as a value: a temporary one, of a row the server never took.
+ */
+function namesNoRow(error: unknown): boolean {
+    return isNotFoundError(error) || (error instanceof CorabaseApiError && error.code === "INVALID_FILTER_VALUE");
 }
 
 function generateOfflineStringId(): string {
@@ -3934,7 +3983,10 @@ data: u.data as AnyRow })),
             if (ticket.scope !== this.scope) return "unbatch";
             let rows: AnyRow[];
             try {
-                rows = await inner.createMany(run.map((member) => member.data as AnyRow), { idempotencyKey });
+                rows = await this.sendCreate(
+                    run.map((member) => member.data as AnyRow), run.map((member) => member.id!), idempotencyKey, ticket,
+                    (data, key) => inner.createMany(data, { idempotencyKey: key })
+                );
             } catch (error) {
                 if (isNetworkError(error)) {
                     this.connectivity.markFailure();
@@ -3983,13 +4035,12 @@ data: u.data as AnyRow })),
                 // The mutation id names this write, so a server that stores keys
                 // recognises a replay instead of inserting a second row. This is
                 // the only defence for a table with a server-assigned id: the id
-                // the client chose was never used, so a duplicate is invisible
+                // the client chose is not sent, so a duplicate is invisible
                 // from here. Ignored by servers that do not support it.
                 row = await this.sendQueuedWrite(
                     op,
                     ticket,
-                    (idempotencyKey) => inner.create(op.data as AnyRow, undefined, { idempotencyKey }),
-                    (sent) => inner.create(sent.data as AnyRow, sent.id, { idempotencyKey: sent.idempotencyKey })
+                    (data, idempotencyKey, id) => inner.create(data as AnyRow, id, { idempotencyKey })
                 );
             } catch (error) {
                 // A lost response, not a rejection. The request reached the
@@ -4006,7 +4057,8 @@ data: u.data as AnyRow })),
                 // Without this, `rejectMutation` rolled the write back and
                 // DELETED the local row — the one case where the row does exist
                 // on the server. The user watched their own saved record vanish.
-                if (!(op.generatedId === true && isDuplicateKeyError(error))) throw error;
+                // Nor for a number, which was not sent.
+                if (!(op.generatedId === true && typeof op.id === "string" && isDuplicateKeyError(error))) throw error;
                 this.assertStillTheirs(ticket);
                 // Only a row that reads back under our id proves the 409 was
                 // our own first attempt. A 409 says nothing more than "a
@@ -4021,7 +4073,7 @@ data: u.data as AnyRow })),
                 // write queued, anything else is judged like any other
                 // failure. A read that finds nothing means the conflict was
                 // with some other row, and the original refusal is the answer.
-                row = await inner.findById(op.id!) as AnyRow | undefined;
+                row = await inner.findById(op.id) as AnyRow | undefined;
                 if (!row) throw error;
             }
             await this.adoptServerRow(op, op.id, row, ticket);
@@ -4047,11 +4099,10 @@ data: u.data as AnyRow })),
                     : await this.sendQueuedWrite(
                         op,
                         ticket,
-                        (idempotencyKey) => inner.createMany(queued, {
+                        (data, idempotencyKey) => inner.createMany(data as AnyRow[], {
                             ...(op.upsert ? { upsert: true } : {}),
                             idempotencyKey
-                        }),
-                        asSent
+                        })
                     );
             } catch (error) {
                 // As for a single create: the server had carried it out, and
@@ -4111,7 +4162,7 @@ data: u.data as AnyRow })),
                     try {
                         await inner.delete(id, { idempotencyKey: `${op.mutationId}:${String(id)}` });
                     } catch (rowError) {
-                        if (!isNotFoundError(rowError)) throw rowError;
+                        if (!namesNoRow(rowError)) throw rowError;
                     }
                 }
             }
@@ -4136,13 +4187,13 @@ data: u.data as AnyRow })),
     }
 
     /**
-     * Throw what a delete failed with, unless it is the 404 of a row that is
-     * not there. A table the server no longer has, or serves under another
-     * name, answers the same 404 for every row in it: taken for a row gone,
-     * the delete counted as done, and nobody heard that nothing was deleted.
+     * Throw what a delete failed with, unless it is that the row is not there.
+     * A table the server no longer has, or serves under another name, answers
+     * the same 404 for every row in it: taken for a row gone, the delete
+     * counted as done, and nobody heard that nothing was deleted.
      */
     private async assertRowGone(slug: string, error: unknown, ticket: ScopeTicket): Promise<void> {
-        if (!isNotFoundError(error)) throw error;
+        if (!namesNoRow(error)) throw error;
         this.assertStillTheirs(ticket);
         try {
             await this.innerFor(slug).find({ limit: 1 });
@@ -4176,7 +4227,7 @@ data: u.data as AnyRow })),
                 ...op,
                 sent: {
                     idempotencyKey: op.mutationId,
-                    ...(op.type === "create" ? { data: { ...(op.data as AnyRow) } } : {}),
+                    ...(op.type === "create" ? { data: { ...withoutIds(op.data as AnyRow, mintedIdsOf(op).filter(isNumber)) } } : {}),
                     ...(run ? { run } : {})
                 }
             };
@@ -4321,35 +4372,67 @@ data: u.data as AnyRow })),
     }
 
     /**
-     * Send a queued write under its key.
+     * Send a queued create under its key.
      *
      * A write the queue sent once already, before it was queued, carries that
      * attempt's key and is sent under it again, as queued. If the server holds
-     * the key for a different request, the difference is the ids minted here
-     * — so the first attempt committed and only its answer was lost, and
-     * sending that request again returns the stored answer instead of a
-     * second copy of the rows.
+     * the key for a different request, the first attempt committed and only its
+     * answer was lost: the difference is an id minted here, or one the server
+     * has replaced since. Sending that request again returns the stored answer
+     * instead of a second copy of the rows.
      */
-    private async sendQueuedWrite<T>(
+    private sendQueuedWrite<T>(
         op: PendingMutation,
         ticket: ScopeTicket,
-        asQueued: (idempotencyKey: string) => Promise<T>,
-        asSent: (sent: NonNullable<PendingMutation["sent"]>) => Promise<T>
+        send: (data: PendingMutation["data"], idempotencyKey: string, id?: string | number) => Promise<T>
+    ): Promise<T> {
+        // By 0.43, whose requests held the numbers too.
+        const before = rowIds([op.sent?.data ?? []].flat());
+        return this.sendCreate(op.data, mintedIdsOf(op), op.sent?.idempotencyKey ?? op.mutationId, ticket, async (data, key, left) => {
+            try {
+                return await send(data, key);
+            } catch (error) {
+                if (!op.sent || !isIdempotencyKeyReusedError(error)) throw error;
+                this.assertStillTheirs(ticket);
+                return send(withoutIds(op.sent.data, left), key, op.sent.id);
+            }
+        }, before);
+    }
+
+    /**
+     * Send rows to be created, with the ids minted here for them left to the
+     * server where it numbers them. A table takes an id that comes with a row
+     * as that row's key: a temporary number was refused, or stored for good in
+     * a `bigint`.
+     *
+     * A number is never sent. A UUID may be the key of a table that has UUIDs,
+     * and is what a row of a table nothing is known of gets as well: it is
+     * sent, and left out once the server has refused it. That request is
+     * another one, under a key of its own that follows from the first, so
+     * sending both again after a lost answer comes to the same.
+     */
+    private async sendCreate<D extends PendingMutation["data"], T>(
+        data: D,
+        minted: readonly (string | number)[],
+        idempotencyKey: string,
+        ticket: ScopeTicket,
+        send: (data: D, idempotencyKey: string, left: readonly (string | number)[]) => Promise<T>,
+        before: readonly (string | number)[] = []
     ): Promise<T> {
         try {
-            return await asQueued(op.sent?.idempotencyKey ?? op.mutationId);
+            return await send(withoutIds(data, minted.filter(isNumber)), idempotencyKey, []);
         } catch (error) {
-            if (!op.sent || !isIdempotencyKeyReusedError(error)) throw error;
+            if (!isOverMintedId(error, minted.filter((id) => !isNumber(id) || before.includes(id)))) throw error;
             this.assertStillTheirs(ticket);
-            return asSent(op.sent);
+            return send(withoutIds(data, minted), `${idempotencyKey}:numbered`, minted);
         }
     }
 
     /**
      * Take the server's version of a row the client created offline.
      *
-     * The server may have assigned a different id — a serial column ignores
-     * the id we invented — in which case every local trace of the temporary id
+     * The server may have assigned a different id — a table that numbers its
+     * rows never keeps the one we invented — in which case every local trace of the temporary id
      * has to move with it, including queued writes that were made against it
      * before it was ever sent.
      */
