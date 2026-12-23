@@ -1,8 +1,9 @@
 import { DataDriver, isSQLAdmin, type OutcomeStatement } from "@corabase/types";
 import { revokeInternalTableSql } from "@corabase/common";
-import { ApiError, extractDbError, isDatabaseUnreachable } from "../errors";
+import { ApiError, extractDbError, isDatabaseUnreachable, isPassingDatabaseState } from "../errors";
 import { logger } from "../../utils/logger";
-import { isAlreadyThere } from "../../boot/ddl-bootstrap";
+import { DDL_ATTEMPTS, isAlreadyThere, isConcurrentDdlRace } from "../../boot/ddl-bootstrap";
+import { gotNoAnswer } from "../../cron/database-away";
 import { sha256Hex } from "../../utils/portable-crypto";
 
 /**
@@ -70,6 +71,30 @@ const PENDING_LEASE_SECONDS = 60;
  * DDL against a database that is genuinely unhappy.
  */
 const ENSURE_RETRY_COOLDOWN_MS = 30_000;
+
+/**
+ * SQLSTATE classes in which the database says there is no table to keep a key
+ * in — missing, out of date, not this role's, no such statement — or that it
+ * cannot hold this key. A key is then ignored; nothing a retry does changes it.
+ */
+const SAYS_NO = /^(?:22|42|3F|0A|54)/;
+
+/**
+ * What to refuse a write with when `error` leaves open whether its key is
+ * free: no connection to ask over, or a state of the database that passes.
+ * `undefined` when the error is an answer, or not one this can read.
+ *
+ * Writing anyway would drop the key in silence, on a write that may be the
+ * second sending of one already stored.
+ */
+function unknownKeyRefusal(error: unknown): unknown {
+    if (isDatabaseUnreachable(error)) return ApiError.databaseUnavailable();
+    // The error handler answers these 503 by their own name, with their own wait.
+    if (gotNoAnswer(error)) return error;
+    const code = extractDbError(error)?.code;
+    if (code === undefined || SAYS_NO.test(code)) return undefined;
+    return isPassingDatabaseState(error) ? error : ApiError.databaseUnavailable();
+}
 
 /**
  * The principal a key belongs to, or `undefined` when there is nobody to scope
@@ -194,11 +219,11 @@ export function storedAnswer(response: unknown): { answer: unknown; reduced: boo
 
 export interface IdempotencyStore {
     /**
-     * Take the key if it is free, atomically. A store that cannot answer
-     * reports `claimed` with no lease, which degrades to no idempotency rather
-     * than to a refused write. It throws only for a database that cannot be
-     * reached, where whether the key is free is unknown and the write would
-     * not get there either.
+     * Take the key if it is free, atomically. Where there is no table to keep
+     * it in, reports `claimed` with no lease, which degrades to no idempotency
+     * rather than to a refused write. Throws a retryable 503 when the database
+     * did not say, because the key may be one already answered: it could not be
+     * reached, had no connection free, or was in a state that passes.
      *
      * `fingerprint` says what the key is being claimed for (see
      * {@link requestFingerprint}); a live key presented with a different one is
@@ -251,10 +276,9 @@ export interface IdempotencyStoreOptions {
  * mechanism rather than failing writes: a document backend has no table to put
  * this in, and refusing to serve is far worse than the duplicate this prevents.
  *
- * Every method swallows its own errors for the same reason. A write must not
- * fail because the bookkeeping around it did — the worst case of a failed
- * `remember` is the duplicate we already have today, while a thrown error would
- * reject a write the database has already accepted.
+ * After the write every method swallows its own errors for the same reason: a
+ * thrown one would reject a write the database has already accepted. Before it,
+ * `claim` refuses when nobody can say whether the key was used.
  */
 export function createIdempotencyStore(
     driver: DataDriver,
@@ -279,6 +303,8 @@ export function createIdempotencyStore(
             await exec(`SELECT key, uid, fingerprint, response, created_at FROM ${TABLE} WHERE false`);
             return true;
         } catch (error) {
+            const refusal = unknownKeyRefusal(error);
+            if (refusal !== undefined) throw refusal;
             retryEnsureAt = Date.now() + ENSURE_RETRY_COOLDOWN_MS;
             if (!warnedMissing) {
                 warnedMissing = true;
@@ -302,7 +328,22 @@ export function createIdempotencyStore(
             "same key next. A replayed write from an anonymous client may insert a duplicate row."
         );
     };
-    /** Created on first use: most deployments never send a key at all. */
+    /** One statement of the preparation, run again when another instance is running it too. */
+    const prepare = async (sql: string): Promise<void> => {
+        for (let attempt = 1; ; attempt++) {
+            try {
+                await exec(sql);
+                return;
+            } catch (error) {
+                if (!isConcurrentDdlRace(error) || attempt >= DDL_ATTEMPTS) throw error;
+            }
+        }
+    };
+    /**
+     * Created on first use: most deployments never send a key at all. `false`
+     * when there is no table to be had; rejects when the database did not say,
+     * and then the next request asks again.
+     */
     const ensure = (): Promise<boolean> => {
         if (ready) return ready;
         // A failure is retried, but not by every request that arrives in the
@@ -310,8 +351,8 @@ export function createIdempotencyStore(
         if (Date.now() < retryEnsureAt) return Promise.resolve(false);
         const attempt = options.provision === false ? probe() : (async () => {
             try {
-                await exec("CREATE SCHEMA IF NOT EXISTS cora");
-                await exec(`
+                await prepare("CREATE SCHEMA IF NOT EXISTS cora");
+                await prepare(`
                     CREATE TABLE IF NOT EXISTS ${TABLE} (
                         key TEXT NOT NULL,
                         uid TEXT NOT NULL,
@@ -329,14 +370,16 @@ export function createIdempotencyStore(
                 for (const statement of [
                     `ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS fingerprint TEXT`,
                     `CREATE INDEX IF NOT EXISTS idx_idempotency_created ON ${TABLE}(created_at)`
-                ]) if (!await isAlreadyThere(text => exec(text), statement)) await exec(statement);
+                ]) if (!await isAlreadyThere(text => exec(text), statement)) await prepare(statement);
                 // Rows here are keyed by uid and hold a previous response body,
                 // so a readable table is one user's writes replayed to another.
                 // No RLS (not a collection), and the driver's schema-wide grant
                 // reaches it — created lazily, long after that grant ran.
-                await exec(revokeInternalTableSql("cora", "idempotency_keys"));
+                await prepare(revokeInternalTableSql("cora", "idempotency_keys"));
                 return true;
             } catch (error) {
+                const refusal = unknownKeyRefusal(error);
+                if (refusal !== undefined) throw refusal;
                 retryEnsureAt = Date.now() + ENSURE_RETRY_COOLDOWN_MS;
                 logger.warn(
                     "Idempotency keys unavailable — a replayed offline write may insert a duplicate row.",
@@ -351,6 +394,9 @@ export function createIdempotencyStore(
         ready = attempt.then((ok) => {
             if (!ok) ready = undefined;
             return ok;
+        }, (error: unknown) => {
+            ready = undefined;
+            throw error;
         });
         return ready;
     };
@@ -396,7 +442,9 @@ export function createIdempotencyStore(
                     [owner, key]
                 );
                 const row = rows[0];
-                if (!row) return { status: "claimed" };
+                // Given back in between by a write that failed: free now, and
+                // not ours. The retry claims it.
+                if (!row) return { status: "in-flight" };
                 // A key claimed for one request and presented on another is a
                 // caller mistake, not a replay: answering it with the first
                 // request's body would tell a delete it succeeded. Rows written
@@ -407,12 +455,12 @@ export function createIdempotencyStore(
                 if (row.pending) return { status: "in-flight" };
                 return { status: "replay", response: row.response };
             } catch (error) {
-                if (isDatabaseUnreachable(error)) throw ApiError.databaseUnavailable();
                 // Waited too long for the row: the write holding it is committing.
                 const code = extractDbError(error)?.code;
                 if (code === "55P03" || code === "57014") return { status: "in-flight" };
-                // Bookkeeping must never refuse a write: fall back to no
-                // idempotency, which is the behaviour without this table.
+                const refusal = unknownKeyRefusal(error);
+                if (refusal !== undefined) throw refusal;
+                // No table after all: no idempotency, as without one.
                 return { status: "claimed" };
             }
         },
@@ -440,8 +488,9 @@ export function createIdempotencyStore(
 
         async complete(key, uid, response, lease) {
             const owner = principal(uid);
-            if (!key || !owner || !(await ensure())) return;
+            if (!key || !owner) return;
             try {
+                if (!(await ensure())) return;
                 await exec(
                     `UPDATE ${TABLE} SET response = $3::jsonb WHERE uid = $1 AND key = $2${lease ? " AND created_at = $4::timestamptz" : ""}`,
                     [owner, key, JSON.stringify(response ?? null), ...(lease ? [lease] : [])]
@@ -453,8 +502,9 @@ export function createIdempotencyStore(
 
         async release(key, uid, lease) {
             const owner = principal(uid);
-            if (!key || !owner || !(await ensure())) return;
+            if (!key || !owner) return;
             try {
+                if (!(await ensure())) return;
                 // Only an unanswered claim. A completed key must survive, or a
                 // later failure would erase a reply that is still owed.
                 await exec(
@@ -473,7 +523,12 @@ export function createIdempotencyStore(
             await exec(`DELETE FROM ${TABLE} WHERE created_at < NOW() - INTERVAL '${TTL_HOURS} hours'`).catch(() => undefined);
         },
 
-        ensureTable: ensure
+        ensureTable: () => ensure().catch((error: unknown) => {
+            logger.warn("The idempotency-key table could not be prepared: the database did not answer.", {
+                detail: error instanceof Error ? error.message : String(error)
+            });
+            return false;
+        })
     };
 }
 

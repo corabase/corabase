@@ -213,6 +213,11 @@ const DATABASE_STATES: ReadonlyMap<string, DatabaseState> = new Map([
     }]
 ]);
 
+/** Whether the database is up and refused the statement for a state that passes: read-only, no disk, a lock or a time limit. */
+export function isPassingDatabaseState(error: unknown): boolean {
+    return DATABASE_STATES.has(extractDbError(error)?.code ?? "");
+}
+
 let diskFullAt = Number.NEGATIVE_INFINITY;
 
 /** Whether the database refused a request for want of disk space in the last `ms`. */
