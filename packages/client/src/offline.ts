@@ -2022,7 +2022,7 @@ export class OfflineManager {
                     throw invalidBulkBody("createMany expects an array of records.");
                 }
                 if (data.length === 0) return [];
-                const targets = options?.onConflict?.length ? "any" : rowIds(data);
+                let targets = options?.onConflict?.length ? "any" as const : rowIds(data);
                 if (targets === "any") await this.settleQueueAhead(slug, targets, data, ticket, line);
                 // As in `create`: the key the batch is sent under is the key
                 // its replay is sent under.
@@ -2030,6 +2030,7 @@ export class OfflineManager {
                 let sent = false;
                 await this.readQueueAhead(ticket);
                 data = this.withCurrentIds(data);
+                if (targets !== "any") targets = rowIds(data);
                 if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, targets, data)) {
                     try {
                         const sentAt = this.tick();
@@ -2092,7 +2093,7 @@ export class OfflineManager {
              * queue drains — the exact outcome upsert exists to prevent.
              */
             upsert: (data: Partial<M>, options?: UpsertOptions<M>) => this.inLine(slug, upsertRows(data as AnyRow, options), async (ticket, line) => {
-                const target = upsertRows(data as AnyRow, options);
+                let target = upsertRows(data as AnyRow, options);
                 if (target === "any" || options?.where || options?.ignoreDuplicates) {
                     await this.settleQueueAhead(slug, target, data, ticket, line);
                 }
@@ -2102,6 +2103,7 @@ export class OfflineManager {
                 let sendFailure: unknown;
                 await this.readQueueAhead(ticket);
                 data = this.withCurrentIds(data);
+                target = upsertRows(data as AnyRow, options);
                 if (this.sendsWrites(ticket) && !this.isBehindQueue(slug, target, data)) {
                     try {
                         const sentAt = this.tick();

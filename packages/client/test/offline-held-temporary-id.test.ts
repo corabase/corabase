@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { restoreNavigator, setNavigatorOnLine, type Row } from "./support/offline-fake-server";
-import { connectTabs, offlineWorld } from "./support/offline-world";
+import { busy, connectTabs, offlineWorld } from "./support/offline-world";
 
 type World = ReturnType<typeof offlineWorld>;
 type Tab = ReturnType<World["tab"]>;
@@ -156,6 +156,23 @@ describe.each([["a number", true], ["a UUID", false]])("under a temporary id tha
         for (const stop of stops) stop?.();
         expect(closed.slice(-4)).toEqual(listening);
         for (const { offline } of new Set([tab, viewer])) offline.dispose();
+    });
+
+    it.each([
+        ["upsert", (tab: Tab, id: number) => tab.table("authors").upsert({ id, name: "last" })],
+        ["createMany", (tab: Tab, id: number) => tab.table("authors").createMany([{ id, name: "last" }], { upsert: true })]
+    ] as const)("its %s waits for the edit of the row that is still queued", async (_kind, write) => {
+        const { world, tab, author, send } = await numbered(true);
+        await send();
+        setNavigatorOnLine(false);
+        await tab.table("authors").update(author, { name: "earlier" });
+        world.state.fault = ({ op }) => op === "update" ? busy(503) : undefined;
+        setNavigatorOnLine(true);
+        await tab.offline.sync();
+        await write(tab, author);
+        world.state.fault = undefined;
+        await tab.offline.sync();
+        expect(world.rows("authors").get("1")).toEqual({ id: 1, name: "last" });
     });
 
     it("another tab, which was not told of the row yet, edits it", async () => {
