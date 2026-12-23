@@ -54,6 +54,7 @@ import {
     deriveViaWritable
 } from "./derive-names";
 import { checkRollups } from "./compile-rollups";
+import { settleViaWritable } from "./via-writable";
 import { resolveRls, ruleShapeProblems } from "./resolve-rls";
 import { checkColumnDef, checkRuleFields, sameColumnType } from "./validate-tables";
 import { checkColumnMask, compileTableChecks } from "./compile-checks";
@@ -184,6 +185,7 @@ export function compileTables(defs: readonly AnySchemaDef[], options: CompileTab
     problems.push(...checkRollups(descriptors));
 
     if (problems.length > 0) throw new SchemaDefinitionError(problems);
+    settleViaWritable(descriptors);
     return descriptors;
 }
 
@@ -195,7 +197,8 @@ export function compileTables(defs: readonly AnySchemaDef[], options: CompileTab
  * found in that one definition rather than throwing, so the caller decides how
  * to report them; checks that need every table at once (duplicate names,
  * identifiers that collide once Postgres truncates them, one junction claimed
- * with two shapes) are only made by {@link compileTables}.
+ * with two shapes, whether a `via` passes through a table that holds only
+ * links) are only made by {@link compileTables}.
  *
  * @param resolveTarget Called with a relation's target thunk; returns the
  *   definition it points at, or why it does not resolve.

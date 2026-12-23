@@ -90,16 +90,24 @@ const REFUSED: Record<string, { pattern: RegExp; reason: string }> = {
  * foreign-key *column* instead, and a relation follows its column — covered
  * over `defineTable`. Every other line of the set is still held to the golden.
  */
-const ADJUSTED: Record<string, { reason: string; apply: (collections: LegacyCollectionConfig[]) => void; removed: { table: string; keys: string[] }[] }> = {
+const ADJUSTED: Record<string, { reason: string; apply: (collections: LegacyCollectionConfig[]) => void; removed: { table: string; keys: string[]; blocks?: string[] }[] }> = {
     "baas-typed-sdk": {
-        reason: "`comments.moderator` (excludeFromApi) and `comments.reviewer` (access.write: []) close a relation property",
+        reason: "`comments.moderator` (excludeFromApi) and `comments.reviewer` (access.write: []) close a relation property; " +
+            "`posts.tagsVia` passes through a junction with a payload, so it is read-only",
         apply: collections => dropProperties(collections, "comments", ["moderator", "reviewer"]),
-        removed: [{ table: "comments", keys: ["moderator", "moderatorId", "reviewer", "reviewerId"] }]
+        removed: [
+            { table: "comments", keys: ["moderator", "moderatorId", "reviewer", "reviewerId"] },
+            { table: "posts", keys: ["tagsVia"], blocks: ["Insert", "Update"] }
+        ]
     },
     "write-types-graph": {
-        reason: "`posts.moderator` (excludeFromApi) and `posts.reviewer` (access.write: []) close a relation property",
+        reason: "`posts.moderator` (excludeFromApi) and `posts.reviewer` (access.write: []) close a relation property; " +
+            "`authors.commentsVia` passes through a table no collection declares, so it is read-only",
         apply: collections => dropProperties(collections, "posts", ["moderator", "reviewer"]),
-        removed: [{ table: "posts", keys: ["moderator", "moderatorId", "reviewer", "reviewerId"] }]
+        removed: [
+            { table: "posts", keys: ["moderator", "moderatorId", "reviewer", "reviewerId"] },
+            { table: "authors", keys: ["commentsVia"], blocks: ["Insert", "Update"] }
+        ]
     },
 };
 
@@ -119,8 +127,9 @@ function quietly<T>(run: () => T): T {
 }
 
 /** Whether an adjustment explains a difference: a key it took away, or an order once those keys are left out. */
-function adjustedAway(difference: SdkDifference, removed: { table: string; keys: string[] }[]): boolean {
-    const entry = removed.find(candidate => candidate.table === difference.table);
+function adjustedAway(difference: SdkDifference, removed: { table: string; keys: string[]; blocks?: string[] }[]): boolean {
+    const entry = removed.find(candidate => candidate.table === difference.table
+        && (candidate.blocks === undefined || candidate.blocks.includes(difference.block)));
     if (!entry) return false;
     if (difference.kind === "order") {
         const keep = (list: string | undefined): string => (list ?? "").split(", ").filter(key => !entry.keys.includes(key)).join(", ");

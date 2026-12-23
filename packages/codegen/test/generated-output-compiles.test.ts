@@ -444,7 +444,12 @@ describe("the generated write types, per relation kind", () => {
         rls: "admin-only"
     });
 
-    const schema = () => generateTypedefs(compileTables([authors, comments, posts, profiles]));
+    const authorsComments = defineTable("authors_comments", {
+        columns: { author_id: col.integer().primaryKey(), comment_id: col.integer().primaryKey() },
+        rls: "admin-only"
+    });
+
+    const schema = () => generateTypedefs(compileTables([authors, comments, posts, profiles, authorsComments]));
 
     it("satisfies a required belongsTo with either spelling, and with neither refuses", () => {
         // The server's required check reads both the foreign key and the

@@ -614,8 +614,9 @@ export class RelationWriteService {
     }
 
     /**
-     * A to-many `via` write through its one junction table. A chain with more
-     * than one table between the ends, or a to-one chain, writes nothing here.
+     * A to-many `via` write through its one junction table. A chain that has
+     * none is refused before the write (`assertNoReadOnlyRelationValues`), and
+     * by the binder if it gets here: written, it would link nothing and say it had.
      */
     private async updateInverseJoinPathRelation(
         tx: DrizzleClient,
@@ -625,15 +626,6 @@ export class RelationWriteService {
         relation: RelationOfKind<"via">,
         newValue: unknown
     ) {
-        const sourceTableName = owner.descriptor.table;
-        const targetTableName = target.descriptor.table;
-
-        const intermediateTables = relation.steps
-            .map(step => step.table)
-            .filter(table => table !== sourceTableName && table !== targetTableName);
-
-        if (intermediateTables.length !== 1 || relation.cardinality !== "many") return;
-
         const label = `${owner.slug}.${relation.name}`;
         try {
             const elements = Array.isArray(newValue)

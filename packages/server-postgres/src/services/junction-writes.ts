@@ -192,7 +192,10 @@ export function bindJoinPathJunction(
         if (toTable === junctionName && fromTable === parentTableName) {
             parentColumnName = columnPart(on.to);
             parentJoinColumn = columnPart(on.from);
-        } else if (fromTable === junctionName && toTable === parentTableName) {
+        } else if (fromTable === junctionName && toTable === parentTableName
+            // Back into the table it came from, as a link between rows of one
+            // table is: that is the far end, not the near one again.
+            && !(parentColumnName && parentTableName === targetTableName)) {
             parentColumnName = columnPart(on.from);
             parentJoinColumn = columnPart(on.to);
         } else if (toTable === junctionName && fromTable === targetTableName) {

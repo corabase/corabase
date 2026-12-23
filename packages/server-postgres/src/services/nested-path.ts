@@ -112,10 +112,21 @@ export function isJunctionBackedRelation(relation: RelationDescriptor): boolean 
     return isSharedRelation(relation);
 }
 
+/** The tables that hold the links of the `via` relations `named`, for the refusal below. */
+function joinedTables(named: readonly string[], table: RuntimeTable): string {
+    const held = named.flatMap(key => {
+        const relation = table.relations.get(key);
+        // The last step is the target, which holds the link only when it is the only one.
+        return relation?.kind === "via" ? relation.steps.slice(0, Math.max(1, relation.steps.length - 1)).map(step => step.table) : [];
+    });
+    return [...new Set(held)].map(name => `'${name}'`).join(", ");
+}
+
 /**
  * Reject a create or update whose body names a relation Corabase does not write
- * — a multi-hop `via`, or one whose step joins on either of several columns
- * (`writable: false`) — before anything is read or written.
+ * — a `via` that is multi-hop, joins on either of several columns, or passes
+ * through a table with content of its own (`writable: false`) — before
+ * anything is read or written.
  *
  * A single-hop `via` is written through this door as it shipped (to-one: the
  * target's key; to-many: one junction's rows). A longer chain used to get as
@@ -138,9 +149,10 @@ export function assertNoReadOnlyRelationValues(values: Record<string, unknown>, 
     if (named.length === 0) return;
     const list = named.map(key => `'${key}'`).join(", ");
     throw ApiError.badRequest(
-        `${list} on '${table.slug}' ${named.length > 1 ? "are multi-hop or either-column `via` relations" : "is a multi-hop or either-column `via` relation"}, ` +
-        "which is read-only: only single-hop via relations are writable — a to-one chain of one step, or a to-many " +
-        "chain through one junction table, each step joining on one condition. Write the rows the chain joins directly.",
+        `${list} on '${table.slug}' ${named.length > 1 ? "are read-only `via` relations" : "is a read-only `via` relation"}: ` +
+        "only single-hop via relations are writable — a to-many chain through one declared table that holds the key to " +
+        "both ends and no content of its own, or a to-one chain of one step to a column of the target other than its " +
+        `primary key. Write the rows of ${joinedTables(named, table)} directly.`,
         "RELATION_NOT_WRITABLE",
         { collection: table.slug, fields: named }
     );

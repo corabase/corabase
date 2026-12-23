@@ -271,7 +271,7 @@ The kind is the only thing you have to choose. Everything else defaults:
 | `rel.hasOne` | the target's table, unique | nothing here; the target declares the `belongsTo` — `foreignKey` names its column |
 | `rel.hasMany` | the target's table | nothing here; the target declares the `belongsTo` — `foreignKey`, `sourceKey`, `orderBy` |
 | `rel.manyToMany` | a junction table | the junction, its two key columns and its own RLS — override with `through`, `sourceKey`, `targetKey`; extra junction columns with `pivot` (read and written as `_pivot`) |
-| `rel.via` | an explicit `steps` join chain | nothing — read-only except the two shapes that stand in for `hasOne` / `manyToMany`; `cardinality` is `"many"` unless `"one"` |
+| `rel.via` | an explicit `steps` join chain | nothing — read-only except the two shapes that stand in for `hasOne` / `manyToMany`, the latter only over a declared table that holds the two keys and no content; `cardinality` is `"many"` unless `"one"` |
 
 A relation and a column may not share a key: the relation's key is what
 `include` names, so the foreign-key column takes another key (`authorId`, not

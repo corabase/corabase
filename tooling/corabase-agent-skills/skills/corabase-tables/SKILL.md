@@ -462,8 +462,11 @@ table names sorted and joined by `_` (`posts_tags`), with columns
 **`rel.via`** reads through joins you spell out:
 `rel.via(() => orders, { steps: [{ table: "order_items", on: { from: "id", to: "product_id" } }, { table: "orders", on: { from: "order_id", to: "id" } }] })`
 (from `app/backend/schema/products.ts`). It is read-only, except a one-step
-to-one chain (written like `hasOne`) and a two-step to-many chain through one
-table (written like `manyToMany`). A chain may pass through a table the read
+to-one chain to a column other than the target's primary key (written like
+`hasOne`), and a two-step to-many chain through one declared table that holds
+the key to both ends and beside them only columns the database fills (written
+like `manyToMany`). `order_items` has a quantity, so `products.orders` is
+read-only: write the order lines. A chain may pass through a table the read
 already holds (a `via` from a table to itself): each step is aliased.
 
 **A `manyToMany` to the table itself** (tracks similar to tracks) needs

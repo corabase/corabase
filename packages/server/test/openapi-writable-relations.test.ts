@@ -6,7 +6,8 @@
  * through the body". The server writes a `hasMany` or `manyToMany` membership,
  * a `hasOne`, and a single-hop `via` through a create or update, and the SDK
  * types all of them; a client generated from the document could set none.
- * A multi-hop `via` is refused (RELATION_NOT_WRITABLE) and stays out.
+ * A multi-hop `via`, and one over a table with content of its own, is refused
+ * (RELATION_NOT_WRITABLE) and stays out.
  */
 import { buildTableInputSchema } from "../src/api/openapi-generator";
 import { descriptorOf, tablesFromCollections } from "./helpers/tables";
@@ -15,6 +16,15 @@ import { LegacyCollectionConfig } from "@corabase/common/migrate";
 const profiles: LegacyCollectionConfig = { slug: "profiles", name: "Profiles", table: "profiles", properties: { id: { name: "ID", type: "number", isId: "increment" } } };
 const tags: LegacyCollectionConfig = { slug: "tags", name: "Tags", table: "tags", properties: { id: { name: "ID", type: "string", isId: "uuid" } } };
 const authors: LegacyCollectionConfig = { slug: "authors", name: "Authors", table: "authors", properties: { id: { name: "ID", type: "number", isId: "increment" } } };
+
+const postsLabels: LegacyCollectionConfig = {
+    slug: "posts_labels", name: "Post labels", table: "posts_labels",
+    properties: {
+        id: { name: "ID", type: "number", isId: "increment" },
+        post: { type: "relation", relation: { kind: "belongsTo", target: () => posts, localKey: "post_id" } },
+        tag: { type: "relation", relation: { kind: "belongsTo", target: () => tags, localKey: "tag_id" } }
+    }
+};
 
 const posts: LegacyCollectionConfig = {
     slug: "posts", name: "Posts", table: "posts",
@@ -63,7 +73,7 @@ const posts: LegacyCollectionConfig = {
 };
 
 describe("the OpenAPI create body's relations", () => {
-    const fixture = tablesFromCollections([profiles, tags, authors, posts]);
+    const fixture = tablesFromCollections([profiles, tags, authors, posts, postsLabels]);
     const schema = buildTableInputSchema(descriptorOf(fixture, "posts"), slug => fixture.descriptors.find(t => t.slug === slug)) as { required?: string[]; properties: Record<string, Record<string, unknown>> };
 
     it("still offers both spellings of a belongsTo", () => {

@@ -54,8 +54,9 @@ const cases = defineTable("cases", {
             cardinality: "one",
             steps: [{ table: "staff", on: { from: "author_id", to: "id" } }, { table: "desks", on: { from: "desk_code", to: "code" } }]
         }),
+        authorVia: rel.via(() => staff, { cardinality: "one", steps: [{ table: "staff", on: { from: "author_id", to: "id" } }] }),
         // One hop, writable: its link is a column of `staff` itself.
-        authorVia: rel.via(() => staff, { cardinality: "one", steps: [{ table: "staff", on: { from: "author_id", to: "id" } }] })
+        teamVia: rel.via(() => staff, { cardinality: "one", steps: [{ table: "staff", on: { from: "id", to: "team_id" } }] })
     },
     rls: "admin-only"
 });
@@ -142,7 +143,7 @@ describe("a via through a withheld table", () => {
             expect(await codeOf(() => driver.fetchCollection({ path: "cases/1/authorTeamVia" }))).toBe("TABLE_WITHHELD");
             expect(await codeOf(() => readAs(editor, { path: "cases/1/authorTeamVia" }))).toBe("TABLE_WITHHELD");
             // A writable `via` is one hop, so the table it passes through is its target: refused as such.
-            expect(await codeOf(() => driver.save({ path: "cases", id: 1, values: { authorVia: 1 }, status: "existing" }))).toBe("TABLE_WITHHELD");
+            expect(await codeOf(() => driver.save({ path: "cases", id: 1, values: { teamVia: 1 }, status: "existing" }))).toBe("TABLE_WITHHELD");
         } finally {
             restore();
         }
