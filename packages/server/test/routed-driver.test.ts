@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import type { DataDriver } from "@corabase/types";
-import { scopeDataDriver } from "../src/auth/rls-scope";
+import { scopeDataDriver, supportsRlsScoping } from "../src/auth/rls-scope";
 import { driverServing, driverServingAll, routeByTable } from "../src/services/routed-driver";
 import { fakeDataDriver } from "./helpers/server-b-fakes";
 
@@ -63,5 +63,16 @@ describe("a driver over several databases", () => {
         const scoped = await scopeDataDriver(routed(scopable("main"), scopable("analytics")), { uid: "ann", roles: [] });
         expect(await scoped.fetchCollection({ path: "events" })).toEqual([{ from: "analytics", as: "ann" }]);
         expect(await scoped.fetchCollection({ path: "posts" })).toEqual([{ from: "main", as: "ann" }]);
+    });
+
+    it("scopes the databases that can be, when the default one cannot", async () => {
+        const analytics = Object.assign(fakeDataDriver({ fetchCollection: async () => [{ as: "the owner" }] }), {
+            withAuth: async ({ uid }: { uid: string }) => fakeDataDriver({ fetchCollection: async () => [{ as: uid }] })
+        });
+        const scoped = await scopeDataDriver(routed(fakeDataDriver(), analytics), { uid: "ann", roles: [] });
+        expect(await scoped.fetchCollection({ path: "events" })).toEqual([{ as: "ann" }]);
+        expect(driverServingAll(scoped, ["events"])).not.toBe(analytics);
+        // None can: nothing here claims to be the caller's.
+        expect(supportsRlsScoping(routed(fakeDataDriver(), fakeDataDriver()))).toBe(false);
     });
 });

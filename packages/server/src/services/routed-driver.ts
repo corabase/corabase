@@ -82,7 +82,8 @@ export function routeByTable(databases: {
                 return work(routeByTable({ defaultDriver: together, all: all.map(on), serving: path => on(serving(path)) }));
             })
         }),
-        ...(supportsRlsScoping(defaultDriver) && {
+        // Whichever of them can: one that cannot is served as it is alone.
+        ...(all.some(supportsRlsScoping) && {
             withAuth: async (user: ScopeIdentity) => {
                 const scoped = new Map<DataDriver, DataDriver>();
                 for (const driver of all) scoped.set(driver, await scopeDataDriver(driver, user));
