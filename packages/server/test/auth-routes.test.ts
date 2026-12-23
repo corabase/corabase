@@ -1418,12 +1418,28 @@ newPassword: "New1Pass" }),
         });
     });
 
-    it("GET /auth/me says the database did not answer, not that the session signed in with a password", async () => {
-        const app = createApp();
-        mockAuthRepo.listRefreshTokensForUser.mockRejectedValueOnce(databaseDown());
-        const token = await generateAccessToken("user-1", ["editor"], "aal1", undefined, false, "s1");
-        const res = await app.request("/auth/me", { headers: { Authorization: `Bearer ${token}` } });
-        expect(res.status).toBe(503);
+    describe("GET /auth/me, when the database did not answer", () => {
+        const coded = (code: string) => Object.assign(new Error("…"), { code });
+        const ask = async (failure: Error) => {
+            const app = createApp();
+            mockAuthRepo.listRefreshTokensForUser.mockRejectedValueOnce(failure);
+            const token = await generateAccessToken("user-1", ["editor"], "aal1", undefined, false, "s1");
+            const res = await app.request("/auth/me", { headers: { Authorization: `Bearer ${token}` } });
+            return { status: res.status, user: (await res.json() as { user?: { providerId: string } }).user };
+        };
+
+        it.each([
+            ["the database is gone", databaseDown()],
+            ["a statement timeout", coded("57014")],
+            ["a pooler that is full", coded("XX000")],
+            ["no answer in time", new Error("Query read timeout")]
+        ])("does not call the session a password's: %s", async (_name, failure) => {
+            expect((await ask(failure)).status).toBe(503);
+        });
+
+        it("answers what a database without the table says", async () => {
+            expect(await ask(coded("42P01"))).toMatchObject({ status: 200, user: { providerId: "password" } });
+        });
     });
 
     describe("PATCH /auth/me", () => {

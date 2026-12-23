@@ -28,6 +28,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { normalizeEmail } from "@corabase/common";
 import { ApiError } from "../api/errors";
+import { unansweredRefusal } from "../cron/database-away";
 import type { HonoEnv } from "../api/types";
 import type { Context, MiddlewareHandler } from "hono";
 import { logger } from "../utils/logger";
@@ -50,10 +51,15 @@ export const EMAIL_CHANGE_TTL_MS = 24 * 60 * 60 * 1000;
 /**
  * The address the account is moving to, while its link is still live — so a
  * settings screen opened later still says a change is waiting. `null`
- * otherwise, and on a repository that cannot change addresses.
+ * otherwise, and on a repository that cannot change addresses. A database that
+ * did not answer has not said that nothing waits, so that is thrown.
  */
 export async function livePendingEmail(authRepo: Pick<AuthRepository, "getPendingEmailChange">, uid: string): Promise<string | null> {
-    const change = await authRepo.getPendingEmailChange?.(uid).catch(() => null);
+    const change = await authRepo.getPendingEmailChange?.(uid).catch((error: unknown) => {
+        const refusal = unansweredRefusal(error);
+        if (refusal !== undefined) throw refusal;
+        return null;
+    });
     if (!change || Date.now() - change.sentAt.getTime() > EMAIL_CHANGE_TTL_MS) return null;
     return change.email;
 }

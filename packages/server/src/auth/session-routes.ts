@@ -18,7 +18,7 @@ import type { resolveAuthHooks } from "./auth-hooks";
 import { generateSecureToken, hashToken } from "./admin-user-ops";
 import type { CreateUserData, UserData } from "./interfaces";
 import { livePendingEmail } from "./email-change-routes";
-import { gotNoAnswer } from "../cron/database-away";
+import { unansweredRefusal } from "../cron/database-away";
 
 interface SessionRoutesConfig {
     router: Hono<HonoEnv>;
@@ -110,7 +110,8 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
     async function sessionMethod(userCtx: { uid: string; sid?: string }): Promise<string> {
         if (!userCtx.sid) return "password";
         const tokens = await authRepo.listRefreshTokensForUser(userCtx.uid).catch((error: unknown) => {
-            if (gotNoAnswer(error)) throw error;
+            const refusal = unansweredRefusal(error);
+            if (refusal !== undefined) throw refusal;
             return [];
         });
         const own = tokens.find(token => (token.sessionId ?? token.id) === userCtx.sid && token.method);

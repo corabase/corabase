@@ -115,6 +115,29 @@ describe("POST /auth/change-email, then /auth/confirm-email-change", () => {
         expect((await w.call("POST", "/auth/confirm-email-change", { token })).json.error.code).toBe("INVALID_TOKEN");
     });
 
+    it("is not called settled by a database that did not answer", async () => {
+        const w = world();
+        const member = await w.register("old@corp.com");
+        await w.call("POST", "/auth/change-email", { newEmail: "new@corp.com", password: PASSWORD }, member.tokens.accessToken);
+        const failNext = (code: string) => jest.spyOn(w.store.pendingEmailChanges, "get")
+            .mockImplementationOnce(() => { throw Object.assign(new Error("…"), { code }); });
+
+        for (const code of ["57014", "XX000"]) {
+            failNext(code);
+            expect((await w.call("GET", "/auth/me", undefined, member.tokens.accessToken)).status).toBe(503);
+        }
+        // A database without the column has answered.
+        failNext("42703");
+        expect((await w.call("GET", "/auth/me", undefined, member.tokens.accessToken)).json.user).toMatchObject({ pendingEmail: null });
+
+        // The session is renewed all the same; the client keeps the user it has.
+        failNext("57014");
+        const renewed = await w.call("POST", "/auth/refresh", { refreshToken: member.tokens.refreshToken });
+        expect(renewed.status).toBe(200);
+        expect(renewed.json.tokens.accessToken).toEqual(expect.any(String));
+        expect(renewed.json.user).toBeUndefined();
+    });
+
     it("ends the magic links and email codes mailed to the old address", async () => {
         const w = world({ enableMagicLink: true });
         const member = await w.register("old@corp.com");
