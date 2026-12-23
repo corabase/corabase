@@ -95,6 +95,7 @@ import {
 import { draftSqlFiles, sqlFilesDir, type SqlFilesPlan } from "./schema/sql-files";
 import { stripCarvedOutStatements } from "./schema/carved-out-migration";
 import type { ExistingConstraint } from "./schema/undeclarable-constraints";
+import { addsLabel, splitOffLabels } from "./schema/enum-labels";
 import { finishNewMigration, makeAuthTableCreateIdempotent } from "./schema/migration-post-process";
 import { acceptsExcludeFlag, buildAtlasArgs, migrateApplyArgs, readsRevisions, takesDevUrl } from "./schema/atlas-argv";
 import { ensureAtlasRevisionsTable } from "./schema/atlas-revisions";
@@ -578,10 +579,12 @@ async function tellRunningServers(command: string): Promise<void> {
  * `atlas schema apply` failure is explained.
  */
 async function applyPlan(databaseUrl: string, schemaDir: string, plan: string, statements: readonly string[]): Promise<void> {
-    out(`Applying ${statements.length} statement(s) in one transaction:`);
+    const labels = statements.filter(addsLabel).length;
+    out(`Applying ${statements.length} statement(s)${labels > 0 ? `, ${labels} enum label(s) first and the rest` : ""} in one transaction:`);
     for (const statement of statements) out(chalk.gray(`    -> ${statement.split("\n").join("\n       ")};`));
+    const added: string[] = [];
     try {
-        const applied = await applyPlannedChanges(databaseUrl, schemaDir, plan);
+        const applied = await applyPlannedChanges(databaseUrl, schemaDir, plan, statement => added.push(statement));
         out(chalk.gray(`  -- ok, ${applied} statement(s)`));
         await tellRunningServers("cora db push");
         committedByPush.push(`the ${statements.length} planned statement(s) listed above`);
@@ -594,7 +597,7 @@ async function applyPlan(databaseUrl: string, schemaDir: string, plan: string, s
             ? `executing statement: ${err.statement};: pq: ${message}${code ? ` (${code})` : ""}`
             : `${message}${code ? ` (${code})` : ""}`;
         outError(`Error: ${report}`);
-        outError(chalk.red("\n✗ The planned changes could not be applied; all of them were rolled back.\n"));
+        outError(chalk.red(`\n✗ The planned changes could not be applied; all of them were rolled back${added.length > 0 ? `, but for the enum label(s) added first` : ""}.\n`));
         const hint = await diagnoseAtlasFailure({ domain: "schema", args: ["apply"], stderr: report, databaseUrl, managedDatabase: managedDatabase() })
             ?? diagnoseDbError(err, databaseUrl);
         if (hint) outError(hint);
@@ -1074,7 +1077,8 @@ async function dbSchemaCommand(
             : undefined;
         if (newestSql) {
             const newestMigrationFile = path.join(migrationsPath, newestSql);
-            const finished = await finishNewMigration(newestMigrationFile, async () => {
+            const written = [newestMigrationFile];
+            const finished = await finishNewMigration(written, async () => {
                 // Make CREATE SCHEMA idempotent so it doesn't conflict with
                 // --revisions-schema (Atlas pre-creates the cora schema
                 // for its revision table before running migrations).
@@ -1205,6 +1209,17 @@ async function dbSchemaCommand(
                         fs.appendFileSync(newestMigrationFile, `\n-- Corabase: drops what the start of this migration refused to everybody and no rule declares any more.\n${finishDependentsSql()}\n`);
                     }
                     out(chalk.gray(`  ✓ Appended RLS policies to migration file: ${path.basename(newestMigrationFile)}`));
+
+                    // Decided over the whole file: a policy can name the label too.
+                    const split = splitOffLabels(newestMigrationFile, fs.readFileSync(newestMigrationFile, "utf-8"));
+                    if (split) {
+                        written.push(split.labels.file, split.rest.file);
+                        fs.writeFileSync(split.labels.file, split.labels.sql, "utf-8");
+                        fs.writeFileSync(split.rest.file, split.rest.sql, "utf-8");
+                        fs.unlinkSync(newestMigrationFile);
+                        out(chalk.gray(`  ✓ The enum labels it adds go first, in ${path.basename(split.labels.file)}: PostgreSQL refuses a label in the`));
+                        out(chalk.gray(`    transaction that adds it. What uses them is ${path.basename(split.rest.file)}`));
+                    }
 
                     // Re-hash the migration directory
                     out(chalk.gray("  Re-hashing migration files..."));

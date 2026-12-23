@@ -26,11 +26,12 @@ export type MigrationPostProcessOutcome =
  * deployment that runs migrations and never provisions at boot
  * (`CORABASE_MIGRATE_ON_BOOT=none`), nothing closed it again.
  *
+ * `file` may be a list the steps add to, when they write a second one.
  * Deleting the file is safe because it is the one this run created: running
  * `db generate` again, once the cause is fixed, writes the same diff.
  */
 export async function finishNewMigration(
-    file: string,
+    file: string | readonly string[],
     steps: () => Promise<void>,
     rehash: () => Promise<void>
 ): Promise<MigrationPostProcessOutcome> {
@@ -41,8 +42,9 @@ export async function finishNewMigration(
         const error = err instanceof Error ? err.message : String(err);
         let removed = false;
         try {
-            if (fs.existsSync(file)) fs.unlinkSync(file);
-            removed = !fs.existsSync(file);
+            const files = typeof file === "string" ? [file] : file;
+            for (const each of files) if (fs.existsSync(each)) fs.unlinkSync(each);
+            removed = files.every(each => !fs.existsSync(each));
         } catch {
             removed = false;
         }

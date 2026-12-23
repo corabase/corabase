@@ -16,6 +16,9 @@
  *    exists (the schema's default privileges), so a push that died before its
  *    next step left the table open to every caller.
  *
+ * But for the labels the plan adds to an enum, which are committed first, each
+ * by itself: `enum-labels.ts`.
+ *
  * The statements are Atlas's, read from the plan the push was gated on, so what
  * runs is what was shown. A plan that could not be read in full never gets here:
  * Atlas applies that one itself, as before.
@@ -23,6 +26,7 @@
  * The caller owns the connection; nothing here opens one.
  */
 import { extractPlanStatements } from "./destructive-sql";
+import { addsLabel } from "./enum-labels";
 import { releaseDependentsSql, restoreDependentsSql, type ColumnDependent, type DeclaredPolicy } from "./column-dependents-sql";
 import { alignSequencesSql } from "./sequence-alignment";
 
@@ -60,23 +64,29 @@ export function protectCreatedTables(statements: readonly string[], tables: Push
 }
 
 /**
- * Run `plan` in one transaction. Rejects with {@link PlannedStatementFailed}
+ * Run `plan` in one transaction, after the enum labels it adds; `labelled` is
+ * told each of those once it is committed. Rejects with {@link PlannedStatementFailed}
  * for a statement of the plan, and with Postgres's own error for what surrounds
  * it; the caller rolls back.
  */
-export async function runPushTransaction(client: PlanConnection, plan: string, context: PushTransactionContext): Promise<{ statements: number }> {
+export async function runPushTransaction(client: PlanConnection, plan: string, context: PushTransactionContext, labelled: (statement: string) => void = () => undefined): Promise<{ statements: number }> {
     const statements = extractPlanStatements(plan);
     const release = releaseDependentsSql(plan, context.declared);
-
-    await client.query("BEGIN");
-    if (release) await client.query(release);
-    for (const statement of statements) {
+    const run = async (statement: string): Promise<void> => {
         try {
             await client.query(statement);
         } catch (err) {
             throw new PlannedStatementFailed(statement, err);
         }
+    };
+
+    for (const statement of statements.filter(addsLabel)) {
+        await run(statement);
+        labelled(statement);
     }
+    await client.query("BEGIN");
+    if (release) await client.query(release);
+    for (const statement of statements) if (!addsLabel(statement)) await run(statement);
     for (const statement of protectCreatedTables(statements, context.protectedTables)) await client.query(statement);
     const align = alignSequencesSql(plan);
     if (align) await client.query(align);

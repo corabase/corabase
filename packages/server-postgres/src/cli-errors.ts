@@ -498,6 +498,8 @@ export function formatBlockedMigrationBanner(options: {
     file: string;
     /** `file://…`, as Atlas takes it. */
     migrationsUrl: string;
+    /** It uses an enum label it adds, rather than changing a column something reads. */
+    label?: boolean;
     manager?: ProjectPackageManager;
 }): string {
     const manager = options.manager ?? detectProjectPackageManager();
@@ -506,13 +508,20 @@ export function formatBlockedMigrationBanner(options: {
     return (
         `\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `  ❌  Migration ${options.version} cannot run: a policy or a view reads\n` +
-        `      a column it drops or retypes.\n` +
+        (options.label
+            ? `  ❌  Migration ${options.version} cannot run: it uses a label it adds to\n` +
+              `      an enum, which PostgreSQL refuses in one transaction.\n`
+            : `  ❌  Migration ${options.version} cannot run: a policy or a view reads\n` +
+              `      a column it drops or retypes.\n`) +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
         `\n` +
-        `  It was written by a Corabase release before 0.44, which did not take\n` +
-        `  those out of the way. It changed nothing here: a migration that fails\n` +
-        `  is rolled back. While the file is there, ${chalk.bold("db generate")} stops on it too.\n` +
+        (options.label
+            ? `  A Corabase release from 0.44 on writes the label into a migration of its\n` +
+              `  own, before the one that uses it. This one changed nothing here: a\n` +
+              `  migration that fails is rolled back.\n`
+            : `  It was written by a Corabase release before 0.44, which did not take\n` +
+              `  those out of the way. It changed nothing here: a migration that fails\n` +
+              `  is rolled back. While the file is there, ${chalk.bold("db generate")} stops on it too.\n`) +
         `\n` +
         `  Have it written again:\n` +
         `\n` +
@@ -522,12 +531,13 @@ export function formatBlockedMigrationBanner(options: {
         `\n` +
         `  Copy anything you added to the file by hand into the new one.\n` +
         `\n` +
-        `  If another database has already applied it, keep the file instead: a\n` +
-        `  database without those policies ran it. Add, above the statement that\n` +
-        `  fails, a DROP POLICY IF EXISTS "<policy>" ON "<table>"; for each policy\n` +
-        `  that reads the column (the end of the file creates the declared ones\n` +
-        `  again), and run the ${chalk.bold("migrate hash")} above.\n` +
-        `\n` +
+        (options.label ? "" :
+            `  If another database has already applied it, keep the file instead: a\n` +
+            `  database without those policies ran it. Add, above the statement that\n` +
+            `  fails, a DROP POLICY IF EXISTS "<policy>" ON "<table>"; for each policy\n` +
+            `  that reads the column (the end of the file creates the declared ones\n` +
+            `  again), and run the ${chalk.bold("migrate hash")} above.\n` +
+            `\n`) +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
     );
 }
@@ -1452,6 +1462,14 @@ export async function diagnoseAtlasFailure(context: {
         // stops it is something else, which the general explanation covers.
         if (version && context.migrations && migration && !migration.sql.includes("$cora_release$")) {
             return formatBlockedMigrationBanner({ version, file: migration.file, migrationsUrl: context.migrations.url });
+        }
+    }
+
+    if (domain === "migrate" && context.migrations && /unsafe use of new value .* of enum type/.test(stderr)) {
+        const version = parseFailedMigrationVersion(stderr);
+        const migration = version ? context.migrations.read(version) : null;
+        if (version && migration) {
+            return formatBlockedMigrationBanner({ version, file: migration.file, migrationsUrl: context.migrations.url, label: true });
         }
     }
 

@@ -842,12 +842,13 @@ export async function readColumnDependents(databaseUrl: string, schemaDir: strin
 
 /**
  * Apply a plan with what has to commit beside it, in one transaction: see
- * `schema/push-transaction.ts`. A failure rolls all of it back.
+ * `schema/push-transaction.ts`. A failure rolls all of it back but the enum
+ * labels, which `labelled` is told of.
  */
-export async function applyPlannedChanges(databaseUrl: string, schemaDir: string, plan: string): Promise<number> {
+export async function applyPlannedChanges(databaseUrl: string, schemaDir: string, plan: string, labelled?: (statement: string) => void): Promise<number> {
     const { runPushTransaction } = await import("./schema/push-transaction");
     const context = await pushTransactionContext(schemaDir);
-    return withAppClient(databaseUrl, async client => (await runPushTransaction(client, plan, context)).statements);
+    return withAppClient(databaseUrl, async client => (await runPushTransaction(client, plan, context, labelled)).statements);
 }
 
 /**

@@ -6,6 +6,7 @@
  * Requires Docker.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { CliProjects, type CliProject } from "./cli-project.js";
@@ -64,6 +65,62 @@ describe.each(DOORS)("through db %s", (door, apply) => {
         await apply(project, "key");
         expect((await project.client.query("INSERT INTO items (n) VALUES (0) RETURNING id")).rows).toEqual([{ id: 8 }]);
     });
+});
+
+it.each(DOORS)("adds a label to an enum and uses it at once, through db %s", async (door, apply) => {
+    const project = await projects.create(`label_${door}`, { login: `label_${door}_app` });
+    const orders = (labels: string, more: string, rls = `"admin-only"`) => items(`${ID}, state: col.enum([${labels}])${more}`, rls);
+    project.schema(orders(`"new", "paid"`, `.default("new")`));
+    await apply(project, "init");
+    await project.client.query("INSERT INTO items (id) VALUES (1)");
+    project.schema(orders(`"new", "it's sent", "paid"`, `.default("it's sent"), note: col.text()`,
+        `[{ operation: "select", access: "public" }, { operation: "update", using: "state = 'it''s sent'", withCheck: "true" }]`));
+    await apply(project, "label");
+    await project.client.query("INSERT INTO items (id) VALUES (2)");
+    expect((await project.client.query("SELECT id, state::text FROM items ORDER BY items.state")).rows).toEqual([{ id: 1, state: "new" }, { id: 2, state: "it's sent" }]);
+    expect(await project.cora("db", "push", "--dry-run")).toContain("No changes");
+    if (door === "migrate") {
+        await project.cora("db", "generate", "again");
+        expect((await project.client.query("SELECT count(*)::int AS n FROM cora.atlas_schema_revisions WHERE version ~ '^[0-9]+$'")).rows).toEqual([{ n: 3 }]);
+    }
+});
+
+it("says how to have a migration written again that an older release wrote with the label in it", async () => {
+    const project = await projects.create("label_older");
+    const orders = (labels: string, first: string) => project.schema(items(`${ID}, state: col.enum([${labels}]).default("${first}")`, `"admin-only"`));
+    orders(`"new"`, "new");
+    await project.cora("db", "generate", "init");
+    orders(`"new", "sent"`, "sent");
+    await project.cora("db", "generate", "label");
+    const dir = path.join(project.dir, "drizzle", "migrations");
+    const [labels, rest] = fs.readdirSync(dir).filter(name => name.endsWith(".sql")).sort().slice(1).map(name => path.join(dir, name));
+    fs.writeFileSync(rest, fs.readFileSync(labels, "utf-8") + fs.readFileSync(rest, "utf-8"));
+    fs.unlinkSync(labels);
+    const rehash = () => execFileSync(path.join(__dirname, "../../node_modules/.bin/atlas"), ["migrate", "hash", "--dir", "file://drizzle/migrations"], { cwd: project.dir });
+    rehash();
+    const failed = await project.tryCora("db", "migrate");
+    expect(failed.exitCode).toBe(1);
+    expect(failed.output).toContain("it uses a label it adds to");
+    expect(failed.output).toContain(`rm drizzle/migrations/${path.basename(rest)}`);
+    fs.unlinkSync(rest);
+    rehash();
+    await project.cora("db", "generate", "label");
+    await project.cora("db", "migrate");
+    expect(await project.cora("db", "push", "--dry-run")).toContain("No changes");
+});
+
+it("says that an added label stays when the rest of the push fails", async () => {
+    const project = await projects.create("label_fails");
+    project.schema(items(`${ID}, state: col.enum(["new"])`, `"admin-only"`));
+    await project.cora("db", "push");
+    await project.client.query("INSERT INTO items (id) VALUES (1)");
+    project.schema(items(`${ID}, state: col.enum(["new", "sent"]).default("sent"), note: col.text().notNull()`, `"admin-only"`));
+    const failed = await project.tryCora("db", "push");
+    expect(failed.exitCode).toBe(1);
+    expect(failed.output).toContain("rolled back, but for the enum label(s)");
+    project.schema(items(`${ID}, state: col.enum(["new", "sent"]).default("sent"), note: col.text()`, `"admin-only"`));
+    await project.cora("db", "push");
+    expect(await project.cora("db", "push", "--dry-run")).toContain("No changes");
 });
 
 it("stops before it applies anything when somebody else's view reads the column", async () => {
