@@ -88,6 +88,8 @@ interface PlayOptions {
     days?: boolean;
     /** Bad deploys, in turn: the server fails over everything, over every write, or does not serve the table. Nothing else gets a 500 then. */
     deploys?: boolean;
+    /** The database has no time, or no lock, for some of the writes. */
+    slow?: boolean;
 }
 
 /** A closed tab: whatever it was doing, it does no more of it. */
@@ -150,11 +152,15 @@ class TabLocks {
     }
 }
 
+const NO_TURN = ["DATABASE_STATEMENT_TIMEOUT", "DATABASE_LOCK_TIMEOUT", "DATABASE_DEADLOCK", "DATABASE_SERIALIZATION_FAILURE"];
+/** The database gave up on this one statement. Nothing of it was stored. */
+const noTurn = (code: string) => new CorabaseApiError("The database stopped this", { status: 503, code, details: { retryAfter: 1 } });
+
 const marksIn = (value: unknown): number[] =>
     [...JSON.stringify(value ?? null).matchAll(/"w(\d+)"/g)].map((match) => Number(match[1]));
 
 async function play(seed: number, opened: OfflineManager[], options: PlayOptions = {}): Promise<void> {
-    const { tabCount = 2, proxies = false, people = false, days = false, deploys = false } = options;
+    const { tabCount = 2, proxies = false, people = false, days = false, deploys = false, slow = false } = options;
     const random = generator(seed);
     const below = (n: number) => Math.floor(random() * n);
     const pick = <T>(from: readonly T[]): T => from[below(from.length)];
@@ -199,6 +205,12 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
         if (badDeploy && !request.op.startsWith("find")) return behind();
         if (lockedOut.has(asking)) return signInNeeded();
         if (JSON.stringify(request.data ?? null).includes("\"bad\"")) return refused();
+        if (slow && trouble > 0 && !request.op.startsWith("find")) {
+            // Some writes the database has no turn for until the very end, and
+            // now and then none for any.
+            const stuck = marksIn(request.data).some((seq) => seq % 4 === 0) || (Date.now() / 60_000) % 10 < 2;
+            if (stuck || chance(0.15)) return noTurn(pick(NO_TURN));
+        }
         if (!chance(trouble)) return undefined;
         // Applied, with an answer that does not say so. Only for what is sent
         // from the queue: of a write made online the app is told, and decides.
@@ -414,6 +426,9 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
         }
     };
 
+    /** Writes the app has begun and not been answered on. */
+    let unfinished = 0;
+
     // ── The run ──
     for (let step = 0; step < STEPS; step++) {
         if (deploys && chance(0.08)) {
@@ -435,6 +450,8 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
         const roll = random();
         if (roll < 0.62) {
             const making = make(index);
+            unfinished++;
+            void making.finally(() => { unfinished--; }).catch(() => undefined);
             await jest.advanceTimersByTimeAsync(below(300));
             if (chance(0.6)) {
                 let done = false;
@@ -465,11 +482,12 @@ async function play(seed: number, opened: OfflineManager[], options: PlayOptions
     badDeploy = false;
     trouble = 0;
     const waiting = async () => writes.some((write) => !write.settled) || (await disk.listQueue("")).length > 0;
+    // What is still being made is queued for its author, who may have left by then.
+    for (let i = 0; i < 90 && unfinished > 0; i++) await jest.advanceTimersByTimeAsync(1_000);
     for (const person of people ? PEOPLE : [undefined]) {
         if (people) await signIn(person);
-        // With what they were not told of yet, and what is still being made: it
-        // is queued for its author, who may have left by then.
-        const theirs = async () => writes.some((write) => write && !write.settled) || (await Promise.all(["", "~refused|"].map((area) => disk.listQueue(`${area}${person ?? "anon"}|`)))).flat().length > 0;
+        // With what they were not told of yet.
+        const theirs = async () => (await Promise.all(["", "~refused|"].map((area) => disk.listQueue(`${area}${person ?? "anon"}|`)))).flat().length > 0;
         for (let i = 0; i < 90 && (people ? await theirs() : await waiting()); i++) await jest.advanceTimersByTimeAsync(10_000);
     }
     // Long enough for a tab that last found the server gone to try it again.
@@ -580,6 +598,10 @@ describe("two tabs writing through a bad connection", () => {
 
     it("nor does a server that fails over everything for a while (40 runs)", async () => {
         for (let seed = 1; seed <= 40; seed++) await run(seed, { people: seed % 2 === 0, deploys: true });
+    }, 60_000);
+
+    it("nor does a database that is slow, for some writes or for all (40 runs)", async () => {
+        for (let seed = 1; seed <= 40; seed++) await run(seed, { people: seed % 2 === 0, slow: true });
     }, 60_000);
 
     it("nor do tabs closed for longer than the server keeps its keys (40 runs)", async () => {

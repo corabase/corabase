@@ -426,12 +426,13 @@ const isOutcomeUnknown = (error: unknown): boolean => {
  * - `"stopped"`: nothing, but others may fare better: something between here
  *   and the API objected to it (a company's filter, say), or the server is not
  *   set up for its table, or takes no write from here.
+ * - `"noTurn"`: nothing, but the database had no time, or no lock, for it.
  * - `"unserved"`: nothing, but its table is not there. It may be back.
  * - `"signIn"`: that it takes somebody signed in.
  * - `"failing"`: the server failed over it. Maybe this once.
  * - `"refused"`: no.
  */
-type Verdict = "unavailable" | "stopped" | "unserved" | "signIn" | "failing" | "refused";
+type Verdict = "unavailable" | "stopped" | "noTurn" | "unserved" | "signIn" | "failing" | "refused";
 
 /** Statuses a proxy answers over the size of the very request it was sent. */
 const TOO_LARGE = new Set([413, 414, 431]);
@@ -442,6 +443,15 @@ const TOO_LARGE = new Set([413, 414, 431]);
  * the write is then as good as the others. A policy's refusal is a 403, not one of these.
  */
 const SERVER_NOT_SET_UP = new Set(["DATABASE_SCHEMA_STALE", "SCHEMA_DRIFT", "DB_PERMISSION_DENIED", "RELATION_MISCONFIGURED"]);
+
+/**
+ * A 503 over this write's own statement: it ran too long, waited for a row
+ * somebody holds, or lost to another. The next write may well get its turn.
+ */
+const NO_TURN = new Set(["DATABASE_STATEMENT_TIMEOUT", "DATABASE_LOCK_TIMEOUT", "DATABASE_DEADLOCK", "DATABASE_SERIALIZATION_FAILURE"]);
+
+/** How many of those in a row end a drain: by then it is the database that is slow, and each may have taken it half a minute. */
+const NO_TURNS_IN_A_ROW = 3;
 
 /** A 403 over the page a write was sent from, or the mode the app is in: not over the write. */
 const NOT_FROM_HERE = new Set(["CSRF_REFUSED", "SIMULATION_READ_ONLY"]);
@@ -468,6 +478,7 @@ function verdictOn(error: unknown, signedOut: boolean): Verdict {
     // A database that takes no write from anyone, for as long as a failover
     // lasts. A 409 like a duplicate's, and nothing to do with this write.
     if (error.code === "READ_ONLY_TRANSACTION") return "unavailable";
+    if (error.code !== undefined && NO_TURN.has(error.code)) return "noTurn";
     if (isRetryableError(error)) return "unavailable";
     if (isTableNotServed(error)) return "unserved";
     if (error.status === 403 && error.code !== undefined && NOT_FROM_HERE.has(error.code)) return "stopped";
@@ -1167,6 +1178,11 @@ export class OfflineManager {
     /** What is subscribed to under an id that may be replaced — see {@link follow}. */
     private readonly followers = new Set<() => void>();
     private queueLoad?: Promise<void>;
+    /**
+     * Writes the database had no turn for, until each has been tried again.
+     * They go last, or a few it never has one for would be all that is tried.
+     */
+    private readonly hadNoTurn = new Set<string>();
     /** Whether {@link queueLoad} is done. */
     private queueReady = false;
     /**
@@ -1417,6 +1433,7 @@ export class OfflineManager {
         this.renumberedRows.clear();
         this.queueLoad = undefined;
         this.queueReady = false;
+        this.hadNoTurn.clear();
         this.queue = [];
         this.resetCollections();
         this.patchStatus({ pending: 0, lastError: undefined });
@@ -3782,6 +3799,7 @@ data: u.data as AnyRow })),
         const failed = new Set<string>();
         const doubted = new Map<PendingMutation, Error>();
         let readTold = false;
+        let noTurns = 0;
         const serverAnswered = async (): Promise<void> => {
             const failures = [...doubted];
             doubted.clear();
@@ -3791,7 +3809,11 @@ data: u.data as AnyRow })),
             // Stops at a change of user: the queue in memory is theirs now.
             while (!this.disposed && this.isCurrent(ticket)) {
                 const failing = new Set([...doubted.keys()].map((op) => op.collection));
-                const next = this.nextToSend(failed, failing);
+                let next = this.nextToSend(new Set([...failed, ...this.hadNoTurn]), failing);
+                if (!next && failing.size === 0) {
+                    for (const id of this.hadNoTurn) if (!failed.has(id)) this.hadNoTurn.delete(id);
+                    next = this.nextToSend(failed, failing);
+                }
                 if (!next) {
                     if (readTold || failing.size === 0 || !await this.answersReads(failing, ticket)) break;
                     readTold = true;
@@ -3820,13 +3842,15 @@ data: u.data as AnyRow })),
                         this.afterQueueChange(false);
                         continue;
                     }
-                    if (outcome === "unbatch") {
+                    if (outcome === "unbatch" || outcome === "noTurn") {
                         for (const member of run) unbatched.add(member.mutationId);
+                        if (outcome === "noTurn" && ++noTurns >= NO_TURNS_IN_A_ROW) break;
                         continue;
                     }
                     flushed += run.length;
                     await this.tableServed(run, ticket);
                     readTold = false;
+                    noTurns = 0;
                     await serverAnswered();
                     continue;
                 }
@@ -3881,6 +3905,10 @@ data: u.data as AnyRow })),
                         if (verdict !== "refused") {
                             failed.add(op.mutationId);
                             await this.postpone(op, error, ticket);
+                            if (verdict === "noTurn") {
+                                this.hadNoTurn.add(op.mutationId);
+                                if (++noTurns >= NO_TURNS_IN_A_ROW) break;
+                            }
                             if (readTold) break;
                             doubted.set(op, error as Error);
                             continue;
@@ -3911,6 +3939,7 @@ data: u.data as AnyRow })),
                     await this.tableServed([op], ticket);
                     flushed++;
                     readTold = false;
+                    noTurns = 0;
                     await serverAnswered();
                 } finally {
                     this.inFlight.delete(head.mutationId);
@@ -3973,6 +4002,7 @@ data: u.data as AnyRow })),
             && !op.upsert
             && (op.schemaVersion ?? 1) <= QUEUE_SCHEMA_VERSION
             && !unbatched.has(op.mutationId)
+            && !this.hadNoTurn.has(op.mutationId)
             && (collection === undefined || op.collection === collection);
         if (!foldable(head)) return [];
         const run = [head];
@@ -3998,6 +4028,8 @@ data: u.data as AnyRow })),
      * - `"signIn"`: it takes somebody signed in; the members wait for that.
      * - `"changed"`: nothing was sent, since another tab took a member out of
      *   the queue. What is left is another run.
+     * - `"noTurn"`: the database had no turn for it. As `"unbatch"`, but
+     *   counted: one at a time may not fare better.
      * - `"unbatch"`: anything else — a refusal, a busy server. Nothing was
      *   written (a bulk write is one transaction), and the caller replays the
      *   members one at a time, where each refusal, retry budget and recovery
@@ -4008,7 +4040,7 @@ data: u.data as AnyRow })),
      * same request under the same key, and is answered from the server's
      * record of it.
      */
-    private async replayRun(members: PendingMutation[], ticket: ScopeTicket): Promise<"done" | "later" | "signIn" | "changed" | "unbatch"> {
+    private async replayRun(members: PendingMutation[], ticket: ScopeTicket): Promise<"done" | "later" | "signIn" | "changed" | "unbatch" | "noTurn"> {
         const inner = this.innerFor(members[0].collection);
         const idempotencyKey = runKey(members);
         for (const member of members) this.inFlight.add(member.mutationId);
@@ -4034,7 +4066,12 @@ data: u.data as AnyRow })),
                     return "later";
                 }
                 const [first] = run;
-                if (verdictOn(error, ticket.scope === SIGNED_OUT_SCOPE) === "signIn") {
+                const verdict = verdictOn(error, ticket.scope === SIGNED_OUT_SCOPE);
+                if (verdict === "noTurn") {
+                    await this.postpone(first, error, ticket);
+                    return "noTurn";
+                }
+                if (verdict === "signIn") {
                     await this.awaitSignIn(first, error, ticket);
                     return "signIn";
                 }
