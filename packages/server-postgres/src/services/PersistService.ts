@@ -962,12 +962,12 @@ export class PersistService {
                         const returning = rowIsWrittenLast ? this.fetchService.insertReturning(runtime.slug) : undefined;
                         const columns = returning?.columns ?? returningKeys;
                         const insertOnly = () => tx.insert(table).values(dataForInsert).onConflictDoNothing({ target }).returning(columns);
-                        result = [];
-                        if (options.onStoredRow && !options.ignoreDuplicates) {
-                            result = await insertOnly();
-                            if (result.length === 0) await options.onStoredRow();
-                        }
-                        if (result.length === 0) {
+                        const { onStoredRow } = options.ignoreDuplicates ? {} : options;
+                        const inserted = onStoredRow ? await insertOnly() : [];
+                        if (inserted.length > 0) {
+                            result = inserted;
+                        } else {
+                            await onStoredRow?.();
                             const statement = updating
                                 ? insertQuery.onConflictDoUpdate({ target, set, setWhere }).returning(columns)
                                 : insertOnly();
