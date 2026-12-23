@@ -179,6 +179,13 @@ describe.each([
             }
         });
 
+        it("a statement with values keeps the limit it asks for", async () => {
+            const started = Date.now();
+            const limited: pg.QueryConfig & { query_timeout: number } = { text: "SELECT pg_sleep($1)", values: [2], query_timeout: 200 };
+            await expect(pool.query(limited)).rejects.toThrow("Query read timeout");
+            expect(Date.now() - started).toBeLessThan(1500);
+        });
+
         it("a server booted on a pool the application says is pooled leaves its sessions as they are", async () => {
             const own = new pg.Pool({ connectionString: url, max: 1 });
             try {

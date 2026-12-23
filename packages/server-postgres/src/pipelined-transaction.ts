@@ -66,6 +66,7 @@ interface ClientQueryConfig {
     rowMode?: string;
     rows?: number;
     types?: { getTypeParser: typeof pg.types.getTypeParser };
+    query_timeout?: number;
 }
 
 type RowParser = (value: string) => unknown;
@@ -88,6 +89,8 @@ export class PipelinedQuery implements Submittable {
     readonly statementCount: number;
     /** Set by `client.query`, which wraps it for its read timeout. */
     callback?: ResultCallback;
+    /** The limit the result's statement has of its own, read by `client.query`. */
+    readonly query_timeout: number | undefined;
 
     /** The statements, in the order they are sent, with their serialized values. */
     readonly statements: { text: string; values: (string | Buffer | null)[] }[];
@@ -121,6 +124,7 @@ export class PipelinedQuery implements Submittable {
         this.ahead = lead.length;
         this.rowMode = last.rowMode;
         this.types = last.types ?? pg.types;
+        this.query_timeout = last.query_timeout;
         this.callback = callback;
     }
 
