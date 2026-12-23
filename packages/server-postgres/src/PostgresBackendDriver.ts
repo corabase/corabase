@@ -78,8 +78,8 @@ import { extractPgError, isRoleSwitchingPermissionError, isRowLevelSecurityDenia
 import { rowsOfResult, withInstantsAsRfc3339 } from "./utils/result-rows";
 import { applyAuthContext, authContextStatement } from "./security/rls-enforcement";
 import type { RequestIdentity } from "./security/rls-settings";
-import { assertCallerSql } from "./security/caller-sql";
-import { callerSqlTable, ColumnOrigins, fieldsOfResult, withoutUnreadableColumns } from "./security/caller-sql-columns";
+import { assertCallerSql, maskSqlLiterals } from "./security/caller-sql";
+import { callerSqlTable, ColumnOrigins, fieldsOfResult, names, withoutUnreadableColumns } from "./security/caller-sql-columns";
 import { viewRowsName } from "./schema/plan/view-names";
 import { currentFieldViewer, withFieldViewer } from "./services/field-viewer";
 import { scanOtherTables } from "./services/other-tables-scan";
@@ -4385,6 +4385,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
     async sql(rawQuery: string, options?: CallerSqlOptions): Promise<Record<string, unknown>[]> {
         const query = inCurrentSchema(rawQuery, message => logger.warn(message));
         assertCallerSql(query);
+        this.delegate.registry?.refuseOpenTables(table => names(maskSqlLiterals(query), table));
         return this.withTransaction(async delegate => {
             // A lone statement: a write sends its COMMIT in the same batch,
             // so it is one round trip, as the owner's `corabase.sql` is. What

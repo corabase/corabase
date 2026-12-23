@@ -162,8 +162,8 @@ export function callerSqlTable(table: RuntimeTable, defaultSchema: string): Call
     return made;
 }
 
-/** Whether the statement names the table `schema.table`, quoted or not. */
-function names(query: string, table: string): boolean {
+/** Whether the statement names the table `schema.table`, quoted or not. Not one reached through a view or a function. */
+export function names(query: string, table: string): boolean {
     const name = table.slice(table.indexOf(".") + 1).toLowerCase().replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
     return new RegExp(`(?<![\\w$])${name}(?![\\w$])`, "u").test(query.toLowerCase());
 }

@@ -585,7 +585,7 @@ export function withholdUnprotectedTables(
     found: readonly UnprotectedServedTable[]
 ): void {
     for (const table of found) {
-        registry.withhold(table.slug, withheldTableMessage(table));
+        registry.withhold(table.slug, withheldTableMessage(table), table.problem === "rls-off" ? table.qualified : undefined);
         const what = table.problem === "rls-off"
             ? "row-level security is DISABLED on it in the database, so every request role would read and write every row"
             : table.problem === "restrictive-missing"

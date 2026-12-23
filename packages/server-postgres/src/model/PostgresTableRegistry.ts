@@ -4,6 +4,9 @@ import { PgEnum, PgTable } from "drizzle-orm/pg-core";
 import { Relations } from "drizzle-orm";
 import { buildRuntimeTable, withCatalogueTable, type RuntimeTable } from "./runtime-table";
 
+const withheldError = (slug: string, message: string) =>
+    new CorabaseApiError(message, { status: 503, code: "TABLE_WITHHELD", details: { table: slug } });
+
 /**
  * The tables one Postgres driver serves.
  *
@@ -20,7 +23,7 @@ export class PostgresTableRegistry implements TableRegistryInterface {
 
     private readonly runtimeTables = new Map<string, RuntimeTable>();
     /** Tables declared but not served, by slug: their SQL name and what a caller is told. */
-    private readonly withheldTables = new Map<string, { table: string; message: string; runtime: RuntimeTable }>();
+    private readonly withheldTables = new Map<string, { table: string; message: string; runtime: RuntimeTable; open?: string }>();
     /** {@link tables}, built once per change: callers cache on its identity. */
     private tableList?: RuntimeTable[];
     private readonly pgTables = new Map<string, PgTable>();
@@ -60,13 +63,31 @@ export class PostgresTableRegistry implements TableRegistryInterface {
      *
      * What the boot and a live refresh do with a table the database does not
      * protect (see `security/served-table-protection`).
+     *
+     * @param open the `schema.table` whose row-level security is off, when that
+     *   is why: this table, or a junction of it.
      */
-    withhold(slug: string, message: string): void {
+    withhold(slug: string, message: string, open?: string): void {
         const table = this.runtimeTables.get(slug);
         if (!table) return;
         this.runtimeTables.delete(slug);
-        this.withheldTables.set(slug, { table: table.descriptor.table, message, runtime: table });
+        this.withheldTables.set(slug, { table: table.descriptor.table, message, runtime: table, open });
         this.tableList = undefined;
+    }
+
+    /** Withhold what `other` withholds. */
+    withholdAsIn(other: PostgresTableRegistry): void {
+        for (const [slug, { message, open }] of other.withheldTables) this.withhold(slug, message, open);
+    }
+
+    /**
+     * Refuse SQL that names a table withheld because its row-level security is
+     * off: nothing in the database would keep a row from the caller.
+     */
+    refuseOpenTables(names: (table: string) => boolean): void {
+        for (const [slug, { message, open }] of this.withheldTables) {
+            if (open !== undefined && names(open)) throw withheldError(slug, message);
+        }
     }
 
     /** The slugs of the tables {@link withhold} took out, each with what a caller is told. */
@@ -84,7 +105,7 @@ export class PostgresTableRegistry implements TableRegistryInterface {
         const slug = name.replace(/-/g, "_");
         for (const [key, entry] of this.withheldTables) {
             if (key === name || key === slug || entry.table === name) {
-                throw new CorabaseApiError(entry.message, { status: 503, code: "TABLE_WITHHELD", details: { table: key } });
+                throw withheldError(key, entry.message);
             }
         }
     }

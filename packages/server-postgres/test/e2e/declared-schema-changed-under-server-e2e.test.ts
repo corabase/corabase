@@ -227,8 +227,15 @@ describe("a declared server while the next version's policies come in", () => {
     });
 
     it("refuses it where row-level security is off", async () => {
+        const ann = await backend.driver.withAuth!({ uid: "ann", roles: [] });
+        expect(await ann.sql!("SELECT id FROM orders")).toEqual([{ id: 1 }]);
         await reread("ALTER TABLE orders DISABLE ROW LEVEL SECURITY");
         expect(await read()).toBe("TABLE_WITHHELD");
+        // Nor through the caller's own SQL, which every row would answer.
+        for (const query of ["SELECT id FROM orders", "SELECT o.id FROM public.\"orders\" o", "UPDATE ORDERS SET state = 'x'"]) {
+            await expect(ann.sql!(query, { write: true })).rejects.toMatchObject({ status: 503, code: "TABLE_WITHHELD" });
+        }
+        expect(await ann.sql!("SELECT 'orders' AS said -- orders")).toEqual([{ said: "orders" }]);
     });
 });
 

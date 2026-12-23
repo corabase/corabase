@@ -2172,7 +2172,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
             });
             // What the database did not protect stays withheld: nothing this
             // database stores changed, so neither did that answer.
-            for (const [slug, message] of registry.withheld()) same.withhold(slug, message);
+            same.withholdAsIn(registry);
             registry.replaceWith(same);
             return { status: "served" };
         }
