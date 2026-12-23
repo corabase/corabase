@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals
 import { Hono } from "hono";
 import { createServer } from "node:http";
 import type { BackendBootstrapper, DataDriver, InitializedDriver, RealtimeProvider } from "@corabase/types";
+import { col, defineTable, policy } from "@corabase/types";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 import type { CorabaseBackendOptions } from "../src/backend/options";
 
@@ -175,6 +176,28 @@ describe("a backend used from a script, never mounted", () => {
 });
 
 describe("a backend that serves", () => {
+    it("names as unfiltered only the tables every row of which a caller reads", async () => {
+        const columns = { id: col.integer().primaryKey(), status: col.text() };
+        const condition = policy.compare(policy.field("status"), "eq", policy.literal("live"));
+        const read = { operation: "select", access: "public" } as const;
+        const backend = await build({
+            tables: [
+                defineTable("open", { columns, rls: [read] }),
+                defineTable("open_all", { columns, rls: [{ access: "public" }] }),
+                defineTable("by_condition", { columns, rls: [{ ...read, condition }] }),
+                defineTable("by_role", { columns, rls: [{ ...read, roles: ["staff"] }] }),
+                defineTable("by_pg_role", { columns, rls: [{ ...read, pgRoles: ["cora_admin"] }] }),
+                defineTable("gated", { columns, rls: [read, { operation: "select", mode: "restrictive", condition }] }),
+                defineTable("written", { columns, rls: [{ operation: "insert", access: "public" }] })
+            ]
+        });
+        backend.mount(new Hono<HonoEnv>());
+
+        expect(stdout.filter(line => line.includes("unfiltered reads"))).toEqual([
+            expect.stringContaining("2 table(s) grant unfiltered reads (open, open_all)")
+        ]);
+    });
+
     it("mount() writes the build's lines, in the order they were said, before its own", async () => {
         const backend = await build();
         expect(stdout).toEqual([]);

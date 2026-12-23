@@ -54,7 +54,7 @@ import {
     type TableHooks
 } from "@corabase/types";
 import { browserOnlyMembers } from "./browser-only-members";
-import { createDataSourceRegistry, resolveDataSource, buildSdkData, buildRoutedSdkData, createAccessorSlugResolver, policyTableFromDescriptor, tableEffectiveRules, warnOnTableDdl, listProjectCode } from "@corabase/common";
+import { createDataSourceRegistry, resolveDataSource, buildSdkData, buildRoutedSdkData, createAccessorSlugResolver, warnOnTableDdl, listProjectCode } from "@corabase/common";
 import { randomBytes } from "node:crypto";
 import type { Server } from "node:http";
 import nodePath from "node:path";
@@ -133,6 +133,7 @@ import {
     type RolesStore,
     type CronJobsStore
 } from "../baas";
+import { grantsUnfilteredReads } from "../baas/advisor-grade";
 import { announcesDdl, missingBaasCatalogTables } from "../baas/catalog-ddl";
 import { dbAdminRoutes } from "../baas/db-admin-routes";
 import { isCorabaseOwnTable, LEGACY_WEBHOOK_DELIVERY_TASK, WebhookDispatcher, WEBHOOK_DELIVERY_TASK, type QueuedWebhookDelivery } from "../services/webhook-service";
@@ -3333,13 +3334,7 @@ async function buildCorabaseBackend(
             // a collection the author called public looks like broken RLS or a
             // missing table, and gets debugged as one (it has been). Say it once
             // at boot, where the operator is already reading, naming the switch.
-            const publicSelect = declaredTables.descriptors
-                .filter(table => tableEffectiveRules(policyTableFromDescriptor(table)).some(rule =>
-                    "access" in rule && rule.access === "public" &&
-                    (rule.operation === "select" || rule.operation === "all" ||
-                        (Array.isArray(rule.operations) && rule.operations.includes("select")))
-                ))
-                .map(c => c.slug);
+            const publicSelect = declaredTables.descriptors.filter(grantsUnfilteredReads).map(table => table.slug);
 
             if (publicSelect.length > 0) {
                 // One line, not the paragraph this used to be: the sentence

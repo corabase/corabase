@@ -41,12 +41,23 @@ export function regradeFinding(snapshot: RlsSnapshot, finding: RlsFinding, conte
     return null;
 }
 
+/** Whether a table's rules leave every row of it readable to every caller: nothing narrows the grant, nor gates it. */
+export function grantsUnfilteredReads(table: TableDescriptor): boolean {
+    const rules = tableEffectiveRules(policyTableFromDescriptor(table));
+    return rules.some(rule => readsEveryRow(rule, ["public"]))
+        && !rules.some(rule => rule.mode === "restrictive" && appliesToReads(rule));
+}
+
+function appliesToReads(rule: SecurityRule): boolean {
+    const operations = rule.operations?.length ? rule.operations : [rule.operation ?? "all"];
+    return operations.includes("select") || operations.includes("all");
+}
+
 function readsEveryRow(rule: SecurityRule, audiences: readonly string[]): boolean {
     if (rule.mode === "restrictive" || rule.roles?.length || rule.pgRoles?.length) return false;
     if (!("access" in rule) || rule.access === undefined || !audiences.includes(rule.access)) return false;
     if ("condition" in rule && rule.condition !== undefined) return false;
-    const operations = rule.operations ?? [rule.operation ?? "all"];
-    return operations.includes("select") || operations.includes("all");
+    return appliesToReads(rule);
 }
 
 function regradeOpenRead(snapshot: RlsSnapshot, finding: RlsFinding, { served, authRequired }: GradingContext): Regrade | null {
