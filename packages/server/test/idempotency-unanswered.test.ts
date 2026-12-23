@@ -22,6 +22,8 @@ const UNANSWERED: [name: string, error: Error, code: string][] = [
     ["the server out of connections", pgError("53300"), "DB_CONNECTIONS_EXHAUSTED"],
     ["a database that takes no writes now", pgError("25006"), "DATABASE_READ_ONLY"],
     ["the server out of memory", pgError("53200"), "DATABASE_UNAVAILABLE"],
+    ["a pooler that is full", pgError("XX000"), "DATABASE_UNAVAILABLE"],
+    ["a disk that fails", pgError("58030"), "DATABASE_UNAVAILABLE"],
     ["no answer in the client's time limit", failedQuery(new Error("Query read timeout")), "DATABASE_UNAVAILABLE"],
     ["a connection closed under it", failedQuery(new Error("Connection terminated")), "DATABASE_UNAVAILABLE"],
     ["a client that was closed", failedQuery(new Error("Client was closed and is not queryable")), "DATABASE_UNAVAILABLE"],
@@ -87,7 +89,7 @@ describe("a key the database did not answer about", () => {
             expect(await claim()).toEqual(KEYED);
         });
 
-        it.each(["42P01", "42501", "3F000", "P0001", "XX001"])("lets the write through unkeyed for %s, which no retry changes, and says so once", async (code) => {
+        it.each(["42P01", "42501", "3F000", "P0001"])("lets the write through unkeyed for %s, which no retry changes, and says so once", async (code) => {
             const { claim } = storeFailing(statement, pgError(code), { ...options, times: Infinity });
             jest.useFakeTimers({ now: 0 });
             for (let i = 0; i < 3; i++) {
@@ -97,6 +99,40 @@ describe("a key the database did not answer about", () => {
             jest.useRealTimers();
             expect(logger.warn).toHaveBeenCalledTimes(1);
             expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Idempotency-Key is ignored"), expect.objectContaining({ detail: expect.stringContaining(code) }));
+        });
+    });
+
+    describe("once a key was kept here", () => {
+        /** A store that keeps keys until `refuse` says with what it stops, for good unless `heals`. */
+        function keptThen(code: string, heals: RegExp | undefined, options: { provision?: boolean } = {}) {
+            let refusing = false;
+            const executeSql = jest.fn(async (sql: string) => {
+                if (heals?.test(sql)) refusing = false;
+                if (refusing && /WHERE false|^\s*INSERT/.test(sql)) throw pgError(code);
+                return /^\s*INSERT/.test(sql) ? [{ lease: "now" }] : [];
+            });
+            const store = createIdempotencyStore(fakeDataDriver({ admin: { executeSql } }), options)!;
+            const claim = () => store.claim("k", "u", "fp");
+            return { claim, refuse: () => { refusing = true; }, answer: () => { refusing = false; } };
+        }
+
+        it.each(["42501", "P0001", "42P10"])("does not take %s for a place that keeps none", async (code) => {
+            const { claim, refuse, answer } = keptThen(code, undefined);
+            expect(await claim()).toMatchObject({ lease: "now" });
+            refuse();
+            for (let i = 0; i < 2; i++) await expect(claim()).rejects.toMatchObject({ statusCode: 503, code: "DATABASE_UNAVAILABLE" });
+            // The operator is told why.
+            expect(logger.warn).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ error: expect.objectContaining({ cause: expect.objectContaining({ code }) }) }));
+            answer();
+            expect(await claim()).toMatchObject({ lease: "now" });
+        });
+
+        it("makes a table that was dropped again", async () => {
+            const { claim, refuse } = keptThen("42P01", /^\s*CREATE TABLE/);
+            await claim();
+            refuse();
+            await expect(claim()).rejects.toMatchObject({ statusCode: 503 });
+            expect(await claim()).toMatchObject({ lease: "now" });
         });
     });
 

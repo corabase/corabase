@@ -1,6 +1,7 @@
 import { uncodedConnectionFailure } from "@corabase/common";
-import { extractDbError, isDatabaseUnreachable } from "../api/errors";
+import { ApiError, extractDbError, isDatabaseUnreachable, isPassingDatabaseState } from "../api/errors";
 import { hasInCauseChain } from "../boot/ddl-bootstrap";
+import { logger } from "../utils/logger";
 
 /** SQLSTATEs of a server with no connection to give. */
 const NO_CONNECTION_LEFT = new Set(["53300", "53400"]);
@@ -29,18 +30,38 @@ export function gotNoAnswer(error: unknown): boolean {
 /**
  * SQLSTATEs of a state that passes: the connection (08), resources (53), an
  * operator's hand or a time limit (57), a transaction undone for another's
- * sake (40), a session ended for being idle, a lock not had in time, and a
- * database that takes no writes just now.
+ * sake (40), the system around the server (58), its own internals (XX, under
+ * which a pooler also reports that it is full), a session ended for being idle,
+ * a lock not had in time, and a database that takes no writes just now.
  */
-const PASSES = /^(?:08|40|53|57)|^(?:25P03|25P04|55P03|25006)$/;
+const PASSES = /^(?:08|40|53|57|58|XX)|^(?:25P03|25P04|55P03|25006)$/;
 
 /**
  * Whether a failure leaves open what its statement asked: it got no answer,
  * was refused for a state that passes, or carries no SQLSTATE, which the
  * database gives with every answer. Any other failure is the answer, and the
  * next try gets it too — as is a statement this backend was told not to send.
+ *
+ * `hasAnswered`: this process has had an answer to the same question before.
+ * What fails now is then a change, not how this database is, and no failure
+ * is an answer.
  */
-export function leavesUnanswered(error: unknown): boolean {
+export function leavesUnanswered(error: unknown, hasAnswered = false): boolean {
     if (hasInCauseChain(error, e => e.code === "CORABASE_PROVISIONING_OFF")) return false;
-    return gotNoAnswer(error) || PASSES.test(extractDbError(error)?.code ?? "08");
+    return hasAnswered || gotNoAnswer(error) || PASSES.test(extractDbError(error)?.code ?? "08");
+}
+
+/**
+ * The retryable 503 for a request that needed the answer `error` left open (see
+ * {@link leavesUnanswered}), or `undefined` when the error is an answer.
+ */
+export function unansweredRefusal(error: unknown, message?: string, hasAnswered = false): unknown {
+    // Not the failure itself, which the error handler reads as a write's whose
+    // outcome is unknown. It tells the operator of the cause.
+    if (isDatabaseUnreachable(error)) return Object.assign(ApiError.databaseUnavailable(), { cause: error });
+    // The error handler answers these 503 by their own name, with their own wait.
+    if (isPassingDatabaseState(error)) return error;
+    if (!leavesUnanswered(error, hasAnswered)) return undefined;
+    logger.warn("The database did not answer what a request needed, so the request was refused", { error });
+    return ApiError.databaseUnavailable(message);
 }

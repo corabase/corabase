@@ -1,9 +1,9 @@
 import { DataDriver, isSQLAdmin, type OutcomeStatement } from "@corabase/types";
 import { revokeInternalTableSql } from "@corabase/common";
-import { ApiError, extractDbError, isDatabaseUnreachable, isPassingDatabaseState } from "../errors";
+import { ApiError, extractDbError } from "../errors";
 import { logger } from "../../utils/logger";
 import { DDL_ATTEMPTS, isAlreadyThere, isConcurrentDdlRace } from "../../boot/ddl-bootstrap";
-import { leavesUnanswered } from "../../cron/database-away";
+import { leavesUnanswered, unansweredRefusal } from "../../cron/database-away";
 import { sha256Hex } from "../../utils/portable-crypto";
 
 /**
@@ -86,25 +86,14 @@ function keyTooLong(key: string): ApiError {
     );
 }
 
+/**
+ * What a write is refused with when nobody can say whether its key is free.
+ * Written anyway, it would drop the key in silence, and may be the second
+ * sending of a write already stored.
+ */
 const KEY_NOT_KNOWN =
     "The database did not say whether this Idempotency-Key was already used, so nothing was written. " +
     "Send the request again shortly, with the same key.";
-
-/**
- * What to refuse a write with when `error` leaves open whether its key is
- * free: no connection to ask over, or a state of the database that passes.
- * `undefined` when the error is an answer: no key can be kept here, and no
- * retry changes that.
- *
- * Writing anyway would drop the key in silence, on a write that may be the
- * second sending of one already stored.
- */
-function unknownKeyRefusal(error: unknown): unknown {
-    if (isDatabaseUnreachable(error)) return ApiError.databaseUnavailable();
-    // The error handler answers these 503 by their own name, with their own wait.
-    if (isPassingDatabaseState(error)) return error;
-    return leavesUnanswered(error) ? ApiError.databaseUnavailable(KEY_NOT_KNOWN) : undefined;
-}
 
 /**
  * The principal a key belongs to, or `undefined` when there is nobody to scope
@@ -233,7 +222,8 @@ export interface IdempotencyStore {
      * it in, reports `claimed` with no lease, which degrades to no idempotency
      * rather than to a refused write. Throws a retryable 503 when the database
      * did not say, because the key may be one already answered: it could not be
-     * reached, had no connection free, or was in a state that passes.
+     * reached, had no connection free, was in a state that passes, or refuses
+     * what it did before.
      *
      * `fingerprint` says what the key is being claimed for (see
      * {@link requestFingerprint}); a live key presented with a different one is
@@ -302,6 +292,8 @@ export function createIdempotencyStore(
     let retryEnsureAt = 0;
     let warnedAnonymous = false;
     let warnedUnavailable = false;
+    /** Whether a key was kept or read here: then a refusal is no sign of a place that keeps none. */
+    let keepsKeys = false;
     /** Said once per process: until somebody changes the database, every keyed write would say it. */
     const warnUnavailable = (error: unknown): void => {
         if (warnedUnavailable) return;
@@ -317,7 +309,7 @@ export function createIdempotencyStore(
     };
     /** No table to be had, unless the database did not say: then this throws the refusal of the write. */
     const unavailable = (error: unknown): false => {
-        const refusal = unknownKeyRefusal(error);
+        const refusal = unansweredRefusal(error, KEY_NOT_KNOWN, keepsKeys);
         if (refusal !== undefined) throw refusal;
         retryEnsureAt = Date.now() + ENSURE_RETRY_COOLDOWN_MS;
         warnUnavailable(error);
@@ -447,6 +439,7 @@ export function createIdempotencyStore(
                      RETURNING created_at::text AS lease`,
                     [key, owner, fingerprint]
                 );
+                keepsKeys = true;
                 if (claimed.length > 0) return { status: "claimed", lease: String(claimed[0].lease) };
 
                 // Refused, so a live row holds the key. A SQL NULL response
@@ -477,8 +470,12 @@ export function createIdempotencyStore(
                 const code = extractDbError(error)?.code;
                 if (code === "55P03" || code === "57014") return { status: "in-flight" };
                 if (code === KEY_DOES_NOT_FIT) throw keyTooLong(key);
-                const refusal = unknownKeyRefusal(error);
-                if (refusal !== undefined) throw refusal;
+                const refusal = unansweredRefusal(error, KEY_NOT_KNOWN, keepsKeys);
+                if (refusal !== undefined) {
+                    // The table may be gone: the next request looks again.
+                    ready = undefined;
+                    throw refusal;
+                }
                 // No keeping it after all: no idempotency, as without a table.
                 warnUnavailable(error);
                 return { status: "claimed" };

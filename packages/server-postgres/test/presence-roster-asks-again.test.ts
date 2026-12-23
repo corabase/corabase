@@ -64,6 +64,7 @@ describe("the shared roster of an instance whose database did not answer at star
         [false, "no connection free", new Error("timeout exceeded when trying to connect")],
         [undefined, "no answer in time", new Error("Query read timeout")],
         [false, "a connection failure", Object.assign(new Error("…"), { code: "08006" })],
+        [false, "a pooler that is full", Object.assign(new Error("…"), { code: "XX000" })],
         [undefined, "a server restarting", Object.assign(new Error("…"), { code: "57P03" })]
     ])("is shared once the database answers (provision: %s, %s)", async (provision, _name, error) => {
         await elsewhere().ensureTables();

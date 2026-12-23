@@ -201,7 +201,7 @@ describe("createSqlRateLimitStore", () => {
     it.each<[name: string, error: Error]>([
         ["lost its connection", new Error("Connection terminated unexpectedly")],
         ["gave no answer in time", new Error("Query read timeout")],
-        ...["57014", "55P03", "25006", "53100"].map((code): [string, Error] => [`refused with ${code}`, Object.assign(new Error("…"), { code })])
+        ...["57014", "55P03", "25006", "53100", "XX000", "58030"].map((code): [string, Error] => [`refused with ${code}`, Object.assign(new Error("…"), { code })])
     ])("shares the count again once a database that %s answers", async (_name, error) => {
         const at = { now: 1_000 * WINDOW };
         const fake = fakeSqlAdmin();
