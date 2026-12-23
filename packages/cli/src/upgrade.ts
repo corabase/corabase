@@ -1792,14 +1792,15 @@ function readProjectSource(projectRoot: string, git: GitRunner, drafts: SourceDr
  * arguments, `entityId`). The agent instruction files take the names as words.
  *
  * `positional` says the project comes from a release whose factories still
- * took positional arguments.
+ * took positional arguments. `target` is the release it moves to: what a later
+ * one renamed keeps its name.
  *
  * Returns the files changed (or that would change, under `dryRun`) and what is
  * left for the project, relative to the project root with forward slashes.
  */
 export async function rewriteRemovedNames(
     projectRoot: string,
-    { dryRun = false, git = runGit, drafts = new Map(), positional = true }: { dryRun?: boolean; git?: GitRunner; drafts?: SourceDrafts; positional?: boolean } = {}
+    { dryRun = false, git = runGit, drafts = new Map(), positional = true, target }: { dryRun?: boolean; git?: GitRunner; drafts?: SourceDrafts; positional?: boolean; target: string }
 ): Promise<RemovedNamesRewrite> {
     const { source, prose } = readProjectSource(projectRoot, git, drafts);
     const changed = new Set<string>();
@@ -1814,8 +1815,9 @@ export async function rewriteRemovedNames(
     const leftovers: NameLeftoverInFile[] = [];
     if ([...source.values()].some(text => text.includes("@corabase/"))) {
         const tsm = await import("ts-morph");
-        for (const pass of [rewriteRemovedExports, (files: ReadonlyMap<string, string>) => rewriteRemovedMembers(files, tsm, { positional })]) {
-            const result = pass(source, tsm);
+        const has = (version: string): boolean => !isDowngrade(`${version}-0`, target);
+        for (const pass of [rewriteRemovedExports, rewriteRemovedMembers]) {
+            const result = pass(source, tsm, { positional, has });
             for (const [file, text] of result.texts) {
                 source.set(file, text);
                 write(file, text);

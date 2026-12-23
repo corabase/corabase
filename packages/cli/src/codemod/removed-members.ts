@@ -9,6 +9,9 @@
  * that had them, each tagged with what to do about it. A project's own
  * interface with a `rebase` in it is another type, and stays.
  *
+ * The same types carry what a later release renamed and keeps under its old
+ * name, deprecated: a project moving to it is written in the new one.
+ *
  * Run after `rewriteRemovedExports`: the ambient types have today's names.
  */
 import type { ts as TS } from "ts-morph";
@@ -20,6 +23,8 @@ import type { TsMorph } from "./row-names";
  * The types that lost a member, with the member: `@now name` is a rename, and
  * `@gone what to do` is the project's to finish. A function tagged
  * `@options a b c` takes one object of those keys where it took them in order.
+ * `@since version` is the release with the new name: a project moving to an
+ * older one keeps the old name.
  */
 const AMBIENT = `
 interface Array<T> { [index: number]: T; length: number; forEach(each: (value: T, index: number) => void): void; map<U>(each: (value: T, index: number) => U): U[]; filter(each: (value: T, index: number) => unknown): T[]; }
@@ -145,7 +150,165 @@ declare module "corabase:members" {
     export type CollectionPanelOptions = PanelOptions;
     export function CollectionPanel(props: PanelOptions): JSX.Element;
 
+    interface HasParents {
+        /** @now parentRowIds
+         * @since 0.44.0 */
+        parentEntityIds?: any;
+        parentRowIds?: any;
+        [member: string]: any;
+    }
+    interface HasRow {
+        /** @now row
+         * @since 0.44.0 */
+        entity?: any;
+        row?: any;
+        [member: string]: any;
+    }
+    interface HasRowsId {
+        /** @now rowId
+         * @since 0.44.0 */
+        entityId?: any;
+        rowId?: any;
+        [member: string]: any;
+    }
+    interface HasRowClick {
+        /** @now onRowClick
+         * @since 0.44.0 */
+        onEntityClick?: (row: any) => any;
+        onRowClick?: (row: any) => any;
+        [member: string]: any;
+    }
+    interface HasHighlights {
+        /** @now highlightedRows
+         * @since 0.44.0 */
+        highlightedEntities?: any;
+        highlightedRows?: any;
+        [member: string]: any;
+    }
+    export interface CollectionActionsProps extends HasParents {
+        /** @now rowCount
+         * @since 0.44.0 */
+        collectionEntitiesCount?: any;
+        rowCount?: any;
+    }
+    export type CollectionCustomViewParams = HasParents;
+    export type RowCustomViewParams = HasParents;
+    export type CollectionEmptyStateProps = HasParents;
+    export type CollectionHeaderActionProps = HasParents;
+    export type CollectionAddColumnProps = HasParents;
+    export type CollectionErrorProps = HasParents;
+    export type CollectionWidgetsSlotProps = HasParents;
+    export type KanbanSetupProps = HasParents;
+    export type KanbanAddColumnProps = HasParents;
+    export type PluginFormActionProps = HasParents;
+    export type RowFormActionsProps = HasRow;
+    export type RowPreviewSlots = HasRowsId;
+    export type GetPropertyForProps = HasRow;
+
+    interface ViewsOfRow {
+        /** @now selectedRowId
+         * @since 0.44.0 */
+        selectedEntityId?: any;
+        selectedRowId?: any;
+        [member: string]: any;
+    }
+    export interface CollectionViewBindingProps extends HasParents, ViewsOfRow {}
+    export function CollectionViewBinding(props: CollectionViewBindingProps): JSX.Element;
+    export type ListViewProps = ViewsOfRow;
+    export function ListView(props: ListViewProps): JSX.Element;
+
+    export interface RecordViewProps extends HasParents, HasRowsId {
+        onTabChange?: (params: HasRowsId) => any;
+        barActions?: (params: HasRowsId) => any;
+    }
+    export type DetailViewBindingProps = RecordViewProps;
+    export type EditViewBindingProps = RecordViewProps;
+    export function DetailViewBinding(props: RecordViewProps): JSX.Element;
+    export function EditViewBinding(props: RecordViewProps): JSX.Element;
+
+    interface RowFormOfTheAdmin extends HasParents {
+        /** @now RowFormActionsComponent
+         * @since 0.44.0 */
+        EntityFormActionsComponent?: (props: RowFormActionsProps) => any;
+        RowFormActionsComponent?: (props: RowFormActionsProps) => any;
+        uniqueFieldValidator?: (params: HasRowsId) => any;
+    }
+    export type AdminRowFormProps = RowFormOfTheAdmin;
+    export type RowFormBindingProps = RowFormOfTheAdmin;
+    export function AdminRowForm(props: RowFormOfTheAdmin): JSX.Element;
+    export function RowFormBinding(props: RowFormOfTheAdmin): JSX.Element;
+
+    export type RowViewBindingProps = HasRow;
+    export type RowCardBindingProps = HasRow;
+    export type RowPreviewBindingProps = HasRow;
+    export type PropertyTableCellProps = HasRow;
+    export type UseRowDisplayParams = HasRow;
+    export function RowViewBinding(props: HasRow): JSX.Element;
+    export function RowCardBinding(props: HasRow): JSX.Element;
+    export function RowPreviewBinding(props: HasRow): JSX.Element;
+    export function PropertyTableCell(props: HasRow): JSX.Element;
+    export function CollectionRowActions(props: HasRow): JSX.Element;
+    export function useRowTitle(params: HasRow): any;
+    export function useRowSlots(...args: any[]): HasRowsId;
+    export function useHistory(params: HasRowsId): any;
+
+    export interface SelectableTableProps extends HasRowClick {
+        tableRowActionsBuilder?: (params: HasRow) => any;
+    }
+    export interface CollectionTableBindingProps extends SelectableTableProps, HasHighlights {
+        getPropertyFor?: (params: HasRow) => any;
+        uniqueFieldValidator?: (params: HasRowsId) => any;
+    }
+    export interface CollectionCardViewBindingProps extends HasRowClick, HasHighlights {}
+    export function SelectableTable(props: SelectableTableProps): JSX.Element;
+    export function CollectionTableBinding(props: CollectionTableBindingProps): JSX.Element;
+    export function CollectionCardViewBinding(props: CollectionCardViewBindingProps): JSX.Element;
+    export interface ExportCollectionActionProps extends CollectionActionsProps {
+        exportAllowed?: (params: CollectionActionsProps) => any;
+    }
+    export function ExportCollectionAction(props: ExportCollectionActionProps): JSX.Element;
+    interface TableControllerOptions {
+        /** @now rowsDisplayedFirst
+         * @since 0.44.0 */
+        entitiesDisplayedFirst?: any;
+        rowsDisplayedFirst?: any;
+        [option: string]: any;
+    }
+    export type DataTableControllerProps = TableControllerOptions;
+    export function useDataTableController(options: TableControllerOptions): any;
+
+    interface SlotOfRow extends HasRow { OriginalComponent: (props: HasRow) => any }
+    interface SlotOfRowsId extends HasParents, HasRowsId { OriginalComponent: (props: RecordViewProps) => any }
+    interface SlotOfTable extends CollectionTableBindingProps { OriginalComponent: (props: CollectionTableBindingProps) => any }
+    interface SlotOfForm extends RowFormOfTheAdmin { OriginalComponent: (props: RowFormOfTheAdmin) => any }
+    interface SlotOfCollection extends CollectionActionsProps, ViewsOfRow { OriginalComponent: (props: SlotOfCollection) => any }
+    type RowSlot = "collection.card" | "form.action-bar" | "row.preview";
+    type CollectionSlot = "collection.actions" | "collection.actions.start" | "collection.action-bar" | "collection.header.action" | "collection.add-column"
+        | "collection.error" | "collection.toolbar" | "collection.widgets" | "collection.empty-state" | "collection.view" | "kanban.setup" | "kanban.add-column"
+        | "form.actions" | "form.actions.top" | "form.before" | "form.after";
+    export type SlotComponentProps<K> = K extends RowSlot ? SlotOfRow
+        : K extends "row.detail" ? SlotOfRowsId
+        : K extends "collection.table" ? SlotOfTable
+        : K extends "row.form" ? SlotOfForm
+        : K extends CollectionSlot ? SlotOfCollection
+        : any;
+    interface Contribution<K, P> { slot: K; Component: (props: P) => any; [member: string]: any }
+    export type SlotContribution = Contribution<RowSlot, SlotOfRow> | Contribution<"row.detail", SlotOfRowsId> | Contribution<"collection.table", SlotOfTable>
+        | Contribution<"row.form", SlotOfForm> | Contribution<CollectionSlot, SlotOfCollection>;
+    interface View<P> { Builder?: (props: P) => any; [member: string]: any }
+    interface TableOptions {
+        Actions?: ((props: CollectionActionsProps) => any)[];
+        rowViews?: View<RowCustomViewParams>[];
+        formView?: View<RowCustomViewParams>;
+        views?: View<CollectionCustomViewParams>[];
+        slots?: SlotContribution[];
+        [option: string]: any;
+    }
+    export function customizeTable<T>(slug: string, options: TableOptions): any;
+
     export interface PluginHooks {
+        onColumnsReorder?: (params: HasParents) => any;
+        onKanbanColumnsReorder?: (params: HasParents) => any;
         /** @gone nothing called it: use \`modifyCollection\` */
         modifyCollectionAsync?: any;
         [hook: string]: any;
@@ -155,7 +318,7 @@ declare module "corabase:members" {
         onCollectionChange?: any;
         [hook: string]: any;
     }
-    export interface CorabasePlugin { hooks?: PluginHooks; lifecycle?: PluginLifecycle; [member: string]: any }
+    export interface CorabasePlugin { slots?: SlotContribution[]; hooks?: PluginHooks; lifecycle?: PluginLifecycle; [member: string]: any }
     interface MountsRoutes {
         /** @gone nothing called it: export a route factory for the app to mount */
         mountRoutes?: any;
@@ -164,7 +327,7 @@ declare module "corabase:members" {
     export type BackendBootstrapper = MountsRoutes;
     export type DatabaseAdapter = MountsRoutes;
 }
-${["server", "server/functions", "types", "client", "server-postgres", "rls-check", "app", "cms", "cms-types", "studio"]
+${["server", "server/functions", "types", "client", "server-postgres", "rls-check", "app", "cms", "cms-types", "studio", "ui"]
         .map(entry => `declare module "@corabase/${entry}" { export * from "corabase:members"; }`).join("\n")}
 `;
 
@@ -183,6 +346,8 @@ export interface MembersOptions {
      * the options object.
      */
     positional: boolean;
+    /** Whether the release the project moves to has what `version` brought. */
+    has: (version: string) => boolean;
 }
 
 /** Rename the removed members `files` read or pass (path → text), and report the ones with no new name. */
@@ -252,7 +417,10 @@ class MembersOfFile {
         const { ts, program } = this;
         for (const declaration of symbol?.declarations ?? []) {
             if (!program.isAmbient(declaration)) continue;
-            for (const tag of ts.getJSDocTags(declaration)) {
+            const tags = ts.getJSDocTags(declaration);
+            const since = tags.find(tag => tag.tagName.text === "since");
+            if (since && !this.options.has(String(since.comment).trim())) continue;
+            for (const tag of tags) {
                 const text = (typeof tag.comment === "string" ? tag.comment : ts.getTextOfJSDocComment(tag.comment)) ?? "";
                 if (tag.tagName.text === "now") return { now: text.trim() };
                 if (tag.tagName.text === "gone") return { gone: text.trim() };

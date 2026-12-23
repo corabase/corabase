@@ -391,7 +391,7 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
     // The names below exist from 0.43 on: a move to an older release keeps its own.
     const source = isDowngrade(NAMES_CHANGED_SINCE, plan.target)
         ? NOTHING_REWRITTEN
-        : await rewriteSource(projectRoot, dryRun, drafts, plan.changed.some(pin => isDowngrade(NAMES_CHANGED_SINCE, pin.from)));
+        : await rewriteSource(projectRoot, dryRun, drafts, plan.changed.some(pin => isDowngrade(NAMES_CHANGED_SINCE, pin.from)), plan.target);
     if (!json) for (const line of sourceLines(source, dryRun)) console.log(chalk.gray(line));
     // The runtime image is published as corabase/server: the project's compose
     // file, Dockerfile and the like follow, or they pull a repository that is gone.
@@ -532,25 +532,25 @@ type SourceRewrite = Pick<UpgradeResult, "removedNames" | "nameLeftovers" | "row
 const NOTHING_REWRITTEN: SourceRewrite = { removedNames: [], nameLeftovers: [], rowNames: [], slots: [], slotLeftovers: [] };
 
 /**
- * Bring the project's own source to the names and shapes of 0.43, in order:
- * what 0.43 removed, the admin's options and slot names (Entity and Record are
+ * Bring the project's own source to the names and shapes of 0.43 and of the
+ * release it moves to, in order: what 0.43 removed or a later one renamed, the admin's options and slot names (Entity and Record are
  * Row), then the overrides and element props, which are slots.
  */
-async function rewriteSource(projectRoot: string, dryRun: boolean, drafts: SourceDrafts, positional: boolean): Promise<SourceRewrite> {
-    const removed = await rewriteRemovedNames(projectRoot, { dryRun, drafts, positional });
+async function rewriteSource(projectRoot: string, dryRun: boolean, drafts: SourceDrafts, positional: boolean, target: string): Promise<SourceRewrite> {
+    const removed = await rewriteRemovedNames(projectRoot, { dryRun, drafts, positional, target });
     const rowNames = await rewriteRowNames(projectRoot, dryRun, undefined, drafts);
     const slots = await rewriteSlots(projectRoot, dryRun, undefined, drafts);
     // Read again from the finished files, so the lines are the ones the reader opens.
     const left = removed.leftovers.length === 0
         ? removed
-        : await rewriteRemovedNames(projectRoot, { dryRun: true, drafts: new Map(drafts), positional: false });
+        : await rewriteRemovedNames(projectRoot, { dryRun: true, drafts: new Map(drafts), positional: false, target });
     return { removedNames: removed.changed, nameLeftovers: left.leftovers, rowNames, slots: slots.changed, slotLeftovers: slots.leftovers };
 }
 
 function sourceLines(source: SourceRewrite, dryRun: boolean): string[] {
     const files = (names: readonly string[]): string => `${names.length} file${names.length === 1 ? "" : "s"}`;
     return [
-        ...(source.removedNames.length > 0 ? [`  ${dryRun ? "Would rename" : "Renamed"} what 0.43 removed (the Rebase names, moved and renamed exports, positional arguments) in ${files(source.removedNames)}.`] : []),
+        ...(source.removedNames.length > 0 ? [`  ${dryRun ? "Would rename" : "Renamed"} what 0.43 removed and what was renamed since (the Rebase names, moved and renamed exports and props, positional arguments) in ${files(source.removedNames)}.`] : []),
         ...(source.rowNames.length > 0 ? [`  ${dryRun ? "Would rename" : "Renamed"} the admin's Entity and Record names to their 1.0 Row names in ${files(source.rowNames)}.`] : []),
         ...(source.slots.length > 0 ? [`  ${dryRun ? "Would write" : "Wrote"} the overrides and element props as slots in ${files(source.slots)}.`] : [])
     ];

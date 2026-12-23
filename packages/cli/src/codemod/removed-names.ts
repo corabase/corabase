@@ -76,14 +76,28 @@ export const REMOVED_EXPORT_HINTS: Readonly<Record<string, string>> = {
     User: AUTH_TABLES
 };
 
+/**
+ * The exports a release renamed and keeps under their old names, deprecated:
+ * old → new, by the release with the new one. A project moving to it is
+ * written in the new name before the old one goes.
+ */
+export const DEPRECATED_EXPORTS: readonly { since: string; entry: string; to: Readonly<Record<string, string>> }[] = [
+    { since: "0.44.0", entry: "@corabase/types", to: { EntityHistoryEntry: "RowHistoryEntry", EntityStatus: "RowStatus" } }
+];
+
+/** Whether the release a project moves to has what `version` brought. */
+export type HasRelease = (version: string) => boolean;
+
 /** What became of `name` at `entry`: a new name there, a place elsewhere, or nothing. Undefined when it is still there. */
 type Fate = { kind: "renamed"; next: string } | { kind: "moved"; entry: string; next: string } | { kind: "gone" };
 
 const packageOf = (entry: string): string => entry.split("/").slice(0, 2).join("/");
 const SLOTS_OWN = new Set([...Object.keys(SLOT_RENAMED_EXPORTS), ...Object.keys(SLOT_REMOVED_EXPORTS)]);
 
-function fateOf(entry: string, name: string): Fate | undefined {
+function fateOf(entry: string, name: string, has: HasRelease): Fate | undefined {
     if (!Object.hasOwn(REMOVED_EXPORTS, entry)) return undefined;
+    const deprecated = DEPRECATED_EXPORTS.find(renamed => renamed.entry === entry && Object.hasOwn(renamed.to, name));
+    if (deprecated) return has(deprecated.since) ? { kind: "renamed", next: deprecated.to[name] } : undefined;
     const slotsOwn = entry === "@corabase/forms" ? Object.hasOwn(FORMS_RENAMED_EXPORTS, name) : SLOTS_OWN.has(name);
     if (slotsOwn) return undefined;
     const { to, gone } = REMOVED_EXPORTS[entry];
@@ -112,7 +126,7 @@ const COMPONENT_FILE = /\.(?:vue|svelte|astro)$/;
  * Rename the removed exports `files` import (path → text), and report the
  * ones that have no new name. The files returned are the changed ones.
  */
-export function rewriteRemovedExports(files: ReadonlyMap<string, string>, tsm: TsMorph): NamesRewrite {
+export function rewriteRemovedExports(files: ReadonlyMap<string, string>, tsm: TsMorph, { has }: { has: HasRelease }): NamesRewrite {
     const texts = new Map<string, string>();
     const leftovers = new Map<string, NameLeftover[]>();
     const parsed = new Map([...files].filter(([name, text]) => !COMPONENT_FILE.test(name) && text.includes("@corabase/")));
@@ -120,11 +134,11 @@ export function rewriteRemovedExports(files: ReadonlyMap<string, string>, tsm: T
     for (const [name, text] of files) {
         if (!text.includes("@corabase/")) continue;
         const left: NameLeftover[] = [];
-        if (COMPONENT_FILE.test(name)) reportComponentFile(text, left);
+        if (COMPONENT_FILE.test(name)) reportComponentFile(text, left, has);
         else {
             const file = program.file(name);
             if (!file) continue;
-            const next = applyChanges(text, new FileRewrite(program, file, left).changes());
+            const next = applyChanges(text, new FileRewrite(program, file, left, has).changes());
             if (next !== text) texts.set(name, next);
         }
         if (left.length > 0) leftovers.set(name, left);
@@ -133,12 +147,12 @@ export function rewriteRemovedExports(files: ReadonlyMap<string, string>, tsm: T
 }
 
 /** `import { … } from "@corabase/…"` in a file this does not parse. */
-function reportComponentFile(text: string, left: NameLeftover[]): void {
+function reportComponentFile(text: string, left: NameLeftover[], has: HasRelease): void {
     for (const match of text.matchAll(/\bimport\s+(?:type\s+)?\{([^}]*)\}\s*from\s*["'](@corabase\/[^"']+)["']/g)) {
         const line = text.slice(0, match.index).split("\n").length;
         for (const specifier of match[1].split(",")) {
             const name = specifier.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0];
-            const fate = fateOf(match[2], name);
+            const fate = fateOf(match[2], name, has);
             if (fate) left.push({ line, message: removedMessage(match[2], name, fate) });
         }
     }
@@ -151,7 +165,7 @@ class FileRewrite {
     private readonly given = new Map<string, string>();
     private readonly ts: typeof TS;
 
-    constructor(private readonly program: ProjectProgram, private readonly file: TS.SourceFile, private readonly left: NameLeftover[]) {
+    constructor(private readonly program: ProjectProgram, private readonly file: TS.SourceFile, private readonly left: NameLeftover[], private readonly has: HasRelease) {
         this.ts = program.ts;
         this.declared = declaredNames(program.ts, file);
     }
@@ -192,7 +206,7 @@ class FileRewrite {
         let changed = false;
         for (const specifier of bindings.elements) {
             const name = (specifier.propertyName ?? specifier.name).text;
-            const fate = fateOf(entry, name);
+            const fate = fateOf(entry, name, this.has);
             if (fate?.kind === "gone" || (fate?.kind === "moved" && packageOf(fate.entry) !== packageOf(entry))) this.report(specifier, removedMessage(entry, name, fate));
             if (!fate || fate.kind === "gone" || (fate.kind === "moved" && packageOf(fate.entry) !== packageOf(entry))) {
                 kept.push(specifier.getText(this.file));
@@ -256,7 +270,7 @@ class FileRewrite {
         if (!declaration.exportClause || !ts.isNamedExports(declaration.exportClause)) return;
         for (const specifier of declaration.exportClause.elements) {
             const exported = specifier.propertyName ?? specifier.name;
-            const fate = fateOf(entry, exported.text);
+            const fate = fateOf(entry, exported.text, this.has);
             if (!fate) continue;
             if (fate.kind === "renamed") this.replace(exported, specifier.propertyName ? fate.next : `${fate.next} as ${exported.text}`);
             else this.report(specifier, removedMessage(entry, exported.text, fate));
@@ -284,7 +298,7 @@ class FileRewrite {
 
     /** A name read from the module `entry`: renamed in place, or reported. */
     private member(name: TS.Identifier | TS.StringLiteral, entry: string): void {
-        const fate = fateOf(entry, name.text);
+        const fate = fateOf(entry, name.text, this.has);
         if (!fate) return;
         if (fate.kind === "renamed") this.replace(name, this.ts.isIdentifier(name) ? fate.next : JSON.stringify(fate.next));
         else this.report(name, removedMessage(entry, name.text, fate));
@@ -314,7 +328,7 @@ class FileRewrite {
         for (const element of name.elements) {
             const read = element.propertyName ?? element.name;
             if (element.dotDotDotToken || !(ts.isIdentifier(read) || ts.isStringLiteral(read))) continue;
-            const fate = fateOf(entry, read.text);
+            const fate = fateOf(entry, read.text, this.has);
             if (fate?.kind === "renamed" && !element.propertyName && ts.isIdentifier(element.name)) {
                 this.out.push(...renameBinding(program, this.file, element, element.name, fate.next, this.declared));
             } else this.member(read, entry);
@@ -366,7 +380,7 @@ class FileRewrite {
             if (!ts.isObjectLiteralExpression(answer)) continue;
             for (const property of answer.properties) {
                 if (!property.name || !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))) continue;
-                const fate = fateOf(entry, property.name.text);
+                const fate = fateOf(entry, property.name.text, this.has);
                 if (fate?.kind === "renamed" && ts.isShorthandPropertyAssignment(property)) this.replace(property.name, `${fate.next}: ${property.name.text}`);
                 else this.member(property.name, entry);
             }

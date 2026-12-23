@@ -10,17 +10,17 @@ import { describe, expect, it } from "vitest";
 import * as tsm from "ts-morph";
 import { REMOVED_EXPORTS } from "./removed-exports.generated";
 import { rewriteRemovedMembers } from "./removed-members";
-import { REMOVED_EXPORT_HINTS, rewriteRemovedExports, rewriteRemovedNamesInProse } from "./removed-names";
+import { DEPRECATED_EXPORTS, REMOVED_EXPORT_HINTS, rewriteRemovedExports, rewriteRemovedNamesInProse } from "./removed-names";
 import { ROW_RENAMED_EXPORTS } from "./row-names";
 import { FORMS_RENAMED_EXPORTS, SLOT_REMOVED_EXPORTS, SLOT_RENAMED_EXPORTS } from "./slots";
 
 /** Both passes over a project, and what they left as `file:line message`. */
-function upgrade(files: Record<string, string>, positional = true): { files: Record<string, string>; left: string[] } {
+function upgrade(files: Record<string, string>, positional = true, has: (version: string) => boolean = () => true): { files: Record<string, string>; left: string[] } {
     let texts = new Map(Object.entries(files));
     const left: string[] = [];
     for (const pass of [
-        (input: Map<string, string>) => rewriteRemovedExports(input, tsm),
-        (input: Map<string, string>) => rewriteRemovedMembers(input, tsm, { positional })
+        (input: Map<string, string>) => rewriteRemovedExports(input, tsm, { has }),
+        (input: Map<string, string>) => rewriteRemovedMembers(input, tsm, { positional, has })
     ]) {
         const result = pass(texts);
         texts = new Map([...texts, ...result.texts]);
@@ -282,6 +282,65 @@ describe("the other members and options", () => {
             "a.tsx:6 read `row` (its values) and `id`",
             "a.tsx:7 `service@rebase.internal` is `ser"
         ].map(line => line.slice(0, 40)));
+    });
+});
+
+describe("what 0.44 renamed and keeps, deprecated", () => {
+    const OLD: Record<string, string> = {
+        "frontend/src/cms/posts.tsx": [
+            "import { customizeTable } from \"@corabase/cms\";",
+            "import type { posts } from \"../../../backend/schema\";",
+            "export default customizeTable<typeof posts>(\"posts\", {",
+            "    Actions: [({ collectionEntitiesCount, parentEntityIds: parents }) => <i>{collectionEntitiesCount}{parents.join()}</i>],",
+            "    rowViews: [{ key: \"a\", name: \"A\", Builder: (props) => <i>{props.parentEntityIds}</i> }],",
+            "    formView: { Builder: ({ parentEntityIds }) => <Mine parentEntityIds={parentEntityIds}/> },",
+            "    slots: [{ slot: \"collection.card\", Component: ({ entity, OriginalComponent, ...rest }) => <OriginalComponent {...rest} entity={entity}/> }]",
+            "});",
+            "const Mine = (props: { parentEntityIds?: string[] }) => <i>{props.parentEntityIds}</i>;"
+        ].join("\n"),
+        "frontend/src/views/Pages.tsx": [
+            "import { CollectionTableBinding, DetailViewBinding, RowViewBinding, useRowTitle, type SlotComponentProps } from \"@corabase/cms\";",
+            "import { ListView } from \"@corabase/ui\";",
+            "import type { EntityStatus } from \"@corabase/types\";",
+            "export const status: EntityStatus = \"new\";",
+            "export const A = ({ entityId, entity }: any) => <DetailViewBinding entityId={entityId} parentEntityIds={[]} barActions={({ entityId }) => entityId}/>;",
+            "export const B = ({ entity }: { entity: any }) => <RowViewBinding entity={entity}>{useRowTitle({ entity }).value}</RowViewBinding>;",
+            "export const C = () => <CollectionTableBinding onEntityClick={(entity) => entity.id} highlightedEntities={[]} getPropertyFor={({ entity }) => entity}/>;",
+            "export const D = () => <ListView selectedEntityId=\"1\"/>;",
+            "export const E = ({ entityId, OriginalComponent, ...rest }: SlotComponentProps<\"row.detail\">) => <OriginalComponent {...rest} entityId={entityId}/>;"
+        ].join("\n")
+    };
+
+    it("is written the way 0.44 has it, and the project's own names stay", () => {
+        const { files, left } = upgrade(OLD);
+        expect(left).toEqual([]);
+        expect(files["frontend/src/cms/posts.tsx"].split("\n").slice(3)).toEqual([
+            "    Actions: [({ rowCount, parentRowIds: parents }) => <i>{rowCount}{parents.join()}</i>],",
+            "    rowViews: [{ key: \"a\", name: \"A\", Builder: (props) => <i>{props.parentRowIds}</i> }],",
+            "    formView: { Builder: ({ parentRowIds }) => <Mine parentEntityIds={parentRowIds}/> },",
+            "    slots: [{ slot: \"collection.card\", Component: ({ row, OriginalComponent, ...rest }) => <OriginalComponent {...rest} row={row}/> }]",
+            "});",
+            "const Mine = (props: { parentEntityIds?: string[] }) => <i>{props.parentEntityIds}</i>;"
+        ]);
+        expect(files["frontend/src/views/Pages.tsx"].split("\n").slice(2)).toEqual([
+            "import type { RowStatus } from \"@corabase/types\";",
+            "export const status: RowStatus = \"new\";",
+            "export const A = ({ entityId, entity }: any) => <DetailViewBinding rowId={entityId} parentRowIds={[]} barActions={({ rowId }) => rowId}/>;",
+            "export const B = ({ entity }: { entity: any }) => <RowViewBinding row={entity}>{useRowTitle({ row: entity }).value}</RowViewBinding>;",
+            "export const C = () => <CollectionTableBinding onRowClick={(entity) => entity.id} highlightedRows={[]} getPropertyFor={({ row }) => row}/>;",
+            "export const D = () => <ListView selectedRowId=\"1\"/>;",
+            "export const E = ({ rowId, OriginalComponent, ...rest }: SlotComponentProps<\"row.detail\">) => <OriginalComponent {...rest} rowId={rowId}/>;"
+        ]);
+        expect(upgrade(files).files).toEqual(files);
+    });
+
+    it("keeps its name on a move to a release that has only that one", () => {
+        expect(upgrade(OLD, true, () => false).files).toEqual(OLD);
+    });
+
+    it("is renamed to a type the package exports, which keeps the old one", () => {
+        const surface = fs.readFileSync(path.resolve(import.meta.dirname, "../../../../contracts/server.api.txt"), "utf8");
+        for (const { to } of DEPRECATED_EXPORTS) for (const name of Object.entries(to).flat()) expect(surface).toMatch(new RegExp(`^(?:type|interface) ${name}\\b`, "m"));
     });
 });
 

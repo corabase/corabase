@@ -987,6 +987,14 @@ describe("the names 0.43 removed", () => {
         for (const key of ["removedNames", "nameLeftovers", "rowNames", "slots", "slotLeftovers"]) expect(dry[key]).toEqual(real[key]);
     });
 
+    it("are followed by the ones the target renamed, and not by a later release's", async () => {
+        onRebaseNames("import type { EntityStatus } from \"@corabase/types\";\nexport const status: EntityStatus = \"new\";\n");
+        expect(await run(["--to", "0.43.0"], io())).toBe(0);
+        expect(read("backend/functions/hello.ts")).toContain("status: EntityStatus");
+        expect(await run(["--to", "0.44.0-canary.1"], io())).toBe(0);
+        expect(read("backend/functions/hello.ts")).toContain("status: RowStatus");
+    });
+
     it("stay as they are on a move to a release that still has them", async () => {
         onRebaseNames();
         write("frontend/src/a.tsx", "import { RecordForm } from \"@corabase/cms\";\nexport const A = RecordForm;\n");
