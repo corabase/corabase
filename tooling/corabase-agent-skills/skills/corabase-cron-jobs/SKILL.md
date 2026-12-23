@@ -250,7 +250,7 @@ interface CronJobDefinition {
 | `description` | `string?` | `undefined` | Optional description shown in Studio. |
 | `enabled` | `boolean?` | `true` | Whether the job starts enabled. A pause or resume from Studio or the Admin API overrides it, for every process, until reset with `{ "enabled": null }`. |
 | `timeoutSeconds` | `number?` | `300` | Maximum seconds the handler may run before being timed out. `Infinity` means no timeout; `0`, a negative number or `NaN` is rejected when the job loads. |
-| `catchUpWindowSeconds` | `number?` | off | On startup, run the most recent slot inside this window that no instance claimed. Needs a claims-capable store (PostgreSQL with `cronPersistence` on). |
+| `catchUpWindowSeconds` | `number?` | off | On startup, run the most recent slot inside this window that no instance claimed. Also hold a slot that comes due while the database is away, and make again a run that failed because it went away, so the handler must be able to start over. Needs a claims-capable store (PostgreSQL with `cronPersistence` on). |
 | `handler` | `(ctx) => Promise<unknown> \| unknown` | — | The function executed on each tick. May return JSON-serialisable data stored in the log. |
 
 ## CronJobContext (Handler Argument)

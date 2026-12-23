@@ -391,7 +391,7 @@ import { corabase } from "@corabase/server/functions";
 await corabase.dataAsAdmin.table("orders").find({ where: { status: ["==", "paid"] } });
 // `storage` is undefined when the deployment configured none — check it
 // before you rely on it.
-await corabase.storage?.putObject({ key, file });  // → storageUrl (gs://|s3://|local://)
+await corabase.storage.putObject({ key, file });  // → storageUrl (gs://|s3://|local://)
 await corabase.email.send({ to, subject, html: "<p>Thanks for your order.</p>" });
 ```
 

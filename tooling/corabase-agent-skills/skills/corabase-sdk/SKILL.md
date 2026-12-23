@@ -159,7 +159,7 @@ const { data: posts } = await corabase.data.table('posts').find();
 | Method | Signature | Returns | Description |
 |--------|-----------|---------|-------------|
 | `find` | `find(params?)` | `{ data: Row[], meta }` | List documents with filtering/pagination |
-| `findById` | `findById(id)` | `Row \| undefined` | Get a single document by ID |
+| `findById` | `findById(id)` | `Row \| undefined` | Get a single document by ID. `undefined` means the row is not there; a table the server does not serve throws `TABLE_NOT_FOUND` |
 | `create` | `create(data, id?)` | `Row` | Create a new document |
 | `update` | `update(id, data)` | `Row` | Update an existing document |
 | `delete` | `delete(id)` | `void` | Delete a document |
@@ -796,7 +796,7 @@ With it on, the data layer keeps a **normalized local database of rows** (Indexe
 | Writes apply immediately | `create()`/`update()`/`delete()` offline return right away and queue. Rows created offline get a client-generated id |
 | Local writes join their lists | An offline create shows up in every filtered query it matches, and disappears from one an offline edit moves it out of |
 | Rejections roll back | A write the server refuses (400/403/404) is undone locally and reported via `onSyncError` |
-| Retries are automatic | Network failures and 429/503 replay on an exponential backoff; the `online` event and a sign-in also trigger one |
+| Retries are automatic | Network failures, 429 and 502–504 replay on a backoff of up to a minute, for as long as it takes; a 401 waits for the author to sign in; the `online` event and a sign-in also trigger one |
 | Per-user and per-tab-safe | Local rows and the outbox are partitioned by signed-in uid, shared across tabs, and replayed by one tab at a time. Until auth has restored the session (`auth.isInitialized()`), offline reads and writes wait for it |
 | Signed-out writes stay signed out | Writes queued while nobody was signed in are never replayed as whoever signs in. `pending({ orphaned: true })` lists them; the app re-issues or `clear({ orphaned: true })`s them |
 

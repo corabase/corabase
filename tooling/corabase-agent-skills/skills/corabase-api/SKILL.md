@@ -336,13 +336,16 @@ The `details` field is optional and only present when additional context is avai
 | `401` | `INVALID_TOKEN` | Unknown refresh token, or provider credentials an OAuth sign-in could not verify (an invalid or expired access token is `401 UNAUTHORIZED`; a bad reset, verification or magic-link token is `400 INVALID_TOKEN`) |
 | `403` | `FORBIDDEN` | Insufficient permissions |
 | `403` | `SCOPE_MISSING` | The credential lacks the scope this route needs; `details.requiredScope` names it (e.g. `data:write:orders`) |
-| `404` | `NOT_FOUND` | Entity not found |
+| `404` | `NOT_FOUND` | No row with that id, or row-level security hides it |
+| `404` | `TABLE_NOT_FOUND` | The server does not serve that table |
 | `409` | `CONFLICT` | Duplicate resource (e.g., email exists) |
 | `409` | `EMAIL_EXISTS` | Registration with existing email |
 | `413` | `PAYLOAD_TOO_LARGE` | Request body exceeds max size (default 10MB) |
 | `500` | `INTERNAL_ERROR` | Unexpected server error |
 | `503` | `SERVICE_UNAVAILABLE` | A service the request depends on could not be reached: an S3/MinIO bucket, or a host a function `fetch()`es (0.25+; on 0.24 a `500` whose code is the socket error, such as `ECONNREFUSED`, or `INTERNAL_ERROR`). The host is in the server log only |
-| `503` | `DATABASE_UNAVAILABLE` | The database could not be reached (0.25+). Sent with `Retry-After: 5`, by every route and the realtime socket |
+| `503` | `DATABASE_UNAVAILABLE` | The database could not be reached (0.25+). Sent with `Retry-After: 5`, by every route and the realtime socket. A write that gets it was not stored |
+| `503` | `DATABASE_READ_ONLY`, `DATABASE_DISK_FULL`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_DEADLOCK`, `DATABASE_SERIALIZATION_FAILURE` | The database answered, and could not do it now. Nothing was stored; retry after `Retry-After` |
+| `504` | `WRITE_OUTCOME_UNKNOWN` | The connection was lost while the write was being committed: it may have been stored. Send it again only with the same `Idempotency-Key`, or look first |
 
 ### ApiError Factory Methods
 
