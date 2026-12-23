@@ -21,7 +21,8 @@ function setUp(rows: string[] = []) {
         world, told, ...tab,
         /** Answers this way whenever what is sent names one of `words`, and counts. */
         slow: (words: string[], code?: string) => {
-            world.state.fault = (request) => {
+            // Not its key, which is random and may spell one.
+            world.state.fault = ({ key: _, ...request }) => {
                 if (request.op.startsWith("find") || !words.some((word) => JSON.stringify(request).includes(word))) return undefined;
                 tries++;
                 return noTurn(code);
