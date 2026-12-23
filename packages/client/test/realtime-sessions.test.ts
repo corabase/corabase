@@ -12,7 +12,7 @@ import { createCookieBrowser, flush, json, refusal } from "./support/cookie-brow
 import { MemoryOfflineStore } from "../src/offline-store";
 import { setGlobalWebSocket } from "./support/global-websocket";
 
-type Frame = { type: string; requestId?: string; payload?: { token?: string; subscriptionId?: string; channel?: string } };
+type Frame = { type: string; requestId?: string; payload?: { token?: string; subscriptionId?: string; channel?: string; state?: unknown } };
 
 /** A server that lets visitors in or not, and refuses some accounts a table; `down`, it takes no socket. */
 const server = {
@@ -282,21 +282,86 @@ it("the last user's list, kept on screen while the server could not say who is t
     expect(shown).toEqual(["a change"]);
 });
 
-it("a channel still joined is joined again, with what was tracked, after a sign-out and a sign-in", async () => {
-    const tab = await b.load({ realtime: true });
-    await signIn(tab, "alice");
-    const channel = tab.realtime.channel("room");
-    await channel.track({ here: true });
-    await flush();
-    await tab.auth.signOut();
-    await flush();
-    await signIn(tab, "bob");
+describe("a channel still joined", () => {
+    const tracked = () => open().flatMap((socket) => socket.of("presence_track").map(({ payload }) => payload?.state));
+    const reconnect = async () => {
+        open()[0].close();
+        for (let i = 0; i < 100 && open().length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+        await flush();
+    };
+    const joined = async (as?: string) => {
+        const tab = await b.load({ realtime: true });
+        if (as) await signIn(tab, as);
+        const channel = tab.realtime.channel("room");
+        const rosters: unknown[] = [];
+        channel.onPresence((state) => { rosters.push(state); });
+        await channel.track({ name: as ?? "a visitor" });
+        await flush();
+        open()[0].answer({ type: "presence_state", channel: "room", presences: { x: { name: "carl" } } });
+        return { tab, channel, rosters };
+    };
 
-    expect(open()).toHaveLength(1);
-    expect(open()[0].account).toBe("bob");
-    expect(open()[0].of("join_channel")).toHaveLength(1);
-    expect(open()[0].of("presence_track")).toHaveLength(1);
-    await channel.leave();
+    it.each([
+        ["after a sign-out", async (tab: Tab) => { await tab.auth.signOut(); await flush(); await signIn(tab, "bob"); }],
+        ["over the session", (tab: Tab) => signIn(tab, "bob")]
+    ])("says nothing of alice once bob signs in %s", async (_how, change) => {
+        const { tab, channel, rosters } = await joined("alice");
+        await change(tab);
+
+        expect(open()).toHaveLength(1);
+        expect(open()[0].account).toBe("bob");
+        expect(open()[0].of("join_channel")).toHaveLength(1);
+        expect(tracked()).toEqual([]);
+        expect(rosters.at(-1)).toEqual({});
+        await reconnect();
+        expect(tracked()).toEqual([]);
+
+        await channel.track({ name: "bob" });
+        await reconnect();
+        expect(tracked()).toEqual([{ name: "bob" }]);
+        await channel.leave();
+    });
+
+    it("says nothing of alice, who was about to be announced as bob signed in", async () => {
+        const { tab, channel } = await joined("alice");
+        await channel.untrack();
+        const late = channel.track({ name: "alice" }).catch(() => undefined);
+        await signIn(tab, "bob");
+        await late;
+        await reconnect();
+        expect(tracked()).toEqual([]);
+        await channel.leave();
+    });
+
+    it("announces nobody while signed out", async () => {
+        jest.useFakeTimers({ doNotFake: ["setImmediate", "queueMicrotask", "nextTick"] });
+        try {
+            const { tab, channel } = await joined("alice");
+            await tab.auth.signOut();
+            await flush();
+            const before = Socket.opened.length;
+            await jest.advanceTimersByTimeAsync(60_000);
+            await flush();
+            expect(Socket.opened.slice(before).flatMap((socket) => socket.of("presence_track"))).toEqual([]);
+            await channel.leave();
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it.each([
+        ["the same user, whose session is refreshed", "alice", (tab: Tab) => tab.auth.refreshSession()],
+        ["the same user, who signs in again", "alice", (tab: Tab) => signIn(tab, "alice")],
+        ["a visitor who signs in", undefined, (tab: Tab) => signIn(tab, "alice")]
+    ])("goes on announcing %s", async (_who, as, change) => {
+        server.visitors = true;
+        const { tab, channel } = await joined(as);
+        await change(tab);
+        await flush();
+        await reconnect();
+        expect(tracked()).toEqual([{ name: as ?? "a visitor" }]);
+        await channel.leave();
+    });
 });
 
 it("signing in opens no socket for an app that listens to nothing", async () => {

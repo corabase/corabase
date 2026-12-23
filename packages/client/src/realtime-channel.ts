@@ -174,6 +174,8 @@ export class CorabaseRealtimeChannel {
     /** What this client last tracked, replayed on reconnect and heartbeat. */
     private trackedState: Record<string, unknown> | null = null;
     private heartbeat: ReturnType<typeof setInterval> | null = null;
+    /** Counts the accounts this channel was used under, see {@link accountChanged}. */
+    private account = 0;
     private joined = false;
     /** The last request to join was not answered with a membership. */
     private joinFailed = false;
@@ -527,13 +529,17 @@ export class CorabaseRealtimeChannel {
      *
      * Calling `track` again replaces the state (and restarts the heartbeat),
      * which is how you update e.g. a cursor position.
+     *
+     * It ends with the session it was called in: after a sign-out, or a sign-in
+     * as somebody else, nothing is published until it is called again.
      */
     async track(state: Record<string, unknown>): Promise<void> {
+        const { account } = this;
         await this.join();
         // Left while joining — an effect cleaned up right after it ran. The
         // state is not published, and no heartbeat is started that `leave()`
         // could no longer stop.
-        if (!this.joined) return;
+        if (!this.joined || this.account !== account) return;
         this.trackedState = state;
 
         await this.send("presence_track", { state });
@@ -681,6 +687,24 @@ export class CorabaseRealtimeChannel {
         });
         await this.requestHistory(options.limit);
         return result;
+    }
+
+    /**
+     * The user this channel was used as is no longer the one signed in. What
+     * they published is theirs, and is not said again under the next one's
+     * name; what was read as them and not shown yet is asked for again.
+     *
+     * @internal
+     */
+    accountChanged(): void {
+        this.account++;
+        this.stopHeartbeat();
+        this.trackedState = null;
+        this.pendingLive = [];
+        this.answerHistoryWaiters();
+        if (Object.keys(this.presences).length === 0) return;
+        this.presences = {};
+        this.emitPresence();
     }
 
     /** Leave the channel and release every listener and timer. */

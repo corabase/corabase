@@ -670,6 +670,7 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
             if (!ws) return;
             if (event === "SIGNED_OUT") {
                 realtimeUid = null;
+                for (const channel of realtimeChannels.values()) channel.accountChanged();
                 // Not permanent: the client stays usable, and a later subscribe
                 // should reconnect anonymously. It also drops what the socket
                 // cached, so none of it is replayed to whoever comes next.
@@ -692,7 +693,10 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
                     //
                     // What was asked before anyone was known to be signed in
                     // (a page load, the session still being restored) waits on.
-                    if (realtimeUid !== null) ws.refuseQueuedRequests();
+                    if (realtimeUid !== null) {
+                        ws.refuseQueuedRequests();
+                        for (const channel of realtimeChannels.values()) channel.accountChanged();
+                    }
                     realtimeUid = uid;
                     ws.changeIdentity();
                     return;
