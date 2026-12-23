@@ -402,9 +402,9 @@ const pgConfig = postgresDriverConfigFromEnv({ connection: db, connectionString 
 const { driver, internals } = await openPostgresDriver(pgConfig, { tables, provision: false, realtime: false });
 ```
 
-`internals` is typed (`PostgresDriverInternals`: `db`, `readDb`, `registry`,
-`realtimeService`, `driver`, `poolManager`, `provisioned`), so nothing needs a
-cast. `cora console` is `openCorabase` in a REPL — see the `corabase-basics`
+`internals` is typed (`PostgresDriverInternals`: `db`, `readDb`,
+`realtimeService`, `driver`, `poolManager`), so nothing needs a cast. Its other
+members are the driver's own and can change in any release. `cora console` is `openCorabase` in a REPL — see the `corabase-basics`
 skill.
 
 ### CorabaseBackendConfig Options

@@ -260,8 +260,18 @@ are tagged `@outsidePromise` in the types, and any release may change them:
   `NavigationViewCollectionInternal`, `NavigationViewRowCustomInternal`: how the
   admin panel reads its own addresses. To open a row from your own code, use
   `useSidePanel()`.
-- `PostgresDriverInternals`: what the Postgres driver keeps for its own boot. To
-  open the database in your own process, use `openCorabase()`.
+- `PostgresDriverInternals.registry`, `PostgresDriverInternals.provisioned`,
+  `PostgresDriverInternals.rls`, `PostgresDriverInternals.adminPoliciesLive`,
+  `PostgresDriverInternals.adminRequestPoliciesLive`,
+  `PostgresDriverInternals.managedTables`,
+  `PostgresDriverInternals.unprotectedTables`,
+  `PostgresDriverInternals.rlsEnforcement`,
+  `PostgresDriverInternals.provisionCdcForTables`,
+  `PostgresDriverInternals.exposedInternalTables`,
+  `PostgresDriverInternals.withholdUnprotectedTables`: what the Postgres
+  driver keeps for its own boot. `db`, `readDb`, `realtimeService`, `driver`
+  and `poolManager`, which `openPostgresDriver()` gives you beside them, are
+  inside.
 <!-- /outsidePromise -->
 
 If you implement one of these types, a driver or a store, any minor can add a

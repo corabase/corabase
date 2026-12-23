@@ -182,13 +182,13 @@ export interface PostgresDriverConfig {
 
 /**
  * Opaque internals bag that PostgresBootstrapper stores during `initializeDriver()`
- * and re-uses in subsequent lifecycle hooks.
- *
- * @outsidePromise What the driver keeps for its own boot.
+ * and re-uses in subsequent lifecycle hooks. A script or server of a
+ * project's own reads the untagged members from {@link openPostgresDriver}.
  */
 export interface PostgresDriverInternals {
     db: NodePgDatabase<any>;
     readDb?: NodePgDatabase<any>;
+    /** @outsidePromise What the driver keeps for its own boot. */
     registry: PostgresTableRegistry;
     realtimeService: RealtimeService;
     driver: PostgresBackendDriver;
@@ -198,9 +198,15 @@ export interface PostgresDriverInternals {
      * true). The hooks that run after it — auth, history, the final security
      * posture — read it, so `provision: false` means no DDL anywhere on the
      * driver's path, not only while it opens.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
     provisioned: boolean;
-    /** The resolved `rls` settings this driver was opened with. Absent reads as every default. */
+    /**
+     * The resolved `rls` settings this driver was opened with. Absent reads as every default.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
+     */
     rls?: RlsSettings;
     /**
      * Whether this driver's admin switch is live (`settleAdminSwitch`): admin
@@ -208,6 +214,8 @@ export interface PostgresDriverInternals {
      * `cora_admin`. The policies step writes the server-or-admin policies
      * `TO cora_admin` only then, and `TO public` otherwise. Absent reads as
      * not live.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
     adminPoliciesLive?: boolean;
     /**
@@ -215,14 +223,22 @@ export interface PostgresDriverInternals {
      * (`settleAdminRequestGroup`), so the admin-only policies may have their
      * `USING (true)` companions and an admin request plans as the owner's.
      * Absent reads as not: no companions, and the policies step drops any.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
     adminRequestPoliciesLive?: boolean;
-    /** The tables this driver serves, read from the registry when asked — for `grants: "managed"`. */
+    /**
+     * The tables this driver serves, read from the registry when asked — for `grants: "managed"`.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
+     */
     managedTables?: () => ManagedTable[];
     /**
      * The tables the last policies step took the request role's privileges
      * from, because it could not secure them. A live schema edit grants the
      * tables it added, and leaves these out.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
     unprotectedTables?: UnprotectedTable[];
     /**
@@ -233,6 +249,8 @@ export interface PostgresDriverInternals {
      * is the server boot's business — `initializeDriver` logs it at info — and
      * a script's `openCorabase` logs it at debug, so a script's stdout holds what
      * the script prints.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
     rlsEnforcement?: string;
     /**
@@ -242,6 +260,8 @@ export interface PostgresDriverInternals {
      * Auth owns its own tables and creates them later in boot, so at driver
      * bootstrap they are legitimately missing and get skipped; without this
      * they would stay uninstrumented until the next restart.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
     provisionCdcForTables?: (tables: CdcTableRef[]) => Promise<void>;
     /**
@@ -249,6 +269,8 @@ export interface PostgresDriverInternals {
      * request role can reach, which a provisioning boot would have revoked.
      * Empty when there are none or requests do not run as that role. The
      * server's boot refuses on any; a script's `openCorabase` only warns.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
     exposedInternalTables?: string[];
     /**
@@ -260,6 +282,8 @@ export interface PostgresDriverInternals {
      * whether this process provisioned or not. `compareDefinitions`: no
      * policies step ran, so what the policies say is named too where it may
      * not be what their rules make.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
      */
     withholdUnprotectedTables?: (options?: { compareDefinitions?: boolean }) => Promise<UnprotectedTable[]>;
 }

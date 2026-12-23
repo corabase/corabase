@@ -233,16 +233,17 @@ for (const [surface, holder, member, line] of REAL) {
     });
 }
 
-/** The exports of the admin packages and the Postgres driver that are tagged: no type surface walks those. */
+/** The exports of the admin packages and the Postgres driver, and their members, that are tagged: no type surface walks those. */
 function outsideInTheAdmin() {
     return ["app", "cms", "server-postgres", "studio", "ui"].flatMap(name => {
         const src = path.join(ROOT, "packages", name, "src");
         return fs.readdirSync(src, { recursive: true }).filter(file => /\.tsx?$/.test(file)).flatMap(file => {
             const text = fs.readFileSync(path.join(src, file), "utf8");
             if (!text.includes("@outsidePromise")) return [];
-            return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true).statements
-                .filter(node => ts.getJSDocTags(node).some(tag => tag.tagName.text === "outsidePromise"))
-                .map(node => node.name.text);
+            const tagged = node => ts.getJSDocTags(node).some(tag => tag.tagName.text === "outsidePromise");
+            return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true).statements.flatMap(node => tagged(node)
+                ? [node.name.text]
+                : (node.members ?? []).filter(tagged).map(member => `${node.name.text}.${member.name.getText()}`));
         });
     });
 }
