@@ -291,6 +291,18 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 /**
+ * `value` as JSON a `jsonb` column takes. It refuses a NUL and half of a
+ * surrogate pair, which one binary line or an emoji cut in two puts into a
+ * log, and the whole run would be missing from the history for it. Both
+ * become U+FFFD. An escaped backslash is matched too, so a path that spells
+ * `\u0000` in letters stays as it is; `JSON.stringify` escapes a surrogate
+ * only when it stands alone.
+ */
+function toStorableJson(value: unknown): string | null {
+    return JSON.stringify(value)?.replace(/\\(?:\\|u0000|ud[89a-f][0-9a-f]{2})/g, found => found === "\\\\" ? found : "\uFFFD") ?? null;
+}
+
+/**
  * The setup each database is going through right now, in this process. The
  * scheduler, the expired-token sweep and the history retention sweep each make
  * a store on the same driver, and three setups at once ran the same REVOKEs
@@ -746,8 +758,8 @@ export function createCronStore(
         },
 
         async insertLog(entry: CronJobLogEntry): Promise<void> {
-            const resultJson = entry.result !== undefined ? JSON.stringify(entry.result) : null;
-            const logsJson = entry.logs.length > 0 ? JSON.stringify(entry.logs) : null;
+            const resultJson = entry.result !== undefined ? toStorableJson(entry.result) : null;
+            const logsJson = entry.logs.length > 0 ? toStorableJson(entry.logs) : null;
             const id = rowIds.get(entry) ?? randomUUID();
             rowIds.set(entry, id);
             const params = [
@@ -757,7 +769,7 @@ export function createCronStore(
                 entry.finishedAt,
                 entry.durationMs,
                 entry.success,
-                entry.error || null,
+                entry.error?.replaceAll("\u0000", "\uFFFD") || null,
                 resultJson,
                 logsJson,
                 entry.manual

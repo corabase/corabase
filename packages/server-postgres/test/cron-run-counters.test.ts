@@ -339,3 +339,25 @@ describe("booting", () => {
         expect(rows[0]).toEqual({ can_read: false, indexed: true });
     });
 });
+
+describe("a run that logged what jsonb cannot hold", () => {
+    it.each([["a NUL", "\u0000"], ["half of an emoji, cut off", "\ud83d"]])("is kept in the history: %s", async (_what, character) => {
+        const store = createCronStore(pgliteDriver(db));
+        await store?.ensureTable();
+        const at = new Date().toISOString();
+        await store?.insertLog({
+            jobId: "import", startedAt: at, finishedAt: at, durationMs: 1, success: false, manual: false,
+            error: `bad row: a${character}b`,
+            logs: [`read a${character}b`, "a path: C:\\u0000"],
+            result: { [`key${character}`]: `a${character}b` }
+        });
+
+        const [entry] = await store?.fetchLogs("import") ?? [];
+        expect(entry).toMatchObject({
+            error: "bad row: a\ufffdb",
+            logs: ["read a\ufffdb", "a path: C:\\u0000"],
+            result: { "key\ufffd": "a\ufffdb" }
+        });
+        expect((await store?.fetchJobStats(["import"]))?.get("import")).toMatchObject({ totalRuns: 1, totalFailures: 1 });
+    });
+});
