@@ -31,7 +31,7 @@ const users = defineAuthTable("users", {
     columns: { id: col.uuid().primaryKey().defaultRandom(), email: col.text().notNull().unique(), nickname: col.text() },
     rls: "admin-only"
 });
-const makers = defineTable("makers", { columns: { id: col.integer().primaryKey(), name: col.text() }, rls: [...RLS] });
+const makers = defineTable("makers", { columns: { id: col.integer().primaryKey(), name: col.text(), early: col.text() }, rls: [...RLS] });
 const products = defineTable("products", {
     columns: { id: col.integer().primaryKey(), name: col.text(), price: col.integer(), stock: col.integer() },
     relations: { maker: rel.belongsTo(() => makers) },
@@ -70,6 +70,8 @@ describe("a declared server whose database changes under it", () => {
             database: createPostgresAdapter({ connection: connection.db, connectionString: container.connectionString }),
             auth: { jwtSecret: "declared-schema-changed-e2e-secret-long-enough-0123456789", serviceKey: SERVICE_KEY, allowRegistration: true }
         });
+        // At once: the server does not listen yet.
+        await admin.query("ALTER TABLE makers DROP COLUMN early");
         await admin.query("INSERT INTO makers VALUES (1, 'acme'); INSERT INTO products (id, name, price, stock, maker_id) VALUES (1, 'tea', 4, 7, 1)");
         expect((await send("POST", "/auth/register", { email: "ann@example.com", password: "Correct-horse-9" })).status).toBeLessThan(300);
     }, 180_000);
@@ -81,6 +83,10 @@ describe("a declared server whose database changes under it", () => {
         await connection?.pool.end().catch(() => {});
         await admin?.end().catch(() => {});
         await stopPgContainer(container.containerName);
+    });
+
+    it("reads the tables once it listens: a change made just before was announced to nobody", async () => {
+        await expect.poll(async () => (await send("GET", "/data/makers/1")).json, { timeout: 5_000 }).toEqual({ id: 1, name: "acme" });
     });
 
     it("serves the rows without a column that was dropped, and goes on writing and signing in", async () => {
@@ -197,8 +203,27 @@ describe("a declared server while the next version's policies come in", () => {
         expect(await read()).toEqual([3]);
     });
 
+    it("refuses it while no policy stands, with its columns as they were, and serves it again once one does", async () => {
+        await reread("DROP POLICY v2_read ON orders");
+        expect(await read()).toBe("TABLE_WITHHELD");
+        await reread("CREATE POLICY v2_read ON orders FOR SELECT USING (state = 'open')");
+        expect(await read()).toEqual([1]);
+    });
+
+    it("reads them again although the notices do not stop", async () => {
+        const times = () => said.filter(line => line.includes("read them again")).length;
+        const before = times();
+        const notices = setInterval(() => void announceSchemaChange((text, values) => admin.query(text, values), "cora db push"), 50);
+        try {
+            await admin.query("ALTER TABLE orders ADD COLUMN v2e text");
+            await expect.poll(times, { timeout: 3_000 }).toBeGreaterThan(before);
+        } finally {
+            clearInterval(notices);
+        }
+    });
+
     it("refuses it where row-level security is off", async () => {
-        await reread("ALTER TABLE orders DISABLE ROW LEVEL SECURITY, ADD COLUMN v2d text");
+        await reread("ALTER TABLE orders DISABLE ROW LEVEL SECURITY");
         expect(await read()).toBe("TABLE_WITHHELD");
     });
 });
@@ -229,6 +254,7 @@ describe("a push or a migration, on a database with no event trigger", () => {
         await apply(project, "second");
         await project.client.query("SELECT 1");
         const said = `cora_schema_changed cora ${command}`;
-        expect(heard).toEqual([said, said]);
+        // Each run says it twice: with the tables in, and with their policies.
+        expect(heard).toEqual([said, said, said, said]);
     }, 180_000);
 });

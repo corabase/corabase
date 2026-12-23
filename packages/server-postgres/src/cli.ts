@@ -1744,6 +1744,9 @@ async function dbSchemaCommand(
                         await applyPolicies(databaseUrl, schemaDir, pruned);
                         return true;
                     });
+                    // Again: a server that read the tables when they came in
+                    // found them without their policies, and serves none such.
+                    await tellRunningServers("cora db push");
                     if (failed) {
                         committedByPush.push("the row-level security policies");
                         throw failed.err;
@@ -1857,6 +1860,8 @@ async function dbSchemaCommand(
                     await stampMigratedPolicies(databaseUrl, schemaDir, adminRoleAvailable);
                     return false;
                 });
+                // Again, now that the policies and the grants are in.
+                await tellRunningServers("cora db migrate");
             }
         }
 

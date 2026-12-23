@@ -5349,12 +5349,17 @@ async function buildCorabaseBackend(
             || (cronJobsStore !== undefined && ownership.cronScheduler);
         if (readsLiveCatalog && baasCatalogReady && defaultSqlAdmin?.listen) {
             let tablesChanged = false;
+            let firstNotice: number | undefined;
             const scheduleReload = (ddl: boolean) => {
                 if (shuttingDown) return;
                 tablesChanged ||= ddl;
+                // Waits for the notices to pause, and no longer than a second:
+                // somebody else's may never do.
+                firstNotice ??= Date.now();
                 if (schemaChangeDebounce) clearTimeout(schemaChangeDebounce);
                 schemaChangeDebounce = setTimeout(() => {
                     schemaChangeDebounce = undefined;
+                    firstNotice = undefined;
                     if (shuttingDown) return;
                     const reread = tablesChanged;
                     tablesChanged = false;
@@ -5366,7 +5371,7 @@ async function buildCorabaseBackend(
                             error: err instanceof Error ? err.message : String(err)
                         });
                     });
-                }, 150);
+                }, Math.max(0, Math.min(150, firstNotice + 1_000 - Date.now())));
             };
             schemaChangeListenPending = defaultSqlAdmin.listen(SCHEMA_CHANGE_CHANNEL, (payload) => {
                 scheduleReload(announcesDdl(payload));
@@ -5381,6 +5386,8 @@ async function buildCorabaseBackend(
                     return;
                 }
                 stopSchemaChangeListener = stop;
+                // What changed since the tables were read, before this listened.
+                scheduleReload(true);
                 logger.debug(`[baas] Listening on PostgreSQL channel "${SCHEMA_CHANGE_CHANNEL}" for live DDL reloads`);
             }).catch((err: unknown) => {
                 logger.debug(`[baas] Live DDL LISTEN skipped (${err instanceof Error ? err.message : String(err)})`);

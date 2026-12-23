@@ -1171,12 +1171,9 @@ async function openDriver(
     // registry after the policies step, and on a refresh's before its swap.
     const readCatalogue: RawSqlRunner = async (text) => (await rawClient.query(text)).rows;
     const keptSaid = new Set<string>();
-    /** Answers the tables the request role is not to be granted. */
-    const withholdUnprotectedIn = async (
-        target: PostgresTableRegistry,
-        { compareDefinitions, serving }: { compareDefinitions?: boolean; serving?: ReadonlySet<string> } = {}
-    ): Promise<UnprotectedTable[]> => {
-        if (introspectedHere) return [];
+    type ProtectionOptions = { compareDefinitions?: boolean; serving?: ReadonlySet<string> };
+    /** Withholds in `target` what the database does not protect, and names only what is served all the same. */
+    const judgeProtectionIn = async (target: PostgresTableRegistry, { compareDefinitions, serving }: ProtectionOptions) => {
         const declaredHere = target.tables().filter(table => (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey);
         const here = declaredHere.filter(table => table.pg);
         const own = withholdNamesakes(target, here, pgConfig.introspectionSchema ?? "public")
@@ -1193,6 +1190,12 @@ async function openDriver(
             if (!keptSaid.has(line)) logger.warn(line);
             keptSaid.add(line);
         }
+        return protection;
+    };
+    /** Answers the tables the request role is not to be granted. */
+    const withholdUnprotectedIn = async (target: PostgresTableRegistry, options: ProtectionOptions = {}): Promise<UnprotectedTable[]> => {
+        if (introspectedHere) return [];
+        const protection = await judgeProtectionIn(target, options);
         warnNarrowedTables(protection.narrowed);
         for (const found of protection.superseded) logger.warn(describeSuperseded(found));
         for (const line of describeUnconfirmed(protection.unconfirmed)) logger.warn(line);
@@ -2153,6 +2156,8 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         refreshInFlight = run.catch(() => undefined);
         return run;
     };
+    /** Every table this process has served: one it withheld for a moment without policies is not a new one. */
+    const onceServed = new Set<string>();
     const refreshDeclaredTables = async (compiled: readonly CompiledTable[], databaseChanged: boolean): Promise<TableRefreshOutcome> => {
         // A name may be another column's by now.
         driver.columnOrigins.clear();
@@ -2178,16 +2183,25 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
             defaultSchema: pgConfig.introspectionSchema ?? "public"
         });
         const columns = columnsKey(catalogue.meta);
-        // A change to something else (an index, another application's table).
-        if (key === servedOwnKey && columns === servedColumns) return { status: "served" };
         patchPgNumericToNumber(catalogue.tables);
-        warnUndeclared(catalogue.undeclared);
-        const next = buildTableRegistry({
+        const nextRegistry = () => buildTableRegistry({
             compiledTables: compiled,
             tables: catalogue.tables,
             relations: catalogue.relations,
             keepUnresolvedRelations: databaseChanged
         });
+        for (const table of tablesOnThisSource()) onceServed.add(table.slug);
+        const serving = databaseChanged ? onceServed : undefined;
+        if (key === servedOwnKey && columns === servedColumns) {
+            // The columns are as they were; the policies may not be. Otherwise
+            // it is a change to something else (an index, another application's table).
+            const judged = nextRegistry();
+            await judgeProtectionIn(judged, { serving });
+            const withheldIn = (target: PostgresTableRegistry) => JSON.stringify([...target.withheld()].sort(([a], [b]) => a < b ? -1 : 1));
+            if (withheldIn(judged) === withheldIn(registry)) return { status: "served" };
+        }
+        warnUndeclared(catalogue.undeclared);
+        const next = nextRegistry();
         if (catalogue.missing.length > 0) {
             logger.warn(
                 `[PostgresRegistry] Data source "${sourceKey}" has no table yet for: ${catalogue.missing.join(", ")}. ` +
@@ -2199,7 +2213,6 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         // not serve before — before they are served, so the first request
         // finds them reachable and captured.
         const servedBefore = new Set(tablesOnThisSource().map(table => table.slug));
-        const serving = databaseChanged ? servedBefore : undefined;
         const added = next.tables().filter(table => table.pg
             && (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey
             && !servedBefore.has(table.slug));
