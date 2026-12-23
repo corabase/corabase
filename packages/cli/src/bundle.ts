@@ -16,7 +16,6 @@
 import fs from "fs";
 import path from "path";
 import { projectStateWritePath } from "./utils/project-files";
-import { createRequire } from "module";
 import { spawnSync } from "child_process";
 import chalk from "chalk";
 import {
