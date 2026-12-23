@@ -27,9 +27,19 @@ export function gotNoAnswer(error: unknown): boolean {
 }
 
 /**
- * Whether a failure leaves open what its statement asked: it got no answer, or
- * failed with no SQLSTATE, which the database gives with every answer.
+ * SQLSTATEs of a state that passes: the connection (08), resources (53), an
+ * operator's hand or a time limit (57), a transaction undone for another's
+ * sake (40), a session ended for being idle, a lock not had in time, and a
+ * database that takes no writes just now.
+ */
+const PASSES = /^(?:08|40|53|57)|^(?:25P03|25P04|55P03|25006)$/;
+
+/**
+ * Whether a failure leaves open what its statement asked: it got no answer,
+ * was refused for a state that passes, or carries no SQLSTATE, which the
+ * database gives with every answer. Any other failure is the answer, and the
+ * next try gets it too.
  */
 export function leavesUnanswered(error: unknown): boolean {
-    return gotNoAnswer(error) || extractDbError(error) === null;
+    return gotNoAnswer(error) || PASSES.test(extractDbError(error)?.code ?? "08");
 }

@@ -72,13 +72,6 @@ const PENDING_LEASE_SECONDS = 60;
  */
 const ENSURE_RETRY_COOLDOWN_MS = 30_000;
 
-/**
- * SQLSTATE classes in which the database says there is no table to keep a key
- * in: missing, out of date, not this role's, no such statement. A key is then
- * ignored; nothing a retry does changes it.
- */
-const SAYS_NO = /^(?:22|42|3F|0A|54)/;
-
 /** `program_limit_exceeded`: the key is more than one entry of the table's index holds, about 2,700 bytes. */
 const KEY_DOES_NOT_FIT = "54000";
 /** A key this long always fits, whoever sends it. */
@@ -100,7 +93,8 @@ const KEY_NOT_KNOWN =
 /**
  * What to refuse a write with when `error` leaves open whether its key is
  * free: no connection to ask over, or a state of the database that passes.
- * `undefined` when the error is an answer.
+ * `undefined` when the error is an answer: no key can be kept here, and no
+ * retry changes that.
  *
  * Writing anyway would drop the key in silence, on a write that may be the
  * second sending of one already stored.
@@ -109,9 +103,7 @@ function unknownKeyRefusal(error: unknown): unknown {
     if (isDatabaseUnreachable(error)) return ApiError.databaseUnavailable();
     // The error handler answers these 503 by their own name, with their own wait.
     if (isPassingDatabaseState(error)) return error;
-    return leavesUnanswered(error) || !SAYS_NO.test(extractDbError(error)?.code ?? "")
-        ? ApiError.databaseUnavailable(KEY_NOT_KNOWN)
-        : undefined;
+    return leavesUnanswered(error) ? ApiError.databaseUnavailable(KEY_NOT_KNOWN) : undefined;
 }
 
 /**
@@ -309,7 +301,28 @@ export function createIdempotencyStore(
     let ready: Promise<boolean> | undefined;
     let retryEnsureAt = 0;
     let warnedAnonymous = false;
-    let warnedMissing = false;
+    let warnedUnavailable = false;
+    /** Said once per process: until somebody changes the database, every keyed write would say it. */
+    const warnUnavailable = (error: unknown): void => {
+        if (warnedUnavailable) return;
+        warnedUnavailable = true;
+        const dbError = extractDbError(error);
+        logger.warn(
+            `Idempotency keys unavailable — ${options.provision === false
+                ? `${TABLE} is missing or out of date, and this backend changes nothing in its database: a provisioning run creates it`
+                : `the database refused what keeping one in ${TABLE} takes`}. ` +
+            "Until that is put right, Idempotency-Key is ignored, so a write sent again after a lost answer is made twice.",
+            { detail: dbError ? `${dbError.message} (SQLSTATE ${dbError.code})` : String(error) }
+        );
+    };
+    /** No table to be had, unless the database did not say: then this throws the refusal of the write. */
+    const unavailable = (error: unknown): false => {
+        const refusal = unknownKeyRefusal(error);
+        if (refusal !== undefined) throw refusal;
+        retryEnsureAt = Date.now() + ENSURE_RETRY_COOLDOWN_MS;
+        warnUnavailable(error);
+        return false;
+    };
 
     /**
      * What a backend that may not create the table does instead: read it, with
@@ -321,19 +334,7 @@ export function createIdempotencyStore(
             await exec(`SELECT key, uid, fingerprint, response, created_at FROM ${TABLE} WHERE false`);
             return true;
         } catch (error) {
-            const refusal = unknownKeyRefusal(error);
-            if (refusal !== undefined) throw refusal;
-            retryEnsureAt = Date.now() + ENSURE_RETRY_COOLDOWN_MS;
-            if (!warnedMissing) {
-                warnedMissing = true;
-                logger.warn(
-                    `Idempotency keys unavailable — ${TABLE} is missing or out of date, and this backend changes ` +
-                    "nothing in its database. Idempotency-Key is ignored, so a replayed offline write may insert a " +
-                    "duplicate row, until the table is created by a provisioning run.",
-                    { detail: error instanceof Error ? error.message : String(error) }
-                );
-            }
-            return false;
+            return unavailable(error);
         }
     };
     /** Said once per process: it is a deployment fact, not a per-request event. */
@@ -396,14 +397,7 @@ export function createIdempotencyStore(
                 await prepare(revokeInternalTableSql("cora", "idempotency_keys"));
                 return true;
             } catch (error) {
-                const refusal = unknownKeyRefusal(error);
-                if (refusal !== undefined) throw refusal;
-                retryEnsureAt = Date.now() + ENSURE_RETRY_COOLDOWN_MS;
-                logger.warn(
-                    "Idempotency keys unavailable — a replayed offline write may insert a duplicate row.",
-                    { detail: error instanceof Error ? error.message : String(error) }
-                );
-                return false;
+                return unavailable(error);
             }
         })();
         // Cleared in a `then` rather than in the `catch` above, which can run
@@ -479,7 +473,8 @@ export function createIdempotencyStore(
                 if (code === KEY_DOES_NOT_FIT) throw keyTooLong(key);
                 const refusal = unknownKeyRefusal(error);
                 if (refusal !== undefined) throw refusal;
-                // No table after all: no idempotency, as without one.
+                // No keeping it after all: no idempotency, as without a table.
+                warnUnavailable(error);
                 return { status: "claimed" };
             }
         },

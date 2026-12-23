@@ -69,9 +69,16 @@ describe("a key the database did not answer about", () => {
             expect(await claim()).toEqual(KEYED);
         });
 
-        it.each(["42P01", "42501", "3F000"])("lets the write through unkeyed for %s: there is no table for it", async (code) => {
-            const { claim } = storeFailing(statement, pgError(code), options);
-            expect(await claim()).toEqual(UNKEYED);
+        it.each(["42P01", "42501", "3F000", "P0001", "XX001"])("lets the write through unkeyed for %s, which no retry changes, and says so once", async (code) => {
+            const { claim } = storeFailing(statement, pgError(code), { ...options, times: Infinity });
+            jest.useFakeTimers({ now: 0 });
+            for (let i = 0; i < 3; i++) {
+                expect(await claim()).toEqual(UNKEYED);
+                jest.setSystemTime(Date.now() + 60_000);
+            }
+            jest.useRealTimers();
+            expect(logger.warn).toHaveBeenCalledTimes(1);
+            expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Idempotency-Key is ignored"), expect.objectContaining({ detail: expect.stringContaining(code) }));
         });
     });
 
