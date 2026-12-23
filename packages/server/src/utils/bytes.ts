@@ -12,7 +12,11 @@ const DATA_URL = /^data:[^,]*;base64,/i;
 /** The two alphabets of RFC 4648; a text uses one of them. */
 const BASE64 = /^(?:[A-Za-z0-9+/]*|[A-Za-z0-9_-]*)(={0,2})$/;
 
-/** What {@link bytesOf} reads, for the error that refuses anything else. */
+/**
+ * What {@link bytesOf} reads, for the error that refuses anything else.
+ *
+ * @outsidePromise Between the server and its driver.
+ */
 export const BYTES_TAKEN = "base64 text (the standard or the URL-safe alphabet) or a `data:…;base64,` URL";
 
 function bytesOfText(text: string): Buffer | undefined {

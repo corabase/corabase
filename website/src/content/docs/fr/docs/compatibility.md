@@ -1,5 +1,5 @@
 ---
-sourceHash: 18196bdcf774ec5a
+sourceHash: 079043ad93e22447
 slug: fr/docs/compatibility
 title: Compatibilité
 description: Ce que Corabase garantit d'une version à l'autre et ce qu'il ne garantit pas — les six contrats versionnés, la façon dont chacun échoue et ce qui peut encore changer dans une version mineure.
@@ -271,6 +271,9 @@ version peut les changer :
   exécutions de cron. Pour les gérer, utilisez le client et la CLI.
 - `HistoryService` : ce qu'un driver implémente pour l'historique des lignes, et ce qu'est
   `backend.history.historyService`. Pour activer l'historique, utilisez l'option `history`.
+- `base64Of`, `bytesOf`, `BYTES_TAKEN` : la façon dont le serveur et son driver lisent
+  et écrivent un `bytea`, exportés par `@corabase/server`. Dans votre propre code,
+  `Buffer.from(value, "base64")` et `buffer.toString("base64")` font la même chose.
 - `NavigationViewInternal`, `NavigationViewRowInternal`,
   `NavigationViewCollectionInternal`, `NavigationViewRowCustomInternal` : la façon dont
   le panneau d'administration lit ses propres adresses. Pour ouvrir une ligne depuis
@@ -284,6 +287,7 @@ version peut les changer :
   `PostgresDriverInternals.provisionCdcForTables`,
   `PostgresDriverInternals.exposedInternalTables`,
   `PostgresDriverInternals.exposedInternalRevokes`,
+  `PostgresDriverInternals.onTablesRefreshed`,
   `PostgresDriverInternals.withholdUnprotectedTables` : ce que le driver
   Postgres garde pour son propre démarrage. `db`, `readDb`, `realtimeService`, `driver` et
   `poolManager`, que `openPostgresDriver()` vous donne à côté, sont couverts par la promesse.

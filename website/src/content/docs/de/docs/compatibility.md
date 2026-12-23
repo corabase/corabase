@@ -1,5 +1,5 @@
 ---
-sourceHash: 18196bdcf774ec5a
+sourceHash: 079043ad93e22447
 slug: de/docs/compatibility
 title: Kompatibilität
 description: Was Corabase über Versionen hinweg verspricht und was nicht – die sechs versionierten Verträge, wie jeder einzelne fehlschlägt und was sich in einem Minor-Release noch ändern kann.
@@ -264,6 +264,9 @@ sie ändern:
 - `HistoryService`: was ein Treiber für die Zeilenhistorie implementiert und was
   `backend.history.historyService` ist. Um die Historie einzuschalten, verwenden Sie die Option
   `history`.
+- `base64Of`, `bytesOf`, `BYTES_TAKEN`: wie der Server und sein Treiber ein `bytea`
+  lesen und schreiben, exportiert von `@corabase/server`. In Ihrem eigenen Code tun
+  `Buffer.from(value, "base64")` und `buffer.toString("base64")` dasselbe.
 - `NavigationViewInternal`, `NavigationViewRowInternal`,
   `NavigationViewCollectionInternal`, `NavigationViewRowCustomInternal`: wie das Admin-Panel
   seine eigenen Adressen liest. Um eine Zeile aus Ihrem Code zu öffnen, verwenden Sie
@@ -277,6 +280,7 @@ sie ändern:
   `PostgresDriverInternals.provisionCdcForTables`,
   `PostgresDriverInternals.exposedInternalTables`,
   `PostgresDriverInternals.exposedInternalRevokes`,
+  `PostgresDriverInternals.onTablesRefreshed`,
   `PostgresDriverInternals.withholdUnprotectedTables`: was der Postgres-Treiber für seinen
   eigenen Boot aufbewahrt. `db`, `readDb`, `realtimeService`, `driver` und `poolManager`, die Ihnen
   `openPostgresDriver()` daneben gibt, fallen unter das Versprechen.

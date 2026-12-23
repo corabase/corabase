@@ -256,6 +256,9 @@ are tagged `@outsidePromise` in the types, and any release may change them:
 - `HistoryService`: what a driver implements for row history, and what
   `backend.history.historyService` is. To turn history on, use the `history`
   option.
+- `base64Of`, `bytesOf`, `BYTES_TAKEN`: how the server and its driver read and
+  write a `bytea`, exported by `@corabase/server`. In your own code, `Buffer.from(value, "base64")`
+  and `buffer.toString("base64")` do the same.
 - `NavigationViewInternal`, `NavigationViewRowInternal`,
   `NavigationViewCollectionInternal`, `NavigationViewRowCustomInternal`: how the
   admin panel reads its own addresses. To open a row from your own code, use
@@ -269,6 +272,7 @@ are tagged `@outsidePromise` in the types, and any release may change them:
   `PostgresDriverInternals.provisionCdcForTables`,
   `PostgresDriverInternals.exposedInternalTables`,
   `PostgresDriverInternals.exposedInternalRevokes`,
+  `PostgresDriverInternals.onTablesRefreshed`,
   `PostgresDriverInternals.withholdUnprotectedTables`: what the Postgres
   driver keeps for its own boot. `db`, `readDb`, `realtimeService`, `driver`
   and `poolManager`, which `openPostgresDriver()` gives you beside them, are

@@ -625,7 +625,7 @@ export type { BackupRoutesConfig, BackupDestination } from "./backup";
 export { authUid, authRoles } from "./utils/sql";
 /** @internal Not part of the public API; kept at runtime for deployed bundles. */
 export { authJwt } from "./utils/sql";
-/** @internal Between the server and its database driver. */
+/** @outsidePromise Between the server and its database driver. */
 export { base64Of, bytesOf, BYTES_TAKEN } from "./utils/bytes";
 
 // =============================================================================
