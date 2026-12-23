@@ -68,14 +68,19 @@ describe("a task whose jobs all hang", () => {
 describe("a webhook receiver that hangs", () => {
     const hook = (id: string): WebhookConfig => ({ id, url: `http://127.0.0.1:9/${id}`, events: ["*"], table: id, enabled: true });
 
-    it("does not hold up the deliveries of the other webhooks", async () => {
+    const aborted = (signal: AbortSignal | null | undefined, fail: (error: Error) => void) =>
+        signal?.addEventListener("abort", () => fail(new Error("This operation was aborted")));
+
+    it.each<[string, (signal: AbortSignal | null | undefined) => Promise<Response>]>([
+        ["before it answers", signal => new Promise((_, reject) => { aborted(signal, reject); })],
+        ["after the headers of an answer", async signal => new Response(new ReadableStream({
+            start: controller => { aborted(signal, error => controller.error(error)); }
+        }), { status: 500 })]
+    ])("%s does not hold up the deliveries of the other webhooks", async (_when, hang) => {
         const asked: string[] = [];
         jest.spyOn(globalThis, "fetch").mockImplementation((url, init) => {
             asked.push(String(url));
-            if (String(url).endsWith("/fine")) return Promise.resolve(new Response("ok"));
-            return new Promise((_, reject) => {
-                init?.signal?.addEventListener("abort", () => reject(new Error("This operation was aborted")));
-            });
+            return String(url).endsWith("/fine") ? Promise.resolve(new Response("ok")) : hang(init?.signal);
         });
         const store = fakeStore();
         queue = createJobQueue(store);

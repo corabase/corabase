@@ -553,7 +553,7 @@ export class WebhookDispatcher {
             // Never the last attempt: a delivery is not given up untried.
             if (Date.now() < hangs.until && attempt !== undefined && !spent) {
                 throw new RetryJobError(
-                    `Webhook "${webhook.id}" did not answer within ${this.timeoutMs} ms just now, so this attempt was not made`,
+                    `Webhook "${webhook.id}" did not finish an answer within ${this.timeoutMs} ms just now, so this attempt was not made`,
                     queuedRetryDelay(attempt)
                 );
             }
@@ -795,6 +795,8 @@ export class WebhookDispatcher {
 
             return {
                 terminal: false,
+                // An answer that begins and never ends holds the worker as long as none at all.
+                timedOut: controller.signal.aborted,
                 result: {
                     webhookId: webhook.id,
                     event,
