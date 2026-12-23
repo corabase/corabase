@@ -53,7 +53,8 @@ describe("something Postgres would not drop", () => {
         `Error: sql/migrate: read migration directory state: sql/migrate: executing statement "${STATEMENT}" from version "20261222203756": pq: ${reason}`;
     const migrations = (sql: string) => ({
         url: "file://drizzle/migrations",
-        read: (version: string) => version === "20261222203756" ? { file: "drizzle/migrations/20261222203756_second.sql", sql } : null
+        read: (version: string) => version === "20261222203756" ? { file: "drizzle/migrations/20261222203756_second.sql", sql } : null,
+        validate: async () => ""
     });
 
     it.each([

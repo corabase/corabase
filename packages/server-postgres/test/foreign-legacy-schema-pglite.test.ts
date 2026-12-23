@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
 import { prepareCoraSchema } from "../src/schema/cora-schema-boot";
+import { cliRlsSettings } from "../src/security/rls-settings";
 import { readCoraSchemaState, revertCoraSchema, syncCompatSchema } from "../src/schema/legacy-schema";
 
 let pg: PGlite;
@@ -26,17 +27,19 @@ beforeEach(async () => { pg = new PGlite(); });
 afterEach(async () => pg.close());
 
 describe("a `rebase` schema nothing of Corabase's is in", () => {
+    const rls = cliRlsSettings(undefined, {});
+
     it("is left as it is, and the database beside it is a fresh one", async () => {
         await pg.exec(THEIRS);
         const before = await inRebase();
         expect(await readCoraSchemaState(run)).toEqual({ state: "fresh", compat: false, foreign: true });
-        await prepareCoraSchema(pg, { provision: true, rls: { roles: {}, provisionRole: true } });
-        await prepareCoraSchema(pg, { provision: false, rls: { roles: {}, provisionRole: true } });
+        await prepareCoraSchema(pg, { provision: true, rls });
+        await prepareCoraSchema(pg, { provision: false, rls });
 
         // As the boot goes on: `cora` with a function, then the compatibility schema.
         await pg.exec("CREATE SCHEMA cora; CREATE FUNCTION cora.uid() RETURNS text LANGUAGE sql AS 'SELECT NULL::text'");
         expect(await readCoraSchemaState(run)).toEqual({ state: "current", compat: false, foreign: true });
-        await prepareCoraSchema(pg, { provision: true, rls: { roles: {}, provisionRole: true } });
+        await prepareCoraSchema(pg, { provision: true, rls });
         await syncCompatSchema(run);
         expect(await inRebase()).toEqual(before);
         expect(await run("SELECT obj_description(to_regnamespace('rebase'), 'pg_namespace') AS note")).toEqual([{ note: null }]);
