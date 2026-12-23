@@ -1,6 +1,6 @@
 import { jest } from "@jest/globals";
 import { isUnsupported } from "@corabase/types";
-import { createCorabaseClient as create } from "./index";
+import { createCorabaseClient as create, type CreateCorabaseClientOptions } from "./index";
 import { setGlobalWebSocket } from "../test/support/global-websocket";
 
 /**
@@ -36,11 +36,11 @@ function trackingWebSocket() {
 
 /** Closed after each test: a fake socket never opens, and a dial that fails is followed by the next. */
 const clients: { close(): void }[] = [];
-const createCorabaseClient: typeof create = (...args: Parameters<typeof create>) => {
-    const client = create(...args);
+function createCorabaseClient(options: CreateCorabaseClientOptions) {
+    const client = create(options);
     clients.push(client);
     return client;
-};
+}
 
 describe("realtime opt-out", () => {
     const original = globalThis.WebSocket;
