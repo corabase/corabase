@@ -23,6 +23,7 @@ jest.mock("../src/services/dataService", () => ({
 }));
 
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
+import { logger } from "@corabase/server";
 import { RealtimeService } from "../src/services/realtimeService";
 import { FixtureTableRegistry } from "./helpers/tables";
 import { fakeCallContextDriver, fakeRealtimeSocket, type FakeRealtimeSocket } from "./helpers/spg-c-socket";
@@ -260,6 +261,22 @@ describe("an in-process listener", () => {
         await jest.advanceTimersByTimeAsync(31_000);
         expect(errors).toHaveLength(1);
         expect(seen).toEqual([[{ id: 1, title: "before" }], [{ id: 1, title: "after" }]]);
+    });
+
+    it.each(["posts/1/nope", "nope/1/posts", "posts/1"])("is told once of a path that leads to no table, and it is not read again: %s", async (path) => {
+        const failed = jest.spyOn(logger, "error").mockImplementation(() => undefined);
+        // What the driver's own walk of such a path ends in.
+        fault = () => new Error("Relation 'nope' not found in table 'posts'");
+        const errors: unknown[] = [];
+        const timers = jest.getTimerCount();
+        service.startDataDriverSubscription("drv", {
+            type: "collection", path, collectionRequest: {}, authContext: ALICE, onError: (error) => errors.push(error)
+        }, () => undefined);
+        await flush();
+        expect(errors).toHaveLength(1);
+        // No next read is arranged.
+        expect(jest.getTimerCount()).toBe(timers);
+        failed.mockRestore();
     });
 
     it("that throws on its rows is not handed them again and again", async () => {

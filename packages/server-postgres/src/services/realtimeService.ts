@@ -1258,11 +1258,12 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     }
 
     /**
-     * Whether a read that ended in `error` is given up — see
-     * {@link isFinalRefetchFailure}.
+     * Whether a read of `path` that ended in `error` is given up — see
+     * {@link isFinalRefetchFailure} — or the path leads to no table, as one
+     * through a relation that does not exist.
      */
-    private isFinalFailure(error: unknown, group: SubscriptionGroup | undefined): boolean {
-        return isFinalRefetchFailure(error, group?.failures ?? 0);
+    private isFinalFailure(error: unknown, path: string, group: SubscriptionGroup | undefined): boolean {
+        return isFinalRefetchFailure(error, group?.failures ?? 0) || this.collectionSlugAt(path) === undefined;
     }
 
     /**
@@ -1357,7 +1358,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             group.failures = 0;
             return "answered";
         } catch (error) {
-            const final = delivering || this.isFinalFailure(error, group);
+            const final = delivering || this.isFinalFailure(error, group.path, group);
             const waiting = targets.filter((target) => !target.canDeliver.isMoot()).map((target) => target.key);
             for (const target of targets) {
                 if (target.callback) {
@@ -1464,7 +1465,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             delivering = true;
             if (canDeliver()) callback(data);
         } catch (error) {
-            const final = delivering || this.isFinalFailure(error, this.groups.get(subscription.groupKey));
+            const final = delivering || this.isFinalFailure(error, subscription.path, this.groups.get(subscription.groupKey));
             this.reportDriverFetchFailure(subscription, canDeliver, error, final);
             this.retryFirstRead(key, subscription, canDeliver, final);
         }
@@ -1909,7 +1910,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             if (collectionRequest.countOnly && meta?.partial) this.retryFirstRead(key, subscription, canDeliver, false);
 
         } catch (error) {
-            const final = delivering || this.isFinalFailure(error, registered && this.groups.get(registered.groupKey));
+            const final = delivering || this.isFinalFailure(error, request.path, registered && this.groups.get(registered.groupKey));
             this.reportSocketFetchFailure(clientId, subscriptionId, request.path, error, canDeliver, registered ?? this._subscriptions.get(key), final);
             if (registered && canDeliver) this.retryFirstRead(key, registered, canDeliver, final);
         }
@@ -2000,7 +2001,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             }
 
         } catch (error) {
-            const final = delivering || this.isFinalFailure(error, registered && this.groups.get(registered.groupKey));
+            const final = delivering || this.isFinalFailure(error, request.path, registered && this.groups.get(registered.groupKey));
             this.reportSocketFetchFailure(clientId, subscriptionId, request.path, error, canDeliver, registered ?? this._subscriptions.get(key), final);
             if (registered && canDeliver) this.retryFirstRead(key, registered, canDeliver, final);
         }
