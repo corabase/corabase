@@ -79,7 +79,7 @@ import { schemaDirArgs, resolveSchemaDir } from "../utils/schema-dir";
 import { BootRetry } from "../utils/boot-retry";
 import { ensureDevDatabase, probeTcp } from "../utils/dev-preflight";
 import { DEV_BACKEND_URL_ENV, getProjectPort } from "../utils/dev-server";
-import { forgetDevRun, preparedDatabaseUrl, recordDevBackendUrl, recordDevRun } from "../utils/dev-run";
+import { forgetDevRun, preparedDatabaseUrl, recordDevBackendUrl, recordDevRun, secondDevRefusal } from "../utils/dev-run";
 import { freshestProjectPath, PROJECT_FILES, projectWritePath, removeProjectFile } from "../utils/project-files";
 import { DATABASE_SOURCE_ENV, runDriverDbCommand, runDriverSchemaCommand } from "./db";
 import dotenv from "dotenv";
@@ -1629,11 +1629,11 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         ? Number(pinnedFrontendPort)
         : getProjectFrontendPort(projectRoot);
 
-    // Before the banner, and before anything is started: a pinned port that is
-    // already answering is a refusal, not a warning, and the developer should
+    // Before the banner, and before anything is started: a `cora dev` that runs
+    // here already, or a pinned port that is answering, is a refusal, not a warning, and the developer should
     // get it in the first second rather than after a database and a schema push.
     if (!frontendOnly) {
-        const refusal = await pinnedPortRefusal(startPort, portIsPinned);
+        const refusal = secondDevRefusal(projectRoot) ?? await pinnedPortRefusal(startPort, portIsPinned);
         if (refusal) {
             console.error(chalk.red(`  ✗ ${refusal}`));
             process.exit(ExitCode.Failure);

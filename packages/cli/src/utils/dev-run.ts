@@ -28,6 +28,7 @@
  * the pid is still alive, because a `cora dev` that was killed leaves the
  * file behind.
  */
+import { execFileSync } from "child_process";
 import fs from "fs";
 import path from "path";
 import { freshestProjectPath, projectStateWritePath } from "./project-files";
@@ -193,4 +194,29 @@ export function devServerAppliesSchemaNote(run: DevRun): string {
     return `ℹ \`cora dev\` is running on this database${where} (pid ${run.pid}). It applies new tables and columns ` +
         "as you save, so a change it has already applied is not listed here. If this push dropped, renamed or retyped " +
         "a column, restart `cora dev`: the running server still reads the one it booted with.";
+}
+
+/** Whether `pid` is a `dev` command; true when the system does not say. A pid is reused, and a killed run leaves its record. */
+function looksLikeDev(pid: number): boolean {
+    if (process.platform === "win32") return true;
+    try {
+        return /\sdev(\s|$)/.test(execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf-8" }).trim());
+    } catch {
+        return true;
+    }
+}
+
+/**
+ * Why a `cora dev` that starts a backend may not start here, or null.
+ *
+ * Another one is running in this project. Both write the generated schema and
+ * SDK, so the start of the second restarts the first one's backend, which then
+ * finds its port taken by the second and moves; Vite refuses the second panel.
+ */
+export function secondDevRefusal(projectRoot: string): string | null {
+    const run = readRunningDev(projectRoot);
+    if (!run || run.pid === process.pid || !looksLikeDev(run.pid)) return null;
+    const where = run.backendUrl ? ` at ${run.backendUrl}` : "";
+    return `\`cora dev\` is already running for this project${where} (pid ${run.pid}). ` +
+        "Use that one, or stop it first: two would take each other's port.";
 }

@@ -8,6 +8,7 @@
  * that must stay: the `--docker` preflight pushes the schema the generators
  * have just written.
  */
+import { spawn } from "child_process";
 import { EventEmitter } from "events";
 import fs from "fs";
 import os from "os";
@@ -365,6 +366,28 @@ describe("cora dev's start-up", () => {
         expect(prepareDatabaseEnv).not.toHaveBeenCalled();
         expect(preflightUrls).toEqual([]);
         exit.mockRestore();
+    });
+
+    it("starts nothing when this project already has a `cora dev` running", async () => {
+        const other = spawn(process.execPath, ["-e", "console.log(1); setInterval(() => {}, 1000)", "cora", "dev"], { stdio: ["ignore", "pipe", "ignore"] });
+        const errors: string[] = [];
+        vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => { errors.push(parts.join(" ")); });
+        vi.spyOn(process, "exit").mockImplementation((code) => {
+            throw new Error(`exit ${code}`);
+        });
+        try {
+            await new Promise(resolve => other.stdout.once("data", resolve));
+            fs.mkdirSync(path.join(scratch, ".corabase"), { recursive: true });
+            fs.writeFileSync(path.join(scratch, ".corabase", "dev.json"), JSON.stringify({ pid: other.pid, backendUrl: "http://localhost:3100" }));
+
+            await expect(devCommand(["node", "cora", "dev"])).rejects.toThrow("exit 1");
+        } finally {
+            other.kill("SIGKILL");
+        }
+
+        expect(errors.join("\n")).toContain("http://localhost:3100");
+        expect(prepareDatabaseEnv).not.toHaveBeenCalled();
+        expect(spawned).toEqual([]);
     });
 
     it("runs on a --database-url that answers, and leaves .env's database to the preflight not at all", async () => {

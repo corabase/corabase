@@ -8,6 +8,7 @@
  * correct, because dev had applied them on save, and read as a planner bug
  * until the dev server was found.
  */
+import { spawn } from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -22,7 +23,8 @@ import {
     readRunningDev,
     recordDevBackendUrl,
     recordDevRun,
-    runningDevOnDatabase
+    runningDevOnDatabase,
+    secondDevRefusal
 } from "./dev-run";
 
 /** Far above any real pid_max: a `cora dev` that was killed leaves its file behind. */
@@ -126,5 +128,41 @@ describe("runningDevOnDatabase", () => {
 
         writeRun({ pid: GONE, database: "localhost:54329/postgres", backendUrl: null });
         expect(runningDevOnDatabase(root, "postgresql://localhost:54329/postgres")).toBeNull();
+    });
+});
+
+describe("secondDevRefusal", () => {
+    // Two in one project write each other's generated files: the first
+    // restarts, finds its port taken by the second, and moves off it.
+    const run = async (args: string[], check: (pid: number) => void) => {
+        const child = spawn(process.execPath, ["-e", "console.log(1); setInterval(() => {}, 1000)", ...args], { stdio: ["ignore", "pipe", "ignore"] });
+        try {
+            await new Promise(resolve => child.stdout.once("data", resolve));
+            if (child.pid === undefined) throw new Error("not started");
+            check(child.pid);
+        } finally {
+            child.kill("SIGKILL");
+        }
+    };
+
+    it("names the one that is running, and where it answers", async () => {
+        await run(["cora", "dev"], pid => {
+            writeRun({ pid, database: null, backendUrl: "http://localhost:3100", startedAt: "" });
+            const refusal = secondDevRefusal(root);
+            expect(refusal).toContain("http://localhost:3100");
+            expect(refusal).toContain(String(pid));
+        });
+    });
+
+    it("lets a run start when the recorded one is gone, or its pid is another program's", async () => {
+        expect(secondDevRefusal(root)).toBeNull();
+
+        writeRun({ pid: GONE, database: null, backendUrl: "http://localhost:3100", startedAt: "" });
+        expect(secondDevRefusal(root)).toBeNull();
+
+        await run(["something-else"], pid => {
+            writeRun({ pid, database: null, backendUrl: "http://localhost:3100", startedAt: "" });
+            expect(secondDevRefusal(root)).toBeNull();
+        });
     });
 });
