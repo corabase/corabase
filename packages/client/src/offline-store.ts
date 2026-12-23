@@ -449,6 +449,24 @@ function isNamed(error: unknown, name: string): boolean {
     return typeof error === "object" && error !== null && "name" in error && error.name === name;
 }
 
+/** How long the browser has to open the database. WebKit is known to never answer, and every call waited with it. */
+const OPEN_WAIT_MS = 5_000;
+
+/**
+ * `opening`, or `undefined` when it does not settle in time. Waited in two
+ * halves: a page frozen in the background finds one timer due as it wakes,
+ * before the answer that came meanwhile is handed to it.
+ */
+async function answered<T>(opening: Promise<T>): Promise<T | undefined> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const half = () => new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), OPEN_WAIT_MS / 2); });
+    try {
+        return await Promise.race([opening, half().then(half)]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 /** Resolve when the whole transaction commits, not just when the last request returns. */
 function transactionDone(tx: IDBTransaction): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -506,19 +524,36 @@ export class IndexedDBOfflineStore implements OfflineStore, SharedQueue {
     private async backend(): Promise<IDBDatabase | MemoryOfflineStore> {
         if (this.fallback) return this.fallback;
         try {
-            return await this.open();
+            const db = this.connection ? await this.open() : await answered(this.open());
+            if (db) return db;
+            // Nobody else has what this page holds of the queue: the database
+            // was open here before, and is not to be had now.
+            return this.inMemory(
+                "The browser does not open the offline database on this device. This page keeps its offline data in " +
+                "memory only: what is queued is lost when the page is closed. Reload to try again.",
+                this.opened ? heldQueues.get(this)?.() : undefined
+            );
         } catch (error) {
             if (!isNamed(error, "VersionError")) throw error;
-            if (!this.fallback) {
-                console.warn(
-                    "[corabase offline] The offline database on this device was written by a newer version of the " +
-                    "SDK. This page keeps its offline data in memory only, and leaves that database untouched; " +
-                    "reload to pick up the newer version."
-                );
-                this.fallback = new MemoryOfflineStore();
-            }
-            return this.fallback;
+            return this.inMemory(
+                "The offline database on this device was written by a newer version of the " +
+                "SDK. This page keeps its offline data in memory only, and leaves that database untouched; " +
+                "reload to pick up the newer version."
+            );
         }
+    }
+
+    /**
+     * Work in memory for the life of the page, starting from `queue`, and say
+     * why once. Filled in one go: a queue read half filled looks half sent.
+     */
+    private inMemory(why: string, queue: ReturnType<HeldQueue> = []): MemoryOfflineStore {
+        if (!this.fallback) {
+            console.warn(`[corabase offline] ${why}`);
+            this.fallback = new MemoryOfflineStore();
+            for (const { key, mutation } of queue) void this.fallback.enqueue(key, mutation);
+        }
+        return this.fallback;
     }
 
     private open(): Promise<IDBDatabase> {
@@ -548,6 +583,11 @@ export class IndexedDBOfflineStore implements OfflineStore, SharedQueue {
                 };
                 request.onsuccess = () => {
                     const db = request.result;
+                    // Answered after all, to a page that works in memory now.
+                    if (this.fallback) {
+                        db.close();
+                        return;
+                    }
                     // Another tab asking for a newer version needs this
                     // connection out of the way, or its upgrade blocks forever.
                     db.onversionchange = () => {

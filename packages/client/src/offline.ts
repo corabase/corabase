@@ -1172,10 +1172,18 @@ class WaitingWrites {
 /** Where site data is blocked, a browser can throw at the mere mention of it. */
 function hasIndexedDB(): boolean {
     try {
-        return typeof indexedDB !== "undefined";
+        // Not there at all is Node, where memory is what anyone expects.
+        if (typeof indexedDB === "undefined") return false;
+        // `null` in some embedded browsers.
+        if (indexedDB !== null) return true;
     } catch {
-        return false;
+        // Refused as soon as it is read.
     }
+    console.warn(
+        "[corabase offline] The browser blocks site data for this page, so it keeps its offline data in memory " +
+        "only: what is queued is lost when the page is closed."
+    );
+    return false;
 }
 
 /** In place of a table's name, which is never empty. */

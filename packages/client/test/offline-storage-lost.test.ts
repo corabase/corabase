@@ -43,6 +43,28 @@ describe("the offline database is lost under an open page", () => {
         offline.dispose();
     });
 
+    it("a queue the page holds goes with it to memory when the database does not open again", async () => {
+        const warned = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+        const world = offlineWorld();
+        const { offline, table } = world.tab({ store: new IndexedDBOfflineStore(), crossTab: false, syncIntervalMs: 0 });
+        await table("posts").find();
+        world.state.online = false;
+        await table("posts").create({ title: "before" });
+        await erase();
+        const silent = jest.spyOn(indexedDB, "open").mockImplementation(() => Object.create(null));
+        try {
+            await table("posts").create({ title: "after" });
+            world.state.online = true;
+            expect(await offline.sync()).toEqual({ flushed: 2, remaining: 0 });
+            expect([...world.rows("posts").values()].map((row) => row.title)).toEqual(["before", "after"]);
+            expect(warned).toHaveBeenCalledTimes(1);
+        } finally {
+            silent.mockRestore();
+            warned.mockRestore();
+            offline.dispose();
+        }
+    }, 15_000);
+
     /** The connection goes as `request` is made, as when WebKit's database process does. */
     function lost<T extends IDBRequest>(request: T, transaction: IDBTransaction): T {
         const error = new DOMException("Connection to Indexed Database server lost. Refresh the page to try again", "UnknownError");
