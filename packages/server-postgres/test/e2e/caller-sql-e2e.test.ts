@@ -181,6 +181,15 @@ describe("SQL as the caller (E2E)", () => {
         expect((await member.sql("SELECT body FROM notes")).map(row => row.body)).toEqual(["edited"]);
     });
 
+    it("returns no private column its table was given after a caller first read it", async () => {
+        const ada = await corabase.withAuth({ uid: "ada", roles: ["user"] });
+        expect(await ada.sql("SELECT * FROM people")).toEqual([{ id: 1, name: "Ada" }]);
+        await corabase.sql("ALTER TABLE people RENAME COLUMN password_hash TO old_hash");
+        await corabase.sql("ALTER TABLE people ADD COLUMN password_hash text DEFAULT 'new'");
+        expect((await ada.sql("SELECT id, name, password_hash, password_hash AS h FROM people"))).toEqual([{ id: 1, name: "Ada" }]);
+        expect(await ada.sql("SELECT * FROM people")).toEqual([{ id: 1, name: "Ada" }]);
+    });
+
     it("refuses the server's own functions", async () => {
         const ada = await corabase.withAuth({ uid: "ada", roles: ["user"] });
         await expect(ada.sql("SELECT cora.enqueue_job('x', '{}'::jsonb)", { write: true }))

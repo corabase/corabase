@@ -65,24 +65,26 @@ interface Relation {
 
 /**
  * The relations result columns came from, by oid, read from the catalogue the
- * first time an oid is seen. An oid never changes meaning: a table that is
- * dropped and created again gets a new one, which is read when it appears.
+ * first time an oid or a column of one is seen: a table gets columns while the
+ * server runs. An oid never changes meaning: a table that is dropped and
+ * created again gets a new one, which is read when it appears.
  */
 export class ColumnOrigins {
-    private readonly relations = new Map<number, Relation | null>();
+    private readonly relations = new Map<number, Relation>();
 
-    async describe(oids: number[], run: CatalogueRunner): Promise<Map<number, Relation | null>> {
-        const unseen = [...new Set(oids)].filter(oid => !this.relations.has(oid));
+    async describe(fields: readonly ResultField[], run: CatalogueRunner): Promise<Map<number, Relation | undefined>> {
+        const oids = fields.map(field => field.tableID!);
+        const unseen = [...new Set(fields.filter(field => !this.relations.get(field.tableID!)?.columns.has(field.columnID!))
+            .map(field => field.tableID!))];
         if (unseen.length > 0) {
             const rows = await run(
-                `SELECT c.oid::int AS oid, n.nspname AS schema, c.relname AS name, a.attnum::int AS attnum, a.attname AS column
+                `SELECT c.oid::int8 AS oid, n.nspname AS schema, c.relname AS name, a.attnum::int AS attnum, a.attname AS column
                  FROM pg_class c
                  JOIN pg_namespace n ON n.oid = c.relnamespace
                  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
                  WHERE c.oid = ANY($1::oid[])`,
                 [unseen]
             );
-            for (const oid of unseen) this.relations.set(oid, null);
             for (const row of rows) {
                 const oid = Number(row.oid);
                 let relation = this.relations.get(oid);
@@ -90,10 +92,11 @@ export class ColumnOrigins {
                     relation = { schema: String(row.schema), name: String(row.name), columns: new Map() };
                     this.relations.set(oid, relation);
                 }
-                relation.columns.set(Number(row.attnum), String(row.column));
+                const attnum = Number(row.attnum);
+                if (!relation.columns.has(attnum)) relation.columns.set(attnum, String(row.column));
             }
         }
-        return new Map(oids.map(oid => [oid, this.relations.get(oid) ?? null]));
+        return new Map(oids.map(oid => [oid, this.relations.get(oid)]));
     }
 }
 
@@ -127,12 +130,13 @@ export async function withoutUnreadableColumns(
         const everyRefused = new Set([...refusedBy.values()].flatMap(names => [...names]));
         for (const field of fields) if (everyRefused.has(field.name)) drop.add(field.name);
     } else {
-        const fromTables = fields.filter(field => field.tableID && field.columnID);
-        const relations = await origins.describe(fromTables.map(field => field.tableID!), run);
+        const fromTables = fields.filter(field => field.tableID && field.columnID && field.columnID > 0);
+        const relations = await origins.describe(fromTables, run);
         for (const field of fromTables) {
             const relation = relations.get(field.tableID!);
             const column = relation?.columns.get(field.columnID!);
-            if (relation && column && refusedBy.get(`${relation.schema}.${relation.name}`)?.has(column)) drop.add(field.name);
+            // One the catalogue does not have cannot be told from a refused one.
+            if (!relation || !column || refusedBy.get(`${relation.schema}.${relation.name}`)?.has(column)) drop.add(field.name);
         }
     }
     if (drop.size === 0) return rows;
