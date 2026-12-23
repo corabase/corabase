@@ -1619,7 +1619,8 @@ const LEGACY_RUNTIME_IMAGE = /(?<![\w./-])rebasepro\/server(?![\w-])/g;
 /**
  * Rewrite the project's references to the runtime image `rebasepro/server`
  * (`image:` in a compose file, `FROM` in a Dockerfile, an `.env` tag or a Helm
- * `repository:`) to `corabase/server`, the name it is published under.
+ * `repository:`) to `corabase/server`, the name it is published under. A
+ * comment is left as it is: it may say what the image was called before.
  *
  * Returns the files changed (or that would change, under `dryRun`), relative
  * to the project root with forward slashes.
@@ -1634,7 +1635,10 @@ export function rewriteLegacyRuntimeImage(projectRoot: string, dryRun = false, g
         } catch {
             return;
         }
-        const next = text.replace(LEGACY_RUNTIME_IMAGE, "corabase/server");
+        const next = text.split("\n").map(line => {
+            const comment = /(?:^|\s)#/.exec(line)?.index ?? line.length;
+            return line.slice(0, comment).replace(LEGACY_RUNTIME_IMAGE, "corabase/server") + line.slice(comment);
+        }).join("\n");
         if (next === text) return;
         if (!dryRun) fs.writeFileSync(full, next);
         changed.push(relativeTo(projectRoot, full));
