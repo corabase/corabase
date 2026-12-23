@@ -179,6 +179,24 @@ describe("a refresh cookie tossed by a sibling host", () => {
         expect(w.store.refreshTokens.filter(row => row.uid === w.victim.user.uid && !row.revoked)).toHaveLength(1);
     });
 
+    it.each(["/auth/refresh", "/auth/logout"])("signs nobody in while another tab is answered by %s", async path => {
+        const w = await world();
+        const browser = w.browser();
+        browser.toss(LEGACY, await w.older(w.mallory.user.uid), "/");
+        let answered = false;
+        const { request } = w.app;
+        w.app.request = async (url, init) => {
+            if (String(url).includes("?") && !answered) {
+                answered = true;
+                await browser.post(path);
+                init = { ...init, headers: { ...Object(init?.headers), cookie: browser.jar.map(k => `${k.name}=${k.value}`).join("; ") } };
+            }
+            return request(url, init);
+        };
+        for (let i = 0; i < 2; i++) expect(await browser.load()).toMatchObject(NOBODY);
+        expect(answered).toBe(true);
+    });
+
     it("is not taken for the visitor's own under a respelling, twice over", async () => {
         const w = await world();
         const browser = w.browser();

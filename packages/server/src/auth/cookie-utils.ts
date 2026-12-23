@@ -186,7 +186,7 @@ export function setRefreshCookie(c: Context<HonoEnv>, refreshToken: string, cook
     writePlainCookie(c, config, value, maxAgeSeconds);
     if (hostName) {
         writeHostCookie(c, config, hostName, value, maxAgeSeconds);
-        forgetQuestion(c, config, hostName);
+        forgetQuestion(c, config, hostName, "", 0);
     }
 }
 
@@ -225,10 +225,13 @@ const trialCookieName = (hostName: string) => `${hostName}_trial`;
 /**
  * Clear that note with the cookie it was about, and not before: a refresh that
  * fails on the way leaves the browser with both, to answer again.
+ *
+ * Where no cookie of ours is left, an empty note stays for a minute: another
+ * tab may be on its way back, and is told by it from a proxy, which has none.
  */
-function forgetQuestion(c: Context<HonoEnv>, config: CookieAuthConfig, hostName: string): void {
+function forgetQuestion(c: Context<HonoEnv>, config: CookieAuthConfig, hostName: string, note = "-", seconds = 60): void {
     const name = trialCookieName(hostName);
-    if (cookieValues(c, name).length > 0) writeHostCookie(c, config, name, "", 0);
+    if (cookieValues(c, name).length > 0) writeHostCookie(c, config, name, note, seconds);
 }
 
 /**
