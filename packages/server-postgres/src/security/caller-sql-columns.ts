@@ -16,20 +16,31 @@
  * drops it. So is a column the table does not declare, for the same reason:
  * the API serves none, and `SELECT *` returns every one.
  *
- * What it cannot see is a value computed from such a column — `md5(hash)`,
- * `hash || ''` — whose origin Postgres reports as none. That is the query
- * text's business, and the query text is the application's (see
- * `caller-sql.ts`).
+ * What it cannot see is a value Postgres reports no origin for, or another one:
+ * an expression over the column (`md5(hash)`, a cast), a whole row
+ * (`SELECT u FROM users u`, `to_jsonb(u)`), a `UNION`, and what a view or a
+ * function returns. That is the query text's business, and the query text is
+ * the application's (see `caller-sql.ts`).
  *
- * A driver that reports no origins at all (PGlite) has its result columns
- * matched by name instead. A name some table's rules refuse is dropped, though
- * it may be another table's column. A name some table only has and does not
- * declare is common (`created_at`, `metadata`), so it is dropped only when the
- * query names that table, as a column with an origin comes from a table the
- * query names, and no served table declares a readable column of that name.
+ * The columns served are an allow list: a column added to the table while the
+ * server runs is on it only once the server has read the table again and found
+ * it declared.
+ *
+ * PGlite reports no origins, so its result columns are matched by name. A name
+ * some table's rules refuse is dropped, though it may be another table's
+ * column. A name some table only has and does not declare is common
+ * (`created_at`, `metadata`), so it is dropped only when the query names that
+ * table, as a column with an origin comes from a table the query names, and no
+ * served table declares a readable column of that name.
  */
 import { hasColumnAccessRules, restrictedKeys, type FieldViewer } from "@corabase/common";
 import type { TableDescriptor } from "@corabase/types";
+import { getTableColumns } from "drizzle-orm";
+import { getTableConfig } from "drizzle-orm/pg-core";
+import { schemaOfTable } from "../schema/catalogue-schema";
+import { tableSearchColumnNames } from "../schema/search-column";
+import { undeclaredColumnsOf } from "../schema/undeclared-columns";
+import type { RuntimeTable } from "../model/runtime-table";
 
 /** A result column as the driver describes it. */
 export interface ResultField {
@@ -68,40 +79,86 @@ interface Relation {
 
 /**
  * The relations result columns came from, by oid, read from the catalogue the
- * first time an oid is seen. An oid never changes meaning: a table that is
- * dropped and created again gets a new one, which is read when it appears.
+ * first time an oid or a column of one is seen. An oid never changes meaning:
+ * a table that is dropped and created again gets a new one, which is read when
+ * it appears. A name does: {@link clear} forgets them, when the database's
+ * tables changed.
  */
 export class ColumnOrigins {
-    private readonly relations = new Map<number, Relation | null>();
+    private relations = new Map<number, Relation>();
 
-    async describe(oids: number[], run: CatalogueRunner): Promise<Map<number, Relation | null>> {
-        const unseen = [...new Set(oids)].filter(oid => !this.relations.has(oid));
-        if (unseen.length > 0) {
+    /** The relations `fields` come from. One that is not in the answer, or lacks the column, is not in the catalogue. */
+    async describe(fields: readonly ResultField[], run: CatalogueRunner): Promise<ReadonlyMap<number, Relation>> {
+        // A read that a `clear` overtakes fills the map that was let go.
+        const relations = this.relations;
+        const unseen = new Set(fields.flatMap(({ tableID, columnID }) =>
+            tableID && columnID && !relations.get(tableID)?.columns.has(columnID) ? [tableID] : []));
+        if (unseen.size > 0) {
             const rows = await run(
-                `SELECT c.oid::int AS oid, n.nspname AS schema, c.relname AS name, a.attnum::int AS attnum, a.attname AS column
+                `SELECT c.oid::int8 AS oid, n.nspname AS schema, c.relname AS name, a.attnum::int AS attnum, a.attname AS column
                  FROM pg_class c
                  JOIN pg_namespace n ON n.oid = c.relnamespace
                  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
                  WHERE c.oid = ANY($1::oid[])`,
-                [unseen]
+                [[...unseen]]
             );
-            for (const oid of unseen) this.relations.set(oid, null);
+            const read = new Map<number, Relation>();
             for (const row of rows) {
                 const oid = Number(row.oid);
-                let relation = this.relations.get(oid);
-                if (!relation) {
-                    relation = { schema: String(row.schema), name: String(row.name), columns: new Map() };
-                    this.relations.set(oid, relation);
-                }
+                const relation = read.get(oid) ?? { schema: String(row.schema), name: String(row.name), columns: new Map() };
                 relation.columns.set(Number(row.attnum), String(row.column));
+                read.set(oid, relation);
             }
+            for (const [oid, relation] of read) relations.set(oid, relation);
         }
-        return new Map(oids.map(oid => [oid, this.relations.get(oid) ?? null]));
+        return relations;
+    }
+
+    clear(): void {
+        this.relations = new Map();
     }
 }
 
-/** A table as the catalogue names it: `schema.table`. */
-const nameOf = (table: TableDescriptor): string => `${table.schema || "public"}.${table.table}`;
+/** A table of this database, as the columns of a caller's SQL are judged by it. */
+export interface CallerSqlTable {
+    /** `schema.table`, as the catalogue names it. */
+    name: string;
+    descriptor: TableDescriptor;
+    /** The SQL names of the columns the API may serve; what each caller may read of them is the rules'. */
+    declared: ReadonlySet<string>;
+    /** The SQL names of the ones the table was read with and does not declare. */
+    undeclared: ReadonlySet<string>;
+}
+
+const judged = new WeakMap<RuntimeTable, CallerSqlTable>();
+
+/**
+ * `table` for {@link withoutUnreadableColumns}. A table that is declared and not
+ * served is judged too: SQL reaches it all the same.
+ */
+export function callerSqlTable(table: RuntimeTable, defaultSchema: string): CallerSqlTable {
+    const known = judged.get(table);
+    if (known) return known;
+    const { descriptor, pg } = table;
+    const schema = schemaOfTable(descriptor, defaultSchema);
+    // The registry finds a table by its bare name, so one that is not served
+    // for its name's sake holds the table of another schema.
+    const own = pg && (getTableConfig(pg).schema ?? "public") === schema ? pg : undefined;
+    const undeclared = new Set(own ? undeclaredColumnsOf(own).values() : []);
+    const made: CallerSqlTable = {
+        name: `${schema}.${descriptor.table}`,
+        descriptor,
+        // Every column the database has, for a table that is read from it.
+        declared: new Set([
+            ...descriptor.columns.map(({ column }) => column),
+            ...tableSearchColumnNames(descriptor),
+            ...own ? Object.values(getTableColumns(own)).map(({ name }) => name).filter(name => !undeclared.has(name)) : []
+        ]),
+        undeclared
+    };
+    judged.set(table, made);
+    return made;
+}
 
 /** Whether the statement names the table `schema.table`, quoted or not. */
 function names(query: string, table: string): boolean {
@@ -117,50 +174,51 @@ export async function withoutUnreadableColumns(
     rows: Record<string, unknown>[],
     fields: ResultField[],
     viewer: FieldViewer,
-    /** Every table the driver serves, as described: the rules are read off their columns and relations. */
-    tables: readonly TableDescriptor[],
+    /** Every table of this database the schema declares. */
+    tables: readonly CallerSqlTable[],
     origins: ColumnOrigins,
     run: CatalogueRunner,
-    /** The columns each table has and does not declare, by `schema.table`: SQL names. */
-    undeclared: ReadonlyMap<string, Iterable<string>> = new Map(),
     /** The statement the rows came from. */
     query = ""
 ): Promise<Record<string, unknown>[]> {
-    const restricted = tables.filter(hasColumnAccessRules);
-    if ((restricted.length === 0 && undeclared.size === 0) || rows.length === 0 || fields.length === 0) return rows;
+    if (tables.length === 0 || rows.length === 0 || fields.length === 0) return rows;
 
     const refusedBy = new Map<string, Set<string>>();
-    for (const table of restricted) {
+    for (const { name, descriptor } of tables) {
+        if (!hasColumnAccessRules(descriptor)) continue;
         // `refused` holds the keys and the SQL names: the catalogue answers
         // with the SQL name, which is the one that matters here.
-        const { refused } = restrictedKeys(table, viewer, "read");
-        if (refused.size > 0) refusedBy.set(nameOf(table), refused);
+        const { refused } = restrictedKeys(descriptor, viewer, "read");
+        if (refused.size > 0) refusedBy.set(name, refused);
     }
-    if (refusedBy.size === 0 && undeclared.size === 0) return rows;
-    const undeclaredIn = new Map([...undeclared].map(([table, columns]) => [table, new Set(columns)]));
 
     const drop = new Set<string>();
     if (fields.every(field => field.tableID === undefined)) {
         const everyRefused = new Set([...refusedBy.values()].flatMap(names => [...names]));
-        const readable = new Set(tables.flatMap(table => table.columns
-            .map(({ column }) => column)
-            .filter(column => !refusedBy.get(nameOf(table))?.has(column))));
-        for (const [table, columns] of undeclaredIn) {
-            if (!names(query, table)) continue;
-            for (const column of columns) if (!readable.has(column)) everyRefused.add(column);
+        const readable = new Set(tables.flatMap(({ name, declared }) =>
+            [...declared].filter(column => !refusedBy.get(name)?.has(column))));
+        for (const { name, undeclared } of tables) {
+            if (undeclared.size === 0 || !names(query, name)) continue;
+            for (const column of undeclared) if (!readable.has(column)) everyRefused.add(column);
         }
         for (const field of fields) if (everyRefused.has(field.name)) drop.add(field.name);
     } else {
-        const fromTables = fields.filter(field => field.tableID && field.columnID);
-        const relations = await origins.describe(fromTables.map(field => field.tableID!), run);
+        // A system column (`ctid`, `xmin`) has a negative number and no rule.
+        const fromTables = fields.filter(field => field.tableID && field.columnID && field.columnID > 0);
+        const relations = await origins.describe(fromTables, run);
+        const declaredIn = new Map(tables.map(({ name, declared }) => [name, declared]));
         // Of several result columns with one name, a row holds the last.
         const held = new Map(fields.map(field => [field.name, field]));
         for (const field of fromTables) {
             const relation = relations.get(field.tableID!);
             const column = relation?.columns.get(field.columnID!);
-            if (!relation || !column) continue;
-            const table = `${relation.schema}.${relation.name}`;
-            if (refusedBy.get(table)?.has(column) || (held.get(field.name) === field && undeclaredIn.get(table)?.has(column))) {
+            const table = relation && `${relation.schema}.${relation.name}`;
+            const declared = table === undefined ? undefined : declaredIn.get(table);
+            // A table this schema does not declare has no rules here. One the
+            // catalogue does not have cannot be told from one that has.
+            if (relation && !declared) continue;
+            if ((table !== undefined && column !== undefined && refusedBy.get(table)?.has(column))
+                || (held.get(field.name) === field && (column === undefined || !declared?.has(column)))) {
                 drop.add(field.name);
             }
         }

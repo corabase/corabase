@@ -93,6 +93,7 @@ describe("the doors of a table in a second database", () => {
                 events: await driver.fetchCollection({ path: "events", orderBy: "id", order: "asc" }),
                 posts: await driver.count!({ path: "posts" }),
                 other: await driver.sql!("SELECT current_database() AS name"),
+                namesake: await driver.sql!("SELECT * FROM events"),
                 together: await driver.readTogether!(reader => Promise.all([
                     reader.fetchCollection({ path: "events", orderBy: "id", order: "asc" }), reader.count!({ path: "events" }), reader.count!({ path: "posts" })
                 ]))
@@ -122,6 +123,7 @@ describe("the doors of a table in a second database", () => {
         grant = await generateMcpAccessToken({
             uid: "ann", roles: [], scope: "data:read data:write data:delete", clientId: "e2e", aud: `${ORIGIN}/mcp`, iss: ORIGIN
         }, 3600);
+        await main.query("CREATE TABLE public.events AS SELECT 1 AS id, 'left here' AS note; GRANT SELECT ON public.events TO cora_user");
         await analytics.query("INSERT INTO events VALUES (1, 'one', 'ann'), (2, 'hidden', 'bob')");
     }, 180_000);
 
@@ -181,6 +183,8 @@ describe("the doors of a table in a second database", () => {
         expect(json.events.map((row: { id: number }) => row.id)).toEqual(expect.arrayContaining([1, 20]));
         expect(JSON.stringify(json)).not.toContain("hidden");
         expect(json).toMatchObject({ posts: expect.any(Number), other: [{ name: "rebase" }] });
+        // Its SQL runs on the default database, whose own `events` no table file declares.
+        expect(json.namesake).toEqual([{ id: 1, note: "left here" }]);
         // Reads run together are the caller's too, wherever each table is.
         expect(json.together).toEqual([json.events, json.events.length, json.posts]);
     });

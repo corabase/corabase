@@ -73,13 +73,13 @@ import { dataRefusal } from "./utils/data-refusal";
 import { refusalOf } from "./utils/refusal-of";
 import { HistoryService } from "./history/HistoryService";
 import { ApiError, isDatabaseUnreachable, logger, resolveBatchRefs, resolveConflictTarget } from "@corabase/server";
-import { inCurrentSchema, JUNCTION_PIVOT_KEY } from "@corabase/types";
+import { DEFAULT_DATA_SOURCE_KEY, inCurrentSchema, JUNCTION_PIVOT_KEY } from "@corabase/types";
 import { extractPgError, isRoleSwitchingPermissionError, isRowLevelSecurityDenial, noteTransactionAccess, reachedDatabase } from "./utils/pg-error-utils";
 import { rowsOfResult, withInstantsAsRfc3339 } from "./utils/result-rows";
 import { applyAuthContext, authContextStatement } from "./security/rls-enforcement";
 import type { RequestIdentity } from "./security/rls-settings";
 import { assertCallerSql } from "./security/caller-sql";
-import { ColumnOrigins, fieldsOfResult, withoutUnreadableColumns } from "./security/caller-sql-columns";
+import { callerSqlTable, ColumnOrigins, fieldsOfResult, withoutUnreadableColumns } from "./security/caller-sql-columns";
 import { viewRowsName } from "./schema/plan/view-names";
 import { currentFieldViewer, withFieldViewer } from "./services/field-viewer";
 import { scanOtherTables } from "./services/other-tables-scan";
@@ -88,7 +88,6 @@ import { foldLinkSpellings } from "./data-transformer";
 import { generateSchemaCommit } from "./schema/generate-schema-commit";
 import { readSchemaFactsFor, type Queryable } from "./schema/ensure-tables";
 import { readReconcileFacts } from "./schema/reconcile-schema";
-import { undeclaredColumnsOf } from "./schema/undeclared-columns";
 import { syncCompatSchema, withCompatViewsLifted } from "./schema/legacy-schema";
 import { openSqlFilesSession } from "./schema/sql-files-apply";
 import { describeUnmappedTables } from "./schema/introspect-tables";
@@ -611,6 +610,12 @@ export class PostgresBackendDriver implements DataDriver {
     public data: CorabaseSdkData;
     /** Where the columns of a caller's SQL came from — see `caller-sql-columns.ts`. */
     readonly columnOrigins = new ColumnOrigins();
+    /**
+     * Which of the tables this driver was given are its own database's: those
+     * of the data source `key`, or all of them without one. `schema` is where a
+     * table that names no schema is.
+     */
+    source: { key?: string; schema: string } = { schema: "public" };
 
     /**
      * The server singleton, attached by `initializeCorabaseBackend` after boot —
@@ -4386,6 +4391,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
             // follows only reads the catalogue for the field rules below.
             if (options?.write) commitWithNextStatement();
             const result = await delegate.dataService.executeSqlResult(query, options?.params);
+            const { key, schema } = this.delegate.source;
             // Per-field read rules are the driver's, not Postgres's: the
             // columns this caller may not read come out, as the API's do.
             return withoutUnreadableColumns(
@@ -4393,13 +4399,11 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 withInstantsAsRfc3339(result, rowsOfResult(result), options?.apiValues === true),
                 fieldsOfResult(result),
                 { roles: this.user?.roles ?? [] },
-                this.delegate.registry?.tables().map(table => table.descriptor) ?? [],
+                (this.delegate.registry?.declaredTables() ?? [])
+                    .filter(({ descriptor }) => key === undefined || (descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === key)
+                    .map(table => callerSqlTable(table, schema)),
                 this.delegate.columnOrigins,
                 (text, params) => delegate.dataService.executeSql(text, params),
-                new Map((this.delegate.registry?.tables() ?? []).flatMap(({ descriptor, pg }) => {
-                    const columns = undeclaredColumnsOf(pg);
-                    return columns.size > 0 ? [[`${descriptor.schema || "public"}.${descriptor.table}`, columns.values()]] : [];
-                })),
                 query
             );
         }, { accessMode: options?.write ? "read write" : "read only" });

@@ -20,7 +20,7 @@ export class PostgresTableRegistry implements TableRegistryInterface {
 
     private readonly runtimeTables = new Map<string, RuntimeTable>();
     /** Tables declared but not served, by slug: their SQL name and what a caller is told. */
-    private readonly withheldTables = new Map<string, { table: string; message: string }>();
+    private readonly withheldTables = new Map<string, { table: string; message: string; runtime: RuntimeTable }>();
     /** {@link tables}, built once per change: callers cache on its identity. */
     private tableList?: RuntimeTable[];
     private readonly pgTables = new Map<string, PgTable>();
@@ -65,13 +65,18 @@ export class PostgresTableRegistry implements TableRegistryInterface {
         const table = this.runtimeTables.get(slug);
         if (!table) return;
         this.runtimeTables.delete(slug);
-        this.withheldTables.set(slug, { table: table.descriptor.table, message });
+        this.withheldTables.set(slug, { table: table.descriptor.table, message, runtime: table });
         this.tableList = undefined;
     }
 
     /** The slugs of the tables {@link withhold} took out, each with what a caller is told. */
     withheld(): ReadonlyMap<string, string> {
         return new Map([...this.withheldTables].map(([slug, { message }]) => [slug, message]));
+    }
+
+    /** Every table declared to this driver: the served ones, and those {@link withhold} took out. */
+    declaredTables(): RuntimeTable[] {
+        return [...this.tables(), ...[...this.withheldTables.values()].map(({ runtime }) => runtime)];
     }
 
     /** Throw the refusal for a withheld table `name` (slug, kebab slug or SQL name) names, if it names one. */

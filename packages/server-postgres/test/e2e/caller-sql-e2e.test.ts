@@ -64,6 +64,15 @@ const people: LegacyCollectionConfig = {
     }
 };
 
+/** No rule on any column, and nothing undeclared: read without a look at its columns' rules. */
+const notesLog: LegacyCollectionConfig = {
+    name: "Notes log",
+    slug: "notes_log",
+    table: "notes_log",
+    securityRules: [{ name: "log_members", operation: "all", access: "public" }],
+    properties: { id: { name: "ID", type: "number", isId: "increment" }, line: { name: "Line", type: "string" } }
+};
+
 async function provision(url: string, collections: LegacyCollectionConfig[]): Promise<void> {
     const conn = createPostgresDatabaseConnection({ connectionString: url });
     try {
@@ -98,11 +107,12 @@ describe("SQL as the caller (E2E)", () => {
             vi.spyOn(console, "debug").mockImplementation(() => undefined),
             vi.spyOn(console, "warn").mockImplementation(() => undefined)
         );
-        await provision(container.connectionString, [songs, notes, people]);
-        corabase = await openCorabase({ databaseUrl: container.connectionString, tables: tablesFromCollections([songs, notes, people]).tables });
+        await provision(container.connectionString, [songs, notes, people, notesLog]);
+        corabase = await openCorabase({ databaseUrl: container.connectionString, tables: tablesFromCollections([songs, notes, people, notesLog]).tables });
         await corabase.sql(`INSERT INTO public.songs (owner_id, artist) VALUES
             ('ada', 'Rosalía'), ('ada', 'Björk'), ('bob', 'Muse')`);
         await corabase.sql("INSERT INTO public.notes (org_id, body) VALUES ('a', 'first'), ('b', 'second')");
+        await corabase.sql("INSERT INTO public.notes_log (line) VALUES ('a')");
         await corabase.sql("INSERT INTO public.people (name, password_hash, salary) VALUES ('Ada', 'h4sh', 100)");
     }, 180_000);
 
@@ -201,6 +211,20 @@ describe("SQL as the caller (E2E)", () => {
         await admin.sql("UPDATE notes SET org_id = 'b' WHERE body = 'edited'", { write: true });
         await corabase.sql("UPDATE notes SET org_id = 'a' WHERE body = 'edited'");
         expect((await member.sql("SELECT body FROM notes")).map(row => row.body)).toEqual(["edited"]);
+    });
+
+    it("returns no column its table was given after a caller first read it", async () => {
+        const ada = await corabase.withAuth({ uid: "ada", roles: ["user"] });
+        const read = async () => [await ada.sql("SELECT * FROM people"), (await ada.sql("SELECT * FROM notes_log"))[0]];
+        const before = [[{ id: 1, name: "Ada" }], { id: 1, line: "a" }];
+        expect(await read()).toEqual(before);
+        await corabase.sql("ALTER TABLE people ADD COLUMN ssn text DEFAULT 's'");
+        await corabase.sql("ALTER TABLE people RENAME COLUMN password_hash TO old_hash");
+        await corabase.sql("ALTER TABLE people ADD COLUMN password_hash text DEFAULT 'new'");
+        await corabase.sql("ALTER TABLE notes_log ADD COLUMN ssn text DEFAULT 's'");
+        expect(await read()).toEqual(before);
+        expect(await ada.sql("SELECT ssn AS a, password_hash AS b, name FROM people")).toEqual([{ name: "Ada" }]);
+        expect(await ada.sql("UPDATE notes_log SET line = 'b' RETURNING *", { write: true })).toEqual([{ id: 1, line: "b" }]);
     });
 
     it("refuses the server's own functions", async () => {

@@ -1,7 +1,8 @@
 import { describe, it, expect } from "@jest/globals";
-import { col, defineAuthTable, defineTable, rel, type TableDescriptor } from "@corabase/types";
+import { col, defineAuthTable, defineTable, rel } from "@corabase/types";
 import { compileSchema } from "@corabase/common";
-import { ColumnOrigins, withoutUnreadableColumns, type ResultField } from "../src/security/caller-sql-columns";
+import { callerSqlTable, ColumnOrigins, withoutUnreadableColumns, type CallerSqlTable, type ResultField } from "../src/security/caller-sql-columns";
+import { buildRuntimeTable } from "../src/model/runtime-table";
 
 /**
  * SQL run as the caller returns rows the SDK never walked, so the columns the
@@ -35,7 +36,9 @@ const users = defineAuthTable("users", {
     rls: "admin-only"
 });
 
-const tables: TableDescriptor[] = compileSchema([bands, staff, users]).map(table => table.descriptor);
+const judged = (declared: Parameters<typeof compileSchema>[0]): CallerSqlTable[] =>
+    compileSchema(declared).map(table => callerSqlTable(buildRuntimeTable(table, undefined), "public"));
+const tables = judged([bands, staff, users]);
 const noCatalogue = async (): Promise<Record<string, unknown>[]> => [];
 
 /** A driver that reports no origins (PGlite): result columns are matched by name. */
@@ -79,9 +82,10 @@ describe("withoutUnreadableColumns, from the descriptors", () => {
     });
 
     describe("a column its table has and does not declare", () => {
-        const undeclared = new Map([["public.bands", ["cost", "name", "salary", "total"]]]);
+        const undeclared = new Set(["cost", "name", "salary", "total"]);
+        const stored = tables.map(table => table.name === "public.bands" ? { ...table, declared: new Set(["id"]), undeclared } : table);
         const kept = async (row: Record<string, unknown>, fields: ResultField[], query: string, catalogue = noCatalogue, roles = ["staff"]) => {
-            const [left] = await withoutUnreadableColumns([row], fields, { roles }, tables, new ColumnOrigins(), catalogue, undeclared, query);
+            const [left] = await withoutUnreadableColumns([row], fields, { roles }, stored, new ColumnOrigins(), catalogue, query);
             return left;
         };
 
@@ -116,8 +120,36 @@ describe("withoutUnreadableColumns, from the descriptors", () => {
         });
     });
 
-    it("costs nothing when no served table has a rule", async () => {
-        const plain = compileSchema([bands]).map(table => table.descriptor);
+    it("reads the catalogue again for a column it has not seen, and for every column once its tables changed", async () => {
+        const origins = new ColumnOrigins();
+        const columns = ["id", "name"];
+        let reads = 0;
+        const catalogue = async (): Promise<Record<string, unknown>[]> => {
+            reads++;
+            return columns.map((column, i) => ({ oid: 10, schema: "public", name: "staff", attnum: i + 1, column }));
+        };
+        const read = async (...numbers: number[]) => {
+            const row = Object.fromEntries(numbers.map(n => [`c${n}`, n]));
+            await withoutUnreadableColumns([row], numbers.map(n => ({ name: `c${n}`, tableID: 10, columnID: n })), { roles: [] }, tables, origins, catalogue);
+            return row;
+        };
+        expect(await read(1, 2)).toEqual({ c1: 1, c2: 2 });
+        expect(await read(1, 2)).toEqual({ c1: 1, c2: 2 });
+        expect(reads).toBe(1);
+        columns.push("api_key", "band_id", "ssn");
+        // A private one, one restricted by role, an undeclared one, and one the catalogue does not have.
+        expect(await read(1, 3, 4, 5, 6)).toEqual({ c1: 1 });
+        // `ctid`: no column of anybody's.
+        reads = 0;
+        expect(await read(-1)).toEqual({ "c-1": -1 });
+        expect(reads).toBe(0);
+        columns.splice(0, 5, "api_key", "id");
+        origins.clear();
+        expect(await read(1, 2)).toEqual({ c2: 2 });
+    });
+
+    it("reads no catalogue for a driver that reports no origins", async () => {
+        const plain = judged([bands]);
         const rows = [{ id: 1, name: "x" }];
         await withoutUnreadableColumns(rows, byName(["id", "name"]), { roles: [] }, plain, new ColumnOrigins(), async () => {
             throw new Error("the catalogue is not read");

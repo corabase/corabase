@@ -1287,6 +1287,7 @@ async function openDriver(
     });
 
     const driver = new PostgresBackendDriver(schemaAwareDb, realtimeService, registry, undefined, poolManager);
+    driver.source = { key: introspectedHere ? undefined : sourceKey, schema: pgConfig.introspectionSchema ?? "public" };
     driver.listenConnectionString = directUrl;
     driver.sessionDb = sessionDb;
     driver.readRouter = readRouter;
@@ -2144,6 +2145,8 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         return run;
     };
     const refreshDeclaredTables = async (compiled: readonly CompiledTable[], databaseChanged: boolean): Promise<TableRefreshOutcome> => {
+        // A name may be another column's by now.
+        driver.columnOrigins.clear();
         const key = ownDescriptorsKey(compiled);
         if (key === servedOwnKey && !databaseChanged) {
             // Nothing this database stores changed (hooks, or another
@@ -2266,6 +2269,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
     };
 
     const reintrospectDatabaseTables = async (): Promise<ReintrospectOutcome> => {
+        driver.columnOrigins.clear();
         const pgSchemaName = pgConfig.introspectionSchema ?? "public";
         const introspected = await introspectTables(rawClient, pgSchemaName, { unprotectedTables });
         const metaOverlays = await readTableMetaOverlays(rawClient, pgSchemaName);

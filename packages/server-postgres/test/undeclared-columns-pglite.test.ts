@@ -142,6 +142,14 @@ describe("a column the database has and the table does not declare", () => {
         expect(rows).toEqual([{ id: 1, name: "green", category_id: 1 }]);
     });
 
+    it("is taken out for a table that is declared and not served, which SQL reaches all the same", async () => {
+        const people = defineTable("people", { columns: { id: col.integer().primaryKey(), pin: col.text().private() }, rls: [...RLS] });
+        const own = await pgliteStand([people], "INSERT INTO people VALUES (1, 'p', 's')", { beforeRead: "ALTER TABLE people ADD COLUMN ssn text" });
+        own.registry.withhold("people", "not served");
+        expect(await (await own.driver.withAuth(PLAIN)).sql!("SELECT * FROM people")).toEqual([{ id: 1 }]);
+        await own.close();
+    });
+
     // This database does not say which table a result column came from.
     it("costs a function or an alias no column of that name", async () => {
         const caller = await s.driver.withAuth(PLAIN);

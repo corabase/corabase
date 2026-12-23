@@ -28,7 +28,7 @@ import { RealtimeService } from "../src/services/realtimeService";
 import { PostgresTableRegistry } from "../src/model/PostgresTableRegistry";
 import { HistoryService } from "../src/history/HistoryService";
 import { ensureHistoryTableExists } from "../src/history/ensure-history-table";
-import { ColumnOrigins, withoutUnreadableColumns } from "../src/security/caller-sql-columns";
+import { callerSqlTable, ColumnOrigins, withoutUnreadableColumns } from "../src/security/caller-sql-columns";
 import { pgliteNodePg } from "./helpers/spg-b-pglite-node-pg";
 import { testUser } from "./helpers/spg-b-fixtures";
 
@@ -223,7 +223,7 @@ describe("a masked column, through every read door", () => {
         const result = await db.query<Row>("SELECT * FROM customers WHERE id = 1");
         const rows = result.rows.map(row => ({ ...row }));
         const fields = result.fields.map(field => ({ name: field.name }));
-        const [row] = await withoutUnreadableColumns(rows, fields, { roles: PLAIN.roles }, registry.tables().map(t => t.descriptor), new ColumnOrigins(), async () => []);
+        const [row] = await withoutUnreadableColumns(rows, fields, { roles: PLAIN.roles }, registry.tables().map(t => callerSqlTable(t, "public")), new ColumnOrigins(), async () => []);
         expect(leaks(row)).toEqual([]);
         expect(row).not.toHaveProperty("email");
         expect(row).not.toHaveProperty("card_number");
