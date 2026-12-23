@@ -18,6 +18,8 @@ import { hashPassword, initializeCorabaseBackend, _resetCorabaseMock, type Corab
 import type { HonoEnv } from "../../server/src/api/types";
 import { createPostgresAdapter } from "../src/PostgresAdapter";
 import { pgliteNodePg } from "./helpers/spg-b-pglite-node-pg";
+import { pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
+import { testUser } from "./helpers/spg-b-fixtures";
 
 const JWT_SECRET = "reserved-user-ids-test-jwt-secret-0123456789";
 const SERVICE_KEY = "reserved-user-ids-test-service-key-0123456789";
@@ -243,4 +245,62 @@ it("the service key itself acts as `service`, over HTTP and in process", async (
     expect(history.json.data?.map(entry => entry.values?.body)).toContain("first");
     expect(await backend.verifyCredential(SERVICE_KEY)).toMatchObject({ uid: "service", kind: "service-key" });
     expect(await backend.corabase.dataAsAdmin.table("diaries").findById("d")).toMatchObject({ body: "second" });
+});
+
+/** `members` has no private column of its own, no history and no hook: its batches are tried as one statement first. */
+describe.each(["users", "members"])("an account of %s with a reserved id, imported again", table => {
+    const members = defineAuthTable("members", {
+        columns: { id: col.text().primaryKey(), email: col.text().notNull().unique(), displayName: col.text() },
+        rls: [{ operation: "all", access: "public" }]
+    });
+    let stand: PgliteStand | undefined;
+    beforeAll(async () => {
+        if (table === "members") stand = await pgliteStand([members], "");
+    });
+    afterAll(() => stand?.close());
+
+    it("is updated by an upsert that names it, and by none that would make it", async () => {
+        const driver = stand?.driver ?? backend.driver;
+        const pg = stand?.db ?? db;
+        const at = stand ? "members" : "cora.users";
+        await pg.query(`INSERT INTO ${at} (id, email) VALUES ('default', 'default@example.com')`);
+        const row = (id: string, displayName: string) => ({ id, email: `${id}@example.com`, displayName });
+        const names = async () => (await pg.query<{ id: string; display_name: string }>(`SELECT id, display_name FROM ${at} ORDER BY id`)).rows
+            .map(user => `${user.id} ${user.display_name}`);
+        const many = (rows: Record<string, unknown>[], options: { upsert?: boolean; onConflict?: string[]; ignoreDuplicates?: boolean } = { upsert: true }) => {
+            if (!driver.saveMany) throw new Error("the driver saves no batches");
+            return driver.saveMany({ path: table, rows, ...options });
+        };
+
+        await many([row("default", "one")]);
+        expect(await names()).toEqual(["default one"]);
+        await driver.save({ path: table, id: "default", values: { email: "default@example.com", displayName: "apart" }, status: "new", upsert: true });
+        expect(await names()).toEqual(["default apart"]);
+        await many([row("bob", "two"), row("default", "two")]);
+        expect(await names()).toEqual(["bob two", "default two"]);
+        await many([row("bob", "x"), row("default", "x")], { upsert: true, ignoreDuplicates: true });
+        expect(await names()).toEqual(["bob two", "default two"]);
+
+        // Over HTTP as well, where no auth adapter administers the users. The
+        // built-in one takes no upsert of any user.
+        const body = { rows: [row("bob", "three"), row("default", "three")], upsert: true };
+        if (stand) {
+            expect((await stand.rest(testUser({ uid: "root", roles: ["admin"] }), "members/bulk", "POST", body)).status).toBe(200);
+            expect(await names()).toEqual(["bob three", "default three"]);
+        } else {
+            const answer = await send(SERVICE_KEY, "POST", "/data/users/bulk", body);
+            expect([answer.status, answer.code]).toEqual([400, "INVALID_CONFLICT_TARGET"]);
+        }
+        const before = await names();
+
+        // Refused when one would be made, whatever else the import holds, and in a plain create.
+        for (const refused of [
+            () => many([row("service", "x")]),
+            () => many([row("bob", "x"), row("service", "x"), row("default", "x")]),
+            () => many([row("SERVICE", "x")], { upsert: true, onConflict: ["email"] }),
+            () => many([row("service", "x"), row("anon", "x")], { upsert: true, ignoreDuplicates: true }),
+            () => many([row("carl", "x"), row("default", "x")], {})
+        ]) await expect(refused()).rejects.toMatchObject({ code: "INVALID_ID" });
+        expect(await names()).toEqual(before);
+    });
 });
