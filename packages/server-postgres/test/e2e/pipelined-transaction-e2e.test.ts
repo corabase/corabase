@@ -31,7 +31,7 @@ import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 
 import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.js";
 import { createPostgresBootstrapper, createPostgresDatabaseConnection, openCorabase, type OpenedCorabase } from "../../src/index.js";
-import { commitWithNextStatement, runPipelinedTransaction, pipelineTarget } from "../../src/pipelined-transaction.js";
+import { commitWithNextStatement, PipelinedQuery, runPipelinedTransaction, pipelineTarget } from "../../src/pipelined-transaction.js";
 import { authContextStatement, CORABASE_USER_ROLE } from "../../src/security/rls-enforcement.js";
 import { tablesFromCollections } from "../helpers/tables.js";
 
@@ -57,20 +57,28 @@ const notes: LegacyCollectionConfig = {
 /** Round trips sent by any pooled client while counting, a batch being one. */
 let counting = false;
 let roundTrips = 0;
+/** The text of each statement in them, in the order sent. */
+let sent: string[] = [];
 const originalQuery = pg.Client.prototype.query;
 // The prototype every pooled client shares, seen as the one method this file wraps.
 const clientPrototype: { query: unknown } = pg.Client.prototype;
 clientPrototype.query = function (this: unknown, ...args: unknown[]) {
-    if (counting) roundTrips += 1;
+    if (counting) {
+        roundTrips += 1;
+        const [query] = args;
+        if (query instanceof PipelinedQuery) sent.push(...query.statements.map(({ text }) => text));
+        else sent.push(String(typeof query === "object" && query !== null ? Reflect.get(query, "text") : query));
+    }
     return (originalQuery as (...a: unknown[]) => unknown).apply(this, args);
 };
 
-async function tripsOf<T>(run: () => Promise<T>): Promise<{ result: T; trips: number }> {
+async function tripsOf<T>(run: () => Promise<T>): Promise<{ result: T; trips: number; statements: string[] }> {
     roundTrips = 0;
+    sent = [];
     counting = true;
     try {
         const result = await run();
-        return { result, trips: roundTrips };
+        return { result, trips: roundTrips, statements: sent };
     } finally {
         counting = false;
     }
@@ -348,16 +356,19 @@ describe("pipelined transactions (E2E)", () => {
 
         it("commits nothing when nothing was sent, and rolls back a failed write whole", async () => {
             const { db, pool } = target();
-            const before = (await observer.query("SELECT xact_commit FROM pg_stat_database WHERE datname = current_database()")).rows[0].xact_commit;
-            await runPipelinedTransaction(db, pool, [context("ada", CORABASE_USER_ROLE)], { accessMode: "read write" }, async () => "nothing");
-            await expect(runPipelinedTransaction(db, pool, [context("ada", CORABASE_USER_ROLE)], { accessMode: "read write" }, async tx => {
-                await tx.execute("INSERT INTO public.notes (owner_id, title) VALUES ('ada', 'rolled back')");
+            // A new connection sends statements of its own.
+            await pool.query("SELECT 1");
+            // Told from what is sent, not from `pg_stat_database`: a session reports its commits up to ten seconds late.
+            const nothing = await tripsOf(() => runPipelinedTransaction(db, pool, [context("ada", CORABASE_USER_ROLE)], { accessMode: "read write" }, async () => "nothing"));
+            expect(nothing).toEqual({ result: "nothing", trips: 0, statements: [] });
+
+            const insert = "INSERT INTO public.notes (owner_id, title) VALUES ('ada', 'rolled back')";
+            const failed = await tripsOf(() => expect(runPipelinedTransaction(db, pool, [context("ada", CORABASE_USER_ROLE)], { accessMode: "read write" }, async tx => {
+                await tx.execute(insert);
                 throw new Error("after the write");
-            })).rejects.toThrow("after the write");
+            })).rejects.toThrow("after the write"));
+            expect(failed.statements).toEqual([expect.stringMatching(/^begin/i), context("ada", CORABASE_USER_ROLE).text, insert, "rollback"]);
             expect(await corabase.sql("SELECT count(*)::int AS n FROM public.notes WHERE title = 'rolled back'")).toEqual([{ n: 0 }]);
-            const after = (await observer.query("SELECT xact_commit FROM pg_stat_database WHERE datname = current_database()")).rows[0].xact_commit;
-            // The observer's own two reads are the only commits in between.
-            expect(Number(after) - Number(before)).toBeLessThanOrEqual(2);
         });
     });
 });
