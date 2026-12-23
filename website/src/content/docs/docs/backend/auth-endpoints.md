@@ -18,7 +18,7 @@ All auth endpoints are mounted at `/api/auth/`:
 | `POST` | `/api/auth/<provider>` | OAuth sign-in (e.g., `/api/auth/google`, `/api/auth/linkedin`) |
 | `POST` | `/api/auth/link/<provider>` | Link an OAuth provider to the authenticated account. Needs the `linkProof` of `/start`, or, on an account without a password, a sign-in within the last 10 minutes; a guest needs neither. On a guest this is registration: it needs `allowRegistration`, takes the provider's address when the provider vouches for it, and answers with a session for the account the guest became |
 | `POST` | `/api/auth/link/<provider>/start` | `{ password? }`: checks who is asking before a link, and answers `{ linkProof, expiresAt }`. The proof is good for 10 minutes, for this account, session and provider. `403 REAUTHENTICATION_REQUIRED` says in `details.needs` what is missing |
-| `POST` | `/api/auth/logout` | Revoke refresh token |
+| `POST` | `/api/auth/logout` | End the session: revoke the refresh token. The SDK sends the access token along, so that the session ends also when another tab has renewed it meanwhile |
 | `POST` | `/api/auth/forgot-password` | Send password reset email |
 | `POST` | `/api/auth/reset-password` | Reset password with token |
 | `POST` | `/api/auth/find-user` | Resolve an email to a minimal public profile (opt-in — `AUTH_ALLOW_USER_LOOKUP`) |
@@ -271,6 +271,10 @@ at `/confirm-email-change` that calls the route with the link's token.
 With [`cookieAuth`](/docs/backend/authentication/#refresh-tokens-in-an-httponly-cookie) on (the default) the refresh
 token travels as an `httpOnly` cookie and `tokens.refreshToken` is an empty
 string in the body. The access token is unaffected.
+
+In cookie mode the SDK holds a sign-in back for up to five seconds while a refresh is on its
+way. If the refresh takes longer, or another tab's refresh is on its way in a browser without
+Web Locks, its cookie can still replace that of the new sign-in.
 
 ### Multi-factor authentication (TOTP)
 

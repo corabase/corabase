@@ -175,6 +175,16 @@ has are withheld. Whoever may read the row now may see its history, and
 rather than serve it unmasked, and the history of a hard-deleted row answers
 404 ("No row with id '…' in table '…'").
 
+What they see is the history of the row stored now. When a row is deleted for good and
+another is created under the same key, its readers see the entries since then, and a revert
+to an older one answers 404. A soft delete and a restore do not start a new history; purging
+the row does. A deletion Corabase did not record (SQL, a cascade) shows only at the next
+recorded `create`: a row deleted and made again by SQL still shows the earlier entries.
+
+The service key gets every entry kept under the key. So does an administrator whom the
+table's rules let read every row, unless a `beforeQuery` hook runs on the table or its
+policies in the database differ from the declared ones.
+
 The Postgres driver does this; a custom driver serves history by implementing
 `DataDriver.serveStoredRows(path, rows)`, and without it the history routes
 answer 501. Before 0.31, entries were served as stored.

@@ -31,6 +31,11 @@ object (`{ "author": { "id": 5 } }`) is a `400 VALIDATION_INVALID_VALUE`
 vector written as `{ "value": [...] }`. In process, `corabase.data` also takes a
 `Date` and a `Buffer` / `Uint8Array`.
 
+Send only the fields you change. JSON cannot carry every value a column can hold: `NaN`
+and infinity, a decimal of more than about 17 digits, the microseconds of a timestamp, and
+a JSON `null` stored inside a JSON column. A row that is read and written back whole loses
+those, also in fields nobody edited.
+
 Writing a `hasMany` or `hasOne` relation from the parent (`{ "replies": [1, 2] }`
 on a thread) sets the foreign key on the child rows, so it is held to that key's
 rules: a key column that is `.readOnly()`, `.private()` or restricted by
@@ -72,17 +77,28 @@ earlier soft delete is a different request, not a replay. The order of its
 parameters does not matter.
 
 Honoured on `POST`, `PATCH`, `DELETE`, all three `/bulk` routes and `/_batch`.
-When no answer came, send the same key again: the write is done once. After
+When no answer came, send the same key again: the write is done once, with what its hooks
+wrote through `context.data`. After
 `504 WRITE_OUTCOME_UNKNOWN`, send it again with the key in `details.idempotencyKey`, which is
 there also when the SDK made it for you. If it is not there, look whether the write was
 stored before sending it again: no key was sent, or it was not kept, as for a caller who is
 not signed in and for a write that creates users. (A table in
 [another database](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
 has one gap.)
+
+What a hook writes through a transaction of its own (`db.transaction`, not `context.data`)
+is outside that promise. When its outcome is not known, the `504` names no key, and sending
+the request again, also under the same key, runs the hook again. The
+[offline client](/docs/sdk/offline/) does send it again, so make such a hook safe to run
+twice.
+
 Keys live for 24 hours and are scoped to the signed-in caller; an
 unauthenticated request has no principal to scope one to, so the header is
-ignored there. A backend that cannot store keys ignores the header rather than
-refusing the write.
+ignored there. When the database cannot say whether a key was used, the write is
+refused with a `503`: send it again with the same key. A database that has never
+kept a key for this server, and refuses to, has the header ignored; the log says
+so once. A key of up to 255 characters always fits. One longer than the database
+can keep is refused with `IDEMPOTENCY_KEY_TOO_LONG` (400), and nothing is written.
 
 `DELETE` is the case worth reading twice. Replayed without a key, the second
 attempt finds the row gone and answers `404` — which a retrying client reads as
@@ -220,6 +236,9 @@ CONFLICT specification* from inside a transaction that has already done work.
 
 Naming a target without `upsert: true` on a bulk write is also a `400`: silently
 ignoring it turns a re-runnable import into a duplicating one.
+
+On a table with history or save hooks, a `BEFORE INSERT` trigger of your own may run twice
+for an upsert of a row that is already there.
 
 `?onConflict=` is refused on a nested create (`INVALID_CONFLICT_TARGET`). The
 row it matched could live under another parent, and the upsert would move it

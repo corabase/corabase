@@ -67,7 +67,9 @@ curl -X PATCH /api/data/invoices/7 -d '{"deletedAt": null}'
 ```
 
 That update is the one that reaches a stamped row. Any other edit of it answers
-`404`, as the row does to every default read; restore it first.
+`404`, as the row does to every default read; restore it first. Of two deletes of one row at
+the same time, one succeeds and the other is a `404`. An update that comes after the delete
+is a `404` too.
 
 The reverse is not an update. Setting the field to a value is refused with `400`
 `FIELD_NOT_WRITABLE` — delete the row instead — so the `delete` permission,

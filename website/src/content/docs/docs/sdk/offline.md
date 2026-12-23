@@ -110,7 +110,7 @@ Each result carries what a UI needs to describe itself:
 | `data`, `meta` | The same shape `find()` returns |
 | `fromCache` | The rows came from the local database, not a completed request |
 | `hasPendingWrites` | At least one row here carries a write the server has not accepted |
-| `partial` | The local database may not hold every matching row — treat as best effort |
+| `partial` | The local database may not hold every matching row, or a limited page may miss a row after a local write — treat as best effort |
 | `error` | The last revalidation failed |
 
 `observeById()` does the same for a single row, and passes `undefined` when it is deleted. It takes `include` as `findById()` does, and every emission carries those relations:
@@ -149,7 +149,7 @@ const { online, pending, syncing, lastSyncedAt, lastError } = client.offline!.st
 | `sync()` | Replay now — resolves with `{ flushed, remaining }` |
 | `clear()` | Discard the current user's queued writes **and** local rows. `clear({ orphaned: true })`: the ones queued while signed out instead |
 
-Replay happens on its own: when the page loads, when the browser fires `online`, when the user signs in, about a minute after another tab queued something, and on an exponential backoff (one second, doubling to a minute) while anything is queued. `sync()` is for a "retry now" button.
+Replay happens on its own: when the page loads, when the browser fires `online`, when the user signs in, about a minute after another tab queued something, and on an exponential backoff (one second, doubling to a minute) while anything is queued or a list on screen waits for a good read. `sync()` is for a "retry now" button.
 
 ## When the server says no
 
@@ -197,7 +197,9 @@ The version an edit is made against is the one the row's last read reported: `fi
 
 ### When the server cannot say
 
-A server that is unavailable has not said no. After a dropped connection, a 408, 425, 429, 502, 503 or 504, a database that is read-only for a while, or a page that is not the API's (a hotel's sign-in page, a proxy's error), a write stays queued for as long as it takes, across reloads. It is tried again with a growing wait of up to a minute, or when `Retry-After` says. Everything queued behind it waits with it.
+A server that is unavailable has not said no. After a dropped connection, a 408, 425, 429, 502, 503 or 504, a database that is read-only for a while, or a page that is not the API's (a hotel's sign-in page, a proxy's error), a write stays queued for as long as it takes, across reloads. It is tried again with a growing wait of up to a minute, or when `Retry-After` says. Everything queued behind it waits with it. If a server hook of the write uses a transaction of its own, [that hook may run twice](/docs/backend/writes/#idempotency).
+
+If a queued `deleteMany` names a row that is already gone, the other rows are deleted one by one.
 
 A write the server has no time for stays queued and is tried again. That is one answered with `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_DEADLOCK` or `DATABASE_SERIALIZATION_FAILURE`. Meanwhile, the writes that do not depend on it are sent. Those to the same row, or that refer to it, wait.
 
@@ -289,7 +291,8 @@ signed-out user's.
 signed in on the device (their id only), and an offline reload opens that
 user's local database instead. Writes made then queue as theirs, but none
 replays until the session is confirmed: when the connection is back the
-client refreshes the session, and a sign-in confirms it too. If the server
+client refreshes the session, and a sign-in confirms it too. A refresh that fails is tried
+again with the same backoff as queued writes. If the server
 refuses the session, or someone else signs in, the device switches users, and
 the queued writes stay with their author until they sign in again. Meanwhile
 `status().unverifiedUser` is `true`, and that holds online too: until the
@@ -356,7 +359,7 @@ The client is not a replica of your database, and it does not pretend to be:
 
 - **Only rows the app has read or written are local.** A query the client has never sent can still be answered from what it holds, but the answer may be missing rows the server would have returned. Live results say so via `partial`.
 - **`findAll()` and `iterate()` read only pages the server answered on this device.** A walk goes on for as long as each page says there is more, and only the server can say that. Offline, a walk that needs a page this device never fetched fails with the `OFFLINE` error (`isOfflineError`) instead of returning part of the table as if it were all of it.
-- **`count()` offline needs a count the server gave this device for the same query.** Writes queued since then move it: creates, edits that take a row into or out of the filter, and deletes. Without one it fails with the `OFFLINE` error rather than counting the rows this device happens to hold.
+- **`count()` offline needs a count the server gave this device for the same query.** Writes queued since then move it: creates, edits that take a row into or out of the filter, and deletes. A range (`<`, `<=`, `>`, `>=`) moves it only for numbers, booleans, timestamps and dates. Text is ordered by the database's collation, which the client does not know, so there the count stays the server's last number. Without one it fails with the `OFFLINE` error rather than counting the rows this device happens to hold.
 - **`searchString` is approximated** as a case-insensitive substring scan over cached string fields. The server runs real full-text search over the table's configured columns.
 - **`include`d relations cannot be evaluated locally** — the related rows live in tables the query never loaded. Such a query is always marked `partial` when answered from the cache.
 - **Conflicts are last-writer-wins, per field, unless you pass `onConflict`.** A replayed `update` sends the fields the user changed and nothing else, so fields they did not touch keep whatever the server has. For a field they *did* change, a change someone else made on the server while they were offline is overwritten when the queue replays, and neither user is told. With [`onConflict`](#conflicts), an edit whose row version is known is checked against the server's, and the app decides. Creates, deletes and bulk writes are never checked.

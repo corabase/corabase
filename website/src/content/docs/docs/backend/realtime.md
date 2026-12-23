@@ -176,6 +176,8 @@ query run as them:
    the read, not a frame to every viewer. After an error frame, the next rows
    are sent again even if they are the same.
 
+   A read that failed for a passing reason is tried again after 1 to 30 seconds, or later when the read itself takes longer than 30 seconds to fail. A table that is not there is tried a few times. `onError` is called once per outage. A change to a table that only a policy reads does not refresh a list; the list's next write does.
+
 Earlier versions sent an immediate `collection_patch` carrying the written row
 before this refetch, for sub-millisecond cross-tab feedback. That row had been
 read under the writer's scope, so it could — and did — reach subscribers whose
@@ -285,7 +287,8 @@ policy shows each user their own rows:
 300 ms of each is the debounce. The last two rows are the ceiling to plan for:
 a list that only RLS narrows costs one read per distinct user per write. The
 refetches run on the same pool as your REST traffic, but at most a quarter of
-its connections at a time (5 of the default 20, never fewer than 2); the rest
+its connections at a time (5 of the default 20, never fewer than 2; while one is stuck, other tables
+may use up to half as many again); the rest
 wait their turn in the server, so a write's fan-out delays its own frames
 rather than your requests. A table written several times a second while
 **thousands of different users** watch the same unfiltered list is where those
@@ -425,7 +428,7 @@ Pruning happens as messages arrive, throttled per channel so cost tracks elapsed
 - **Ordered.** Sequence numbers are allocated per channel, and delivery order matches sequence order — on one instance, and across instances on the `postgres` bus, where the statement that numbers a message also announces it, so every instance (the sender's included) receives the announcements in sequence order. A bus you supply yourself carries frames in whatever order it delivers them.
 - **Durable before delivered.** A message that cannot be stored is not delivered to anyone, and the sender is told. Delivering it would put it in front of live subscribers while leaving it out of every future replay, and no later message could repair that gap.
 - **At-least-once on catch-up.** A replay range may overlap messages a client already received; the SDK discards ones it has already delivered.
-- **No holes.** A retained message reaches every member: the sender, who is never sent its own message, is sent `{"type":"broadcast_ack","channel","seq"}` instead when it opted into `channel_seq`. So a message past `lastSeq + 1` means one was missed, and the SDK holds it back, asks for the history in between, and delivers all of them in order. Against a server without `channel_seq`, a jump is delivered as it arrives.
+- **No holes.** A retained message reaches every member: the sender, who is never sent its own message, is sent `{"type":"broadcast_ack","channel","seq"}` instead when it opted into `channel_seq`. So a message past `lastSeq + 1` means one was missed, and the SDK holds it back, asks for the history in between, and delivers all of them in order. If the history does not arrive in time, the SDK reports `CHANNEL_HISTORY_GAP` with the missing range and goes on. Against a server without `channel_seq`, a jump is delivered as it arrives.
 
 :::caution[History has the same access model as the channel]
 A client that has joined a channel may replay its retained messages, including those broadcast before it arrived — membership is the only check, and joining is open to any client that can name the channel. Retention is opt-in per channel pattern, so enabling it makes that channel's past readable to any visitor who guesses the name. Retained channels are the case where this becomes durable rather than momentary, so treat a retained channel's contents as public to your users.
@@ -474,13 +477,13 @@ When a client sends `presence_track`, the server automatically joins them to the
 }
 ```
 
-Stale presences are automatically cleaned up after 30 seconds of inactivity.
+Stale presences are automatically cleaned up after 30 seconds of inactivity. In the SDK, `track()` ends with the session: call it again after a sign-out or a sign-in as somebody else.
 
 ## Auto-Reconnect
 
 The typed SDK automatically reconnects when the WebSocket connection drops:
 
-- **Exponential backoff** — Each redial waits for a step that starts at 2 seconds and doubles each time, up to 30 seconds. The delay is drawn at random from anywhere in its step, but never under a quarter of a second, so clients dropped together by a deploy come back spread across the whole step rather than at the same instant.
+- **Exponential backoff** — Each redial waits for a step that starts at 2 seconds and doubles each time, up to 30 seconds. The delay is drawn at random from anywhere in its step, but never under a quarter of a second, so clients dropped together by a deploy come back spread across the whole step rather than at the same instant. An attempt that is not answered within 30 seconds counts as failed.
 - **No give-up while anything is live** — While a subscription or a joined channel exists, the client keeps redialling at the 30-second ceiling for as long as the outage lasts. With nothing registered it stops after 5 failed attempts, and the next subscription dials again. In a browser, the `online` event and the tab becoming visible again both redial at once instead of waiting out the backoff.
 - **Outages are reported once** — When the connection has been down for 14 seconds, however many redials that took, every live subscription's `onError` and every joined channel's `onError` receives one `CorabaseApiError` with code `CONNECTION_LOST`. The subscription is **kept**: the error says its data is not updating, not that it has ended.
 - **Automatic resubscription** — On successful reconnect, all active subscriptions are re-registered with the server, and each one's next `onUpdate` carries whatever was written while the client was away. That update is the recovery signal. No manual intervention needed.
@@ -520,7 +523,7 @@ WebSocket subscriptions automatically respect Row-Level Security (RLS) policies.
 
 1. The WebSocket connection authenticates using the same JWT token as the REST API.
 2. Every subscription refetch runs inside a PostgreSQL transaction with `set_config('app.user_id', ...)` and `set_config('app.user_roles', ...)` — ensuring RLS policies are enforced.
-3. The identity is checked again for as long as the socket is open, not only when it authenticates. Before each frame the server asks what an HTTP request would ask: is the token still valid, was its session signed out or revoked, does the account still exist, and which roles does it hold now. Channel frames are asked at most once a second. Frames that arrive on one socket while its check is still under way — a client re-sending its subscriptions after a reconnect — share that check rather than each asking again; the next frame after it settles asks afresh. A socket that only listens is asked at least every 30 seconds, and a token stops being honoured at the instant it expires. A role taken away, or a scope taken from an API key, applies from the next frame (or, for a frame that shared a check already under way, from the one after), to reads, writes and open subscriptions alike. A socket whose identity has ended receives an `AUTH_ERROR` frame and is closed with code `4001`. With the built-in auth the frame's code says why, as the HTTP routes say it: `SESSION_REVOKED` (signed out, revoked, or the account deleted), `ACCOUNT_DISABLED` or `TOKEN_EXPIRED`; another auth adapter's is `SESSION_ENDED`. An `AUTHENTICATE` for a revoked session or a disabled account is refused with `SESSION_REVOKED` or `ACCOUNT_DISABLED` (a token that does not verify, or has expired, with `INVALID_TOKEN`). The SDK does not ask again with the same token, and hands the refusal, code included, to the `onError` of whatever needed the account. The SDK authenticates its socket again each time it refreshes its token; a new token for the same identity (the same user id, roles, guest flag and claims) leaves the open subscriptions as they are, and one for a different identity refetches each of them as it. After a `4001` it reconnects with the session it holds then, or with none. A client speaking the protocol directly has to send a fresh token in `AUTHENTICATE` before the old one expires.
+3. The identity is checked again for as long as the socket is open, not only when it authenticates. Before each data frame the server asks what an HTTP request would ask: is the token still valid, was its session signed out or revoked, does the account still exist, and which roles does it hold now. Channel frames are checked at most every 5 seconds; while the auth store cannot answer, the last successful check is honoured for up to 60 seconds. Frames that arrive on one socket while its check is still under way — a client re-sending its subscriptions after a reconnect — share that check rather than each asking again; the next frame after it settles asks afresh. A socket that only listens is asked at least every 30 seconds, and a token stops being honoured at the instant it expires. A role taken away, or a scope taken from an API key, applies from the next data frame (or, for a frame that shared a check already under way, from the one after), to reads, writes and open subscriptions alike. A socket whose identity has ended receives an `AUTH_ERROR` frame and is closed with code `4001`. With the built-in auth the frame's code says why, as the HTTP routes say it: `SESSION_REVOKED` (signed out, revoked, or the account deleted), `ACCOUNT_DISABLED` or `TOKEN_EXPIRED`; another auth adapter's is `SESSION_ENDED`. An `AUTHENTICATE` for a revoked session or a disabled account is refused with `SESSION_REVOKED` or `ACCOUNT_DISABLED` (a token that does not verify, or has expired, with `INVALID_TOKEN`). The SDK does not ask again with the same token, and hands the refusal, code included, to the `onError` of whatever needed the account. The SDK authenticates its socket again each time it refreshes its token; a new token for the same identity (the same user id, roles, guest flag and claims) leaves the open subscriptions as they are, and one for a different identity refetches each of them as it. After a `4001` it reconnects with the session it holds then, or with none. A client speaking the protocol directly has to send a fresh token in `AUTHENTICATE` before the old one expires.
 
 This means each socket only receives updates for records its authenticated identity may see.
 
@@ -576,7 +579,7 @@ channel.onError((error) => {
 | `RATE_LIMITED` | Past the channel frame budget (7,200 channel frames a minute per socket), or, for a history request, past the [data rate limit](#what-a-write-costs-and-the-limits) |
 | `CHANNEL_HISTORY_WRITE_FAILED` | A retained broadcast could not be persisted, so it was dropped |
 | `CHANNEL_HISTORY_READ_FAILED` | A catch-up request could not be served |
-| `CHANNEL_HISTORY_GAP` | Raised by the client: a catch-up found that the server no longer retains messages this client never received. `details` is `{ from, to }`, the sequence numbers missed. Resync the channel's state from its source of truth |
+| `CHANNEL_HISTORY_GAP` | Raised by the client: a catch-up found that the server no longer retains messages this client never received, or keeps no history for the channel, or did not answer in time. `details` is `{ from, to }`, the sequence numbers missed. Resync the channel's state from its source of truth |
 | `CHANNEL_BUS_PAYLOAD_TOO_LARGE` | The broadcast reached this instance only — see [The 8 KB limit on the Postgres bus](/docs/backend/realtime-transports/#the-8-kb-limit-on-the-postgres-bus) |
 
 With no handler attached, these are logged as a warning. They used to be

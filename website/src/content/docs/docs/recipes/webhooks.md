@@ -192,7 +192,7 @@ export function isSignedByCorabase(rawBody: string, header: string | null, secre
 ### Webhooks made in Studio
 
 Studio's **Webhooks** view makes the same deliveries without code. A webhook there names
-one table, or "All tables" (`*`), which means every table of yours. Users, sessions, API
+one table, or "All tables" (`*`), which means every table of yours, those you declare in `cora` included. Users, sessions, API
 keys and Corabase's other tables are sent only to a webhook that names them. Two things
 to know before you choose "All tables":
 
