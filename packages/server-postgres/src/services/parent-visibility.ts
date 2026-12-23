@@ -56,12 +56,17 @@ export function relationScope(
     );
 }
 
-/** Whether the table's own policies leave every row readable to every caller. */
+/**
+ * Whether the table's rules leave every row readable to every caller. No for
+ * a grant that anything narrows (a condition, a role, a Postgres role), and
+ * for a table with any restrictive rule on its reads.
+ */
 function readableByAll(table: TableDescriptor): boolean {
     const reads = tableEffectiveRules(policyTableFromDescriptor(table)).filter(rule =>
-        [rule.operation ?? "all", ...(rule.operations ?? [])].some(operation => operation === "select" || operation === "all"));
-    return reads.some(rule => "access" in rule && rule.access === "public" && rule.mode !== "restrictive")
-        && reads.every(rule => rule.mode !== "restrictive");
+        (rule.operations?.length ? rule.operations : [rule.operation ?? "all"]).some(operation => operation === "select" || operation === "all"));
+    return reads.every(rule => rule.mode !== "restrictive") && reads.some(rule =>
+        "access" in rule && rule.access === "public" && !("condition" in rule && rule.condition !== undefined)
+        && rule.roles === undefined && rule.pgRoles === undefined);
 }
 
 /**
