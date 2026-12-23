@@ -214,7 +214,7 @@ interface BackupRoutesConfig { getDestination, getSchedule, scheduledElsewhere, 
 interface BootOptions { bundle, bundleDir, bundleFallbackDir, handleSignals, listen, provisionSchema, studioDir, zeroCode }
 interface BootedRuntime { app, backend, bundle, dataSources, env, port, server, shutdown }
 interface BucketOptions { account, default, engine, label, orphanSweep, publicRead, transport }
-interface BuiltinAuthAdapterConfig { access, allowAnonymous, allowRegistration, allowUserLookup, allowedRedirectUris, authHooks, authRepository, authTableHooks, captcha, cookieAuth, defaultRole, deviceLogin, disableSelfRegistration, emailConfig, emailService, enableEmailOtp, enableMagicLink, jwt, limiters, magicLinkCreatesUsers, oauthProviders, platformSignIn, refreshTokenReuse, refreshTokenReuseIntervalSeconds, requireEmailVerification, resolveDefaultRole, serviceKey }
+interface BuiltinAuthAdapterConfig { access, allowAnonymous, allowRegistration, allowUserLookup, allowedRedirectUris, authHooks, authRepository, authTableHooks, captcha, cookieAuth, defaultRole, deviceLogin, disableSelfRegistration, emailConfig, emailService, enableEmailOtp, enableMagicLink, jwt, limiters, magicLinkCreatesUsers, oauthProviders, platformSignIn, refreshTokenReuse, refreshTokenReuseIntervalSeconds, requireEmailVerification, resolveDefaultRole, serviceKey, usersTable }
 interface BundleSchema { enums, relations, tables }
 interface CollectionSubscriptionConfig { clientId, databaseId, filter, limit, logical, offset, order, orderBy, path, searchExplain, searchString, startAfter }
 interface ColumnAfterReadProps { context, path, table, value, values }
