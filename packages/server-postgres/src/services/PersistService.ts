@@ -42,7 +42,7 @@ import { deletePolicyCondition, explainZeroRowWrite } from "./write-denial";
 import { planUnreadableInsert } from "./unreadable-insert";
 import { writeIsUndoneWhole } from "./write-transaction-scope";
 import { canonicalValue } from "./realtime-prefilter";
-import { filterNamesTrash, resolveSoftDelete, rowInTrashError, softDeleteColumn, withSoftDelete } from "./soft-delete";
+import { andSoftDelete, filterNamesTrash, resolveSoftDelete, rowInTrashError, softDeleteColumn, withSoftDelete } from "./soft-delete";
 import { visibleParents } from "./parent-visibility";
 import { canReadRelation } from "./row-pipeline";
 import { commitWithNextStatement, inTransaction } from "../pipelined-transaction";
@@ -69,6 +69,12 @@ export interface PersistSaveOptions {
      * instead of assuming it.
      */
     unreadRow?: boolean;
+    /**
+     * An update of a row that must not be in the trash, which its statement
+     * says itself: a row another write trashed since it was read is not
+     * there to update, and is the same 404 as one deleted for good.
+     */
+    live?: boolean;
     /**
      * Nothing follows this write in its transaction, so its last statement
      * may carry the `COMMIT` — see `commitWithNextStatement`. Honoured only
@@ -807,7 +813,8 @@ export class PersistService {
                     const bounds = fieldOpKeys.length > 0
                         ? compileFieldOpBounds(table, fieldOps, runtime, { collectionPath: effectiveCollectionPath })
                         : [];
-                    const condition = rowIdentityCondition(table, idInfoArray, id, effectiveCollectionPath);
+                    const named = rowIdentityCondition(table, idInfoArray, id, effectiveCollectionPath);
+                    const condition = (options?.live ? andSoftDelete(named, runtime, table) : named) ?? named;
                     if (scalarKeys.length > 0 || compiledOps) {
                         const updateQuery = tx.update(table).set({
                             ...(entityData as Record<string, unknown>),

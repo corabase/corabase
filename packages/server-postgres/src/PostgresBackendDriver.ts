@@ -1995,6 +1995,7 @@ export class PostgresBackendDriver implements DataDriver {
                 onConflict,
                 insertOnlyKeys,
                 unreadRow,
+                live: status === "existing" && !(runtime && isSoftDeleteRestore(runtime.descriptor, values as Record<string, unknown>)),
                 commitsTransaction: this.lastWriteCommits(runtime, hooks),
                 link
             };
@@ -3259,7 +3260,8 @@ export class PostgresBackendDriver implements DataDriver {
                 targetPath,
                 { [softDelete.field]: new Date() } as Partial<M>,
                 row.id,
-                undefined
+                undefined,
+                { live: true }
             );
         } else {
             await this.dataService.delete(
