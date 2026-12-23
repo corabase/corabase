@@ -22,6 +22,7 @@ import { createPostgresDatabaseConnection } from "../../src/connection.js";
 import { announceSchemaChange } from "../../src/schema/announce-schema-change.js";
 import { initializeCorabaseBackend, _resetCorabaseMock } from "../../../server/src/index.js";
 import { generateAccessToken } from "../../../server/src/auth/jwt.js";
+import { scopeDataDriver } from "../../../server/src/auth/rls-scope.js";
 import type { HonoEnv } from "../../../server/src/api/types.js";
 
 const SERVICE_KEY = "declared-schema-changed-e2e-service-key-0123456789abcdef";
@@ -227,7 +228,7 @@ describe("a declared server while the next version's policies come in", () => {
     });
 
     it("refuses it where row-level security is off", async () => {
-        const ann = await backend.driver.withAuth!({ uid: "ann", roles: [] });
+        const ann = await scopeDataDriver(backend.driver, { uid: "ann", roles: [] });
         expect(await ann.sql!("SELECT id FROM orders")).toEqual([{ id: 1 }]);
         await reread("ALTER TABLE orders DISABLE ROW LEVEL SECURITY");
         expect(await read()).toBe("TABLE_WITHHELD");

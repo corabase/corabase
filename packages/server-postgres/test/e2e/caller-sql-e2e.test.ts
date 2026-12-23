@@ -23,6 +23,7 @@ import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.js";
 import { createPostgresBootstrapper, createPostgresDatabaseConnection, openCorabase, type OpenedCorabase } from "../../src/index.js";
 import { setValueFormatsOnPool } from "../../src/connection.js";
+import { scopeDataDriver } from "../../../server/src/auth/rls-scope.js";
 import { tablesFromCollections } from "../helpers/tables.js";
 
 const songs: LegacyCollectionConfig = {
@@ -311,7 +312,7 @@ describe("SQL as the caller (E2E)", () => {
             const { driver } = await bootstrapper.initializeDriver({ tables: tablesFromCollections([people]).tables, realtime: { subscribe: false, provision: false } });
             try {
                 await own.query("CREATE TEMP TABLE people AS SELECT 7 AS id, 'fake'::text AS name");
-                const ada = await driver.withAuth!({ uid: "ada", roles: ["user"] });
+                const ada = await scopeDataDriver(driver, { uid: "ada", roles: ["user"] });
                 expect(await ada.sql!("SELECT name FROM people")).toEqual([{ name: "Ada" }]);
                 expect(await ada.fetchCollection({ path: "people" })).toEqual([{ id: 1, name: "Ada" }]);
             } finally {
