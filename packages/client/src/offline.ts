@@ -862,10 +862,16 @@ function isFirstPage(params: FindParams | undefined, snapshot: QuerySnapshot): b
     return (snapshot.offset ?? 0) === 0 && params?.after === undefined;
 }
 
-/** The server's `meta` for a page, with what the local rows change about it. */
-function answerMeta(snapshot: QuerySnapshot, total: number, more: boolean): PaginationMeta {
-    const { limit, hasMore } = snapshot;
-    const meta: PaginationMeta = { ...(snapshot.meta ?? { total }), total, limit, offset: snapshot.offset ?? 0, hasMore: hasMore || more };
+/**
+ * The server's `meta` for a page, with what the local rows change about it.
+ * `shown` is how many rows it has where some on other pages are gone: they may
+ * have been all that came after it.
+ */
+function answerMeta(snapshot: QuerySnapshot, total: number, more: boolean, shown?: number): PaginationMeta {
+    const { limit } = snapshot;
+    const offset = snapshot.offset ?? 0;
+    const hasMore = snapshot.hasMore && (shown === undefined || offset + shown < total);
+    const meta: PaginationMeta = { ...(snapshot.meta ?? { total }), total, limit, offset, hasMore: hasMore || more };
     if (!snapshot.meta || snapshot.meta.total !== undefined) return meta;
     // Not counted, so no total is claimed here either.
     return { ...snapshot.meta, limit, offset: meta.offset, hasMore: meta.hasMore };
@@ -901,6 +907,8 @@ interface QuerySnapshot {
      * is laid over it. Absent from an answer stored before this was kept.
      */
     asOf?: number;
+    /** Set where realtime sent it: its `asOf` is then a guess, on the early side. */
+    frame?: true;
     ids: (string | number)[];
     total: number;
     limit: number;
@@ -3038,6 +3046,7 @@ data: u.data as AnyRow })),
                 if (seen.has(key) || !this.joinsPage(slug, key, params, snapshot)) continue;
                 if (!matchesParams(entry.row, params)) continue;
                 rows.push(entry.row as M);
+                seen.add(key);
                 added++;
             }
         }
@@ -3063,11 +3072,12 @@ data: u.data as AnyRow })),
         const sorted = Boolean(params?.orderBy && orderIsLocal);
         if (sorted && (added > 0 || !isInOrder(rows, params?.orderBy))) sortRows(rows, params?.orderBy);
 
-        const total = Math.max(rows.length, snapshot.total - removed + added);
+        const elsewhere = this.movedElsewhere(slug, params, snapshot, seen);
+        const total = Math.max(rows.length, snapshot.total - removed + added + elsewhere);
         const page = fitToLimit(rows, snapshot.limit, added, sorted);
         return {
             data: page,
-            meta: answerMeta(snapshot, total, page.length < rows.length),
+            meta: answerMeta(snapshot, total, page.length < rows.length, elsewhere < 0 ? page.length : undefined),
             fromCache,
             hasPendingWrites: rows.some((row) => this.hasPending(slug, row.id as string | number)),
             // Not the page that was asked for if either the membership
@@ -3135,6 +3145,7 @@ data: u.data as AnyRow })),
                     continue;
                 }
                 rows.push(pick(entry.row, shape));
+                seen.add(key);
                 added++;
             }
         }
@@ -3142,10 +3153,12 @@ data: u.data as AnyRow })),
         const sorted = Boolean(added > 0 && params?.orderBy && orderIsLocal);
         if (sorted) sortRows(rows, params!.orderBy!);
         const page = fitToLimit(rows, snapshot.limit, added, sorted);
+        const elsewhere = this.movedElsewhere(slug, params, snapshot, seen);
+        const total = Math.max(rows.length, snapshot.total - removed + added + elsewhere);
 
         return {
             data: page as M[],
-            meta: answerMeta(snapshot, Math.max(rows.length, snapshot.total - removed + added), page.length < rows.length),
+            meta: answerMeta(snapshot, total, page.length < rows.length, elsewhere < 0 ? page.length : undefined),
             fromCache,
             hasPendingWrites: rows.some((row) => row.id !== undefined && row.id !== null
                 && this.hasPending(slug, row.id as string | number)),
@@ -3718,6 +3731,7 @@ data: u.data as AnyRow })),
             // A frame has no time of its own, and may be from before a write
             // just made, unless an answer held already has that.
             asOf: frame ? Math.max(held?.asOf ?? 0, asOf - FRAME_DELAY_MS) : asOf,
+            ...(frame ? { frame } : {}),
             ids: (result.data ?? []).map((row) => row.id as string | number).filter((id) => id !== undefined),
             total: meta.total ?? result.data?.length ?? 0,
             limit: meta.limit ?? window.limit,
@@ -4397,6 +4411,34 @@ data: u.data as AnyRow })),
         if (!isExactlyEvaluable(params, rows)) return 0;
         const counts = (row: AnyRow | null | undefined) => (row && matchesParams(row, params) ? 1 : 0);
         return changes.reduce((delta, [before, after]) => delta + counts(after) - counts(before), 0);
+    }
+
+    /**
+     * How far rows written since `snapshot` that are not on its page move its
+     * total. `onPage` are those that are, which the page itself accounts for.
+     */
+    private movedElsewhere(slug: string, params: FindParams | undefined, snapshot: QuerySnapshot, onPage: ReadonlySet<string>): number {
+        // The first page was all there were; and a distinct read counts values, not rows.
+        if ((isFirstPage(params, snapshot) && !snapshot.hasMore) || params?.distinct) return 0;
+        const state = this.collectionState(slug);
+        const pending = this.pendingIds(slug);
+        // A frame may have been counted after a write confirmed at about the
+        // same time: only what is still queued is known to be missing from it.
+        const isRead = snapshot.asOf !== undefined && !snapshot.frame;
+        const served = new Set(snapshot.ids.map(String));
+        const changes: RowChange[] = [];
+        for (const key of new Set([...isRead ? state.confirmed.keys() : [], ...pending?.writes ?? []])) {
+            if (onPage.has(key) || served.has(key)) continue;
+            const change = isRead ? this.changeSince(slug, key, snapshot.asOf) : undefined;
+            if (!change && !this.hasPending(slug, key)) continue;
+            const before = change ? change.before
+                : pending?.first.get(key)?.rollback?.rows?.[key] ?? (this.isLocallyCreated(slug, key) ? null : undefined);
+            const after = state.rows.get(key)?.row ?? (state.absent.has(key) || this.hasPending(slug, key) ? null : undefined);
+            // Not known to have been counted, or merely evicted: it moves
+            // nothing rather than a guess.
+            if (before !== undefined && after !== undefined) changes.push([before, after]);
+        }
+        return this.movedBy(params, changes);
     }
 
     /** How many rows the queue adds to (or removes from) a server-side count. */
