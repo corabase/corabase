@@ -117,6 +117,50 @@ it.each([undefined, false])("a guest an adapter answers with is let in with a to
     }
 });
 
+describe("an adapter's service key", () => {
+    /** Reads its key where it is kept. */
+    class RotatingAdapter extends ClassAdapter {
+        current: string | undefined = KEY;
+        constructor() {
+            super();
+            Object.defineProperty(this, "serviceKey", { get: () => this.current });
+        }
+        override async verifyRequest(request: Request): Promise<AuthenticatedUser | null> {
+            const subject = subjectOf(request);
+            return subject ? userOf(subject === this.current ? "service" : subject) : null;
+        }
+    }
+
+    it("is read on every request, so a rotated one works at once and the old one no longer does", async () => {
+        const adapter = new RotatingAdapter();
+        const { backend, ask } = await boot(adapter);
+        const kind = async (key: string) => (await backend.verifyCredential(key))?.kind;
+        expect([await ask(KEY, "/api/data/notes"), await kind(KEY)]).toEqual([200, "service-key"]);
+        const next = adapter.current = "rotated-service-key-0123456789";
+        expect([await ask(next, "/api/data/notes"), await kind(next)]).toEqual([200, "service-key"]);
+        expect(await kind(KEY)).toBe("session");
+        adapter.current = undefined;
+        expect([await kind(KEY), await kind(next)]).toEqual(["session", "session"]);
+    });
+
+    it("is recognised for an adapter that does not compare it, which is not asked about it", async () => {
+        const asked: (string | undefined)[] = [];
+        const { backend, ask } = await boot(createCustomAuthAdapter({
+            serviceKey: KEY,
+            verifyRequest: async request => {
+                asked.push(subjectOf(request));
+                return null;
+            }
+        }));
+        expect(await ask(KEY, "/api/data/notes")).toBe(200);
+        expect(await ask(KEY, "/api/schema/tables")).toBe(200);
+        expect(await backend.verifyCredential(KEY)).toMatchObject({ uid: "service", roles: ["admin"], kind: "service-key" });
+        expect(asked).toEqual([]);
+        expect(await ask(`${KEY}x`, "/api/data/notes")).toBe(401);
+        expect(asked).toEqual([`${KEY}x`]);
+    });
+});
+
 it.each(["x-corabase-simulate-user-id", "x-corabase-impersonate"])("an administrator does not become the service by an alias the adapter resolves to it (%s)", async header => {
     const people = new Map([["root", userOf("root")], ["service", userOf("service")], ["ann", { ...userOf("ann"), roles: ["user"], isAdmin: false }]]);
     const { ask } = await boot({

@@ -1480,7 +1480,7 @@ async function buildCorabaseBackend(
     // a reserved uid the adapter answers with, so it is taken with a key of the
     // adapter's own too.
     if (authAdapter) {
-        authAdapter = withBackendServiceKey(authAdapter, authAdapter.serviceKey || internalServiceKey);
+        authAdapter = withBackendServiceKey(authAdapter, internalServiceKey);
     }
 
     // ─── Zero-Code BaaS System Catalog (`rebase.*`) ──────────────────────
