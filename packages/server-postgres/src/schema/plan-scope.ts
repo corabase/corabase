@@ -11,6 +11,7 @@
  * Side-effect free, so it is unit-tested without Atlas or a database.
  */
 import { atlasExcludePattern } from "./atlas-exclude";
+import { isCorabaseIndexName } from "./table-index";
 
 /** An object outside Postgres's own schemas, and the tables it belongs to. */
 export interface CatalogueObject {
@@ -56,6 +57,7 @@ const key = (...parts: string[]): string => JSON.stringify(parts);
 const DROP_RE = new RegExp(String.raw`^DROP\s+(TABLE|INDEX|TYPE|DOMAIN|SEQUENCE|VIEW|MATERIALIZED\s+VIEW|FOREIGN\s+TABLE|SCHEMA)\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?(${QUALIFIED}(?:\s*,\s*${QUALIFIED})*)`, "i");
 const ALTER_RE = new RegExp(String.raw`^ALTER\s+(TABLE|INDEX|TYPE|DOMAIN|SEQUENCE|VIEW|MATERIALIZED\s+VIEW|FOREIGN\s+TABLE|SCHEMA)\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(${QUALIFIED})`, "i");
 const CREATE_INDEX_RE = new RegExp(String.raw`^CREATE\s+(?:UNIQUE\s+)?INDEX\b[\s\S]*?\sON\s+(?:ONLY\s+)?(${QUALIFIED})`, "i");
+const CREATED_INDEX_RE = new RegExp(String.raw`\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(${IDENT})`, "gi");
 const CREATE_TYPE_RE = new RegExp(String.raw`\bCREATE\s+(?:TYPE|DOMAIN)\s+(${QUALIFIED})`, "gi");
 
 /** The types `schema.sql` creates. */
@@ -89,7 +91,10 @@ export function unusedTypeExcludes(objects: readonly CatalogueObject[], managed:
  * The statements of `plan` that drop or change something no declared table is
  * or has: the ones a push must not run, whatever it was told to approve.
  *
- * An object the catalogue does not know either is one of them, unless
+ * An index is Corabase's by its name or by being declared: one made by hand on
+ * a declared table is neither. See `getForeignIndexExcludes`.
+ *
+ * An object the catalogue does not know is one of them too, unless
  * `schema.sql` declares it. It appeared since it was read, or it is a kind
  * Corabase never asked Atlas for.
  */
@@ -100,6 +105,7 @@ export function outOfScopeStatements(
     desiredSql: string
 ): string[] {
     const declared = declaredTypes(desiredSql);
+    const indexes = new Set([...desiredSql.matchAll(CREATED_INDEX_RE)].map(match => unquote(match[1])));
     const schemas = new Set(managed.map(table => table.split(".")[0]));
     const known = new Map(objects.map(object => [key(object.kind, object.schema, object.name), object]));
     const owned = (keyword: string, qualified: string): boolean => {
@@ -108,6 +114,7 @@ export function outOfScopeStatements(
         const [schema, name] = parts.length > 1 ? parts : ["public", parts[0]];
         const kind = kindOf(keyword);
         if (kind === "relation") return managed.includes(`${schema}.${name}`);
+        if (kind === "index" && !isCorabaseIndexName(name) && !indexes.has(name)) return false;
         if (kind === "type" && declared.has(key(schema, name))) return true;
         return known.get(key(kind, schema, name))?.tables.some(table => managed.includes(table)) ?? false;
     };

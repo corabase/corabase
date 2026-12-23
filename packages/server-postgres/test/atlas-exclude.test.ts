@@ -1,9 +1,10 @@
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
-import { atlasExcludePattern, atlasExcludeSegment, excludePatternParts } from "../src/schema/atlas-exclude";
+import { atlasExcludeFlag, atlasExcludePattern, atlasExcludeSegment, excludePatternParts } from "../src/schema/atlas-exclude";
 import { getForeignIndexExcludes, getTableExcludes } from "../src/cli-helpers";
 import { searchExcludePatterns, triggerExcludePatterns, vectorExcludePatterns } from "../src/schema/generate-postgres-ddl-logic";
 import { undeclaredConstraintExcludes } from "../src/schema/undeclarable-constraints";
 import { parseExcludePatterns, stripCarvedOutStatements } from "../src/schema/carved-out-migration";
+import { buildAtlasArgs } from "../src/schema/atlas-argv";
 import { partitionByOwnership } from "../src/schema/generated-column-conflicts";
 import { compileSet } from "./helpers/plan-tables";
 
@@ -15,21 +16,46 @@ import { compileSet } from "./helpers/plan-tables";
  * through raw, so a hand-written index called `orders_idx[v1]` was excluded by
  * a pattern whose `[v1]` is a class matching `v` or `1`: it matched nothing,
  * said nothing, and the index was dropped by a push with no prompt. A `.` in a
- * name refused the whole push instead (`too many parts in pattern`).
+ * name refused the whole push instead (`too many parts in pattern`), and a `,`
+ * made two patterns of one, so `"by body, newest"` was dropped as silently.
  */
 
 /** A name with every character that is not a name to Atlas. */
-const ODD = "odd.name [v1]*";
+const ODD = "odd.name, \"so [v1]*\nto say\"";
 
 /**
  * Does Atlas's exclude `pattern` match the object these names qualify? Read
- * the way Atlas reads it (measured on 1.2.3): split on `.`, then each part is
- * a Go `path.Match` glob — `*`, `?`, `[…]` classes, `\` escapes.
+ * the way Atlas reads it (measured on 1.4.4): a line of CSV separated by `.`,
+ * and each field a Go `path.Match` glob — `*`, `?`, `[…]` classes, `\` escapes.
  */
 function atlasMatches(pattern: string, names: string[]): boolean {
-    const segments = pattern.split(".");
+    const segments = csvFields(pattern, ".");
     if (segments.length !== names.length) return false;
     return segments.every((segment, i) => globToRegExp(segment).test(names[i]));
+}
+
+/** One line of CSV, as Go's `encoding/csv` reads it: a `"` belongs around a whole field, and is doubled inside one. */
+function csvFields(line: string, separator: string): string[] {
+    const fields: string[] = [];
+    for (let at = 0; ; at++) {
+        let field = "";
+        if (line[at] === "\"") {
+            for (at++; line[at] !== "\"" || line[at + 1] === "\""; at++) {
+                if (at >= line.length) throw new Error("extraneous or missing \" in quoted-field");
+                if (line[at] === "\"") at++;
+                field += line[at];
+            }
+            at++;
+            if (at < line.length && line[at] !== separator) throw new Error("extraneous \" in quoted-field");
+        } else {
+            for (; at < line.length && line[at] !== separator; at++) {
+                if (line[at] === "\"" || line[at] === "\n") throw new Error("bare \" in non-quoted-field");
+                field += line[at];
+            }
+        }
+        fields.push(field);
+        if (at >= line.length) return fields;
+    }
 }
 
 function globToRegExp(glob: string): RegExp {
@@ -59,9 +85,10 @@ const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\/]
 describe("atlasExcludePattern", () => {
     it("matches exactly the name, and reads back to it", () => {
         const pattern = atlasExcludePattern("public", "orders", ODD);
-        expect(pattern).toBe("public.orders.odd?name \\[v1\\]\\*");
         expect(atlasMatches(pattern, ["public", "orders", ODD])).toBe(true);
-        expect(atlasMatches(pattern, ["public", "orders", "odd.name v*"])).toBe(false);
+        expect(atlasMatches(pattern, ["public", "orders", ODD.replace("[v1]", "v")])).toBe(false);
+        // A near-namesake is another object, and may be one of the project's.
+        expect(atlasMatches(pattern, ["public", "orders", ODD.replace(".", "_")])).toBe(false);
         expect(excludePatternParts(pattern)).toEqual(["public", "orders", ODD]);
     });
 
@@ -69,6 +96,17 @@ describe("atlasExcludePattern", () => {
         expect(atlasExcludePattern("public", "orders", "orders_total_idx")).toBe("public.orders.orders_total_idx");
         expect(atlasExcludeSegment("back\\slash?")).toBe("back\\\\slash\\?");
         expect(excludePatternParts(atlasExcludePattern("a\\b?", "c"))).toEqual(["a\\b?", "c"]);
+    });
+
+    it.each(["a.b", "a,b", "a\"b", "\"", "\",\"", "a\\b", "a\nb", "a\r\nb", " a ", "a?b", "a[v]b", "a{x,y}b"])("reaches Atlas whole, for %j", name => {
+        const pattern = atlasExcludePattern("public", name);
+        const argv = buildAtlasArgs({ domain: "schema", args: ["apply"], url: "u", devUrl: "d", excludes: [pattern] });
+        const flag = argv[argv.indexOf("--exclude") + 1];
+        expect(flag).toBe(atlasExcludeFlag(pattern));
+        const read = csvFields(flag, ",");
+        expect(read).toHaveLength(1);
+        expect(atlasMatches(read[0], ["public", name])).toBe(true);
+        expect(excludePatternParts(pattern)).toEqual(["public", name]);
     });
 
     it("reads a wildcard as no name", () => {
@@ -150,12 +188,14 @@ describe("the code that reads those patterns back", () => {
     const pattern = atlasExcludePattern("public", "orders", ODD);
 
     it("the migration stripper knows the carved-out object by its name", () => {
-        expect(parseExcludePatterns([pattern])).toEqual([{ schema: "public", table: "orders", object: ODD }]);
+        const name = "odd.name, so [v1]*";
+        const patterns = [atlasExcludePattern("public", "orders", name)];
+        expect(parseExcludePatterns(patterns)).toEqual([{ schema: "public", table: "orders", object: name }]);
         const { sql, removed } = stripCarvedOutStatements(
-            `ALTER TABLE "public"."orders" DROP COLUMN "${ODD}", ADD COLUMN "note" text NULL;`, [pattern]
+            `ALTER TABLE "public"."orders" DROP COLUMN "${name.replace(/"/g, "\"\"")}", ADD COLUMN "note" text NULL;`, patterns
         );
         expect(removed).toHaveLength(1);
-        expect(sql).not.toContain(ODD);
+        expect(sql).not.toContain("odd.name");
         expect(sql).toContain(`ADD COLUMN "note"`);
     });
 

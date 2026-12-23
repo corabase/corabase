@@ -148,7 +148,7 @@ types: [] }
 
     it("escapes a framework object's name like every other exclude", () => {
         expect(frameworkSchemaExcludes(["cora.notes"], { relations: ["odd.name"],
-types: [] }, [])).toContain("cora.odd?name");
+types: [] }, [])).toContain("cora.\"odd.name\"");
     });
 });
 

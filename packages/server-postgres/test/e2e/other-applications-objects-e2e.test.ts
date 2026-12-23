@@ -84,6 +84,26 @@ describe("db push beside another application's objects", () => {
         expect((await shop.client.query("SELECT count(*)::int AS n FROM public.crm_customers")).rows).toEqual([{ n: 10 }]);
     }, 300_000);
 
+    it("leaves an object with an awkward name as it is, and changes the table of ours it resembles", async () => {
+        const shop = await projects.create("shop_names");
+        const { client } = shop;
+        const ours = (columns = "") => `${notes(columns)}\nexport const oursB = defineTable("ours_b", { columns: { id: col.integer().primaryKey()${columns} }, rls: "admin-only" });`;
+        shop.schema(ours());
+        await shop.cora("db", "push");
+        const names = ["by body, newest", "say \"crm\"", "crm[v1]*?", "ours.b", "\\crm\n"].map(name => `"${name.replace(/"/g, "\"\"")}"`);
+        for (const name of names) await client.query(`CREATE TABLE ${name} (id int); CREATE TYPE ${name.slice(0, -1)} e" AS ENUM ('a'); CREATE INDEX ${name.slice(0, -1)} i" ON notes (body)`);
+        await client.query(`CREATE INDEX "body, only" ON notes (body); ALTER TABLE notes ADD CONSTRAINT "len, max" CHECK (length(body) < 100)`);
+        const all = async () => (await client.query(`
+            SELECT relkind::text || ' ' || relname AS o FROM pg_class WHERE relnamespace = 'public'::regnamespace
+            UNION ALL SELECT 'type ' || typname FROM pg_type WHERE typnamespace = 'public'::regnamespace
+            UNION ALL SELECT 'constraint ' || conname FROM pg_constraint WHERE connamespace = 'public'::regnamespace ORDER BY 1`)).rows.map(row => row.o);
+        const before = await all();
+        shop.schema(ours(", n: col.integer()"));
+        await shop.cora("db", "push");
+        expect(await all()).toEqual(before);
+        expect((await client.query("SELECT count(*)::int AS n FROM pg_attribute WHERE attrelid IN ('notes'::regclass, 'ours_b'::regclass) AND attname = 'n'")).rows).toEqual([{ n: 2 }]);
+    }, 300_000);
+
     it("are introspected whole or not at all, and the push after it plans nothing", async () => {
         const shop = await projects.create("shop_introspect", { login: "shop_introspect_app" });
         await shop.client.query("DO $$ BEGIN CREATE ROLE crm; EXCEPTION WHEN duplicate_object THEN NULL; END $$");

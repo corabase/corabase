@@ -9,7 +9,7 @@ import { CATALOGUE_OBJECTS_SQL, outOfScopeStatements, unusedTypeExcludes, type C
 
 let pg: PGlite;
 let objects: CatalogueObject[];
-const DESIRED = `CREATE TYPE "public"."notes_kind" AS ENUM ('a');\nCREATE TABLE "public"."notes" ();\nCREATE TYPE "public"."declared_only" AS ENUM ('a');`;
+const DESIRED = `CREATE TYPE "public"."notes_kind" AS ENUM ('a');\nCREATE TABLE "public"."notes" ();\nCREATE INDEX "notes_named" ON "public"."notes" ("id");\nCREATE TYPE "public"."declared_only" AS ENUM ('a');`;
 const outside = (...statements: string[]) => outOfScopeStatements(statements, objects, ["public.notes", "blog.posts"], DESIRED);
 
 beforeAll(async () => {
@@ -19,7 +19,7 @@ beforeAll(async () => {
         GRANT CREATE ON SCHEMA public TO crm;
         CREATE TYPE notes_kind AS ENUM ('a'); CREATE TYPE notes_old AS ENUM ('a'); CREATE TYPE declared_only AS ENUM ('a');
         CREATE TABLE notes (id serial PRIMARY KEY, kind notes_kind, old notes_old[]);
-        CREATE INDEX notes_kind_idx ON notes (kind);
+        CREATE INDEX notes_kind_ix_0a1b2c3 ON notes (kind); CREATE INDEX notes_named ON notes (kind); CREATE INDEX "by kind, newest" ON notes (kind);
         CREATE TABLE blog.posts (id int PRIMARY KEY);
         SET ROLE crm;
         CREATE TYPE crm_status AS ENUM ('open'); CREATE TYPE crm_unused AS ENUM ('a');
@@ -39,6 +39,8 @@ describe("the statements a push does not run", () => {
         `ALTER TABLE "public"."crm_customers" DROP COLUMN "status"`,
         `DROP INDEX "public"."crm_customers_pkey"`,
         `CREATE INDEX CONCURRENTLY "x" ON "public"."crm_customers" ("status")`,
+        // Made by hand, on a table of the project's.
+        `DROP INDEX "public"."by kind, newest"`,
         `DROP TYPE "public"."crm_status"`,
         `ALTER TYPE "public"."crm_status" ADD VALUE 'won'`,
         `DROP TYPE "public"."crm_unused"`,
@@ -57,7 +59,8 @@ describe("the statements a push does not run", () => {
         `CREATE TABLE "public"."crm_new" ("id" integer NOT NULL)`,
         `ALTER TABLE "public"."notes" DROP COLUMN "kind", ADD COLUMN "x" text`,
         `CREATE UNIQUE INDEX "notes_x" ON "public"."notes" ("x")`,
-        `DROP INDEX "public"."notes_kind_idx"`,
+        `DROP INDEX "public"."notes_kind_ix_0a1b2c3"`,
+        `DROP INDEX "public"."notes_named"`,
         `DROP TYPE "public"."notes_kind"`,
         `DROP TYPE "public"."notes_old"`,
         `ALTER TYPE "public"."declared_only" ADD VALUE 'b'`,

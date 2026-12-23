@@ -631,7 +631,7 @@ function outOfScopeLines(statements: readonly string[]): string[] {
     return [
         ...statements.map(statement => `${statement};`),
         "",
-        "It is no declared table's, so it is taken for another application's, and no flag approves it.",
+        "The project does not declare it, so it is taken for another application's or one made by hand, and no flag approves it.",
         "If somebody made it a moment ago, run the push again. If it is yours to change, change it with SQL of your own."
     ];
 }
