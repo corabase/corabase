@@ -1,10 +1,11 @@
-import { eq, and, isNotNull, isNull, or, sql, SQL } from "drizzle-orm";
+import { eq, and, isNotNull, isNull, or, sql, SQL, TransactionRollbackError } from "drizzle-orm";
 import { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 // import { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { FilterValues, JUNCTION_PIVOT_KEY, CorabaseApiError, type LogicalCondition, joinConditions } from "@corabase/types";
 import { createStampKeys } from "@corabase/common";
 import { DrizzleConditionBuilder } from "../utils/drizzle-conditions";
 import { deriveRowAddress,
+    assertAccountId,
     assertWritableColumns,
     requireTableAt,
     pgTableOf,
@@ -96,8 +97,12 @@ export interface PersistSaveOptions {
      * runs alone first, and this is called when a stored row holds the key,
      * before the statement that updates it. The statement's own answer does not
      * say which it did: `xmax` would, and no partitioned table can return it.
+     *
+     * `storedId` asks the database which row that is, for a caller that does
+     * not find it by the values sent: a trigger may have rewritten them. It
+     * costs a statement, and answers `undefined` when no row is there anymore.
      */
-    onStoredRow?: () => Promise<void>;
+    onStoredRow?: (storedId: () => Promise<string | undefined>) => Promise<void>;
     /**
      * Through a many-to-many path, what puts the row in the parent's set once
      * it is written, in place of the junction row this service writes: the
@@ -868,6 +873,7 @@ export class PersistService {
                     // so fold it into the row before the empty-key strip below.
                     if (isPresentKey(id) && options?.upsert) {
                         Object.assign(dataForInsert, parseIdValues(id, idInfoArray));
+                        assertAccountId(dataForInsert, runtime.descriptor);
                     }
 
                     // Strip empty primary keys so the database defaults (e.g. uuid_gen(), auto-increment) can trigger
@@ -969,7 +975,9 @@ export class PersistService {
                         if (inserted.length > 0) {
                             result = inserted;
                         } else {
-                            await onStoredRow?.();
+                            await onStoredRow?.(async () => updating
+                                ? this.idOfConflictingRow(tx, table, dataForInsert, target, targetFields[0], idInfoArray)
+                                : undefined);
                             const statement = updating
                                 ? insertQuery.onConflictDoUpdate({ target, set, setWhere }).returning(columns)
                                 : insertOnly();
@@ -1588,6 +1596,35 @@ export class PersistService {
         const writable = [...(scope ? [scope] : []), ...(trashColumn ? [isNull(trashColumn)] : [])];
         const [row] = await tx.select({ writable: sql<boolean>`${and(...writable)}` }).from(table).where(and(...key)).limit(1);
         return row !== undefined && row.writable !== true;
+    }
+
+    /**
+     * The id of the stored row an INSERT of `values` conflicts with on
+     * `target`: what a conflict-update that changes nothing returns, undone
+     * again with what triggers made of it.
+     */
+    private async idOfConflictingRow(
+        tx: DrizzleClient,
+        table: PgTable,
+        values: Record<string, unknown>,
+        target: AnyPgColumn[],
+        targetField: string,
+        idInfoArray: ReturnType<typeof requirePrimaryKeys>
+    ): Promise<string | undefined> {
+        const keys = Object.fromEntries(idInfoArray.map(info => [info.fieldName, table[info.fieldName as keyof typeof table] as AnyPgColumn]));
+        let id: string | undefined;
+        try {
+            await tx.transaction(async attempt => {
+                const [row] = await attempt.insert(table).values(values)
+                    .onConflictDoUpdate({ target, set: { [targetField]: sql`${target[0]}` } })
+                    .returning(keys);
+                if (row) id = buildCompositeId(row, idInfoArray);
+                attempt.rollback();
+            });
+        } catch (error) {
+            if (!(error instanceof TransactionRollbackError)) throw error;
+        }
+        return id;
     }
 
     /**

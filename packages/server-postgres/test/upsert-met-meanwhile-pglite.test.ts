@@ -106,3 +106,51 @@ describe("an upsert of a row trashed meanwhile", () => {
         expect(await history()).toEqual([]);
     });
 });
+
+describe("an upsert whose key a trigger of the database rewrites", () => {
+    const people = defineTable("people", {
+        columns: {
+            id: col.integer().primaryKey().generatedByDefaultAsIdentity(), email: col.text().unique(), name: col.text(),
+            deletedAt: col.timestamp({ withTimezone: true })
+        },
+        rls: "admin-only",
+        softDelete: { field: "deletedAt" },
+        history: true,
+        hooks: {
+            afterSave: ({ id, status, previousValues }) => { told.push(["afterSave", id, status, previousValues?.name]); },
+            afterCommit: ({ id, operation, previousValues }) => { told.push(["afterCommit", id, operation, previousValues?.name]); }
+        }
+    });
+    let p: PgliteStand;
+    beforeEach(async () => {
+        p = await pgliteStand([people], `
+            CREATE FUNCTION lower_email() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.email := lower(NEW.email); RETURN NEW; END $$;
+            CREATE TRIGGER lower_email BEFORE INSERT OR UPDATE ON people FOR EACH ROW EXECUTE FUNCTION lower_email();
+        `);
+    });
+    afterEach(() => p.close());
+
+    const upsert: [string, (name: string) => Promise<{ status: number; body: unknown }>][] = [
+        ["one", name => p.rest(ADMIN, "people?on_conflict=email", "POST", { email: "A@x", name })],
+        ["several", name => p.rest(ADMIN, "people/bulk", "POST", { rows: [{ email: "A@x", name }], upsert: true, onConflict: ["email"] })]
+    ];
+
+    it.each(upsert)("updated the stored row, %s", async (_name, write) => {
+        for (const name of ["first", "second"]) expect((await write(name)).status).toBeLessThan(300);
+        const [{ id, ...row }] = await p.rows("SELECT id, email, name FROM people");
+        expect(row).toEqual({ email: "a@x", name: "second" });
+        expect(await p.rows("SELECT entity_id AS id, action, previous_values->>'name' AS before FROM cora.entity_history ORDER BY updated_at")).toEqual([
+            { id: String(id), action: "create", before: null }, { id: String(id), action: "update", before: "first" }
+        ]);
+        expect(told).toEqual([
+            ["afterSave", String(id), "new", undefined], ["afterCommit", String(id), "create", undefined],
+            ["afterSave", String(id), "existing", "first"], ["afterCommit", String(id), "update", "first"]
+        ]);
+    });
+
+    it.each(upsert)("is refused when that row is in the trash, %s", async (_name, write) => {
+        await write("first");
+        await p.rows("UPDATE people SET deleted_at = now()");
+        expect(await write("second")).toMatchObject({ status: 409, body: { error: { code: "ROW_IN_TRASH" } } });
+    });
+});

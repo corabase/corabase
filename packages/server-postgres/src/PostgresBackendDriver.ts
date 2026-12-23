@@ -2015,11 +2015,14 @@ export class PostgresBackendDriver implements DataDriver {
         let outcome = status;
         const tellsOutcome = Boolean(runtime?.descriptor.history)
             || hasRowHook(hooks, "afterSave") || hasRowHook(hooks, "afterSaveError") || hasAfterCommit(hooks);
-        const onStoredRow = upserting && runtime && tellsOutcome ? async () => {
+        const onStoredRow = upserting && runtime && tellsOutcome ? async (storedId: () => Promise<string | undefined>) => {
             const met = await this.findUpsertTarget<M>(path, runtime, updatedValues, id, onConflict);
-            if (!met) return;
-            await this.dataService.getPersistService().lockRow(this.storedRowPath(path), met.id);
-            const locked = await this.findUpsertTarget<M>(path, runtime, updatedValues, id, onConflict);
+            const metId = met?.id ?? await storedId();
+            if (metId === undefined) return;
+            await this.dataService.getPersistService().lockRow(this.storedRowPath(path), metId);
+            const locked = met
+                ? await this.findUpsertTarget<M>(path, runtime, updatedValues, id, onConflict)
+                : await this.findUpsertTarget<M>(path, runtime, {}, metId, undefined);
             if (!locked) return;
             outcome = "existing";
             previousValuesForHistory = locked.row as Partial<M>;
