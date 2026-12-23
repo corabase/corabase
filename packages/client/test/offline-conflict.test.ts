@@ -81,8 +81,8 @@ function fakeServer() {
 }
 
 function setup(options: {
-    onConflict?: (error: CorabaseApiError, mutation: PendingMutation) => ConflictResolution | Promise<ConflictResolution>;
-    onSyncError?: (error: Error, mutation: PendingMutation) => void;
+    onConflict?: (error: CorabaseApiError, mutation: QueuedMutation) => ConflictResolution | Promise<ConflictResolution>;
+    onSyncError?: (error: Error, mutation: QueuedMutation) => void;
 } = {}) {
     const server = fakeServer();
     const offline = new OfflineManager(

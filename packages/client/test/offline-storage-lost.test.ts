@@ -83,7 +83,7 @@ describe("the offline database is lost under an open page", () => {
     it("a write there is no room for says so", async () => {
         const store = new IndexedDBOfflineStore();
         await store.enqueue("s|m1", mutation(1));
-        // Out of room, as any request that fails: the name is on the request, and
+        // Out of room, like every request that fails: the name is on the request, and
         // on the transaction only once it is over.
         FakeObjectStore.prototype.put = function (this: IDBObjectStore) {
             return add.call(this, mutation(1), "s|m1");

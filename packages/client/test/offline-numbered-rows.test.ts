@@ -84,7 +84,7 @@ describe.each([
         offline.dispose();
     });
 
-    it("is refused over another of its values as any row is, once", async () => {
+    it("is refused over another of its values like any other row, once", async () => {
         const world = setup();
         await before(world);
         const { server, posts, typed, offline, stored, told } = world;
