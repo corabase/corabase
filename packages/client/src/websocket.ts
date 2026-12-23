@@ -192,6 +192,20 @@ const MAX_RECONNECT_DELAY_MS = 30_000;
 const MIN_RECONNECT_DELAY_MS = 250;
 
 /**
+ * How long a dial may take. One that nothing answers (a dropped SYN, a proxy
+ * that holds the upgrade) fires no event at all, and the next dial used to wait
+ * for one. Long enough for a server that is started by the request.
+ */
+const DIAL_TIMEOUT_MS = 30_000;
+
+/**
+ * How long after its `error` a socket's `close` is waited for. Browsers and
+ * `ws` fire it at once, and it carries the code; Node 22's built-in WebSocket
+ * never does for a refused dial.
+ */
+const CLOSE_AFTER_ERROR_MS = 250;
+
+/**
  * How long the connection is down before the outage is reported: every
  * registration is told `CONNECTION_LOST` and {@link CorabaseWebSocketClient.state}
  * reads `disconnected`. The first three steps of the backoff, 2 + 4 + 8 s.
@@ -576,7 +590,9 @@ export class CorabaseWebSocketClient {
      */
     private closingFor: RealtimeDisconnectCause | null = null;
     /** Give up on the current socket as though it had closed. Set per socket. */
-    private dropSocket: ((cause: RealtimeDisconnectCause) => void) | null = null;
+    private dropSocket: ((cause: RealtimeDisconnectCause, reason?: string) => void) | null = null;
+    /** Running while the current socket owes an event: an open, or the close after an error. */
+    private socketEventTimer: ReturnType<typeof setTimeout> | null = null;
 
     /** Whether the server agreed, in its `hello`, to `name` for this socket. */
     public hasServerOptIn(name: string): boolean {
@@ -1066,15 +1082,42 @@ export class CorabaseWebSocketClient {
         this.forgetCachedData();
         this.stopLivenessWatch();
         this.forgetServerOptIns();
-        if (this.ws) {
-            this.ws.onclose = null; // Prevent reconnect on explicit disconnect
-            this.ws.onerror = null; // Prevent errors on explicit disconnect
-            this.ws.onopen = null;
-            this.ws.onmessage = null;
-            this.ws.close();
-            this.ws = null;
-        }
+        this.releaseSocket();
         this.settleWrittenRequests();
+    }
+
+    /**
+     * Let go of the current socket: it is closed, and nothing it still says is
+     * heard — neither its close, which would redial, nor its error.
+     */
+    private releaseSocket(code?: number, reason?: string): void {
+        this.expectSocketEvent(null);
+        const socket = this.ws;
+        if (!socket) return;
+        this.ws = null;
+        socket.onopen = null;
+        socket.onmessage = null;
+        socket.onclose = null;
+        // Not `null`: `ws` answers `close()` on a socket still connecting with
+        // an `error`, which with no listener is an uncaught exception.
+        socket.onerror = () => undefined;
+        try {
+            socket.close(code, reason);
+        } catch {
+            // Already closing.
+        }
+    }
+
+    /**
+     * Give up on the current socket if it says nothing more in `withinMs`.
+     * `null`: it has.
+     */
+    private expectSocketEvent(withinMs: number | null, reason?: string): void {
+        if (this.socketEventTimer) clearTimeout(this.socketEventTimer);
+        this.socketEventTimer = withinMs === null ? null : setTimeout(() => {
+            this.socketEventTimer = null;
+            this.dropSocket?.("server", reason);
+        }, withinMs);
     }
 
     /** Answer every request written to a socket that is gone: its outcome is unknown. */
@@ -1121,19 +1164,18 @@ export class CorabaseWebSocketClient {
         if (this.ws?.readyState === this.WebSocketConstructor.OPEN) return;
 
         // Guard against race condition: if a previous socket is still connecting, tear it down
-        if (this.ws) {
-            this.ws.onclose = null;
-            this.ws.close();
-            this.ws = null;
-        }
+        this.releaseSocket();
 
         try {
             // Captured so each handler can tell "my socket" from a later one:
-            // a close arriving after a redial must not clear the new socket.
+            // whatever an old one still says must not touch the new one.
             const socket = new this.WebSocketConstructor(withOptIns(this.websocketUrl, this.affinity));
             this.ws = socket;
+            this.expectSocketEvent(DIAL_TIMEOUT_MS, "The connection was not answered");
 
-            this.ws!.onopen = async () => {
+            socket.onopen = async () => {
+                if (this.ws !== socket) return;
+                this.expectSocketEvent(null);
                 this.connectionDebug("Connected to PostgreSQL backend");
                 const wasReconnect = this.hadConnection;
                 this.hadConnection = true;
@@ -1216,7 +1258,8 @@ export class CorabaseWebSocketClient {
                 this.armPendingSubscribeWatchdogs();
             };
 
-            this.ws!.onmessage = (event) => {
+            socket.onmessage = (event) => {
+                if (this.ws !== socket) return;
                 this.lastFrameAt = Date.now();
                 try {
                     // Plain JSON: a Corabase server serves the wire row, with no
@@ -1229,7 +1272,10 @@ export class CorabaseWebSocketClient {
                 }
             };
 
-            const onClosed = (event?: unknown, cause?: RealtimeDisconnectCause) => {
+            // Once per socket: it lets go of the socket, and so of whatever
+            // else that would have ended it.
+            const onClosed = (event?: unknown, cause?: RealtimeDisconnectCause, reason?: string) => {
+                if (this.ws !== socket) return;
                 this.connectionDebug("Disconnected from PostgreSQL backend");
                 const now = Date.now();
                 const info: RealtimeDisconnectInfo = {
@@ -1247,7 +1293,8 @@ export class CorabaseWebSocketClient {
                 // while `this.ws` is set, so holding a closed one made the
                 // "give up after N attempts" state permanent: nothing could
                 // ever redial, not even a fresh `subscribe`.
-                if (this.ws === socket) this.ws = null;
+                // 4003: what the server's log says this client gave up on it for.
+                this.releaseSocket(cause && 4003, reason);
                 this.isConnected = false;
                 this.isAuthenticated = false;
                 this.authPromise = null;
@@ -1270,29 +1317,18 @@ export class CorabaseWebSocketClient {
                 this.setState(this.outageReported ? "disconnected" : "reconnecting");
                 this.attemptReconnect();
             };
-            this.ws!.onclose = onClosed;
+            socket.onclose = (event) => onClosed(event);
             // A socket that went half-open never closes: a browser sees no TCP
             // reset and cannot send a ping. Dropped here instead, when the
-            // heartbeats it asked for stop arriving — handlers first, so its
-            // close (if one ever comes) does not run `onClosed` twice.
-            this.dropSocket = (cause: RealtimeDisconnectCause) => {
-                if (this.ws !== socket) return;
-                socket.onclose = null;
-                socket.onmessage = null;
-                socket.onerror = null;
-                socket.onopen = null;
-                try {
-                    // 4003: what the server's log says this client gave up on it for.
-                    socket.close(4003, cause === "probe" ? "No answer to a ping after waking" : "Two heartbeats missed");
-                } catch {
-                    // Already closing.
-                }
-                onClosed(undefined, cause);
-            };
+            // heartbeats it asked for stop arriving.
+            this.dropSocket = (cause, reason) => onClosed(undefined, cause, reason
+                ?? (cause === "probe" ? "No answer to a ping after waking" : "Two heartbeats missed"));
 
-            this.ws!.onerror = (error) => {
+            socket.onerror = (error) => {
+                if (this.ws !== socket) return;
                 console.error("WebSocket error:", error);
                 this.isConnected = false;
+                this.expectSocketEvent(CLOSE_AFTER_ERROR_MS, "The socket failed");
                 this.emit("error", error);
             };
         } catch (error) {
