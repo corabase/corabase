@@ -1,5 +1,5 @@
 ---
-sourceHash: 2769ab5f8c681a15
+sourceHash: 5140440639b136c3
 title: Búsqueda vectorial
 sidebar_label: Búsqueda vectorial
 description: Búsqueda de vecinos más cercanos sobre una columna col.vector() a través de la API REST — los parámetros de consulta, umbrales, embeddings demasiado largos para una URL y cómo se comportan los filtros en un índice HNSW.
@@ -34,15 +34,14 @@ que `index` indique lo contrario:
 | Opción de `index` | Por defecto | Qué hace |
 |---|---|---|
 | `method` | `"hnsw"` | `"hnsw"` o `"ivfflat"`. |
-| `metric` | `"cosine"` | `"cosine"`, `"l2"` o `"ip"` (producto interno), o una lista: se construye un índice por métrica. |
+| `metric` | `"cosine"` | `"cosine"`, `"l2"` o `"inner_product"`, o una lista: se construye un índice por métrica. También se acepta `"ip"`. |
 | `m` | El de pgvector | HNSW: conexiones por capa. |
 | `efConstruction` | El de pgvector | HNSW: tamaño de la lista de candidatos durante la construcción. |
 | `lists` | El de pgvector | IVFFlat: número de listas. |
 
 `index: false` no crea ningún índice, por lo que cada búsqueda vectorial es un escaneo
 exacto. Una búsqueda por una distancia que no tiene un índice propio también es un escaneo
-exacto, así que indexe cada métrica con la que realice consultas. El parámetro de consulta
-escribe el producto interno como `inner_product`; la opción de la columna lo escribe como `ip`.
+exacto, así que indexe cada métrica con la que realice consultas.
 
 
 ## Parámetros de consulta
@@ -51,7 +50,7 @@ escribe el producto interno como `inner_product`; la opción de la columna lo es
 |-----------|------|-------------|
 | `vectorSearch` | `string` | La clave de la columna vectorial sobre la que se realizará la consulta. |
 | `vector` | `string` | Un array de números flotantes serializado en JSON que representa el vector de consulta. |
-| `vectorDistance` | `string` | La métrica de distancia a evaluar. Valores admitidos: `cosine` (por defecto, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). |
+| `vectorDistance` | `string` | La métrica de distancia a evaluar. Valores admitidos: `cosine` (por defecto, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). También se acepta `ip`. |
 | `vectorThreshold` | `number` | Umbral máximo de distancia. Solo se devuelven los registros con una distancia menor a este umbral. |
 
 Antes de 0.43 los parámetros se escribían en snake_case (`vector_search`, `vector_distance`, `vector_threshold`). Un backend sigue leyendo esa grafía cuando falta el nombre en camelCase, así que una petición escrita con ella sigue funcionando.

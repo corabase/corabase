@@ -1,5 +1,5 @@
 ---
-sourceHash: ca17ca3a12d6bf8e
+sourceHash: c4c6fa53deef9fca
 title: Hook di backend globali
 sidebar_label: Hook globali
 description: "Applica hook del ciclo di vita trasversali a ogni tabella a livello di server: esporta gli hook da backend/hooks.ts, con la stessa struttura TableHooks utilizzata dagli hook della tabella stessa."
@@ -164,6 +164,12 @@ scritto basandosi su tale affermazione — ad esempio una chiamata a un webhook 
 mantenuto aperta una transazione di database per l'intera durata di un round trip HTTP,
 eseguendo il rollback della riga ogni volta che l'endpoint remoto non era raggiungibile.
 :::
+
+Un errore del database dentro un hook non è un rifiuto dell'hook. Se il database non è più
+raggiungibile, un'istruzione supera il tempo limite o un vincolo rifiuta qualcosa che l'hook ha
+scritto, la scrittura viene annullata e il chiamante riceve la risposta propria di quell'errore
+(`503 DATABASE_UNAVAILABLE`, `409 PG_23505`), così un client che riprova dopo un'interruzione
+continua a farlo. Intercetta l'errore e lanciane uno tuo per rispondere `CALLBACK_REJECTED`.
 
 ### Quando viene eseguito `afterSaveError`
 

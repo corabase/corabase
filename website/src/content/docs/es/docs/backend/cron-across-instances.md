@@ -1,5 +1,5 @@
 ---
-sourceHash: e80ba805c4d3cf3f
+sourceHash: ebb9a0f53e2fa3fa
 title: Cron en múltiples instancias
 sidebar_label: Cron en múltiples instancias
 description: "Cómo se comportan los cron jobs con más de un proceso de servidor: una ejecución por slot, un slot que un reinicio perdió, una pausa que cada réplica respeta y ejecuciones que nunca se superponen."
@@ -36,11 +36,12 @@ export default defineCron({
 });
 ```
 
-Tres cosas a tener en cuenta:
+Cuatro cosas a tener en cuenta:
 
 - **Desactivado por defecto.** Sin `catchUpWindowSeconds`, el comportamiento no cambia.
 - **Solo se ejecuta el slot perdido más reciente.** Iniciar después de una interrupción de seis horas recupera un job horario una sola vez, no seis veces. El catch-up evita que una ejecución se pierda; no reproduce el historial.
 - **Se requiere un almacenamiento con soporte para claims.** Catch-up reclama el slot mediante la misma clave `(job_id, slot)` que utiliza la ruta programada, que es lo único que distingue "este slot nunca se ejecutó" de "este slot ya se ejecutó en la instancia que se está reemplazando". Sin un almacén conectado, el catch-up se omite y se registra una advertencia; de lo contrario, una instancia reciclada cada 30 minutos volvería a ejecutar el mismo job horario cada vez que se inicie.
+- **La ventana también cubre una base de datos que no está disponible.** Un slot que vence en ese momento se retiene hasta que la base de datos responde, y se ejecuta una vez. Una ejecución que falló porque la base de datos desapareció a mitad se vuelve a hacer, así que escribe un handler que pueda empezar de nuevo. Si la ventana pasa antes, el slot se registra como perdido, con `success: false` y `result: { "skipped": true, "reason": "missed" }`.
 
 En el caso habitual —un reinicio minutos después de que un slot se ejecutara con normalidad— el slot más reciente ya está reclamado, por lo que el catch-up cuesta una verificación de claim por job en cada inicio y no hace nada.
 
@@ -83,11 +84,11 @@ slot —una consulta por disparo—, por lo que un job pausado no consume su slo
 reanudado en una réplica se ejecuta en su siguiente slot en la réplica que lo reclame.
 El catch-up en el inicio también lo lee.
 
-Si el estado no se puede leer —falta la tabla o la base de datos está temporalmente
-inaccesible—, el programador recurre al `enabled` en el archivo del job y
+Si el estado no se puede leer, el programador recurre al `enabled` en el archivo del job y
 registra una advertencia. Esto es deliberado: una ejecución programada aplica fail-open (falla abierta), al igual que cuando
 la tabla de claims no puede responder, ya que una tabla dañada no debe detener silenciosamente
-todos los jobs. Si el cambio en sí no se puede guardar, el `PUT` responde `503` y ningún
+todos los jobs. Un job con `catchUpWindowSeconds`, en cambio, espera cuando lo que no está
+disponible es la base de datos entera. Si el cambio en sí no se puede guardar, el `PUT` responde `503` y ningún
 proceso se modifica.
 
 Con `cronPersistence: false` no hay

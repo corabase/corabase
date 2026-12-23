@@ -1,5 +1,5 @@
 ---
-sourceHash: addcfce6d28710cc
+sourceHash: 930a9de1e5cdb52f
 title: Vistas
 sidebar_label: Vistas
 description: "Sirve una vista SQL o una vista materializada de solo lectura con defineView: vistas security_invoker gobernadas por las tablas que leen, vistas materializadas restringidas por roles, actualizadas bajo demanda, creadas mediante db push."
@@ -65,6 +65,11 @@ sus propias canciones. Por eso una vista no tiene `rls`: no hay nada a lo que ad
 políticas, ni nada que pudieran añadir. Consulta
 [Seguridad a nivel de fila](/docs/collections/security-rules/) para ver las políticas de las
 tablas subyacentes.
+
+Una vista normal necesita PostgreSQL 15 o posterior, la primera versión que puede ejecutar
+una vista como quien la llama. En un servidor anterior, `cora db push` y el arranque la
+rechazan antes de aplicar nada. Una vista materializada sí funciona allí. Corabase se prueba
+con PostgreSQL 18.
 
 ## Vistas materializadas
 

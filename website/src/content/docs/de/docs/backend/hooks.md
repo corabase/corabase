@@ -1,5 +1,5 @@
 ---
-sourceHash: ca17ca3a12d6bf8e
+sourceHash: c4c6fa53deef9fca
 title: Globale Backend-Hooks
 sidebar_label: Globale Hooks
 description: "Wenden Sie übergreifende Lifecycle-Hooks auf Serverebene auf jede Tabelle an: Exportieren Sie Hooks aus backend/hooks.ts in derselben TableHooks-Struktur, die auch die tabelleneigenen Hooks verwenden."
@@ -145,6 +145,8 @@ Jeder Hook empfängt ein einzelnes Props-Objekt. Gemeinsame Felder:
 :::caution[Auf dieser Seite stand früher das Gegenteil]
 In früheren Versionen hieß es, dass `afterSave` und `afterDelete` "nach dem Commit der Transaktion ausgeführt werden" und "die HTTP-Antwort nicht blockieren". Beides war nie der Fall. Code, der basierend auf diesem Satz geschrieben wurde – beispielsweise ein Webhook-Aufruf in `afterSave` –, hielt eine Datenbanktransaktion für die Dauer eines HTTP-Roundtrips offen und rollte die Zeile jedes Mal zurück, wenn die Gegenseite nicht erreichbar war.
 :::
+
+Ein Datenbankfehler innerhalb eines Hooks ist keine Ablehnung durch den Hook. Fällt die Datenbank aus, läuft eine Anweisung in ein Timeout oder lehnt ein Constraint etwas ab, das der Hook geschrieben hat, wird der Schreibvorgang zurückgerollt, und der Aufrufer erhält die eigene Antwort dieses Fehlers (`503 DATABASE_UNAVAILABLE`, `409 PG_23505`), sodass ein Client, der es bei einem Ausfall erneut versucht, das weiterhin tut. Fangen Sie den Fehler ab und werfen Sie einen eigenen, um mit `CALLBACK_REJECTED` zu antworten.
 
 ### Wann `afterSaveError` ausgeführt wird
 

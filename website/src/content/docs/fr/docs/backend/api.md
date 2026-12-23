@@ -1,5 +1,5 @@
 ---
-sourceHash: 915d866a9a9e93f9
+sourceHash: a88fef127cd58132
 title: API REST
 sidebar_label: API REST
 description: Points de terminaison d'API REST générés automatiquement pour chaque table, avec filtrage, tri, pagination et inclusion des relations.
@@ -245,10 +245,11 @@ Chaque échec, provenant de n'importe quelle route, est renvoyé dans une même 
 | 400 | `BAD_REQUEST`, `INVALID_INPUT`, `INVALID_LIMIT`, `INVALID_OFFSET`, `INVALID_PAGE` | La requête est mal formée ou demande une opération impossible |
 | 401 | `UNAUTHORIZED` | Pas d'identifiant d'authentification, ou un identifiant qui ne correspond à personne |
 | 403 | `FORBIDDEN`, `SCOPE_MISSING`, `WRITE_DENIED` | Un identifiant valide mais sans les permissions requises |
-| 404 | `NOT_FOUND` | La ressource ciblée n'existe pas |
+| 404 | `NOT_FOUND`, `TABLE_NOT_FOUND` | La ligne, ou la table, n'existe pas |
 | 409 | `CONFLICT` | Conflit d'état — une clé en double, un arbre désynchronisé |
 | 501 | varie | La fonctionnalité existe mais n'est **pas configurée** sur ce déploiement |
-| 503 | `SERVICE_UNAVAILABLE` | Une dépendance est indisponible ; la requête ne l'a jamais atteinte |
+| 503 | `SERVICE_UNAVAILABLE`, `DATABASE_UNAVAILABLE` | Une dépendance est indisponible ou ne peut pas traiter la requête pour l'instant. Rien n'a été enregistré ; renvoyez-la |
+| 504 | `WRITE_OUTCOME_UNKNOWN` | La connexion à la base de données a été perdue pendant le commit d'une écriture. Celle-ci a peut-être été enregistrée |
 
 Une fonctionnalité absente parce que ce déploiement ne l'a pas activée renvoie une erreur 501 avec un code et une raison, et non une 404 — une 404 inexpliquée sur une route que l'interface utilisateur vient d'appeler ressemble à un déploiement défectueux.
 
@@ -344,7 +345,7 @@ Request ──► BEGIN ──► beforeSave/beforeDelete ──► DB operation
 Chaque hook est attendu (awaited), et une exception levée par l'un d'eux annule l'intégralité de l'écriture :
 
 1. **`beforeSave`, `beforeDelete`** s'exécutent avant l'écriture. Ils peuvent modifier les valeurs entrantes, valider ou refuser la requête en levant une exception — l'appelant reçoit un code **400 `CALLBACK_REJECTED`** et rien n'est écrit.
-2. **`afterSave`, `afterDelete`** s'exécutent après l'écriture mais *avant* le commit. Une exception annule l'opération sur la ligne (rollback) et renvoie la même erreur 400, avec `details.stage` indiquant le nom du hook. Ils maintiennent la transaction ouverte pendant leur exécution, ce qui en fait le mauvais endroit pour un webhook ou tout autre appel réseau — la page [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) explique où placer ce travail.
+2. **`afterSave`, `afterDelete`** s'exécutent après l'écriture mais *avant* le commit. Une exception annule l'opération sur la ligne (rollback) et renvoie la même erreur 400, avec `details.stage` indiquant le nom du hook. (Une [défaillance de la base de données](/docs/backend/hooks#blocking-vs-async-semantics) dans un hook garde son propre code.) Ils maintiennent la transaction ouverte pendant leur exécution, ce qui en fait le mauvais endroit pour un webhook ou tout autre appel réseau — la page [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) explique où placer ce travail.
 
 ## Points de terminaison système
 

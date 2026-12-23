@@ -1,5 +1,5 @@
 ---
-sourceHash: bbed5e361b51d6c5
+sourceHash: a9d46ee9c57999f8
 title: Auto-hospedagem
 sidebar_label: Auto-hospedagem
 description: Execute o Corabase em qualquer lugar com a imagem oficial de runtime e o bundle do seu projeto — Docker Compose, Fly, Railway ou uma VPS comum.
@@ -58,6 +58,8 @@ docker compose -f infra/docker/docker-compose.selfhost.yml \
 
 Você não precisa iniciar o banco de dados separadamente — a `api` aguarda o seu
 healthcheck.
+
+O Corabase é testado no PostgreSQL 18. Uma [view](/docs/collections/views/) simples precisa do 15 ou posterior.
 
 ### Os seis valores necessários
 
@@ -189,10 +191,16 @@ apenas lê o que já existe:
 - **A role da requisição tem acesso a uma tabela do framework**, como
   `cora.refresh_tokens` ou `cora.api_keys`: a inicialização é recusada e exibe o
   `REVOKE` a ser executado. Uma inicialização com provisionamento ativado revoga esses privilégios por conta própria.
-  Com o provisionamento desativado, nada faz isso.
+  Com o provisionamento desativado, nada faz isso. Um banco de dados que recebeu push de uma
+  versão da 0.40 à 0.43 está nesse estado: execute `cora db push` com a CLI nova, ou os
+  `REVOKE`s exibidos como dono das tabelas, antes de colocar esta versão no ar.
+- **Um banco de dados que não aceita escritas**, como uma réplica depois de um failover: as
+  leituras são servidas, uma escrita responde `503 DATABASE_READ_ONLY`, e `/health` traz o
+  aviso `database_read_only`.
 - **Uma tabela opcional ausente** (chaves de API, chaves de idempotência, reivindicações de cron,
-  contadores de rate limit, presença, histórico de métricas): essa funcionalidade fica desativada e o
-  log informa qual tabela é necessária.
+  contadores de rate limit, presença, histórico de métricas, webhooks, papéis, políticas de
+  armazenamento, configurações de tabelas): o servidor inicia, essa funcionalidade fica
+  desativada e o log informa o nome da tabela.
 - **Uma tabela declarada que o banco de dados não protege** — segurança em nível de linha (RLS)
   desativada, nenhuma das políticas declaradas presente ou uma política restritiva
   declarada ausente: essa tabela não é servida (uma política permissiva ausente

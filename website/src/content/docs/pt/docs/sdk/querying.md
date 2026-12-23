@@ -1,5 +1,5 @@
 ---
-sourceHash: a60230da71af5511
+sourceHash: 6fae61c341582c5c
 title: Consultando Dados
 sidebar_label: Consultando Dados
 description: Operações CRUD, construtor de consultas fluente, operadores de filtro, ordenação, seleção de colunas e agregações com o SDK tipado do Corabase.
@@ -70,6 +70,8 @@ async function loadProduct(id: string) {
 const maybe = await client.data.products.findById(42);
 // Row | undefined
 ```
+
+`undefined` significa que a linha não está lá. Uma tabela que o servidor não serve lança `TABLE_NOT_FOUND`.
 
 `findById` recebe as relações a serem carregadas, assim como `find`:
 `findById(1, { include: ["tags"] })`.

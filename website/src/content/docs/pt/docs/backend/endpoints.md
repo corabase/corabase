@@ -1,5 +1,5 @@
 ---
-sourceHash: bbe2811d0daa87d1
+sourceHash: dba6d8614221e848
 title: Índice de endpoints
 sidebar_label: Índice de endpoints
 description: Cada rota HTTP que um backend Corabase monta — dados, autenticação, armazenamento, administração, meta — com o controle de acesso de cada uma e a página que a explica.
@@ -190,8 +190,8 @@ para uma tabela não acessa nada disso. Consulte [Papéis e escopos](/docs/backe
 | `POST` | `/api/admin/schema/reconcile/apply` | `schema:write` | Aplica um plano de reconciliação, apenas se seu `digest` for o `confirm` enviado |
 | `POST` | `/api/admin/schema/reload` | `schema:write` | Faz uma nova introspecção do PostgreSQL e recarrega REST, Realtime, OpenAPI, políticas de armazenamento, webhooks, papéis e tarefas agendadas em tempo de execução sem reiniciar |
 | `GET` | `/api/admin/db/tables` | `database:read` | Lista tabelas de usuário do PostgreSQL com colunas, índices, políticas RLS e sobreposições `cora.table_meta` |
-| `POST` | `/api/admin/db/tables` | `database:write` | Cria uma tabela PostgreSQL com políticas RLS iniciais opcionais e metadados (`dryRun: true` visualiza o SQL), recarregando em seguida em tempo real. `meta` para uma tabela declarada em código resulta em `409` |
-| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Renomeia uma tabela, alterna o Row Level Security (`rlsEnabled`) ou atualiza as configurações de sobreposição da API em `cora.table_meta` (`meta`: apenas as chaves enviadas mudam; `null`, `[]` ou `{}` limpa uma chave), recarregando em seguida em tempo real. `meta` para uma tabela declarada em código resulta em `409`: suas configurações estão na declaração |
+| `POST` | `/api/admin/db/tables` | `database:write` | Cria uma tabela PostgreSQL com políticas RLS iniciais opcionais e metadados (`dryRun: true` visualiza o SQL), recarregando em seguida em tempo real. Em um projeto que declara suas tabelas em código, `meta` resulta em `409` |
+| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Renomeia uma tabela, alterna o Row Level Security (`rlsEnabled`) ou atualiza as configurações de sobreposição da API em `cora.table_meta` (`meta`: apenas as chaves enviadas mudam; `null`, `[]` ou `{}` limpa uma chave), recarregando em seguida em tempo real. Em um projeto que declara suas tabelas em código, `meta` resulta em `409`: as configurações de uma tabela estão na declaração dela |
 | `DELETE` | `/api/admin/db/tables/:table` | `database:write` | Remove uma tabela PostgreSQL (requer `{ confirm: "<table>" }`, a menos que `dryRun: true`) |
 | `POST` | `/api/admin/db/tables/:table/columns` | `database:write` | Adiciona uma coluna a uma tabela PostgreSQL e recarrega em tempo real |
 | `PATCH` | `/api/admin/db/tables/:table/columns/:column` | `database:write` | Altera uma coluna (renomeação, tipo, nulidade, valor padrão) e recarrega em tempo real |

@@ -1,5 +1,5 @@
 ---
-sourceHash: bbe2811d0daa87d1
+sourceHash: dba6d8614221e848
 title: Endpunkt-Index
 sidebar_label: Endpunkt-Index
 description: Jede HTTP-Route, die ein Corabase-Backend bereitstellt – Daten, Auth, Speicher, Admin, Meta – mit dem jeweiligen Gate und der Seite, die sie erklärt.
@@ -176,7 +176,7 @@ eine Tabelle beschränkter Schlüssel erreicht hiervon nichts. Siehe [Rollen und
 | `GET` | `/api/admin/rls-audit` | `schema:read` | Das neueste Ergebnis des geplanten Audits |
 | `GET` | `/api/admin/rls-simulator/options` | `schema:read` | Rollen, Regel-Rollen von Benutzern und aktive Service-Schlüssel, die ein Administrator simulieren kann |
 | `POST` | `/api/admin/rls-simulator/preview` | `schema:read` | Jede Tabelle, wie `{ role?, userId?, apiKeyId? }` sie erreicht: sichtbare Zeilen im Vergleich zu denen des Aufrufers, durch Scope oder RLS ausgeblendet, maskierte Felder. Nur Adminsitzung |
-| `POST` | `/api/admin/sql/csv` | `database:write` | Streamt das gesamte Ergebnis einer schreibgeschützten Abfrage als CSV – Studio-Funktion "Download full result as CSV" |
+| `POST` | `/api/admin/sql/csv` | `database:write` | Streamt das gesamte Ergebnis einer schreibgeschützten Abfrage als CSV – „Download full result as CSV“ in [Studio](/docs/studio/) |
 | `GET` | `/api/admin/sql/snippets` | `database:read` | Die gespeicherten Snippets der SQL-Konsole, die der Aufrufer sieht: seine eigenen und die des Teams |
 | `POST` | `/api/admin/sql/snippets` | `database:write` | Speichert ein Snippet (`name`, `sql`, `visibility`: `personal` oder `team`, `favorite`) |
 | `PATCH` | `/api/admin/sql/snippets/:id` | `database:write` | Ändert die Felder eines Snippets; nur der Eigentümer oder ein Admin |
@@ -190,8 +190,8 @@ eine Tabelle beschränkter Schlüssel erreicht hiervon nichts. Siehe [Rollen und
 | `POST` | `/api/admin/schema/reconcile/apply` | `schema:write` | Wendet einen Reconcile-Plan nur an, wenn dessen `digest` mit dem gesendeten `confirm` übereinstimmt |
 | `POST` | `/api/admin/schema/reload` | `schema:write` | Introspektiert PostgreSQL erneut und lädt REST, Realtime, OpenAPI, Speicherrichtlinien, Webhooks, Rollen und geplante Jobs direkt ohne Neustart neu |
 | `GET` | `/api/admin/db/tables` | `database:read` | Listet Benutzer-PostgreSQL-Tabellen mit Spalten, Indizes, RLS-Policies und `cora.table_meta`-Overlays auf |
-| `POST` | `/api/admin/db/tables` | `database:write` | Erstellt eine PostgreSQL-Tabelle mit optionalen anfänglichen RLS-Policies und Metadaten (`dryRun: true` liefert eine SQL-Vorschau), lädt anschließend live neu. `meta` für eine im Code deklarierte Tabelle ergibt `409` |
-| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Benennt eine Tabelle um, schaltet Row Level Security um (`rlsEnabled`) oder aktualisiert `cora.table_meta` API-Overlay-Einstellungen (`meta`: nur die gesendeten Schlüssel ändern sich; `null`, `[]` oder `{}` leert einen Wert), lädt anschließend live neu. `meta` für eine im Code deklarierte Tabelle ergibt `409`: Ihre Einstellungen stehen in der Deklaration |
+| `POST` | `/api/admin/db/tables` | `database:write` | Erstellt eine PostgreSQL-Tabelle mit optionalen anfänglichen RLS-Policies und Metadaten (`dryRun: true` liefert eine SQL-Vorschau), lädt anschließend live neu. In einem Projekt, das seine Tabellen im Code deklariert, ergibt `meta` `409` |
+| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Benennt eine Tabelle um, schaltet Row Level Security um (`rlsEnabled`) oder aktualisiert `cora.table_meta` API-Overlay-Einstellungen (`meta`: nur die gesendeten Schlüssel ändern sich; `null`, `[]` oder `{}` leert einen Wert), lädt anschließend live neu. In einem Projekt, das seine Tabellen im Code deklariert, ergibt `meta` `409`: Die Einstellungen einer Tabelle stehen in ihrer Deklaration |
 | `DELETE` | `/api/admin/db/tables/:table` | `database:write` | Löscht eine PostgreSQL-Tabelle (erfordert `{ confirm: "<table>" }`, es sei denn, `dryRun: true` ist gesetzt) |
 | `POST` | `/api/admin/db/tables/:table/columns` | `database:write` | Fügt einer PostgreSQL-Tabelle eine Spalte hinzu und lädt live neu |
 | `PATCH` | `/api/admin/db/tables/:table/columns/:column` | `database:write` | Ändert eine Spalte (Umbenennung, Typ, Nullable-Status, Standardwert) und lädt live neu |

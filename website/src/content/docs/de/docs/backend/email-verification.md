@@ -1,5 +1,5 @@
 ---
-sourceHash: 251114bfb7435f06
+sourceHash: daf00c395bc09a50
 title: E-Mail-Verifizierung
 sidebar_label: E-Mail-Verifizierung
 description: "Wie ein Konto seine E-Mail-Adresse nachweist: der bei der Registrierung versendete Link, was das Folgen behält und entfernt, und Registrierung mit vorheriger Bestätigung über requireEmailVerification."
@@ -34,8 +34,9 @@ vor der Verifizierung nach dem Passwort.
 - `POST /api/auth/register` meldet niemanden an. Es antwortet mit
   `200 { confirmationRequired: true }`, unabhängig davon, ob die Adresse bereits ein Konto hat,
   und in derselben Zeit, sodass niemandem verraten wird, welche Adressen registriert sind. Ein
-  bestehendes Konto, das nie bestätigt hat, erhält seinen Link erneut per Mail; sein Passwort
-  wird nicht geändert.
+  bestehendes Konto, das nie bestätigt hat, erhält seinen Link erneut per Mail, höchstens
+  einmal pro Minute; sein Passwort wird nicht geändert. Zu viele Anfragen für eine Adresse
+  werden mit `429` beantwortet.
 - `POST /api/auth/login` antwortet mit `403 EMAIL_NOT_CONFIRMED` für ein nicht verifiziertes
   Konto, und das auch nur, wenn das Passwort stimmt, sodass die Antwort niemandem außer dem
   Inhaber des Passworts verrät, dass die Adresse nicht bestätigt ist. Es versendet den Link

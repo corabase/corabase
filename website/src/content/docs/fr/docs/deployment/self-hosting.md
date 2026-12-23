@@ -1,5 +1,5 @@
 ---
-sourceHash: bbed5e361b51d6c5
+sourceHash: a9d46ee9c57999f8
 title: Auto-hébergement
 sidebar_label: Auto-hébergement
 description: Exécutez Corabase n'importe où avec l'image runtime officielle et le bundle de votre projet — Docker Compose, Fly, Railway ou un simple VPS.
@@ -40,6 +40,8 @@ docker compose -f infra/docker/docker-compose.selfhost.yml \
 ```
 
 Vous n'avez pas besoin de démarrer la base de données séparément — `api` attend son healthcheck.
+
+Corabase est testé sur PostgreSQL 18. Une [vue](/docs/collections/views/) standard exige la version 15 ou une version ultérieure.
 
 ### Les six valeurs nécessaires
 
@@ -118,8 +120,9 @@ Exécutez-le depuis un checkout local ou un job CI, pointé vers la base de donn
 Lorsque le provisionnement est désactivé, le runtime ne crée et ne modifie rien : aucune table, colonne, index, fonction, déclencheur (trigger), stratégie (policy), rôle ou privilège (grant). Cela vaut au démarrage et par la suite, y compris pour les tables qu'un processus servant du trafic crée normalement lors de leur première utilisation (clés d'idempotence, revendications de cron, compteurs de limitation de débit partagés). Il se contente de lire ce qui est présent :
 
 - **Tables d'authentification, ou colonne lue par l'authentification, manquantes :** le démarrage est refusé et chacune est listée.
-- **Le rôle de requête peut accéder à une table du framework** telle que `cora.refresh_tokens` ou `cora.api_keys` : le démarrage est refusé et affiche la commande `REVOKE` à exécuter. Un démarrage avec provisionnement révoque ces privilèges de lui-même. Avec le provisionnement désactivé, rien ne le fait.
-- **Table optionnelle manquante** (clés d'API, clés d'idempotence, revendications cron, compteurs de rate-limit, présence, historique des métriques) : cette fonctionnalité est désactivée et les logs indiquent la table requise.
+- **Le rôle de requête peut accéder à une table du framework** telle que `cora.refresh_tokens` ou `cora.api_keys` : le démarrage est refusé et affiche la commande `REVOKE` à exécuter. Un démarrage avec provisionnement révoque ces privilèges de lui-même. Avec le provisionnement désactivé, rien ne le fait. Une base de données sur laquelle la 0.40 à la 0.43 a fait un push est dans cet état : exécutez `cora db push` avec la nouvelle CLI, ou les `REVOKE` affichés en tant que propriétaire des tables, avant de déployer cette version.
+- **Une base de données qui n'accepte aucune écriture**, comme un réplica après un basculement : les lectures sont servies, une écriture répond `503 DATABASE_READ_ONLY`, et `/health` porte l'avis `database_read_only`.
+- **Table optionnelle manquante** (clés d'API, clés d'idempotence, revendications cron, compteurs de rate-limit, présence, historique des métriques, webhooks, rôles, politiques de stockage, réglages des tables) : le serveur démarre, cette fonctionnalité est désactivée et les logs nomment la table.
 - **Table déclarée non protégée par la base de données** — sécurité au niveau des lignes (RLS) désactivée, aucune des stratégies déclarées n'est présente, ou stratégie restrictive déclarée manquante : cette table n'est pas servie (si une stratégie permissive manque, la table est servie avec un avertissement au démarrage la mentionnant). Une requête la ciblant répond `503 TABLE_WITHHELD`, et les logs de démarrage indiquent le SQL qui la protège (ou suggèrent `cora db push`). Les autres tables sont servies et le démarrage continue. Une table de jonction many-to-many est vérifiée de la même manière : si la base de données ne la protège pas, les tables dont les relations l'utilisent sont retenues, et `TABLE_WITHHELD` nomme la jonction. Une table dont la relation `via` transite par une table retenue est également retenue, et le message indique la relation. Cela s'applique également avec `CORABASE_MIGRATE_ON_BOOT=none`, ainsi que lors d'un rafraîchissement de schéma à chaud. Une table dont l'accès est géré directement par l'application spécifie `rlsRequired: false` pour être servie malgré tout ([comment faire](/docs/deployment/existing-database/#another-tool-owns-the-schema-and-the-app-enforces-access)).
 
 Les lignes continuent d'évoluer, comme sur n'importe quelle base de données : connexions, sessions, utilisation des clés d'API, clés d'idempotence, revendications cron. Le premier compte administrateur (`CORABASE_ADMIN_EMAIL`) est initialisé par l'exécution de provisionnement, et non par les processus servants. L'[édition de schéma en direct](/docs/backend/live-schema-editing) peut toujours valider une modification dans le code source, mais refusera de l'appliquer à la base de données.

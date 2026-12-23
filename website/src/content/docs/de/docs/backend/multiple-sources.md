@@ -1,5 +1,5 @@
 ---
-sourceHash: fdbc89ebcf589e6d
+sourceHash: ae486dca8771a968
 title: Mehrere Datenbanken und Buckets
 sidebar_label: Mehrere Quellen
 description: Tabellen an verschiedene Datenbanken und Storage-Spalten an verschiedene Buckets weiterleiten und jede einzelne über die Umgebung konfigurieren.
@@ -336,6 +336,19 @@ da einer von ihnen stillschweigend die Konfiguration des anderen lesen würde.
 
 Quellen, die mit `transport: "direct"` deklariert wurden, werden vollständig übersprungen: Der Client
 kommuniziert selbst mit ihnen, sodass das Backend keine Verbindung hält und keine Konfiguration für sie verlangt.
+
+## Was eine zweite Datenbank nicht teilt
+
+Die eigenen Tabellen von Corabase liegen in der Standarddatenbank. Ein Schreibvorgang in eine
+Tabelle einer anderen Datenbank kann nicht in derselben Transaktion mit ihnen stehen, daher sind
+dort zwei Garantien schwächer:
+
+- **Idempotenzschlüssel.** Die Antwort auf einen `Idempotency-Key` wird unmittelbar nach dem
+  Schreibvorgang gespeichert und nicht zusammen mit ihm. Hält der Server dazwischen an, kann ein
+  Wiederholungsversuch, der mehr als eine Minute später kommt, den Schreibvorgang ein zweites Mal
+  ausführen.
+- **Webhooks.** Eine Zustellung wird unmittelbar nach dem Commit eingereiht und nicht zusammen mit
+  ihm. Bei einem Absturz dazwischen geht sie verloren.
 
 ## Zugriffskontrolle für Storage
 

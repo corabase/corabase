@@ -1,5 +1,5 @@
 ---
-sourceHash: 9821c17375b5e1fd
+sourceHash: 457f0b22323e875e
 title: Pagination
 sidebar_label: Pagination
 description: Paginer une table avec limit/offset, des numéros de page ou un curseur keyset — et quand chacune de ces méthodes cesse d'être correcte.
@@ -71,7 +71,7 @@ const { data, meta } = await client.data.orders.find({ limit: 100, count: "none"
 meta.hasMore; // exact
 ```
 
-Sans comptage, il n'y a aucun total à rapporter : sur HTTP, `meta.total` est absent, et en interne, il correspond aux lignes jusqu'à la fin de la page (`offset` plus la page). Sur HTTP, il s'agit de `?count=none` ; `?count=exact` est la valeur par défaut, et toute autre valeur renvoie un code 400 `INVALID_COUNT`. `iterate()` et `findAll()` l'envoient automatiquement sur chaque page, car un parcours ne renvoie aucun total.
+Sans comptage, il n'y a aucun total à rapporter : sur HTTP, `meta.total` vaut `undefined`, et votre éditeur le marque comme déprécié sur une telle lecture. En interne, il correspond aux lignes jusqu'à la fin de la page (`offset` plus la page). Sur HTTP, il s'agit de `?count=none` ; `?count=exact` est la valeur par défaut, et toute autre valeur renvoie un code 400 `INVALID_COUNT`. `iterate()` et `findAll()` l'envoient automatiquement sur chaque page, car un parcours ne renvoie aucun total.
 
 #### Quelles lectures sont encapsulées, et lesquelles ne le sont pas
 

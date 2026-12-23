@@ -1,5 +1,5 @@
 ---
-sourceHash: 915d866a9a9e93f9
+sourceHash: a88fef127cd58132
 title: REST API
 sidebar_label: REST API
 description: Automatisch generierte REST-API-Endpunkte für jede Tabelle mit Filterung, Sortierung, Paginierung und Einbindung von Relationen.
@@ -245,10 +245,11 @@ Jeder Fehler, von jeder Route, wird in einem einheitlichen Umschlag (Envelope) z
 | 400 | `BAD_REQUEST`, `INVALID_INPUT`, `INVALID_LIMIT`, `INVALID_OFFSET`, `INVALID_PAGE` | Die Anfrage ist fehlerhaft oder fordert etwas Unmögliches an |
 | 401 | `UNAUTHORIZED` | Keine Anmeldedaten oder solche, die niemanden identifizieren |
 | 403 | `FORBIDDEN`, `SCOPE_MISSING`, `WRITE_DENIED` | Anmeldedaten, die jemanden ohne entsprechende Berechtigung identifizieren |
-| 404 | `NOT_FOUND` | Die adressierte Ressource existiert nicht |
+| 404 | `NOT_FOUND`, `TABLE_NOT_FOUND` | Die Zeile oder die Tabelle existiert nicht |
 | 409 | `CONFLICT` | Der Zustand steht in Konflikt — ein doppelter Schlüssel, ein veralteter Baum (dirty tree) |
 | 501 | variiert | Die Schnittstelle existiert, ist auf diesem Deployment jedoch **nicht konfiguriert** |
-| 503 | `SERVICE_UNAVAILABLE` | Eine Abhängigkeit ist nicht verfügbar; die Anfrage hat sie nie erreicht |
+| 503 | `SERVICE_UNAVAILABLE`, `DATABASE_UNAVAILABLE` | Eine Abhängigkeit ist ausgefallen oder kann die Anfrage gerade nicht bedienen. Es wurde nichts gespeichert; senden Sie die Anfrage erneut |
+| 504 | `WRITE_OUTCOME_UNKNOWN` | Die Verbindung zur Datenbank ging verloren, während ein Schreibvorgang committet wurde. Er wurde möglicherweise gespeichert |
 
 Eine Schnittstelle, die fehlt, weil dieses Deployment sie nicht aktiviert hat, antwortet mit 501 samt Code und Grund, nicht mit 404 — ein unerklärter 404 auf einer Route, die das UI gerade aufgerufen hat, wirkt wie ein fehlerhaftes Deployment.
 
@@ -344,7 +345,7 @@ Request ──► BEGIN ──► beforeSave/beforeDelete ──► DB operation
 Auf jeden Hook wird gewartet (awaited), und ein Fehler (throw) in einem von ihnen macht den gesamten Schreibvorgang rückgängig:
 
 1. **`beforeSave`, `beforeDelete`** werden vor dem Schreiben ausgeführt. Sie können die eingehenden Werte ändern, validieren oder die Anfrage durch Werfen einer Exception ablehnen — der Aufrufer erhält **400 `CALLBACK_REJECTED`** und es wird nichts geschrieben.
-2. **`afterSave`, `afterDelete`** werden nach dem Schreiben, aber *vor* dem Commit ausgeführt. Ein Throw führt zum Rollback der Zeile und antwortet mit demselben 400-Fehler, wobei `details.stage` den Hook benennt. Sie halten die Transaktion während ihrer Ausführung offen, weshalb sie der falsche Ort für einen Webhook oder einen anderen Netzwerkaufruf sind — [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) beschreibt, wohin diese Aufgaben gehören.
+2. **`afterSave`, `afterDelete`** werden nach dem Schreiben, aber *vor* dem Commit ausgeführt. Ein Throw führt zum Rollback der Zeile und antwortet mit demselben 400-Fehler, wobei `details.stage` den Hook benennt. (Ein [Datenbankfehler](/docs/backend/hooks#blocking-vs-async-semantics) innerhalb eines Hooks behält seinen eigenen Code.) Sie halten die Transaktion während ihrer Ausführung offen, weshalb sie der falsche Ort für einen Webhook oder einen anderen Netzwerkaufruf sind — [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) beschreibt, wohin diese Aufgaben gehören.
 
 ## System-Endpunkte
 

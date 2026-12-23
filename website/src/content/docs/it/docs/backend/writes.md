@@ -1,5 +1,5 @@
 ---
-sourceHash: 805038b41829e7a9
+sourceHash: 2f5c70c6eaaf8c67
 title: Scrittura tramite REST
 sidebar_label: Scrittura tramite REST
 description: Chiavi di idempotenza, scritture condizionali con ETag e If-Match, operazioni sui campi, upsert su chiave naturale, return=minimal e batch cross-tabella.
@@ -73,6 +73,14 @@ precedente soft delete è una richiesta diversa, non una replica. L'ordine dei s
 parametri non ha importanza.
 
 Supportata su `POST`, `PATCH`, `DELETE`, su tutte e tre le rotte `/bulk` e su `/_batch`.
+Quando non è arrivata alcuna risposta, invia di nuovo la stessa chiave: la scrittura viene
+eseguita una sola volta. Dopo `504 WRITE_OUTCOME_UNKNOWN`, inviala di nuovo con la chiave in
+`details.idempotencyKey`, che è lì anche quando l'ha creata l'SDK per te. Se non c'è, controlla se
+la scrittura è stata salvata prima di inviarla di nuovo: non è stata inviata nessuna chiave, oppure
+non è stata conservata, come per un chiamante che non ha effettuato l'accesso e per una scrittura
+che crea utenti. (Una tabella in
+[un altro database](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
+ha una lacuna.)
 Le chiavi durano 24 ore e sono limitate all'ambito (scoped) del chiamante autenticato; un'istanza
 non autenticata non ha un'identità (principal) a cui associarla, quindi l'header viene
 ignorato. Un backend che non può memorizzare le chiavi ignora l'header invece di

@@ -1,5 +1,5 @@
 ---
-sourceHash: 649b01d762b88ea2
+sourceHash: 70dcf052d1ac93f4
 title: Endpoint di autenticazione e token
 sidebar_label: Endpoint di autenticazione
 description: Le route di autenticazione montate dal backend Corabase, la struttura delle loro risposte, l'autenticazione a più fattori, il contesto del database visualizzato da una policy, JWKS e chiavi di servizio.
@@ -113,7 +113,9 @@ Con hash delle password:
 - **`email`** è obbligatoria. `displayName`, `photoUrl`, `createdAt` (ISO 8601) e
   `roles` sono opzionali; `emailVerified` è `false` a meno che non sia specificato
   diversamente. Un account non verificato viene confermato dal primo magic link o link
-  di reset che segue, e fino ad allora non consente l'accesso tramite provider.
+  di reset che segue, oppure da un accesso tramite un provider che ha verificato
+  l'indirizzo. Quella conferma rimuove una password importata, quindi importa
+  `emailVerified: true` quando l'altro sistema lo sapeva.
 - **Nessuna email e nessuna password a meno che non si fornisca l'hash.** Non viene
   inviato nulla per posta elettronica. Un campo `password` fa fallire l'importazione
   di quell'account. Un account privo di `passwordHash` effettua l'accesso tramite
@@ -127,7 +129,10 @@ Con hash delle password:
   proprietario di Corabase, senza terminare le altre sessioni. Un hash privo di
   `passwordHashAlgorithm`, o in un formato differente, fa fallire quell'account
   (`INVALID_INPUT`, `INVALID_PASSWORD_HASH`); l'hash non viene mai restituito.
-  Un progetto con i propri hook `hashPassword` o `verifyPassword` mantiene l'hash
+  Una password sbagliata viene rifiutata dopo lo stesso tempo di qualsiasi altro account
+  se l'hash ha un costo fino a 12; un costo più alto può richiedere più tempo, e quindi
+  notarsi. Chi dispone di più reti può comunque capire che un indirizzo è stato importato
+  e che da allora non ha più effettuato l'accesso. Un progetto con i propri hook `hashPassword` o `verifyPassword` mantiene l'hash
   così come importato e il relativo `verifyPassword` stabilisce cosa accettare.
 - **Nulla viene aggiornato.** Un account il cui ID è già occupato viene ignorato
   (`skipped`) con `ID_EXISTS`, e uno la cui email è già occupata con `EMAIL_EXISTS`
@@ -207,9 +212,10 @@ Ogni endpoint che rilascia una sessione risponde con lo stesso envelope — `reg
 Invia l'access token nell'header come `Authorization: Bearer <accessToken>`.
 `accessTokenExpiresAt` è espresso in millisecondi epoch.
 
-`POST /api/auth/refresh` risponde con lo stesso envelope, tranne per il fatto che `user`
-viene omesso completamente quando l'account non può essere riletto; pertanto, consideralo
-opzionale in questo caso.
+`POST /api/auth/refresh` risponde con lo stesso envelope. Quando l'account o la sua
+revoca non si possono leggere, risponde `503` e il refresh token resta valido per il
+tentativo successivo. In modalità cookie può rispondere con uno o due `307` verso il
+proprio indirizzo, che un browser segue da solo.
 
 `providerId` indica la modalità con cui è stato effettuato l'accesso alla sessione: `password`,
 `anonymous`, `magic-link`, `otp`, `mfa` (un accesso completato con un secondo fattore) o

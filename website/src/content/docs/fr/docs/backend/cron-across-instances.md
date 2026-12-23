@@ -1,5 +1,5 @@
 ---
-sourceHash: e80ba805c4d3cf3f
+sourceHash: ebb9a0f53e2fa3fa
 title: Cron sur plusieurs instances
 sidebar_label: Cron sur plusieurs instances
 description: "Comment les tâches cron se comportent avec plusieurs processus serveur : une exécution par créneau, un créneau manqué lors d'un redémarrage, une mise en pause respectée par chaque réplica et des exécutions qui ne se chevauchent jamais."
@@ -37,11 +37,12 @@ export default defineCron({
 });
 ```
 
-Trois choses à savoir :
+Quatre choses à savoir :
 
 - **Désactivé par défaut.** Sans `catchUpWindowSeconds`, le comportement reste inchangé.
 - **Seul le créneau manqué le plus récent est exécuté.** Un démarrage après une interruption de six heures ne rattrape une tâche horaire qu'une seule fois, pas six. Le rattrapage évite qu'une exécution ne soit perdue ; il ne rejoue pas l'historique.
 - **Un stockage prenant en charge les réservations (claims) est requis.** Le rattrapage réserve le créneau via la même clé `(job_id, slot)` que celle utilisée par l'exécution planifiée, ce qui est le seul moyen de distinguer « ce créneau n'a jamais été exécuté » de « ce créneau a déjà été exécuté sur l'instance en cours de remplacement ». Si aucun stockage n'est associé, le rattrapage est ignoré et un avertissement est consigné dans les logs — sinon, une instance recyclée toutes les 30 minutes réexécuterait la même tâche horaire à chaque démarrage.
+- **La fenêtre couvre aussi une base de données absente.** Un créneau qui arrive à échéance pendant ce temps est gardé jusqu'à ce que la base réponde, et s'exécute une fois. Une exécution qui a échoué parce que la base a disparu en cours de route est refaite : écrivez donc un gestionnaire qui peut repartir de zéro. Si la fenêtre se referme avant, le créneau est enregistré comme manqué, avec `success: false` et `result: { "skipped": true, "reason": "missed" }`.
 
 Dans le cas classique — un redémarrage quelques minutes après qu'un créneau s'est exécuté normalement — le créneau le plus récent est déjà réservé, de sorte que le rattrapage ne coûte qu'une vérification de réservation par tâche à chaque démarrage et ne fait rien d'autre.
 
@@ -84,11 +85,11 @@ le créneau — une requête par déclenchement — de sorte qu'une tâche en pa
 et qu'une tâche reprise sur un réplica s'exécute à son prochain créneau sur le réplica qui le réservera.
 Le rattrapage au démarrage le lit également.
 
-Si l'état ne peut pas être lu — table manquante, base de données momentanément
-inaccessible —, le planificateur se rabat sur le `enabled` du fichier de la tâche et
+Si l'état ne peut pas être lu, le planificateur se rabat sur le `enabled` du fichier de la tâche et
 consigne un avertissement. C'est un choix délibéré : une exécution planifiée applique le principe de « fail-open »,
 tout comme lorsque la table des réservations ne peut pas répondre, car une table défectueuse ne doit pas
-interrompre silencieusement toutes les tâches. Si la modification elle-même ne peut pas être enregistrée, le `PUT`
+interrompre silencieusement toutes les tâches. Une tâche avec `catchUpWindowSeconds` attend, elle,
+quand c'est la base de données entière qui est absente. Si la modification elle-même ne peut pas être enregistrée, le `PUT`
 renvoie `503` et aucun processus n'est modifié.
 
 Avec `cronPersistence: false`, il n'y a

@@ -1,5 +1,5 @@
 ---
-sourceHash: 8538ad73a06defe6
+sourceHash: cdc25313bd420b21
 slug: it/docs/upgrading
 title: Aggiornamento
 description: Cosa si rompe quando si passa da un'app esistente alla versione corrente e cosa fare per ciascun problema.
@@ -7,10 +7,11 @@ description: Cosa si rompe quando si passa da un'app esistente alla versione cor
 
 # Aggiornare un'app esistente
 
-Diciannove passaggi, dal più recente al meno recente. Trova la riga della versione in uso, fai quel passaggio, poi quello sopra, e così via fino in cima.
+Venti passaggi, dal più recente al meno recente. Trova la riga della versione in uso, fai quel passaggio, poi quello sopra, e così via fino in cima.
 
 | Versione in uso | Leggi | Cosa comporta |
 |---|---|---|
+| **0.43** | [Prima dell'aggiornamento](/docs/upgrading/0-43-to-1-0-before/), poi [0.43 → 1.0](/docs/upgrading/0-43-to-1-0/) | Nessun import smette di funzionare e nessuna route si sposta. Un server con `CORABASE_PROVISION=false` potrebbe non avviarsi finché `cora db push` non è stato eseguito con la nuova CLI, e uno il cui captcha non può funzionare non si avvia. Un proxy che inoltra i cookie per nome deve prima lasciarne passare uno nuovo. I webhook su "All tables" iniziano a inviare. Cambiare un indirizzo email, attivare l'autenticazione a due fattori, collegare un provider e creare una chiave API richiedono la password attuale. Un collegamento many-to-many è un aggiornamento della riga che lo possiede. |
 | **0.42** | [0.42 → 0.43](/docs/upgrading/0-42-to-0-43/) | Il passaggio più grande per il tuo codice dalla 0.31. Spariscono tutti i nomi deprecati, compresi tutti i `Rebase*`; i nomi Entity e Record del pannello di amministrazione diventano nomi Row; gli override e le prop con elementi sono slot; le factory Postgres prendono un unico oggetto di opzioni. `cora upgrade` li riscrive ed elenca per file e riga ciò che lascia a te. La CLI stampa JSON solo su richiesta, si applica ogni gruppo `?or=`, `?and=` e `?not=` di una richiesta, e `trim`, `lowercase` e `uppercase` si applicano alle scritture via API. |
 | **0.41** | [0.41 → 0.42](/docs/upgrading/0-41-to-0-42/) | Altri nomi dicono `corabase`: le metriche, gli strumenti MCP, il JSON di rls-check, le estensioni OpenAPI e l'utente di servizio, `service@corabase.internal`. Una dashboard, una allowlist o un confronto di email con il vecchio nome smette di corrispondere senza dare errore. L'immagine del runtime è `corabase/server`; `rebasepro/server` non si può più scaricare. |
 | **0.40** | [0.40 → 0.41](/docs/upgrading/0-40-to-0-41/) | Il numero del contratto del runtime riparte da 1: un'immagine del runtime self-hosted e il bundle creato con la stessa versione si aggiornano insieme, e un bundle della 0.40.0 si avvia ancora sulla nuova immagine. Su Corabase Cloud non c'è nulla da fare. |
@@ -123,6 +124,14 @@ Quindi, indipendentemente dal passaggio effettuato:
 [ ] type-check the backend and the frontend, then build
 [ ] pass --json to every cora command a script parses
 [ ] grep for two of ?or= ?and= ?not= in one request — all of them filter now
+
+--- 0.43 → 1.0 ---
+[ ] cora upgrade; finish every file:line it lists at the end
+[ ] with CORABASE_PROVISION=false, cora db push with the new CLI before you deploy
+[ ] a proxy that forwards cookies by name: let __Host-corabase_refresh and
+    __Host-corabase_refresh_trial through before you deploy
+[ ] disable the "All tables" webhooks you do not want delivered
+[ ] ask for the current password on your own account screens
 ```
 
 `cora doctor --policies` è il comando da integrare nella CI: restituisce un exit code diverso da zero in presenza di una policy che contiene ancora la tautologia permissiva o di una resa obsoleta da un push precedente. Le letture di `pg_policies` prima e dopo meritano comunque quel minuto di attenzione — mostrano le espressioni effettive, l'unico modo per individuare una policy permissiva (fail-open) scritta con una sintassi non rilevata dallo strumento. Né i pacchetti né il sistema di tipi lo segnaleranno: la modifica risiede nel database e `db push` è l'unica operazione che la applica.

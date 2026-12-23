@@ -1,5 +1,5 @@
 ---
-sourceHash: 05687bd7064846a0
+sourceHash: 40560723b17e92fe
 title: Synchronisation hors ligne et « Local-First »
 sidebar_label: Hors ligne
 description: Activez le moteur de synchronisation local-first du SDK typé Corabase — une base de données locale de lignes, des écritures hors ligne instantanées avec rollback et des requêtes réactives en direct.
@@ -70,13 +70,13 @@ const drafts = await client.data.posts.where("status", "==", "draft").find();
 
 Les lignes créées hors ligne reçoivent un identifiant généré par le client, selon le type que possèdent déjà les identifiants de la table : un **entier négatif** lorsqu'il s'agit de nombres, une chaîne UUID lorsqu'il s'agit de chaînes. Le signe est le révélateur — une vraie clé n'est jamais négative — ainsi, une ligne qui n'a pas encore atteint le serveur est reconnaissable sans recherche, et le typage de `id` correspond toujours à ce que définit le `Row` généré. Sur une table que cet appareil n'a jamais lue, il n'y a rien de local d'où déduire le type, et l'identifiant est un UUID.
 
-Si le serveur attribue son propre identifiant lors du rejeu, la ligne locale et toutes les écritures en attente pointant encore vers l'identifiant temporaire sont mises à jour avec le véritable identifiant, dans toutes les tables : un post mis en attente avec `author_id` pointant vers un auteur créé hors ligne est envoyé avec l'identifiant que le serveur a attribué à l'auteur. Si le serveur refuse l'auteur à la place, les écritures qui y font référence sont abandonnées avec lui et signalées comme `DEPENDENCY_REJECTED` (voir [Quand le serveur dit non](#quand-le-serveur-dit-non)). D'ici là, ne persistez aucun identifiant temporaire en dehors de la base de données hors ligne — une clé étrangère ou une URL mise en favori contenant celui-ci pointerait vers une ligne sur le point d'être renumérotée.
+Si le serveur attribue son propre identifiant lors du rejeu, la ligne locale et toutes les écritures en attente pointant encore vers l'identifiant temporaire sont mises à jour avec le véritable identifiant, dans toutes les tables : un post mis en attente avec `author_id` pointant vers un auteur créé hors ligne est envoyé avec l'identifiant que le serveur a attribué à l'auteur. Si le serveur refuse l'auteur à la place, les écritures qui y font référence sont abandonnées avec lui et signalées comme `DEPENDENCY_REJECTED` (voir [Quand le serveur dit non](#quand-le-serveur-dit-non)). Dans votre application, un identifiant temporaire continue de fonctionner une fois la ligne envoyée : les lectures, modifications, suppressions, filtres et références qui l'utilisent atteignent la ligne sous son véritable identifiant, y compris dans les autres onglets et après un rechargement. L'appareil retient un identifiant remplacé pendant 7 jours. N'en conservez donc aucun ailleurs, par exemple dans une URL mise en favori ou dans un autre système.
 
 Les écritures sont rejouées dans l'ordre où vous les avez effectuées, toutes tables confondues — ainsi, une création dans une table arrive toujours avant la ligne d'une autre table qui y fait référence.
 
 Une écriture faite en ligne alors qu'une précédente sur la même ligne, ou sur une ligne à laquelle elle se réfère, est encore en file ne passe pas devant. Elle est mise en file derrière, et l'appel renvoie la ligne locale, qui peut encore avoir un id temporaire.
 
-Chaque écriture en file d'attente correspond à une seule requête par défaut, de sorte que 500 lignes saisies hors ligne nécessitent 500 allers-retours pour être vidées. Lorsque `replayBatchSize` est configuré (jusqu'à 1 000), une série de créations consécutives hors ligne dans une même table est rejouée sous forme d'un seul `createMany`. Seules les créations avec un identifiant généré sous forme de chaîne par le SDK sont regroupées, et jamais celles qui font référence à une autre ligne de la même série. Si le serveur refuse ou reporte la série pour une raison autre qu'une perte de connexion, rien n'est écrit (une écriture en masse constitue une seule transaction), et la série est rejouée une écriture à la fois, comme elle le ferait par défaut.
+Chaque écriture en file d'attente correspond à une seule requête par défaut, de sorte que 500 lignes saisies hors ligne nécessitent 500 allers-retours pour être vidées. Lorsque `replayBatchSize` est configuré (jusqu'à 1 000), une série de créations consécutives hors ligne dans une même table est rejouée sous forme d'un seul `createMany`. Seules les créations avec un identifiant généré sous forme de chaîne par le SDK sont regroupées, et jamais celles qui font référence à une autre ligne de la même série. Si le serveur refuse la série ou est trop occupé pour la traiter, rien n'a été écrit (une écriture en masse constitue une seule transaction), et la série est rejouée une écriture à la fois, comme elle le ferait par défaut. Si la réponse se perd, ou si un proxy répond à la place du serveur (un 502 ou un 504), personne ne sait si elle a été écrite : le même lot est donc renvoyé en entier, sous la même clé. Un lot qui dépasse le délai `maxRetries` fois est ensuite envoyé une écriture à la fois.
 
 ### Écritures mises en file d'attente par une version antérieure
 
@@ -155,7 +155,7 @@ const client = createCorabaseClient({
     baseUrl: API_URL,
     offline: {
         onSyncError: (error, mutation) => {
-            toast(`Couldn't save your change to ${mutation.collection}: ${error.message}`);
+            toast(`Couldn't save your change to ${mutation.table}: ${error.message}`);
         }
     }
 });
@@ -176,7 +176,7 @@ const client = createCorabaseClient({
     baseUrl: API_URL,
     offline: {
         onConflict: async (error, mutation) =>
-            (await askUser(`${mutation.collection} changed while you were offline. Keep your edit?`))
+            (await askUser(`${mutation.table} changed while you were offline. Keep your edit?`))
                 ? "overwrite"
                 : "discard"
     }
@@ -190,13 +190,57 @@ La file d'attente patiente pendant l'exécution de `onConflict`, ce qui lui perm
 
 La version sur laquelle se base une modification est celle rapportée par la dernière lecture de la ligne : `findById()`, une trame `listenById()`, ou la réponse à un `update()` précédent. Une ligne lue pour la dernière fois dans une liste issue de `find()` ou `listen()` n'a pas de version, tout comme une modification effectuée par-dessus une autre écriture en attente sur la même ligne. Celles-ci sont rejouées sans précondition. Un `ifMatch` que vous transmettez vous-même à `update()` ou `delete()` est conservé lorsque l'écriture est mise en file d'attente, avec ou sans `onConflict`, et `findById()` sur un client avec mode hors ligne activé renvoie la ligne avec sa version, de sorte que `etagOf(row)` fonctionne comme en ligne. Sans `onConflict`, une écriture en attente refusée en raison de votre propre `ifMatch` subit un rollback et est signalée à `onSyncError` avec un code 412 `PRECONDITION_FAILED`.
 
-Une défaillance simplement temporaire — une erreur 429, 503 ou une coupure de connexion — ne constitue pas un rejet. Celles-ci restent en file d'attente et sont réessayées ; ce n'est qu'après `maxRetries` reports qu'une écriture subit un rollback.
+### Quand le serveur ne peut pas répondre
+
+Un serveur indisponible n'a pas dit non. Après une coupure de connexion, un 408, 425, 429, 502, 503 ou 504, une base de données en lecture seule pour un moment, ou une page qui ne vient pas de l'API (la page de connexion d'un hôtel, l'erreur d'un proxy), une écriture reste en file d'attente aussi longtemps qu'il le faut, même après un rechargement. Elle est réessayée avec une attente croissante, d'une minute au plus, ou au moment qu'indique `Retry-After`. Tout ce qui est en file derrière elle attend avec elle.
+
+Une écriture pour laquelle le serveur n'a pas le temps reste en file d'attente et est réessayée. C'est le cas quand la réponse est `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_DEADLOCK` ou `DATABASE_SERIALIZATION_FAILURE`. Pendant ce temps, les écritures qui ne dépendent pas d'elle sont envoyées. Celles qui portent sur la même ligne, ou qui y font référence, attendent.
+
+Les réponses suivantes ne rejettent pas non plus une écriture :
+
+| Réponse | Ce que devient l'écriture |
+|--------|---------------------------|
+| Un 500 | Il ne compte contre l'écriture que si le serveur répond correctement à autre chose juste après. Après `maxRetries` réponses de ce type, l'écriture est annulée et signalée |
+| `DATABASE_SCHEMA_STALE`, `DB_PERMISSION_DENIED` | Le serveur n'est pas configuré correctement. L'écriture attend qu'il le soit |
+| Un 401 | Elle reste dans `pending()`, avec la raison dans `lastError`. Elle est renvoyée quand son auteur se connecte, quand vous définissez un autre jeton ou appelez `sync()`, ou quand la page est rechargée |
+| `TABLE_NOT_FOUND` | Le serveur ne sert pas la table, comme après un retour à une version précédente. L'écriture attend, avec la raison dans `lastError`. Si la table manque toujours une semaine après la première réponse de ce type, l'écriture est annulée et signalée |
+| `CSRF_REFUSED`, `SIMULATION_READ_ONLY` | Elle attend d'être envoyée depuis une origine autorisée, ou que la simulation se termine |
+
+Pour montrer aux utilisateurs ce qui attend, et pourquoi, affichez la liste de `pending()`. Proposez `sync()` sous la forme d'un bouton « réessayer maintenant » :
+
+```tsx
+import React from "react";
+import type { CreateCorabaseClientResult, QueuedMutation } from "@corabase/client";
+
+export function WaitingWrites({ client }: { client: CreateCorabaseClientResult }) {
+    const offline = client.offline!;
+    const [waiting, setWaiting] = React.useState<QueuedMutation[]>([]);
+    React.useEffect(() => {
+        const read = () => void offline.pending().then(setWaiting);
+        read();
+        return offline.onStatusChange(read);
+    }, [offline]);
+
+    if (waiting.length === 0) return null;
+    return <div>
+        <ul>
+            {waiting.map((write) => <li key={write.mutationId}>
+                {write.table}, {new Date(write.queuedAt).toLocaleString()}
+                {write.lastError ? `: ${write.lastError}` : null}
+            </li>)}
+        </ul>
+        <button onClick={() => void offline.sync()}>Retry now</button>
+    </div>;
+}
+```
 
 ## Plusieurs onglets
 
 Les onglets d'une même application partagent une seule base de données IndexedDB, ils partagent donc les lignes locales et la boîte d'envoi (outbox). Une écriture dans l'un apparaît dans les autres, et un seul onglet à la fois rejoue la file d'attente. Modifier ou supprimer une ligne dans un onglet pendant qu'un autre envoie son écriture en file ne perd ni l'une ni l'autre. Rien n'est à configurer.
 
 Cette dernière garantie provient de l'[API Web Locks](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) du navigateur, qui n'existe que dans un contexte sécurisé (HTTPS ou `localhost`) et n'est pas disponible dans Safari avant la version 15.4 ni dans certaines webviews intégrées. En son absence, chaque onglet ouvert rejoue la file d'attente lors de sa synchronisation. Les créations, écritures en masse, mises à jour et suppressions sont toutes rejouées avec une clé d'idempotence, de sorte qu'un serveur qui enregistre les clés n'applique chacune d'elles qu'une seule fois ; ce que vous pouvez observer est simplement la même écriture envoyée depuis deux onglets. Sans elle, deux onglets qui modifient la même écriture en file au même moment peuvent aussi perdre l'une des modifications.
+
+Un onglet qui tourne encore en 0.43 partage la file d'attente avec les plus récents et garde ses propres règles : il abandonne une écriture après cinq réponses 429 ou 503, et sur un 401. Rechargez les anciens onglets après la mise à niveau.
 
 ## Utilisateurs
 
@@ -227,6 +271,8 @@ client.auth.onAuthStateChange(async (event) => {
 
 `clear({ orphaned: true })` les abandonne, ainsi que les lignes locales auxquelles elles ont été appliquées ; la boîte d'envoi de l'utilisateur connecté reste intacte. Si l'application n'en fait rien, elles sont rejouées la prochaine fois que personne n'est connecté. Tant que personne n'est connecté, elles constituent simplement la boîte d'envoi courante, et `pending({ orphaned: true })` ne renvoie rien.
 
+Si le serveur répond à l'une d'elles par un 401, elle est conservée et réessayée au prochain chargement de la page sans personne de connecté, ou quand vous appelez `sync()`. Les écritures dans les autres tables sont tout de même envoyées. Une écriture faite sans être connecté à un compte n'est jamais envoyée au nom de la personne qui se connecte, même si celle-ci le fait pendant que l'écriture est en route.
+
 ### Rechargements hors ligne en mode cookie
 
 En mode cookie, aucune information sur la session n'est stockée sur l'appareil, de sorte qu'un rechargement qui ne peut joindre le serveur n'a pas d'utilisateur. Par défaut, il est traité comme déconnecté : les lignes locales de l'utilisateur sont masquées, et les écritures effectuées à ce moment-là sont mises en file d'attente au nom de l'utilisateur déconnecté.
@@ -255,7 +301,7 @@ createCorabaseClient({
         maxCachedRowsPerTable: 5000,          // rows with unsent writes are never evicted
         maxCachedQueriesPerTable: 50,         // remembered server page compositions
         syncIntervalMs: 60_000,               // ceiling for the retry backoff; 0 disables auto-retry
-        maxRetries: 5,                        // deferrals before a write is given up on
+        maxRetries: 5,                        // 500s for one write, while the server answers others, before it is given up on
         crossTab: true,                       // default: on for IndexedDB, off for memory
         keepLastUser: false,                  // open the last user's data on an offline reload (cookie mode)
         replayBatchSize: 1,                   // queued creates sent per request on replay (max 1000)
@@ -280,7 +326,7 @@ class AsyncStorageOfflineStore implements OfflineStore {
 }
 ```
 
-Le seul contrat au-delà des évidences est que les listages par préfixe reviennent dans l'ordre lexicographique des clés — c'est ce qui fait de la boîte d'envoi une file FIFO.
+Le seul contrat au-delà des évidences est que les listages par préfixe reviennent dans l'ordre lexicographique des clés — c'est ce qui fait de la boîte d'envoi une file FIFO. Un membre ajouté à `OfflineStore` avant la 2.0 est optionnel : votre implémentation continue donc de compiler.
 
 ## Limites
 
@@ -292,7 +338,8 @@ Le client n'est pas un réplica de votre base de données, et ne prétend pas l'
 - **`searchString` est une approximation** effectuée sous la forme d'une recherche insensible à la casse de sous-chaînes sur les champs textuels en cache. Le serveur exécute une véritable recherche plein texte sur les colonnes configurées de la table.
 - **Les relations spécifiées dans `include` ne peuvent pas être évaluées localement** — les lignes associées résident dans des tables que la requête n'a jamais chargées. Une telle requête est toujours marquée comme `partial` lorsqu'une réponse est apportée à partir du cache.
 - **Les conflits sont résolus selon la règle du dernier rédacteur (last-writer-wins), champ par champ, sauf si vous transmettez `onConflict`.** Un `update` rejoué envoie uniquement les champs modifiés par l'utilisateur et rien d'autre, de sorte que les champs auxquels il n'a pas touché conservent les valeurs du serveur. Pour un champ qu'il a *effectivement* modifié, une modification effectuée par un tiers sur le serveur pendant qu'il était hors ligne est écrasée lors du rejeu de la file d'attente, sans qu'aucun des utilisateurs n'en soit averti. Avec [`onConflict`](#conflits), une modification dont la version de ligne est connue est comparée à celle du serveur, et l'application décide. Les créations, suppressions et écritures en masse ne sont jamais vérifiées.
-- **Le rejeu s'effectue au moins une fois (at-least-once).** Une écriture qui atteint le serveur mais dont la réponse est perdue peut être envoyée de nouveau. Privilégiez les écritures idempotentes (`createMany` avec `upsert`) là où les doublons poseraient problème.
+- **Le rejeu s'effectue au moins une fois (at-least-once).** Une écriture dont la réponse s'est perdue est renvoyée sous la même clé d'idempotence, et le serveur l'applique une seule fois s'il a encore la clé : pendant 24 heures, et uniquement pour les appelants connectés. Passé ce délai, ou pour une écriture faite sans être connecté, une création dans une table qui numérote elle-même ses lignes peut être enregistrée deux fois. Là où les doublons poseraient problème, utilisez des identifiants créés par le client, ou `createMany` avec `upsert`.
+- **Le navigateur peut supprimer ce qui est stocké.** Safari supprime les données stockées d'un site, écritures non envoyées comprises, après sept jours d'utilisation sans visite du site. D'autres navigateurs peuvent le faire quand l'appareil manque d'espace. `status().persisted` indique si le navigateur a accepté de les conserver. Montrez aux utilisateurs combien d'écritures ne sont pas encore envoyées, et demandez-leur d'ouvrir l'application en ligne avant une longue absence.
 - **La corbeille nécessite le serveur.** La base de données locale ne conserve que les lignes actives, ainsi `trash.find()`, `trash.count()`, `trash.restore()` et `trash.purge()` (voir [suppression réversible](/docs/collections/soft-delete#from-the-sdk)) ne reçoivent jamais de réponse locale et ne sont pas mis en file d'attente : hors ligne, ils échouent avec l'erreur `OFFLINE`. Une restauration ou une purge d'une ligne ayant une écriture encore en attente synchronise d'abord la file d'attente, et est refusée avec `TRASH_PENDING_WRITE` si l'écriture ne peut pas encore être envoyée.
 - **Un upsert sur une clé naturelle nécessite le serveur.** La détermination de la ligne désignée par une cible `onConflict` incombe au serveur, ainsi un `upsert()` sur une clé naturelle (ou sans l'identifiant de la ligne) et un `createMany()` avec `onConflict` qui n'a jamais été envoyé sont refusés hors ligne avec `OFFLINE_UPSERT_UNSUPPORTED`. En ligne, un tel appel attend la file qui le précède et est refusé de la même façon si elle ne peut pas être envoyée. Celui qui a été envoyé et dont la réponse s'est perdue est mis en file et réessayé. Un upsert sur la clé primaire, avec la clé présente dans chaque ligne, est mis en file d'attente.
 - **Les lectures locales appliquent la sémantique de Postgres, et non les données de la base de données.** Les filtres sont évalués de la même façon que le ferait le SQL — les comparaisons avec `NULL` sont inconnues, `ORDER BY` place les valeurs nulles en dernier dans l'ordre croissant et départage les ex-æquo restants sur l'identifiant de ligne par ordre décroissant, exactement comme le fait le serveur — mais sur la copie des lignes détenue par le client, qui peut être obsolète.

@@ -1,5 +1,5 @@
 ---
-sourceHash: addcfce6d28710cc
+sourceHash: 930a9de1e5cdb52f
 title: Views
 sidebar_label: Views
 description: "Einen SQL-View oder einen Materialized View mit defineView schreibgeschützt bereitstellen: security_invoker-Views, gesteuert durch die gelesenen Tabellen, Materialized Views rollenabhängig beschränkt, bei Bedarf aktualisiert, erstellt via db push."
@@ -49,6 +49,8 @@ Ein View hat mindestens eine `.primaryKey()`-Spalte: Ein View besitzt keinen eig
 ## Wer welche Zeilen sieht
 
 Ein regulärer View wird `WITH (security_invoker = true)` erstellt, läuft also **als der Aufrufer**: Die Row-Level Security der Tabellen, die er liest, entscheidet, was der jeweilige Aufrufer sieht. Ein Benutzer, dessen Richtlinien ihm seine eigenen Songs anzeigen, sieht im View nur seine eigenen Songs. Aus diesem Grund hat ein View kein `rls`: Es gibt nichts, woran Richtlinien angehängt werden könnten, und nichts, was sie hinzufügen könnten. Siehe [Row-Level Security](/docs/collections/security-rules/) für die Richtlinien auf den darunterliegenden Tabellen.
+
+Ein regulärer View benötigt PostgreSQL 15 oder neuer, die erste Version, die einen View als seinen Aufrufer ausführen kann. Auf einem älteren Server lehnen `cora db push` und der Boot ihn ab, bevor sie etwas anwenden. Ein Materialized View funktioniert dort. Corabase wird auf PostgreSQL 18 getestet.
 
 ## Materialized Views
 

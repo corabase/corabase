@@ -1,5 +1,5 @@
 ---
-sourceHash: 05687bd7064846a0
+sourceHash: 40560723b17e92fe
 title: Sincronización offline y local-first
 sidebar_label: Offline
 description: Habilite el motor de sincronización local-first del SDK tipado de Corabase — una base de datos local de filas, escrituras offline instantáneas con rollback y consultas en vivo reactivas.
@@ -70,13 +70,13 @@ const drafts = await client.data.posts.where("status", "==", "draft").find();
 
 Las filas creadas offline obtienen un id generado por el cliente, en el tipo que ya tienen los identificadores de la tabla: un **entero negativo** donde son números, una cadena UUID donde son cadenas. El signo es el indicio —una clave real nunca es negativa—, por lo que una fila que aún no ha llegado al servidor es reconocible sin necesidad de una búsqueda, y el tipo de `id` sigue validándose según lo que indique la `Row` generada. En una tabla que este dispositivo nunca ha leído, no hay nada local de donde deducir el tipo, y el id será un UUID.
 
-Si el servidor asigna el suyo propio durante la reproducción, la fila local y cualquier escritura en cola que aún apunte al id temporal se actualizan al real, en todas las tablas: una publicación en cola con `author_id` asignado a un autor creado offline se envía con el id que el servidor le otorgó al autor. Si, por el contrario, el servidor rechaza al autor, las escrituras que hagan referencia a él se descartan junto con él y se reportan como `DEPENDENCY_REJECTED` (consulte [Cuando el servidor dice que no](#cuando-el-servidor-dice-que-no)). Hasta entonces, no persista un id temporal en ningún lugar fuera de la base de datos offline; una clave foránea o una URL en marcadores que contenga uno apuntará a una fila que está a punto de ser renumerada.
+Si el servidor asigna el suyo propio durante la reproducción, la fila local y cualquier escritura en cola que aún apunte al id temporal se actualizan al real, en todas las tablas: una publicación en cola con `author_id` asignado a un autor creado offline se envía con el id que el servidor le otorgó al autor. Si, por el contrario, el servidor rechaza al autor, las escrituras que hagan referencia a él se descartan junto con él y se reportan como `DEPENDENCY_REJECTED` (consulte [Cuando el servidor dice que no](#cuando-el-servidor-dice-que-no)). En su aplicación, un id temporal sigue funcionando después de enviarse la fila: las lecturas, ediciones, eliminaciones, filtros y referencias que lo usan llegan a la fila con su id real, también en otras pestañas y tras una recarga. El dispositivo recuerda un id sustituido durante 7 días. Por eso, no conserve uno en ningún otro lugar, como una URL en marcadores u otro sistema.
 
 Las escrituras se reproducen en el orden en que se realizaron, a través de todas las tablas; por lo tanto, una creación en una tabla seguirá ejecutándose antes que la fila en otra tabla que hace referencia a ella.
 
 Una escritura hecha en línea mientras otra anterior a la misma fila, o a una fila a la que se refiere, sigue en cola no se le adelanta. Se encola detrás, y la llamada devuelve la fila local, que puede tener todavía un id temporal.
 
-Cada escritura en cola es una petición por defecto, por lo que 500 filas escritas offline requieren 500 viajes de ida y vuelta (*round trips*) para vaciarse. Con `replayBatchSize` configurado (hasta 1 000), una serie de creaciones offline consecutivas en una misma tabla se reproduce como un solo `createMany`. Solo se agrupan las creaciones con un id que el SDK generó como cadena, y nunca una que haga referencia a otra fila de la misma serie. Si el servidor rechaza o pospone la serie por cualquier motivo que no sea una pérdida de conexión, no se escribe nada (una escritura por lotes es una sola transacción), y la serie se reproduce una escritura a la vez, como lo haría por defecto.
+Cada escritura en cola es una petición por defecto, por lo que 500 filas escritas offline requieren 500 viajes de ida y vuelta (*round trips*) para vaciarse. Con `replayBatchSize` configurado (hasta 1 000), una serie de creaciones offline consecutivas en una misma tabla se reproduce como un solo `createMany`. Solo se agrupan las creaciones con un id que el SDK generó como cadena, y nunca una que haga referencia a otra fila de la misma serie. Si el servidor rechaza la serie o está demasiado ocupado para ella, no se escribió nada (una escritura por lotes es una sola transacción), y la serie se reproduce una escritura a la vez, como lo haría por defecto. Si la respuesta se pierde, o un proxy responde en lugar del servidor (un 502 o un 504), nadie sabe si se escribió, así que el mismo lote se envía de nuevo entero, con la misma clave. Un lote que agota el tiempo de espera `maxRetries` veces se envía después una escritura a la vez.
 
 ### Escrituras puestas en cola por una versión anterior
 
@@ -155,7 +155,7 @@ const client = createCorabaseClient({
     baseUrl: API_URL,
     offline: {
         onSyncError: (error, mutation) => {
-            toast(`Couldn't save your change to ${mutation.collection}: ${error.message}`);
+            toast(`Couldn't save your change to ${mutation.table}: ${error.message}`);
         }
     }
 });
@@ -176,7 +176,7 @@ const client = createCorabaseClient({
     baseUrl: API_URL,
     offline: {
         onConflict: async (error, mutation) =>
-            (await askUser(`${mutation.collection} changed while you were offline. Keep your edit?`))
+            (await askUser(`${mutation.table} changed while you were offline. Keep your edit?`))
                 ? "overwrite"
                 : "discard"
     }
@@ -190,13 +190,57 @@ La cola espera mientras se ejecuta `onConflict`, por lo que puede consultar al u
 
 La versión sobre la que se realiza una edición es la que reportó la última lectura de la fila: `findById()`, una trama de `listenById()` o la respuesta a un `update()` anterior. Una fila leída por última vez en una lista de `find()` o `listen()` no tiene versión, y tampoco la tiene una edición realizada sobre otra escritura en cola en la misma fila. Esas se reproducen sin condición previa. Cualquier `ifMatch` que usted mismo pase a `update()` o `delete()` se conserva cuando la escritura se pone en cola, con o sin `onConflict`, y `findById()` en un cliente con offline habilitado devuelve la fila con su versión, por lo que `etagOf(row)` funciona igual que online. Sin `onConflict`, una escritura en cola rechazada por su propio `ifMatch` se revierte y se reporta a `onSyncError` con un error 412 `PRECONDITION_FAILED`.
 
-Un fallo meramente temporal —un 429, un 503, una conexión caída— no se considera un rechazo. Esos permanecen en cola y se reintentan; solo después de `maxRetries` aplazamientos se revierte una escritura.
+### Cuando el servidor no puede responder
+
+Un servidor que no está disponible no ha dicho que no. Tras una conexión caída, un 408, 425, 429, 502, 503 o 504, una base de datos que está un rato en solo lectura, o una página que no es de la API (la página de acceso de un hotel, el error de un proxy), una escritura sigue en cola todo el tiempo que haga falta, también tras recargas. Se intenta de nuevo con una espera creciente de hasta un minuto, o cuando lo indique `Retry-After`. Todo lo que está en cola detrás espera con ella.
+
+Una escritura para la que el servidor no tiene tiempo sigue en cola y se intenta de nuevo. Es la que recibe como respuesta `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_DEADLOCK` o `DATABASE_SERIALIZATION_FAILURE`. Mientras tanto se envían las escrituras que no dependen de ella. Las de la misma fila, o las que hacen referencia a ella, esperan.
+
+Estas respuestas tampoco rechazan una escritura:
+
+| Respuesta | Qué pasa con la escritura |
+|--------|---------------------------|
+| Un 500 | Cuenta contra la escritura solo si el servidor responde bien a otra cosa justo después. Tras `maxRetries` de esos, la escritura se revierte y se reporta |
+| `DATABASE_SCHEMA_STALE`, `DB_PERMISSION_DENIED` | El servidor no está bien configurado. La escritura espera hasta que lo esté |
+| Un 401 | Se queda en `pending()` con el motivo en `lastError`. Se envía de nuevo cuando su autor inicia sesión, cuando usted establece otro token o llama a `sync()`, o cuando la página se carga otra vez |
+| `TABLE_NOT_FOUND` | El servidor no sirve la tabla, como después de volver a una versión anterior. La escritura espera, con el motivo en `lastError`. Si la tabla sigue sin estar una semana después de la primera respuesta así, la escritura se revierte y se reporta |
+| `CSRF_REFUSED`, `SIMULATION_READ_ONLY` | Espera hasta que se envíe desde un origen permitido, o hasta que termine la simulación |
+
+Para mostrar a los usuarios qué está esperando, y por qué, liste `pending()`. Ofrezca `sync()` como un botón de "reintentar ahora":
+
+```tsx
+import React from "react";
+import type { CreateCorabaseClientResult, QueuedMutation } from "@corabase/client";
+
+export function WaitingWrites({ client }: { client: CreateCorabaseClientResult }) {
+    const offline = client.offline!;
+    const [waiting, setWaiting] = React.useState<QueuedMutation[]>([]);
+    React.useEffect(() => {
+        const read = () => void offline.pending().then(setWaiting);
+        read();
+        return offline.onStatusChange(read);
+    }, [offline]);
+
+    if (waiting.length === 0) return null;
+    return <div>
+        <ul>
+            {waiting.map((write) => <li key={write.mutationId}>
+                {write.table}, {new Date(write.queuedAt).toLocaleString()}
+                {write.lastError ? `: ${write.lastError}` : null}
+            </li>)}
+        </ul>
+        <button onClick={() => void offline.sync()}>Retry now</button>
+    </div>;
+}
+```
 
 ## Múltiples pestañas
 
 Las pestañas de la misma aplicación comparten una única base de datos IndexedDB, por lo que comparten las filas locales y la bandeja de salida (*outbox*). Una escritura en una aparece en las demás, y solo una pestaña a la vez reproduce la cola. Editar o eliminar una fila en una pestaña mientras otra envía su escritura en cola no pierde ninguna de las dos. No hay nada que configurar.
 
 Esta última garantía proviene de la [Web Locks API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) del navegador, que solo existe en un contexto seguro (HTTPS o `localhost`) y no en Safari anterior a la versión 15.4 ni en algunas webviews integradas. Sin ella, cada pestaña abierta reproduce la cola cuando sincroniza. Las creaciones, escrituras por lotes, actualizaciones y eliminaciones se reproducen bajo una clave de idempotencia, por lo que un servidor que almacene claves aplicará cada una de ellas una sola vez; lo que se podría observar es la misma escritura enviada desde dos pestañas. Sin ella, dos pestañas que editan la misma escritura en cola en el mismo momento también pueden perder una de las ediciones.
+
+Una pestaña que aún ejecuta la 0.43 comparte la cola con las más nuevas y mantiene sus propias reglas: abandona una escritura tras cinco respuestas de 429 o 503, y ante un 401. Recargue las pestañas antiguas después de actualizar.
 
 ## Usuarios
 
@@ -227,6 +271,8 @@ client.auth.onAuthStateChange(async (event) => {
 
 `clear({ orphaned: true })` las descarta junto con las filas locales a las que se aplicaron; la bandeja de salida del usuario autenticado no se modifica. Si la aplicación no hace nada con ellas, se reproducirán la próxima vez que nadie haya iniciado sesión. Mientras nadie haya iniciado sesión, simplemente constituyen la bandeja de salida actual, y `pending({ orphaned: true })` no devuelve nada.
 
+Si el servidor responde a una de ellas con un 401, se conserva y se intenta de nuevo la próxima vez que la página se cargue sin nadie con la sesión iniciada, o cuando usted llame a `sync()`. Las escrituras en otras tablas se siguen enviando. Una escritura hecha sin sesión nunca se envía como la persona que inicia sesión, ni siquiera si lo hace mientras la escritura está en camino.
+
 ### Recargas offline en modo cookie
 
 En el modo cookie, nada relativo a la sesión se almacena en el dispositivo, por lo que una recarga que no pueda comunicarse con el servidor no tiene ningún usuario. Por defecto se trata como una sesión cerrada: las filas locales del usuario se ocultan y las escrituras realizadas en ese momento se ponen en cola como pertenecientes al usuario sin sesión.
@@ -255,7 +301,7 @@ createCorabaseClient({
         maxCachedRowsPerTable: 5000,          // rows with unsent writes are never evicted
         maxCachedQueriesPerTable: 50,         // remembered server page compositions
         syncIntervalMs: 60_000,               // ceiling for the retry backoff; 0 disables auto-retry
-        maxRetries: 5,                        // deferrals before a write is given up on
+        maxRetries: 5,                        // 500s for one write, while the server answers others, before it is given up on
         crossTab: true,                       // default: on for IndexedDB, off for memory
         keepLastUser: false,                  // open the last user's data on an offline reload (cookie mode)
         replayBatchSize: 1,                   // queued creates sent per request on replay (max 1000)
@@ -280,7 +326,7 @@ class AsyncStorageOfflineStore implements OfflineStore {
 }
 ```
 
-El único requisito más allá de lo evidente es que los listados por prefijo se devuelvan en orden lexicográfico de claves; eso es lo que hace que la bandeja de salida funcione como un FIFO.
+El único requisito más allá de lo evidente es que los listados por prefijo se devuelvan en orden lexicográfico de claves; eso es lo que hace que la bandeja de salida funcione como un FIFO. Un miembro que se añada a `OfflineStore` antes de la 2.0 es opcional, así que su implementación sigue compilando.
 
 ## Límites
 
@@ -292,7 +338,8 @@ El cliente no es una réplica de su base de datos, y no pretende serlo:
 - **`searchString` se aproxima** como un escaneo de subcadenas que no distingue entre mayúsculas y minúsculas sobre los campos de texto en caché. El servidor ejecuta una búsqueda de texto completo (*full-text search*) real sobre las columnas configuradas de la tabla.
 - **Las relaciones en `include` no se pueden evaluar localmente** —las filas relacionadas residen en tablas que la consulta nunca cargó. Dicha consulta siempre se marca como `partial` cuando se responde desde la caché.
 - **Los conflictos se resuelven mediante el principio de que la última escritura gana (*last-writer-wins*), por campo, a menos que pase `onConflict`.** Un `update` reproducido envía los campos que el usuario modificó y nada más, por lo que los campos que no modificó conservan lo que tenga el servidor. Para un campo que *sí* modificó, cualquier cambio que otra persona haya hecho en el servidor mientras estaba offline se sobrescribirá cuando la cola se reproduzca, sin notificar a ninguno de los dos usuarios. Con [`onConflict`](#conflictos), una edición cuya versión de fila se conoce se compara contra la del servidor, y la aplicación decide. Las creaciones, eliminaciones y escrituras por lotes nunca se comprueban.
-- **La reproducción es al menos una vez (*at-least-once*).** Una escritura que llega al servidor pero cuya respuesta se pierde puede volver a enviarse. Prefiera escrituras idempotentes (`createMany` con `upsert`) donde los duplicados pudieran ser un problema.
+- **La reproducción es al menos una vez (*at-least-once*).** Una escritura cuya respuesta se perdió se envía de nuevo con la misma clave de idempotencia, y el servidor la aplica una sola vez si aún tiene la clave: durante 24 horas, y solo para quien ha iniciado sesión. Después de eso, o en una escritura hecha sin sesión, una creación en una tabla que numera sus propias filas puede guardarse dos veces. Donde los duplicados pudieran ser un problema, use ids creados en el cliente, o `createMany` con `upsert`.
+- **El navegador puede borrar lo almacenado.** Safari borra los datos almacenados de un sitio, incluidas las escrituras no enviadas, tras siete días de uso sin una visita al sitio. Otros navegadores pueden hacerlo cuando el dispositivo se queda sin espacio. `status().persisted` indica si el navegador aceptó conservarlos. Muestre a los usuarios cuánto queda sin enviar, y pídales que abran la aplicación con conexión antes de una pausa larga.
 - **La papelera requiere el servidor.** La base de datos local solo contiene filas activas, por lo que `trash.find()`, `trash.count()`, `trash.restore()` y `trash.purge()` (consulte [eliminación lógica (soft delete)](/docs/collections/soft-delete#from-the-sdk)) nunca se responden localmente ni se ponen en cola: en modo offline fallan con el error `OFFLINE`. Restaurar o purgar una fila con una escritura aún en cola primero sincroniza la cola, y se rechaza con `TRASH_PENDING_WRITE` si la escritura aún no se puede enviar.
 - **Un upsert en una clave natural requiere el servidor.** Determinar a qué fila apunta el objetivo de `onConflict` le corresponde al servidor, por lo que `upsert()` en una clave natural (o sin el id de la fila), y un `createMany()` con `onConflict` que nunca se envió, se rechazan mientras se esté offline con `OFFLINE_UPSERT_UNSUPPORTED`. En línea, uno espera a la cola que tiene delante y se rechaza de la misma forma si esta no se puede enviar. Uno que se envió y cuya respuesta se perdió se encola y se intenta de nuevo. Un upsert en la clave primaria, con la clave presente en cada fila, se pone en cola.
 - **Las lecturas locales aplican la semántica de Postgres, no los datos de la base de datos.** Los filtros se evalúan como lo haría SQL —las comparaciones contra `NULL` son desconocidas (*unknown*), `ORDER BY` coloca los nulos al final de forma ascendente y resuelve los empates restantes por el id de fila en orden descendente, exactamente como lo hace el servidor—, pero sobre la copia de filas del cliente, la cual puede estar desactualizada.

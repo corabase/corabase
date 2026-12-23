@@ -1,5 +1,5 @@
 ---
-sourceHash: 251114bfb7435f06
+sourceHash: daf00c395bc09a50
 title: Verificación de correo electrónico
 sidebar_label: Verificación de correo electrónico
 description: "Cómo una cuenta demuestra su dirección de correo electrónico: el enlace que se envía al registrarse, lo que seguirlo conserva y elimina, y el registro con confirmación previa con requireEmailVerification."
@@ -32,7 +32,8 @@ elimina una. El CMS pide la contraseña antes de verificar.
 - `POST /api/auth/register` no inicia la sesión de nadie. Responde `200 { confirmationRequired: true }`
   tanto si la dirección ya tiene una cuenta como si no, en el mismo tiempo, de modo que
   no revela a nadie qué direcciones están registradas. A una cuenta existente que
-  nunca confirmó se le envía de nuevo su enlace; su contraseña no cambia.
+  nunca confirmó se le envía de nuevo su enlace, como máximo una vez por minuto; su contraseña
+  no cambia. Demasiadas solicitudes para una misma dirección responden `429`.
 - `POST /api/auth/login` responde `403 EMAIL_NOT_CONFIRMED` para una cuenta no verificada,
   y solo una vez que la contraseña es correcta, de modo que la respuesta no revela a nadie
   salvo a quien tiene la contraseña que la dirección no está confirmada. Envía el enlace de

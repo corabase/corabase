@@ -1,0 +1,89 @@
+---
+sourceHash: 25770d0f9dfceb95
+slug: de/docs/upgrading/0-43-to-1-0-before
+title: Bevor Sie auf 1.0 upgraden
+sidebar_label: Vor 1.0
+description: Was Sie prüfen sollten, bevor Sie eine App von 0.43 auf 1.0 bringen – der eine Befehl, den Sie ausführen, was einen Server am Start hindert, was Nutzer abmeldet, was ein Deployment scheitern lässt und was von selbst anläuft.
+---
+
+# Bevor Sie auf 1.0 upgraden
+
+Diese Seite dauert drei Minuten. Die Einzelheiten zu jedem Punkt stehen in
+[Upgrade von 0.43 → 1.0](/docs/upgrading/0-43-to-1-0/).
+
+## Der eine Befehl
+
+```bash
+pnpm dlx @corabase/cli upgrade
+```
+
+Führen Sie ihn in Ihrem Projekt aus, auf einem Branch. Er erledigt das für Sie:
+
+- bringt jedes `@corabase`-Paket auf das neue Release und installiert es
+- benennt in Ihrem Code um, was einen neuen Namen hat
+- aktualisiert die Agent-Skills, die Sie installiert haben
+
+Er fasst Ihre Datenbank nicht an und deployt nichts. Endet er mit `✓`, ist Ihr Code
+fertig. Endet er mit `⚠`, listet er jede Stelle, die Ihnen bleibt, nach Datei und Zeile auf, mit
+dem, was dort stehen muss.
+
+Die folgenden Punkte kann er Ihnen nicht abnehmen. Gehen Sie sie durch, bevor Sie deployen.
+
+## Was einen Server am Start hindert
+
+- **Sie betreiben ihn mit `CORABASE_PROVISION=false`.** Der neue Server verweigert möglicherweise den Start, bis
+  Sie `cora db push` mit der neuen CLI ausgeführt haben, als die Rolle, der die Tabellen im
+  Schema `cora` gehören. Tun Sie das, bevor Sie deployen
+  ([Abschnitt 198](/docs/upgrading/0-43-to-1-0/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push)).
+  Mit eingeschaltetem Provisioning, dem Standard, ist nichts zu tun.
+- **Sie verwenden ein Captcha.** Prüfen Sie, dass `CAPTCHA_SECRET` gesetzt ist und dass `CAPTCHA_ROUTES`
+  nur `register`, `login`, `forgotPassword`, `magicLink` und `emailOtp` enthält. Alles andere
+  verhindert den Start.
+
+## Was Nutzer abmeldet
+
+- **Ein Proxy oder CDN vor Ihrer API leitet Cookies nach Namen weiter.** Nehmen Sie
+  `__Host-corabase_refresh` und `__Host-corabase_refresh_trial` in seine Liste auf, bevor Sie
+  upgraden. Ohne sie werden alle bei jedem Neuladen abgemeldet.
+- **Sie ändern die Cookie-Einstellungen.** Wer `cookieAuth.domain` oder `secure: false` entfernt oder
+  `cookieAuth.path` ändert, meldet Browser einmal ab.
+- **`SHOW timezone` in Ihrer Datenbank sagt nicht `UTC`.** Melden Sie nach dem Upgrade alle einmal
+  absichtlich ab: Die Startzeiten der offenen Sitzungen sind falsch
+  ([so geht es](/docs/upgrading/0-43-to-1-0/#a-database-whose-time-zone-is-not-utc)).
+
+Trifft nichts davon auf Sie zu, bleiben die Nutzer angemeldet.
+
+## Was ein Deployment scheitern lässt
+
+- **`cora db push` oder `cora db migrate` läuft als eine Rolle, der die Tabellen im
+  Schema `cora` nicht gehören.** Der Befehl kann alles anwenden und trotzdem mit Exit-Code 1 enden. Seine letzten Zeilen
+  sind SQL. Führen Sie das einmal als Eigentümer aus, und spätere Deployments laufen durch.
+- **Die CI führt `cora doctor --policies` oder `rls-check --fail-on` aus.** Beide finden mehr als
+  bisher. Führen Sie sie zuerst auf Ihrem Branch aus.
+- **Sie haben einen `defineView`, der nicht materialisiert ist, auf PostgreSQL 14 oder älter.** Er benötigt
+  PostgreSQL 15. Corabase selbst wird auf 18 getestet.
+- **Ihre Tests bauen ein `corabase`-Objekt von Hand.** Der Typ verlangt jetzt jedes Member, das ein
+  Server hat.
+
+## Was von selbst anläuft
+
+- **Webhooks auf „All tables“ senden.** Bisher haben sie das nie getan. Öffnen Sie Webhooks in Studio und
+  deaktivieren Sie die, die Sie aufgegeben hatten, bevor Sie deployen.
+
+## Was Nutzer in Ihrer App bemerken
+
+- **Ihre eigenen Kontoansichten brauchen das aktuelle Passwort**, um eine E-Mail-Adresse zu ändern, die
+  Zwei-Faktor-Authentifizierung einzuschalten, einen Provider zu verknüpfen oder einen API-Key zu erstellen. Bis Sie das Feld hinzufügen,
+  sehen Nutzer dort einen Fehler. Die Anmeldung ist unverändert, ebenso die eigenen Ansichten des Panels.
+- **Eine Many-to-Many-Verknüpfung ist eine Änderung der Zeile, der sie gehört.** Reagiert ein Hook auf der verknüpften Tabelle
+  auf Verknüpfungen, verschieben Sie ihn auf die Tabelle, der die Verknüpfungen gehören.
+
+## Die Reihenfolge
+
+1. Führen Sie den Befehl aus und erledigen Sie, was er auflistet.
+2. Prüfen Sie die Punkte oben.
+3. Probieren Sie es auf einer Kopie Ihrer Datenbank oder auf einem Preview aus.
+4. Ändern Sie den Proxy und die Webhooks. Führen Sie `cora db push` aus, wenn das Provisioning ausgeschaltet ist.
+5. Deployen Sie zuerst die Server, und sehen Sie sich `/health` an. Deployen Sie danach die Apps,
+   die das SDK verwenden.
+6. Funktioniert Ihre App offline, bitten Sie die Nutzer, Tabs neu zu laden, die offen waren.

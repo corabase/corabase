@@ -1,5 +1,5 @@
 ---
-sourceHash: e2a4893991ea46f5
+sourceHash: 3d80c8249578ef27
 slug: fr/docs/compatibility
 title: Compatibilité
 description: Ce que Corabase garantit d'une version à l'autre et ce qu'il ne garantit pas — les six contrats versionnés, la façon dont chacun échoue et ce qui peut encore changer dans une version mineure.
@@ -188,13 +188,125 @@ d'authentification drizzle sont internes.
 | Fonctions (`@corabase/server/functions`) | `defineFunction`, `defineCron`, `corabase`, `logger`, les helpers d'authentification `get*`, `has*`, `is*` et `require*`, `getSql`, `getSignal`, `rateLimit`, `getEnv`, `requireEnv`, `waitUntil`, `ApiError` | Les détails internes de `HonoEnv` |
 | Racine du serveur (`@corabase/server`) | `initializeCorabaseBackend`, `createCorabaseBackend`, `CorabaseBackendOptions`, `loadEnv`, les fabriques de fournisseurs OAuth, `createCustomAuthAdapter`, les contrôleurs de stockage, `createEmailService`, l'API des jobs, les types des outils MCP | Le contrat du driver (déplacé vers `@corabase/server/driver`), les helpers de test (déplacés vers `@corabase/server/testing`), le code de bundle, de démarrage, de pod, de métriques et de sondes |
 | Postgres (`@corabase/server-postgres`) | `createPostgresAdapter`, `createPostgresDatabaseConnection`, `openCorabase`, `postgresDriverConfigFromEnv` | Les helpers du CLI, les tables d'authentification drizzle, les détails internes du CDC et du branching |
-| HTTP | Routes d'authentification ; routes de données (list, query, count, `aggregate`, get avec `ETag`, create, update avec `If-Match`, delete, bulk, batch, nested) ; routes de stockage ; fonctions et RPC ; trames temps réel ; `/health`, `/livez`, JWKS ; l'enveloppe d'erreur REST et `{data, meta}` | Les routes marquées ainsi dans [Les routes HTTP, chemin par chemin](#les-routes-http-chemin-par-chemin) ; les trames de socket de Studio ; le texte de tout `message` |
+| HTTP | Routes d'authentification ; routes de données (list, query, count, `aggregate`, get avec `ETag`, create, update avec `If-Match`, delete, bulk, batch, nested, le `refresh` d'une vue) ; routes de stockage ; fonctions et RPC ; trames temps réel ; `/health`, `/livez`, JWKS ; l'enveloppe d'erreur REST et `{data, meta}` | Les routes marquées ainsi dans [Les routes HTTP, chemin par chemin](#les-routes-http-chemin-par-chemin) ; les trames de socket de Studio ; le texte de tout `message` |
 | Livraisons de webhooks | Les en-têtes `X-Webhook-Id`, `X-Webhook-Event`, `X-Webhook-Delivery`, `X-Webhook-Attempt` et `X-Webhook-Signature` (`sha256=` et le HMAC-SHA256 hexadécimal du corps brut); dans le corps, `type`, `table`, `record`, `old_record`, `schema` et `timestamp` | Combien de fois une livraison est tentée, et quand |
-| SDK client (`@corabase/client`) | `createCorabaseClient` et ses options, le CRUD des tables et le query builder, `listen` et `observe`, le cœur de l'authentification (`signUp`, `signInWithEmail`, `signInWithOAuth`, `signOut`, la session), le stockage, `functions.invoke`, `rpc`, `batch`, `realtime.channel`, la configuration hors ligne et le `database.types.ts` généré | Le plan d'administration (utilisateurs, clés, sauvegardes, schéma, cron), les helpers Apple JS, `@corabase/codegen` |
+| SDK client (`@corabase/client`) | `createCorabaseClient` et ses options, le CRUD des tables et le query builder, `listen` et `observe`, le cœur de l'authentification (`signUp`, `signInWithEmail`, `signInWithOAuth`, `signOut`, la session), le stockage, `functions.invoke`, `rpc`, `batch`, `realtime.channel`, la configuration hors ligne et le `database.types.ts` généré | Le plan d'administration (utilisateurs, clés, sauvegardes, schéma, cron), les helpers Apple JS, `@corabase/codegen` et les [membres marqués ainsi dans les types](#membres-hors-de-la-promesse) |
 | Admin (`@corabase/app`, `@corabase/cms`) | `Corabase`, `CorabaseAuth`, `CorabaseCMS`, `CorabaseShell`, `customizeTable` et ses types d'options, les hooks de lignes (`useRows`, `useRow`, `useRowWrites`, `useRowCount`, `useAggregate`), `CollectionPanel`, les composants de formulaire et de détail d'enregistrement, les actions intégrées, un seul mécanisme de slots, un seul `FieldProps`, `CorabasePlugin`, les cinq fonctions du plugin Vite | Les objets de contexte (utilisez les hooks `use*`), `cms-types` en tant que paquet, `forms`, `app/debug`, les applications enregistrées |
 | Kit UI (`@corabase/ui`) | Environ 45 composants (noms et props), `cls`, `ErrorBoundary`, `iconSize`, les noms de rôle des tokens | Les classes générées, les mixins, les icônes par nom, les graphiques, les détails internes de `VirtualTable` |
 | CLI | `init`, `dev`, `build`, `start`, `upgrade`, `schema generate`, `schema introspect`, `schema stale`, `db push`, `db generate`, `db migrate`, `generate-sdk`, `doctor`, `verify`, `status`, `skills install` et leurs options documentées | Toute autre commande, documentée ou non : `cora cloud`, `api`, `data`, `users`, `auth`, `api-keys`, `functions`, `cron`, `storage`, `rls`, `logs`, `console`, `mcp`, `migrate`, `eject`, `db branch`, `db backup`, `db restore` et les autres |
 | Configuration et environnement | Les clés de `corabase.json` (`$schema`, `corabase`, `apps.*`, `telemetry`), les chemins fixes du projet, les variables d'environnement publiques, toutes celles que la documentation décrit (`DATABASE_URL`, `JWT_*`, `CORABASE_SERVICE_KEY`, `STORAGE_TYPE` avec `S3_*` et `GCS_*`, `SMTP_*` et d'autres ; la liste est `tooling/scripts/env-registry.mjs`), le schéma `cora`, les rôles `cora_user`, `cora_admin` et `cora_admin_request`, les en-têtes `x-corabase-*` | Les variables internes de cette liste : la plomberie `CORABASE_*` non documentée |
+
+#### Membres hors de la promesse
+
+Un objet que vous tenez peut avoir un membre qui n'est là que pour nos propres paquets.
+Ces membres portent l'étiquette `@outsidePromise` dans les types, et n'importe quelle
+version peut les changer :
+
+<!-- outsidePromise -->
+- `auth.handleUnauthorized` : la réponse du client lui-même à un 401. Installez la
+  vôtre avec `client.setOnUnauthorized()`.
+- `auth.signInWithPlatformToken` : entre le panneau d'administration et la plateforme
+  qui l'héberge.
+- `auth.stopAutoRefresh` : fait partie de `client.close()`. Pour n'avoir aucun
+  rafraîchissement planifié, créez le client avec `auth: { autoRefresh: false }`.
+- `CorabaseWebSocketClient` : la classe derrière `client.ws`. Ce qui est promis de
+  `client.ws`, c'est le type `CorabaseWebSocket` : `state`, `onStateChange`, `on`,
+  `disconnect` et `authenticate`.
+- `AuthRepository` : ce qu'un driver de base de données implémente pour les routes
+  d'authentification. Un hook d'authentification qui en reçoit un peut compter sur les
+  membres que nomme `AuthHookRepository` : trouver, créer et modifier un compte, ses
+  rôles, et mettre fin à ses sessions.
+- `DataDriver.key`, `DataDriver.initialised`, `DataDriver.listenCollection`,
+  `DataDriver.listenOne`, `DataDriver.subscribeToExternalChanges`,
+  `DataDriver.saveMany`, `DataDriver.updateMany`, `DataDriver.updateWhere`,
+  `DataDriver.deleteWhere`, `DataDriver.refreshView`, `DataDriver.delete`,
+  `DataDriver.deleteAll`, `DataDriver.updateRelationPivot`, `DataDriver.deleteMany`,
+  `DataDriver.batchWrite`, `DataDriver.recordingOutcome`, `DataDriver.checkUniqueField`,
+  `DataDriver.count`, `DataDriver.readTogether`, `DataDriver.sql`,
+  `DataDriver.scanStoredRows`, `DataDriver.scanOtherTables`,
+  `DataDriver.serveStoredRows`, `DataDriver.isFilterCombinationValid`,
+  `DataDriver.currentTime`, `DataDriver.delegateToCMSModel`,
+  `DataDriver.cmsToDelegateModel`, `DataDriver.needsInitTextSearch`,
+  `DataDriver.restFetchService`, `DataDriver.checksRowPreconditions` : entre le serveur
+  et son driver. Une fonction ou un hook qui reçoit un driver peut compter sur
+  `fetchCollection`, `fetchOne`, `save` et `admin`. Pour compter, modifier ou supprimer
+  des lignes autrement, un hook a `context.data`, une fonction a `getSql(c)`, et les
+  deux ont `corabase.dataAsAdmin`.
+- `QueuedMutation.generatedId`, `QueuedMutation.mintedIds`, `QueuedMutation.parts`,
+  `QueuedMutation.rollback`, `QueuedMutation.schemaVersion`, `QueuedMutation.sent`,
+  `QueuedMutation.unservedSince`, `PendingMutation.generatedId`,
+  `PendingMutation.mintedIds`, `PendingMutation.parts`, `PendingMutation.rollback`,
+  `PendingMutation.schemaVersion`, `PendingMutation.sent`,
+  `PendingMutation.unservedSince`, `MutationRollback` : la façon dont la file d'attente
+  hors ligne rejoue une écriture. Un `OfflineStore` à vous conserve une entrée entière
+  et la rend telle quelle.
+- `DatabaseAdapter.defaultAuthTable`, `DatabaseAdapter.destroy`,
+  `DatabaseAdapter.ensureRlsRuntime`, `DatabaseAdapter.ensureSqlFiles`,
+  `DatabaseAdapter.ensureTablePolicies`,
+  `DatabaseAdapter.finalizeSecurityPosture`, `DatabaseAdapter.getAdmin`,
+  `DatabaseAdapter.holdProvisioningLock`, `DatabaseAdapter.initializeAuth`,
+  `DatabaseAdapter.initializeDriver`, `DatabaseAdapter.initializeHistory`,
+  `DatabaseAdapter.initializeRealtime`, `DatabaseAdapter.initializeWebsockets`,
+  `DatabaseAdapter.readTablesSchemaVersion`,
+  `DatabaseAdapter.stampTablesSchemaVersion`, `DatabaseAdapter.type`,
+  `DatabaseAdapter.verifyConnection` : entre le serveur et son driver. Ce que renvoie
+  `createPostgresAdapter()` va tel quel dans l'option `database`, et vous pouvez appeler
+  son `ensureTableSchema` avant d'ouvrir vous-même le driver.
+- `DatabaseAdmin.aroundSchemaChange`, `DatabaseAdmin.describeUnmappedTables`,
+  `DatabaseAdmin.executeSqlTransaction`, `DatabaseAdmin.fetchApplicationRoles`,
+  `DatabaseAdmin.fetchAvailableDatabases`, `DatabaseAdmin.fetchAvailableRoles`,
+  `DatabaseAdmin.fetchCurrentDatabase`, `DatabaseAdmin.fetchTableMetadata`,
+  `DatabaseAdmin.fetchUnmappedTables`, `DatabaseAdmin.listen`,
+  `DatabaseAdmin.openSqlCursor`, `DatabaseAdmin.planSchemaChange`,
+  `DatabaseAdmin.planSchemaReconcile`, `DatabaseAdmin.poolStats`, `DatabaseAdmin.probe`,
+  `DatabaseAdmin.runSqlScript`, `DatabaseAdmin.sampleHealth`,
+  `DatabaseAdmin.syncCompatibilitySchema` : ce que le serveur et Studio demandent à la
+  base de données. Sur `driver.admin`, vous pouvez compter sur `executeSql`,
+  `createBranch`, `listBranches`, `getBranchInfo`, `diffBranch`, `mergeBranch` et
+  `deleteBranch`.
+- `BackendBootstrapper`, `InitializedDriver`, `RealtimeProvider` : la façon dont un
+  driver est ouvert et dont il sert le temps réel. Un transport temps réel à vous est un
+  `ChannelBus`.
+- `ApiKeyStore`, `CronStore` : les tables propres au serveur pour les clés d'API et les
+  exécutions de cron. Pour les gérer, utilisez le client et la CLI.
+- `HistoryService` : ce qu'un driver implémente pour l'historique des lignes, et ce qu'est
+  `backend.history.historyService`. Pour activer l'historique, utilisez l'option `history`.
+- `NavigationViewInternal`, `NavigationViewRowInternal`,
+  `NavigationViewCollectionInternal`, `NavigationViewRowCustomInternal` : la façon dont
+  le panneau d'administration lit ses propres adresses. Pour ouvrir une ligne depuis
+  votre code, utilisez `useSidePanel()`.
+- `PostgresDriverInternals.registry`, `PostgresDriverInternals.provisioned`,
+  `PostgresDriverInternals.rls`, `PostgresDriverInternals.adminPoliciesLive`,
+  `PostgresDriverInternals.adminRequestPoliciesLive`,
+  `PostgresDriverInternals.managedTables`,
+  `PostgresDriverInternals.unprotectedTables`,
+  `PostgresDriverInternals.rlsEnforcement`,
+  `PostgresDriverInternals.provisionCdcForTables`,
+  `PostgresDriverInternals.exposedInternalTables`,
+  `PostgresDriverInternals.withholdUnprotectedTables` : ce que le driver
+  Postgres garde pour son propre démarrage. `db`, `readDb`, `realtimeService`, `driver` et
+  `poolManager`, que `openPostgresDriver()` vous donne à côté, sont couverts par la promesse.
+<!-- /outsidePromise -->
+
+Si vous implémentez l'un de ces types, un driver ou un store, n'importe quelle version
+mineure peut ajouter un membre que vous devrez écrire.
+
+#### Types que vous implémentez vous-même
+
+Ceux-ci font partie de la promesse, et c'est votre code qui les implémente. Jusqu'à la
+2.0, un membre que nous ajoutons à l'un d'eux, ou à ce que renvoient ses méthodes, est
+optionnel, et ce que vous avez écrit continue donc de compiler :
+
+<!-- implemented -->
+- `AuthAdapter`, pour [votre propre connexion](/docs/backend/auth-adapters/)
+- `UserManagementAdapter`, le `userManagement` d'un `AuthAdapter`
+- `StorageController`, pour [un stockage de fichiers à vous](/docs/backend/storage/)
+- `EmailService`, l'`email` d'une doublure de `corabase` dans vos tests
+- `RateLimitStore`, le `store` de l'option `rateLimit`
+- `ChannelBus`, pour [un transport temps réel](/docs/backend/realtime-transports/#writing-your-own-transport)
+- `OfflineStore`, pour [la base de données hors ligne](/docs/sdk/offline/)
+- `AuthStorage`, là où le client conserve la session
+<!-- /implemented -->
 
 #### Les routes HTTP, chemin par chemin
 
@@ -255,7 +367,7 @@ supprimés : importez les noms `Corabase*`. Le CHANGELOG liste chacun d'eux avec
 remplaçant.
 Les noms qu'une base de données contient déjà (le schéma de compatibilité `rebase`, les
 marques dans les lignes existantes, les noms dérivés) ne sont jamais renommés : voir le
-contrat 6 ci-dessous.
+[contrat 6](/docs/compatibility-contracts/#6--derived-database-identifiers).
 
 ### Tranchés tels quels
 
@@ -304,255 +416,8 @@ grep -n "AUTH_SCHEMA_VERSION =" packages/server-postgres/src/auth/schema-version
 | 5 | `manifest.schemaVersion` | émis par `cora build` | envoyé par le SDK via `x-corabase-schema` lorsqu'il est configuré | Informatif — identifie par rapport à quel schéma un client a été compilé |
 | 6 | Identifiants dérivés de base de données | `contracts/derived-names.txt` | `pnpm check:derived-names` | **Figé** — un nom émis par une version n'est jamais redérivé |
 
-### 1 — `corabase` dans `corabase.json`
-
-Une plage semver, interprétée comme le champ `engines` d'un `package.json` : indique
-quelles versions de runtime ce projet accepte. Nommé délibérément `corabase` plutôt
-que `runtime`, car `runtime` désigne déjà *l'entité qui possède le processus*
-(`managed` | `custom`) sur une application. Un manifeste
-écrit avant le renommage en Corabase indique `rebase`, qui est toujours lu.
-
-### 2 — `BUNDLE_FORMAT_VERSION` (actuellement 3)
-
-L'agencement sur disque d'un bundle compilé. Un runtime refuse un bundle dont le
-format est plus récent que le sien, et lit un format plus ancien lorsque la
-disposition le permet, ce qui permet à l'offre managée de basculer un tenant sur
-une nouvelle image sans obliger quiconque à recompiler son projet.
-
-- **1** — `mode: "cms" | "baas" | "static"`, `entry.static` sous forme d'un dossier
-  unique, `entry.admin` pour une interface d'administration embarquée.
-- **2** — `kind: "backend" | "static"`, `entry.static` sous forme de liste, `entry.admin`
-  supprimé.
-- **3** (0.31) — le schéma est `entry.tables`, le `backend/schema` compilé, aux
-  côtés de `entry.resources`, `entry.storage` et `entry.hooks` ; `entry.config`,
-  `entry.collections` et `entry.usersCollection` ont disparu. **Les formats 1 et 2
-  sont refusés, et non mis à niveau** : ils transportent `config/collections`, qu'un
-  runtime lisant `backend/schema` ne sait pas interpréter, et en démarrer un
-  entraînerait une introspection de la base de données servant une API différente.
-  Le refus mentionne `cora migrate collections-to-tables` ; migrez le code source
-  et recompilez. C'était la seule rupture de rétrocompatibilité, opérée conjointement
-  avec la montée de version du contrat de runtime ci-dessous.
-
-**Incrémentez-le lorsque** l'agencement change de telle sorte qu'un runtime plus
-ancien interpréterait incorrectement un bundle plus récent. Cette incrémentation
-est ce qui transforme un « démarre et ne sert rien » en un refus net de démarrage.
-
-### 3 — `RUNTIME_CONTRACT_VERSION` (actuellement 1)
-
-La version majeure du contrat bundle↔runtime. Distincte de la version du paquet
-`@corabase/server`, qui peut publier de nombreuses versions mineures et correctifs
-pendant que celle-ci reste inchangée.
-
-**Elle reste à 1 et n'est jamais incrémentée.** Le contrat 1 est la promesse que
-chaque image runtime exécute chaque bundle déjà déployé dessus. Quand une modification
-du framework casserait un ancien bundle sur une image plus récente, l'image s'adapte au
-bundle qu'elle charge (elle lit les versions propres au bundle et se comporte en
-conséquence) ; elle ne refuse jamais un bundle compilé pour le contrat 1 et ne le fait
-jamais tourner en boucle de plantages. Une modification qu'un ancien bundle ne peut pas
-supporter est repensée jusqu'à ce qu'il le puisse, ou relève de
-`BUNDLE_FORMAT_VERSION` s'il s'agit d'un changement d'agencement, jamais de ce numéro.
-
-Son histoire explique les deux numéros qu'un runtime reconnaît encore. La 0.31 est
-passée au contrat 2 avec le format de bundle 3, quand le modèle de schéma a changé et
-que le bundle de chaque tenant a été recompilé à partir des sources migrées. La 0.40.0
-a appelé 3 le premier contrat de Corabase, quand le côté base de données est passé à
-`cora`. La 0.41.0 a fait recommencer la numérotation de Corabase à 1 pour ce même
-contrat : un bundle qui indique 3 est donc lu comme 1. Un bundle du contrat 2 a été
-compilé avant la 0.40, contre un côté base de données encore nommé `rebase`, et c'est
-le seul bundle refusé : le message invite son propriétaire à le reconstruire avec
-`cora build`.
-
-### 4 — `AUTH_SCHEMA_VERSION` (actuellement 3)
-
-Gravé dans `cora.schema_meta` et comparé au démarrage. Un runtime **refuse de démarrer** sur une base de données migrée par une version plus récente du framework, plutôt que d'opérer sur une structure qu'il ne comprend pas — lors d'un déploiement progressif (rolling deploy), c'est la différence entre la moitié du parc qui renvoie des erreurs et la moitié du parc qui corrompt des données. Un runtime déjà en marche quand un plus récent migre la base continue de servir : `/health` reste à 200 et indique `notices: ["auth_schema_newer"]`.
-
-La migration descendante vers l'amont (forward migration) est automatique :
-`ensureAuthTablesExist` met à niveau une base de données plus ancienne. Notez que ce
-bloc de migration est délibérément enveloppé dans un `try/catch` et consigne des logs
-au lieu de lever une exception — un démarrage en mode dégradé vaut mieux qu'une boucle
-infinie de crashs — par conséquent, **« il a démarré » ne prouve rien**. Chaque
-assertion dans la suite de tests de mise à niveau vérifie le catalogue ou les données.
-
-**Incrémentez-le lorsqu'une** migration ne doit en aucun cas être ignorée par un
-runtime plus ancien. Ne l'incrémentez pas pour une colonne additive et rétrocompatible ;
-un cas pratique illustrant cet arbitrage est disponible dans
-`packages/server-postgres/src/auth/ensure-tables.ts`.
-
-### 5 — `manifest.schemaVersion`
-
-Un hachage des descripteurs de tables compilés (`v2:…` depuis la 0.31), inscrit
-dans le manifeste du bundle et renvoyé par un SDK généré dans l'en-tête
-`x-corabase-schema` (`SCHEMA_VERSION_HEADER`). Il existe pour permettre à la plateforme
-d'indiquer « cette application a été compilée avec un schéma plus ancien » au lieu
-d'échouer mystérieusement dès la première requête.
-
-`cora generate-sdk` écrit cette valeur dans `schema.meta.ts` ; passez-la au
-client pour qu'il la transmette :
-
-```typescript
-import { SCHEMA_VERSION } from "./generated/sdk/schema.meta";
-
-const corabase = createCorabaseClient<Database>({
-    baseUrl: "http://localhost:3001",
-    tables: tablesDictionary,
-    schemaVersion: SCHEMA_VERSION,
-});
-```
-
-Le backend lit cet en-tête sur chaque requête de données. Un écart de version ne
-refuse jamais un appel — un SDK en retard d'un schéma reste généralement compatible,
-et déployer le backend avant le frontend est l'ordre de déploiement classique — mais
-lorsqu'une requête échoue avec une erreur 400 ou 404, l'erreur porte cet écart
-comme cause :
-
-```json
-{
-  "error": {
-    "code": "BAD_REQUEST",
-    "message": "Unknown field \"authorName\" on table \"posts\"",
-    "cause": {
-      "code": "CLIENT_SCHEMA_STALE",
-      "clientSchema": "v2:0e1c…",
-      "serverSchema": "v2:9ab4…",
-      "message": "This client was generated against schema v2:0e1c…; this backend serves v2:9ab4…"
-    }
-  }
-}
-```
-
-Ainsi, une colonne renommée se signale par « votre SDK est obsolète, régénérez-le »
-plutôt que par un champ dont vos propres types affirment l'existence. Une requête
-qui réussit n'en est jamais informée.
-`CLIENT_SCHEMA_STALE` est envoyé à un SDK 0.43 ou ultérieur ; un appelant plus ancien lit la même cause sous le nom `SCHEMA_DRIFT`, comme avant (voir ci-dessous).
-
-Cela ne couvre **que les tables** — leurs descripteurs compilés, dans lesquels un
-hook se résume à un drapeau de présence. Le code d'un hook ou la modification d'une
-fonction ne modifie pas le contrat du client et ne doit pas invalider tous les SDK
-générés. Comme la version 0.31 a déplacé le hachage des collections vers les
-descripteurs, chaque base de données marquée `v1:` signale ce changement une fois,
-avec la réactualisation de l'empreinte (démarrage du propriétaire du schéma, ou
-`cora db push`), et chaque SDK généré apparaît comme obsolète une fois.
-
-### Qui appelle
-
-Trois signaux d'identification supplémentaires, dont aucun ne bloque quoi que ce
-soit à lui seul :
-
-- **`GET /api/meta/schema-version`** ne nécessite pas d'authentification et renvoie
-  le `schemaVersion` du projet *ainsi que* son `runtime` (`version` et `contract`).
-  Un job de CI comparant son SDK généré avec un projet en production n'a pas besoin
-  d'identifiants, tout comme un client souhaitant savoir à quel runtime il s'adresse.
-- **`x-corabase-client: js/<version>`** accompagne chaque requête envoyée par
-  `@corabase/client`, et figure en tant que `client` dans la trame `AUTHENTICATE` du
-  socket temps réel. Le serveur le journalise et ne refuse rien à cause de lui. C'est
-  ce qui permet à un serveur de savoir quels SDK l'appellent encore avant qu'une forme
-  réseau ne change ; une requête qui ne le porte pas vient d'un SDK antérieur à la 0.43
-  ou d'autre chose.
-
-  Il décide aussi de la forme d'une réponse là où une forme a changé pour 1.0. Un frontend déployé garde le SDK avec lequel il a été compilé pendant que le runtime sous lui est mis à jour : un serveur ne répond donc une forme modifiée qu'à un SDK qui la lit, `js/<version>` supérieur ou égal à `0.43.0-0` (`NEW_WIRE_SHAPES_SINCE` dans `@corabase/server` ; toute préversion 0.43 et toute release candidate 1.0 comptent). Tous les autres, y compris un appelant sans l'en-tête, reçoivent pendant toute la 1.x les réponses d'avant 0.43 :
-
-  |   | Un SDK 0.43 ou ultérieur | Tous les autres |
-  | --- | --- | --- |
-  | Base en retard sur le code (`42P01`, `42703`) | `DATABASE_SCHEMA_STALE` | `SCHEMA_DRIFT` |
-  | Un `x-corabase-schema` périmé, en `cause.code` | `CLIENT_SCHEMA_STALE` | `SCHEMA_DRIFT` |
-  | `GET /api/storage/list` | `{ data: { prefixes, items }, meta: { limit, hasMore, nextCursor? } }` | `{ data: { prefixes, items, nextPageToken? } }` |
-  | `GET /api/storage/metadata/` sans objet | `404`, `NOT_FOUND` | `404 { data: null, fileNotFound: true }` |
-  | `DELETE /api/storage/file/` sans fichier | `400`, `BAD_REQUEST` | `200 { message: "No file to delete" }` |
-  | Frame de socket `error` | `payload.error` vaut `{ message, code }` ; champs de routage en tête seulement | `payload.error` simple chaîne sans code, répétée en `error` en tête ; `channel` aussi dans `payload` |
-  | Frame de socket `ERROR` sur un canal | `channel` en tête seulement | `channel` en tête et dans `payload` |
-
-  Le socket décide d'après le `client` du frame `AUTHENTICATE` ; un socket non connecté reçoit les réponses d'avant 0.43. Les noms de requête ne sont pas conditionnés : un serveur lit la graphie 1.0 et la précédente (`limit` et `maxResults`, `after` et `pageToken` pour un listage de stockage ; `vectorSearch` et `vector_search`, `vectorDistance` et `vector_distance`, `vectorThreshold` et `vector_threshold`, `onConflict` et `on_conflict` pour l'API de données). L'enveloppe et le frame d'erreur du socket sont publiés sous forme de JSON Schemas : `https://corabase.dev/schemas/error-envelope.json` et `https://corabase.dev/schemas/socket-error-frame.json`.
-- **`User-Agent: corabase-cli/<version>`** accompagne chaque requête `cora cloud`.
-  Le format réseau du plan de contrôle évolue plus vite que ce qui est publié sur
-  npm, il doit donc pouvoir répondre `CLI_TOO_OLD` avec la version minimale requise
-  à un client trop ancien — ce qu'il ne peut faire que pour un appelant qui
-  déclare son identité.
-
-### 6 — Identifiants dérivés de base de données
-
-Chaque nom que ce framework détermine par lui-même plutôt que par configuration
-explicite : une colonne de clé étrangère, une contrainte de clé étrangère, une
-table de jonction et ses deux colonnes de clés, un type enum, un nom de politique,
-la colonne en `snake_case` issue d'une clé de colonne en `camelCase`. Depuis la 0.31,
-les tables sont déclarées avec `defineTable`, qui dérive exactement les mêmes noms
-que ceux qu'une collection dérivait pour un schéma équivalent ; `cora migrate
-collections-to-tables` le prouve pour chaque projet en comparant le SQL généré
-octet par octet.
-
-> **Un identifiant dérivé est figé dès l'instant où une version l'émet.**
-
-Pas « figé jusqu'à la prochaine majeure » — figé définitivement. La logique diffère
-des cinq autres contrats et est plus contraignante. Les autres sont versionnés,
-donc une incompatibilité peut être *détectée* et refusée. Pas celui-ci : le nom est
-écrit dans la base de données d'un client le jour de son déploiement, et il n'y a
-aucun marquage de version sur une colonne. Chaque base de données provisionnée par
-chaque version jamais publiée conserve les noms qu'elle a dérivés, et aucun code
-dans ce dépôt ne peut aller renommer l'ensemble de ces colonnes.
-
-La version 0.13 en est un exemple concret. `generateForeignKeyName` a appris à
-singulariser correctement les noms — `categorie_id` → `category_id`, `addres_id` →
-`address_id` — ce qui constitue indiscutablement une meilleure dérivation, mais
-a brisé toutes les bases de données existantes qui contenaient un pluriel irrégulier.
-Le mécanisme d'initialisation au démarrage a migré la colonne, préservant ainsi
-les données ; en revanche, le fichier `schema.generated.ts` versionné dans le projet
-ne l'était pas, et le démarrage a échoué sur une colonne qui existait pourtant. Trois
-commits, un nouveau test d'intégration et une entrée permanente dans les notes de
-mise à niveau, tout cela en échange d'un nom de colonne plus élégant que personne
-n'avait demandé.
-
-**Si une dérivation est véritablement erronée**, elle est modifiée uniquement
-pour les tables créées *ultérieurement*, via une stratégie de nommage consignée
-dans le projet — jamais rétroactivement, et jamais comme effet secondaire de
-l'amélioration de la fonction sous-jacente.
-
-**La seule dérogation légitime** est une modification qui aligne le code sur un
-nom que la base de données *possède déjà*. L'exemple concret est la troncature des
-identifiants : Postgres tronque silencieusement les identifiants à 63 octets, de sorte
-qu'un nom de contrainte dérivé plus long n'a jamais été le nom présent dans le
-catalogue — la dérivation décrivait un objet qui n'existait pas sous cette orthographe,
-et le processus d'initialisation réémettait `ADD CONSTRAINT` à chaque démarrage
-parce que sa comparaison ne pouvait jamais concorder. Tronquer à la construction
-modifie ce que ce dépôt *dérive*, sans rien changer à ce qu'une base de données
-déployée *contient*. C'est le test à appliquer : non pas « le nouveau nom est-il
-meilleur », mais « une base de données existante doit-elle être modifiée ».
-
-L'autre cas où un nom peut changer concerne un ensemble de noms qui ne pourraient
-jamais coexister. Une règle couvrant plusieurs opérations sur une table de 42 octets
-ou plus dérivait `<table>_default_admin_write_insert`, `_update` et `_delete`, et
-tous trois étaient tronqués aux mêmes 63 octets. Postgres n'enregistrait qu'une seule
-politique, DELETE, et refusait chaque INSERT et UPDATE administrateur. C'est
-uniquement lorsque les noms d'une règle entrent ainsi en collision qu'ils sont
-dérivés avec le suffixe en priorité, sous la forme `<head>_<hash8>_<op>`. Chaque nom
-fonctionnel aujourd'hui conserve son orthographe. Le prochain démarrage ou push
-supprime la politique tronquée unique et crée une politique pour chaque opération.
-
-Deux noms de ce genre sont dans chaque base qui a des colonnes de recherche : `rebase_search_text` et `rebase_search_unaccent`, des fonctions de `public` qu'appellent les expressions mêmes des colonnes. Elles gardent ces noms.
-
-La seule opération toujours sûre consiste à *reconnaître* un ancien nom afin de le
-migrer : `legacyForeignKeyName` existe pour être détecté, jamais pour être généré,
-et la référence fige également ces détections. En abandonner une annule silencieusement
-la migration de chaque base de données portant encore cette orthographe.
-
-**La barrière de contrôle.** `tooling/scripts/derived-names.mts` soumet un jeu d'essai
-de cas complexes de nommage — pluriels irréguliers, terminaison en `ss`, acronymes,
-jonction depuis un slug au pluriel, surcharges explicites, slug suffisamment long
-pour être tronqué — aux deux générateurs de DDL de schéma, et produit chaque
-identifiant nommé par l'un ou l'autre :
-
-```bash
-pnpm check:derived-names
-```
-
-Une ligne modifiée ou supprimée échoue en tant que rupture de contrat, en affichant
-l'ancienne et la nouvelle orthographe côte à côte. Un changement purement additif
-échoue également, mais avec un message demandant de « régénérer » — afin que la
-référence de base ne dérive sous les pieds de personne.
-
-Cela garantit également que `cora db push` et l'initialisation au boot du runtime
-managé dérivent exactement les *mêmes* noms, ce qui constitue un second contrat
-dissimulé dans le premier : ils compilent les mêmes tables via du code différent,
-et un projet poussé une fois puis démarré plus tard ne doit pas se retrouver avec
-deux schémas distincts.
+Le comportement de chacun, et le moment où il est incrémenté, sont décrits dans
+[Contrats versionnés](/docs/compatibility-contracts/).
 
 ## Ce qui n'est *pas* figé
 
@@ -581,6 +446,7 @@ jamais été faite :
 
 ## Voir aussi
 
+- [Contrats versionnés](/docs/compatibility-contracts/) — les six contrats un par un, et quand chacun est incrémenté
 - [Barrières de compatibilité](/docs/compatibility-gates/) — les tests qui tiennent cette page, et comment modifier un contrat
 
 - [Mise à niveau](/docs/upgrading/) — ce qui a réellement changé, version par version

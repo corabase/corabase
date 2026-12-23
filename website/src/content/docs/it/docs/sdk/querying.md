@@ -1,5 +1,5 @@
 ---
-sourceHash: a60230da71af5511
+sourceHash: 6fae61c341582c5c
 title: Interrogazione dei dati
 sidebar_label: Interrogazione dei dati
 description: Operazioni CRUD, fluent query builder, operatori di filtro, ordinamento, selezione delle colonne e aggregazioni con l'SDK tipizzato di Corabase.
@@ -70,6 +70,8 @@ async function loadProduct(id: string) {
 const maybe = await client.data.products.findById(42);
 // Row | undefined
 ```
+
+`undefined` significa che la riga non c'è. Una tabella che il server non serve lancia `TABLE_NOT_FOUND`.
 
 `findById` accetta le relazioni da caricare, esattamente come `find`:
 `findById(1, { include: ["tags"] })`.

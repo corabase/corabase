@@ -1,5 +1,5 @@
 ---
-sourceHash: addcfce6d28710cc
+sourceHash: 930a9de1e5cdb52f
 title: Views
 sidebar_label: Views
 description: "Disponibilize uma view SQL ou uma view materializada somente leitura com defineView: views security_invoker governadas pelas tabelas que leem, views materializadas restritas por papéis, atualizadas sob demanda, criadas por db push."
@@ -49,6 +49,8 @@ Uma view possui pelo menos uma coluna `.primaryKey()`: uma view não possui chav
 ## Quem vê quais linhas
 
 Uma view simples é criada `WITH (security_invoker = true)`, portanto ela é executada **como o chamador**: a segurança a nível de linha das tabelas que ela lê decide o que cada chamador vê. Um usuário cujas políticas exibem apenas suas próprias músicas verá a view de suas próprias músicas. É por isso que uma view não tem `rls`: não há nada ao que anexar políticas e nada que elas possam adicionar. Consulte [Segurança a nível de linha](/docs/collections/security-rules/) para as políticas nas tabelas subjacentes.
+
+Uma view simples precisa do PostgreSQL 15 ou posterior, a primeira versão que consegue executar uma view como quem a chama. Em um servidor mais antigo, `cora db push` e a inicialização a recusam antes de aplicar qualquer coisa. Uma view materializada funciona ali. O Corabase é testado no PostgreSQL 18.
 
 ## Views materializadas
 

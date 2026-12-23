@@ -1,5 +1,5 @@
 ---
-sourceHash: 649b01d762b88ea2
+sourceHash: 70dcf052d1ac93f4
 title: Auth-Endpunkte und Tokens
 sidebar_label: Auth-Endpunkte
 description: Die Authentifizierungs-Routen, die das Corabase-Backend bereitstellt, ihre Antwortformate, Multi-Faktor-Authentifizierung, der Datenbankkontext für Policies, JWKS und Service-Keys.
@@ -110,8 +110,9 @@ Mit Passwort-Hashes:
   dieses Konto. Eine users-Tabelle, deren `id`-Spalte eine `uuid` ist, akzeptiert nur UUIDs.
 - **`email`** ist erforderlich. `displayName`, `photoUrl`, `createdAt` (ISO 8601) und
   `roles` sind optional; `emailVerified` ist `false`, sofern nicht angegeben. Ein nicht verifiziertes
-  Konto wird durch den ersten Magic Link oder Passwort-Reset bestätigt, dem gefolgt wird, und eine
-  Anmeldung über einen Provider ist bis dahin nicht möglich.
+  Konto wird durch den ersten Magic Link oder Passwort-Reset bestätigt, dem gefolgt wird, oder durch
+  eine Anmeldung über einen Provider, der die Adresse verifiziert hat. Dabei wird ein importiertes
+  Passwort entfernt; importieren Sie daher `emailVerified: true`, wo das andere System es wusste.
 - **Keine E-Mail und kein Passwort, es sei denn, Sie übergeben den Hash.** Es wird nichts per E-Mail versendet.
   Ein `password`-Feld führt bei diesem Konto zu einem Fehler. Ein Konto ohne `passwordHash`
   meldet sich per Magic Link, E-Mail-Code, Provider oder Passwort-Reset an.
@@ -123,7 +124,11 @@ Mit Passwort-Hashes:
   Passwort an, und bei der ersten Anmeldung wird der Hash durch das Corabase-eigene
   scrypt ersetzt, ohne andere Sessions zu beenden. Ein Hash ohne `passwordHashAlgorithm`
   oder einer, der nicht diesem Format entspricht, schlägt für dieses Konto fehl (`INVALID_INPUT`,
-  `INVALID_PASSWORD_HASH`); der Hash wird niemals zurückgegeben. Ein Projekt mit
+  `INVALID_PASSWORD_HASH`); der Hash wird niemals zurückgegeben. Ein falsches
+  Passwort wird bei einem Hash mit Kostenfaktor bis 12 nach derselben Zeit abgelehnt wie bei jedem
+  anderen Konto; ein höherer Kostenfaktor kann länger dauern und so auffallen. Wer über mehrere
+  Netzwerke verfügt, kann unter Umständen trotzdem erkennen, dass eine Adresse importiert wurde und
+  sich seitdem nicht angemeldet hat. Ein Projekt mit
   eigenen `hashPassword`- oder `verifyPassword`-Hooks behält den Hash wie importiert bei, und
   dessen `verifyPassword` entscheidet, was akzeptiert wird.
 - **Es wird nichts aktualisiert.** Ein Konto, dessen ID bereits vergeben ist, wird mit
@@ -201,9 +206,10 @@ Jeder Endpunkt, der eine Session ausstellt, antwortet mit demselben Envelope –
 Senden Sie das Access-Token als `Authorization: Bearer <accessToken>` zurück.
 `accessTokenExpiresAt` sind Millisekunden seit Beginn der Unix-Epoche.
 
-`POST /api/auth/refresh` antwortet mit demselben Envelope, außer dass `user`
-vollständig weggelassen wird, wenn das Konto nicht erneut gelesen werden kann; behandeln Sie es
-dort daher als optional.
+`POST /api/auth/refresh` antwortet mit demselben Envelope. Kann das Konto oder sein Widerruf
+nicht gelesen werden, antwortet es mit `503`, und das Refresh-Token bleibt für den nächsten
+Versuch gültig. Im Cookie-Modus kann es mit einem oder zwei `307` auf die eigene Adresse
+antworten, denen ein Browser von selbst folgt.
 
 `providerId` gibt an, wie die Session angemeldet wurde: `password`, `anonymous`,
 `magic-link`, `otp`, `mfa` (eine mit einem zweiten Faktor abgeschlossene Anmeldung) oder die

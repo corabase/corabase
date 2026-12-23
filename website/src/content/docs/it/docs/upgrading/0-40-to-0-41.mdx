@@ -1,0 +1,43 @@
+---
+sourceHash: fb64b650cc1264db
+slug: it/docs/upgrading/0-40-to-0-41
+title: Aggiornare dalla 0.40 alla 0.41
+sidebar_label: 0.40 → 0.41
+description: I breaking change che la 0.41 porta a un'app sulla 0.40 — il numero del contratto di runtime riparte da 1.
+---
+
+# Aggiornare dalla 0.40 → 0.41
+
+Queste sono le voci `### Breaking` che la 0.41 porta a un'app sulla 0.40.
+
+---
+
+## 146. Il numero del contratto di runtime riparte da 1
+
+**Chi riguarda:** un progetto self-hosted che esegue il suo bundle sull'immagine del
+runtime, e il codice che legge il numero del contratto: `RUNTIME_CONTRACT_VERSION` da
+`@corabase/types`, `runtime.contract` nel manifest di un bundle, oppure
+`GET /api/meta/contract`. Su Corabase Cloud non c'è niente da fare: la piattaforma
+sceglie un runtime adatto al bundle.
+
+**Cosa è cambiato:** il contratto è lo stesso che implementa la 0.40.0; è cambiato solo
+il suo numero. La numerazione di Corabase parte da 1, quindi `cora build` scrive
+`runtime.contract: 1` e `RUNTIME_CONTRACT_VERSION` è `1`. La 0.40.0 chiamava 3 lo stesso
+contratto, quindi il nuovo runtime legge come 1 un bundle che dice 3, e lo avvia. Un
+bundle che dice 2 (costruito con la 0.39 o precedente) viene ancora rifiutato, come nella
+0.40.0 ([sezione 145](/docs/upgrading/0-39-to-0-40/)).
+
+**Il sintomo che vedresti:** un bundle costruito con la 0.41 non si avvia su un'immagine
+0.40.0. Il runtime 0.40.0 conosce il contratto solo come 3 e rifiuta un manifest che dice
+1, prima di toccare il database, dicendo che il bundle ha bisogno di un runtime più
+recente. Un bundle 0.40.0 sulla nuova immagine si avvia, e il log di avvio dice di aver
+letto il contratto 3 come 1.
+
+**Cosa fare:** sposta insieme l'immagine del runtime e il bundle: distribuisci la nuova
+immagine, poi il bundle che hai costruito con la stessa release. Il codice che confronta
+il numero del contratto con 3 dovrebbe confrontarlo con `RUNTIME_CONTRACT_VERSION`, oppure
+passare un numero per `normalizeRuntimeContract()` di `@corabase/types`, che risponde 1
+per 1 e per 3, e niente per qualsiasi altro numero.
+
+Vedi [Compatibilità](/docs/compatibility/) per ciò che copre il contratto e
+[il changelog](/docs/changelog/) per la voce completa.

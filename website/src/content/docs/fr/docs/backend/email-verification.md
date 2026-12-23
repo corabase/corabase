@@ -1,5 +1,5 @@
 ---
-sourceHash: 251114bfb7435f06
+sourceHash: daf00c395bc09a50
 title: Vérification de l'e-mail
 sidebar_label: Vérification de l'e-mail
 description: "Comment un compte prouve son adresse e-mail : le lien envoyé à l'inscription, ce qu'en le suivant on conserve et on retire, et l'inscription à confirmation préalable avec requireEmailVerification."
@@ -32,7 +32,8 @@ retiré un. Le CMS demande le mot de passe avant de vérifier.
 - `POST /api/auth/register` ne connecte personne. Il répond `200 { confirmationRequired: true }`
   que l'adresse ait déjà un compte ou non, dans le même délai, afin de ne révéler à personne
   quelles adresses sont inscrites. Un compte existant qui n'a jamais confirmé reçoit à nouveau
-  son lien par e-mail ; son mot de passe n'est pas modifié.
+  son lien par e-mail, au plus une fois par minute ; son mot de passe n'est pas modifié. Trop de
+  requêtes pour une même adresse donnent `429`.
 - `POST /api/auth/login` répond `403 EMAIL_NOT_CONFIRMED` pour un compte non vérifié,
   et seulement une fois le mot de passe correct, de sorte que la réponse ne révèle qu'au
   détenteur du mot de passe que l'adresse n'est pas confirmée. Il envoie à nouveau le lien, au

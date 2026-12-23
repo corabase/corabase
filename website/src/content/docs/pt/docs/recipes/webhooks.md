@@ -1,5 +1,5 @@
 ---
-sourceHash: 5bf9f6e85e6bee6a
+sourceHash: aa83de12a77ac10f
 title: "Receita: Integração de Webhooks"
 sidebar_label: Webhooks
 description: Use table hooks para enviar webhooks para serviços externos quando os dados mudarem, sem manter a transação de escrita aberta.
@@ -20,7 +20,7 @@ Portanto: nunca use `await` em uma requisição HTTP de saída em um hook. Enfil
 
 O `WebhookDispatcher` é exportado de `@corabase/server`. `enqueueEntityChange` retorna imediatamente — o POST acontece assim que a escrita faz commit, nunca para uma que sofre rollback — e o dispatcher valida o destino, assina o payload, limita cada tentativa com um prazo (deadline) e tenta novamente em caso de falha.
 
-Forneça a ele a fila de jobs do backend e cada entrega se tornará uma linha em `cora.jobs`: ela sobrevive a um deploy ou a uma falha (crash), é tentada novamente com backoff pelo worker da instância que a reivindicar, e um receptor fora do ar por um dia custa linhas, não memória. Ative a fila com `jobs: { enabled: true }` em `initializeCorabaseBackend`, e conecte o dispatcher assim que ele retornar:
+Forneça a ele a fila de jobs do backend e cada entrega se tornará uma linha em `cora.jobs`: ela sobrevive a um deploy ou a uma falha (crash), é tentada novamente por cerca de um dia pelo worker da instância que a reivindicar, e um receptor fora do ar custa linhas, não memória. Ative a fila com `jobs: { enabled: true }` em `initializeCorabaseBackend`, e conecte o dispatcher assim que ele retornar:
 
 ```typescript
 import {
@@ -37,10 +37,11 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
         jobQueue: backend.jobQueue,
         // Queued deliveries return nothing to the caller, so this is where their
         // failures surface. Without it, a receiver that has been down for a week
-        // looks exactly like one that is working.
+        // looks exactly like one that is working. It is called after every
+        // attempt; `givenUp` marks the last one.
         onDelivery: (result) => {
-            if (!result.success) {
-                console.error(`Webhook ${result.webhookId} failed: ${result.statusCode} ${result.responseBody}`);
+            if (result.givenUp) {
+                console.error(`Webhook ${result.webhookId} gave up: ${result.statusCode} ${result.responseBody}`);
             }
         }
     });
@@ -63,8 +64,8 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
     backend.setTableHooks("orders", {
         afterSave: async ({ values, id, status }) => {
             if (status === "new") {
-                // Returns void, immediately. The job is written after the
-                // write commits, so the transaction is not waiting on it.
+                // Returns void, immediately. The job is a row in the write's own
+                // transaction, and nothing is sent until that commits.
                 dispatcher.enqueueEntityChange("orders", "INSERT", String(id), values);
             }
         }
@@ -72,7 +73,7 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
 }
 ```
 
-Apenas o id do webhook é armazenado no job, portanto seu segredo de assinatura nunca fica em `cora.jobs`. Um destino recusado pelo dispatcher, ou um receptor que responde com redirecionamento, é enviado para a fila de mensagens mortas (dead-letter) após uma tentativa com o motivo; qualquer outro caso é tentado novamente como qualquer job. Consulte [Webhooks duráveis](/docs/backend/jobs#durable-webhooks).
+Apenas o id do webhook é armazenado no job, portanto seu segredo de assinatura nunca fica em `cora.jobs`. Um destino recusado pelo dispatcher, ou um receptor que responde com redirecionamento, é enviado para a fila de mensagens mortas (dead-letter) após uma tentativa com o motivo. Qualquer outro caso recebe 15 tentativas ao longo de cerca de um dia, e depois fica como `failed`. Consulte [Webhooks duráveis](/docs/backend/jobs#durable-webhooks).
 
 `setTableHooks` **substitui** os hooks que a tabela `orders` declara. Se ela declarar algum, mantenha-os: passe `composeTableHooks(declared, { afterSave })`, com `composeTableHooks` de `@corabase/server/schema` e `declared` sendo os próprios `hooks` da tabela (`orders.config.hooks`). Consulte [Combinando conjuntos de hooks](/docs/collections/callbacks/#combining-hook-sets).
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 805038b41829e7a9
+sourceHash: 2f5c70c6eaaf8c67
 title: Escritura a través de REST
 sidebar_label: Escritura a través de REST
 description: Claves de idempotencia, escrituras condicionales con ETag e If-Match, operaciones de campo, upserts sobre una clave natural, return=minimal y lotes entre tablas.
@@ -73,6 +73,13 @@ borrado lógico anterior es una solicitud diferente, no una repetición. El orde
 parámetros no importa.
 
 Se respeta en `POST`, `PATCH`, `DELETE`, en las tres rutas `/bulk` y en `/_batch`.
+Cuando no llegó ninguna respuesta, envíe la misma clave de nuevo: la escritura se hace una sola
+vez. Tras un `504 WRITE_OUTCOME_UNKNOWN`, envíela de nuevo con la clave de
+`details.idempotencyKey`, que aparece ahí también cuando la creó el SDK por usted. Si no aparece,
+compruebe si la escritura se guardó antes de enviarla de nuevo: no se envió ninguna clave, o no se
+conservó, como ocurre con un emisor que no ha iniciado sesión y con una escritura que crea usuarios. (Una tabla en
+[otra base de datos](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
+tiene una laguna.)
 Las claves duran 24 horas y están limitadas al ámbito del emisor autenticado; una
 solicitud no autenticada no tiene una identidad a la cual asociarla, por lo que el encabezado se
 ignora en ese caso. Un backend que no pueda almacenar claves ignora el encabezado en lugar de

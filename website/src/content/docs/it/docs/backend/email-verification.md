@@ -1,5 +1,5 @@
 ---
-sourceHash: 251114bfb7435f06
+sourceHash: daf00c395bc09a50
 title: Verifica email
 sidebar_label: Verifica email
 description: "Come un account dimostra il proprio indirizzo email: il link inviato alla registrazione, cosa mantiene e rimuove seguirlo, e la registrazione confirm-first con requireEmailVerification."
@@ -32,7 +32,8 @@ ne ha rimossa una. Il CMS chiede la password prima di verificare.
 - `POST /api/auth/register` non autentica nessuno. Risponde `200 { confirmationRequired: true }`
   indipendentemente dal fatto che l'indirizzo abbia già un account, nello stesso tempo, quindi non
   rivela a nessuno quali indirizzi sono registrati. A un account esistente che non ha mai
-  confermato viene inviato di nuovo il suo link; la sua password non viene modificata.
+  confermato viene inviato di nuovo il suo link, al massimo una volta al minuto; la sua password
+  non viene modificata. Troppe richieste per uno stesso indirizzo rispondono `429`.
 - `POST /api/auth/login` risponde `403 EMAIL_NOT_CONFIRMED` per un account non verificato, e solo
   quando la password è corretta, quindi la risposta non rivela a nessuno tranne a chi possiede la
   password che l'indirizzo non è confermato. Invia di nuovo il link, al massimo una volta al

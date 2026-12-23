@@ -1,5 +1,5 @@
 ---
-sourceHash: addcfce6d28710cc
+sourceHash: 930a9de1e5cdb52f
 title: Viste
 sidebar_label: Viste
 description: "Fornisci una vista SQL o una vista materializzata in sola lettura con defineView: viste security_invoker regolate dalle tabelle da cui leggono, viste materializzate limitate dai ruoli, aggiornate su richiesta, create da db push."
@@ -65,6 +65,11 @@ proprie canzoni. Questo è il motivo per cui una vista non ha `rls`: non c'è nu
 criteri e nulla che essi possano aggiungere. Consulta
 [Row-level security](/docs/collections/security-rules/) per i criteri sulle
 tabelle sottostanti.
+
+Una vista semplice richiede PostgreSQL 15 o successivo, la prima versione in grado di eseguire una
+vista come il suo chiamante. Su un server più vecchio, `cora db push` e l'avvio la rifiutano prima
+di applicare qualsiasi cosa. Lì una vista materializzata funziona. Corabase è testato su
+PostgreSQL 18.
 
 ## Viste materializzate
 

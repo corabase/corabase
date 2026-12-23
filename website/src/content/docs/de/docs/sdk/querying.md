@@ -1,5 +1,5 @@
 ---
-sourceHash: a60230da71af5511
+sourceHash: 6fae61c341582c5c
 title: Daten abfragen
 sidebar_label: Daten abfragen
 description: CRUD-Operationen, Fluent Query Builder, Filteroperatoren, Sortierung, Spaltenauswahl und Aggregate mit dem typisierten Corabase SDK.
@@ -70,6 +70,8 @@ async function loadProduct(id: string) {
 const maybe = await client.data.products.findById(42);
 // Row | undefined
 ```
+
+`undefined` bedeutet, dass es die Zeile nicht gibt. Eine Tabelle, die der Server nicht bereitstellt, wirft `TABLE_NOT_FOUND`.
 
 `findById` akzeptiert wie `find` zu ladende Relationen:
 `findById(1, { include: ["tags"] })`.

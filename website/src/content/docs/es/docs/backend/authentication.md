@@ -1,5 +1,5 @@
 ---
-sourceHash: eed9ad07387f0758
+sourceHash: 3fa1e05bdf6fff56
 title: Autenticación
 sidebar_label: Autenticación
 description: Configura autenticación JWT, proveedores OAuth, correo SMTP, protección contra bots y la tabla de usuarios en el backend de Corabase.
@@ -122,10 +122,16 @@ La cookie lleva el atributo `Secure` a menos que lo desactives, y nada en la sol
 | Clave | Por defecto | |
 |-----|---------|--|
 | `cookieName` | `__rb_refresh` | `cora dev` añade un hash de la ruta del proyecto, para que los proyectos en `localhost` tengan sesiones separadas |
-| `domain` | dominio actual | |
+| `domain` | solo este host | Defínelo solo si confías en todas las aplicaciones alojadas bajo ese dominio: cualquiera de ellas puede sustituir la cookie y, con ello, iniciar la sesión de un visitante en una cuenta suya |
 | `path` | `/` | |
 | `sameSite` | `Lax` | `None` es únicamente para un frontend genuinamente cross-site |
 | `secure` | `true` | Secure por defecto; `AUTH_COOKIE_SECURE=false` para http plano |
+
+Salvo que `domain` esté definido o `secure` sea `false`, cada inicio de sesión crea una
+segunda cookie con el mismo token, `__Host-corabase_refresh` (o `__Host-` y tu
+`cookieName`). Ningún otro host puede crear una cookie con ese nombre, así que el servidor
+se guía primero por ella. Un proxy o una CDN que reenvía las cookies por nombre tiene que
+reenviar las dos, y también `__Host-corabase_refresh_trial`.
 
 :::caution[Los hooks de tabla no se ejecutan para usuarios de autenticación]
 La creación y actualización de usuarios a través del sistema de autenticación — registro, administración de usuarios por admin y OAuth — escriben **directamente** en el almacén de usuarios y omiten la canalización de guardado de la tabla. Un hook `beforeSave`/`afterSave`/`beforeDelete`/`afterDelete` en la tabla de usuarios **no** se ejecutará en estas rutas. Para efectos secundarios como aprovisionar un equipo personal al registrarse, utiliza los hooks del ciclo de vida de autenticación (`afterUserCreate`, `beforeUserCreate`, `afterUserDelete`, …), los cuales reciben el registro de usuario completamente poblado.
@@ -139,7 +145,7 @@ Un hook que rechaza una acción (`beforeUserCreate`, `beforeLogin`, `beforeUserD
 
 ### Protección contra bots
 
-La limitación de tasa (rate limiting) acota a un solo cliente. Mil direcciones enviando una petición cada una nunca alcanzarán una ventana por IP — y `/auth/register`, `/auth/forgot-password` y `/auth/magic-link` envían correos, por lo que la factura de un formulario desprotegido se paga con la reputación de tu dominio de envío.
+La limitación de tasa (rate limiting) acota a un solo cliente. Mil direcciones enviando una petición cada una nunca alcanzarán una ventana por IP — y `/auth/register`, `/auth/forgot-password` y `/auth/magic-link` envían correos, por lo que la factura de un formulario desprotegido se paga con la reputación de tu dominio de envío. Un mismo emisor puede hacer que se envíen cinco correos a una dirección en 15 minutos, y la dirección admite veinte entre todos. Por eso, sin captcha, alguien que envíe desde varias redes puede agotar los correos que una persona necesita para iniciar sesión o restablecer su contraseña.
 
 ```ts
 auth: {
@@ -234,7 +240,7 @@ La dirección se envía de nuevo junto con el código, y esto no es una simple c
 El resto de factores que hacen que seis dígitos sean suficientes:
 
 - **Diez minutos**, y un solo uso.
-- **Cinco intentos de verificación por dirección por ventana**, indexados por la dirección en lugar de la IP del emisor: el atacante puede rotar la IP, pero la cuenta bajo ataque no cambia. Los contadores residen donde esté el almacén de límite de tasa del despliegue — por réplica por defecto, compartido con `CORABASE_RATE_LIMIT_STORE=sql`.
+- **Cinco intentos cada 15 minutos** de un mismo emisor para una dirección, y veinte para esa dirección entre todos. Una IPv6 /64 cuenta como un solo emisor. Los contadores residen donde esté el almacén de límite de tasa del despliegue — por réplica por defecto, compartido con `CORABASE_RATE_LIMIT_STORE=sql`.
 - **Dígitos uniformes**, generados con `randomInt` en lugar de un módulo de bytes aleatorios.
 - `POST /auth/otp` responde de forma idéntica para una dirección sin cuenta, por lo que no puede utilizarse para averiguar si alguien es cliente.
 

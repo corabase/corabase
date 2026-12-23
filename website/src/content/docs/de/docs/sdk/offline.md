@@ -1,5 +1,5 @@
 ---
-sourceHash: 05687bd7064846a0
+sourceHash: 40560723b17e92fe
 title: Offline- & Local-First-Synchronisation
 sidebar_label: Offline
 description: Aktivieren Sie die Local-First-Sync-Engine des typisierten Corabase SDKs – eine lokale Zeilen-Datenbank, sofortige Offline-Schreibvorgänge mit Rollback und reaktive Live-Queries.
@@ -70,13 +70,13 @@ const drafts = await client.data.posts.where("status", "==", "draft").find();
 
 Offline erstellte Zeilen erhalten eine clientseitig generierte ID in dem Typ, den die IDs der Tabelle bereits verwenden: eine **negative Ganzzahl**, wenn es sich um Zahlen handelt, ein UUID-String, wenn es Strings sind. Das Vorzeichen ist das Erkennungsmerkmal – ein echter Primärschlüssel ist niemals negativ –, sodass eine Zeile, die den Server noch nicht erreicht hat, ohne zusätzliche Suche erkennbar ist und `id` bei der Typprüfung weiterhin dem Typ entspricht, den das generierte `Row` vorgibt. Bei einer Tabelle, die dieses Gerät noch nie gelesen hat, gibt es lokal keinen Typ zum Auslesen, und die ID ist eine UUID.
 
-Weist der Server beim Replay eine eigene ID zu, werden die lokale Zeile und alle noch in der Warteschlange befindlichen Schreibvorgänge, die auf die temporäre ID verweisen, in jeder Tabelle auf die echte ID umgestellt: Ein Beitrag, der mit einer auf einen offline erstellten Autor gesetzten `author_id` eingereiht wurde, wird mit der ID gesendet, die der Server dem Autor zugewiesen hat. Lehnt der Server den Autor hingegen ab, werden Schreibvorgänge, die auf ihn verweisen, zusammen mit ihm verworfen und als `DEPENDENCY_REJECTED` gemeldet (siehe [Wenn der Server ablehnt](#wenn-der-server-ablehnt)). Bis dahin sollten Sie eine temporäre ID nirgendwo außerhalb der Offline-Datenbank persistieren – ein Fremdschlüssel oder eine mit einem Lesezeichen versehene URL, die eine solche ID enthält, verweist auf eine Zeile, die demnächst neu nummeriert wird.
+Weist der Server beim Replay eine eigene ID zu, werden die lokale Zeile und alle noch in der Warteschlange befindlichen Schreibvorgänge, die auf die temporäre ID verweisen, in jeder Tabelle auf die echte ID umgestellt: Ein Beitrag, der mit einer auf einen offline erstellten Autor gesetzten `author_id` eingereiht wurde, wird mit der ID gesendet, die der Server dem Autor zugewiesen hat. Lehnt der Server den Autor hingegen ab, werden Schreibvorgänge, die auf ihn verweisen, zusammen mit ihm verworfen und als `DEPENDENCY_REJECTED` gemeldet (siehe [Wenn der Server ablehnt](#wenn-der-server-ablehnt)). In Ihrer App funktioniert eine temporäre ID auch weiter, nachdem die Zeile gesendet wurde: Lesezugriffe, Bearbeitungen, Löschungen, Filter und Verweise, die sie verwenden, erreichen die Zeile unter ihrer echten ID, auch in anderen Tabs und nach einem Neuladen. Das Gerät merkt sich eine ersetzte ID 7 Tage lang. Bewahren Sie eine solche ID daher nirgendwo sonst auf, etwa in einer als Lesezeichen gespeicherten URL oder in einem anderen System.
 
 Schreibvorgänge werden tabellenübergreifend in der Reihenfolge erneut abgespielt, in der Sie sie vorgenommen haben – eine Erstellung in einer Tabelle wird also immer noch vor der Zeile in einer anderen Tabelle verarbeitet, die darauf verweist.
 
 Ein online gemachter Schreibvorgang, während ein früherer an derselben Zeile oder an einer, auf die er verweist, noch in der Warteschlange steht, überholt diesen nicht. Er wird dahinter eingereiht, und der Aufruf gibt die lokale Zeile zurück, die noch eine temporäre ID haben kann.
 
-Jeder eingereihte Schreibvorgang entspricht standardmäßig einer Anfrage, sodass 500 offline erfasste Zeilen 500 Roundtrips zum Abarbeiten benötigen. Wenn `replayBatchSize` festgelegt ist (bis zu 1 000), wird eine Folge aufeinanderfolgender Offline-Erstellungen in einer Tabelle stattdessen als ein einzelnes `createMany` erneut abgespielt. Es werden nur Erstellungen zusammengefasst, deren ID vom SDK als String generiert wurde, und niemals solche, die auf eine andere Zeile desselben Durchlaufs verweisen. Wenn der Server den Durchlauf aus einem anderen Grund als einer verlorenen Verbindung ablehnt oder aufschiebt, wird nichts geschrieben (ein Bulk-Schreibvorgang ist eine Transaktion), und der Durchlauf wird Schreibvorgang für Schreibvorgang erneut abgespielt, wie es standardmäßig der Fall wäre.
+Jeder eingereihte Schreibvorgang entspricht standardmäßig einer Anfrage, sodass 500 offline erfasste Zeilen 500 Roundtrips zum Abarbeiten benötigen. Wenn `replayBatchSize` festgelegt ist (bis zu 1 000), wird eine Folge aufeinanderfolgender Offline-Erstellungen in einer Tabelle stattdessen als ein einzelnes `createMany` erneut abgespielt. Es werden nur Erstellungen zusammengefasst, deren ID vom SDK als String generiert wurde, und niemals solche, die auf eine andere Zeile desselben Durchlaufs verweisen. Wenn der Server den Durchlauf ablehnt oder dafür zu ausgelastet ist, wurde nichts geschrieben (ein Bulk-Schreibvorgang ist eine Transaktion), und der Durchlauf wird Schreibvorgang für Schreibvorgang erneut abgespielt, wie es standardmäßig der Fall wäre. Geht die Antwort verloren oder antwortet ein Proxy anstelle des Servers (mit 502 oder 504), weiß niemand, ob geschrieben wurde, daher wird derselbe Batch noch einmal vollständig gesendet, unter demselben Schlüssel. Ein Batch, der `maxRetries`-mal in ein Timeout läuft, wird danach Schreibvorgang für Schreibvorgang gesendet.
 
 ### Von einer früheren Version eingereihte Schreibvorgänge
 
@@ -155,7 +155,7 @@ const client = createCorabaseClient({
     baseUrl: API_URL,
     offline: {
         onSyncError: (error, mutation) => {
-            toast(`Couldn't save your change to ${mutation.collection}: ${error.message}`);
+            toast(`Couldn't save your change to ${mutation.table}: ${error.message}`);
         }
     }
 });
@@ -176,7 +176,7 @@ const client = createCorabaseClient({
     baseUrl: API_URL,
     offline: {
         onConflict: async (error, mutation) =>
-            (await askUser(`${mutation.collection} changed while you were offline. Keep your edit?`))
+            (await askUser(`${mutation.table} changed while you were offline. Keep your edit?`))
                 ? "overwrite"
                 : "discard"
     }
@@ -190,13 +190,57 @@ Die Warteschlange wartet, während `onConflict` ausgeführt wird, sodass eine R�
 
 Die Version, auf deren Basis eine Bearbeitung erfolgt, ist diejenige, die beim letzten Lesezugriff auf die Zeile gemeldet wurde: `findById()`, ein `listenById()`-Frame oder die Antwort auf ein früheres `update()`. Eine Zeile, die zuletzt in einer `find()`- oder `listen()`-Liste gelesen wurde, besitzt keine Version – ebenso wenig wie eine Bearbeitung, die auf einem anderen eingereihten Schreibvorgang für dieselbe Zeile aufbaut. Diese werden ohne Vorbedingung erneut abgespielt. Ein `ifMatch`, das Sie selbst an `update()` oder `delete()` übergeben, bleibt beim Einreihen des Schreibvorgangs erhalten (mit oder ohne `onConflict`), und `findById()` auf einem offlinefähigen Client gibt die Zeile mit ihrer Version zurück, sodass `etagOf(row)` wie im Online-Betrieb funktioniert. Ohne `onConflict` wird ein eingereihter Schreibvorgang, der aufgrund Ihres eigenen `ifMatch` abgelehnt wurde, zurückgesetzt und an `onSyncError` mit einem 412 `PRECONDITION_FAILED` gemeldet.
 
-Ein Fehler, der lediglich vorübergehender Natur ist – ein 429, ein 503, eine unterbrochene Verbindung –, ist keine Ablehnung. Diese Schreibvorgänge verbleiben in der Warteschlange und werden wiederholt; erst nach `maxRetries` Aufschüben wird ein Schreibvorgang zurückgesetzt.
+### Wenn der Server es nicht sagen kann
+
+Ein Server, der nicht verfügbar ist, hat nicht Nein gesagt. Nach einer unterbrochenen Verbindung, einem 408, 425, 429, 502, 503 oder 504, einer Datenbank, die eine Zeit lang schreibgeschützt ist, oder einer Seite, die nicht von der API stammt (die Anmeldeseite eines Hotels, der Fehler eines Proxys), bleibt ein Schreibvorgang so lange in der Warteschlange, wie es dauert, auch über ein Neuladen hinweg. Er wird mit wachsender Wartezeit von bis zu einer Minute erneut versucht, oder dann, wenn `Retry-After` es vorgibt. Alles, was dahinter in der Warteschlange steht, wartet mit.
+
+Ein Schreibvorgang, für den der Server keine Zeit hat, bleibt in der Warteschlange und wird erneut versucht. Das ist einer, der mit `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_DEADLOCK` oder `DATABASE_SERIALIZATION_FAILURE` beantwortet wird. In der Zwischenzeit werden die Schreibvorgänge gesendet, die nicht von ihm abhängen. Solche an derselben Zeile oder solche, die auf sie verweisen, warten.
+
+Auch diese Antworten lehnen einen Schreibvorgang nicht ab:
+
+| Antwort | Was mit dem Schreibvorgang geschieht |
+|--------|---------------------------|
+| Ein 500 | Er zählt nur dann gegen den Schreibvorgang, wenn der Server unmittelbar danach etwas anderes ordentlich beantwortet. Nach `maxRetries` davon wird der Schreibvorgang zurückgesetzt und gemeldet |
+| `DATABASE_SCHEMA_STALE`, `DB_PERMISSION_DENIED` | Der Server ist nicht richtig eingerichtet. Der Schreibvorgang wartet, bis er es ist |
+| Ein 401 | Er bleibt in `pending()`, mit dem Grund in `lastError`. Er wird erneut gesendet, wenn sich sein Autor anmeldet, Sie ein anderes Token setzen oder `sync()` aufrufen, oder wenn die Seite neu geladen wird |
+| `TABLE_NOT_FOUND` | Der Server stellt die Tabelle nicht bereit, etwa nach einem Rollback. Der Schreibvorgang wartet, mit dem Grund in `lastError`. Fehlt die Tabelle eine Woche nach der ersten solchen Antwort immer noch, wird der Schreibvorgang zurückgesetzt und gemeldet |
+| `CSRF_REFUSED`, `SIMULATION_READ_ONLY` | Er wartet, bis er von einem erlaubten Origin gesendet wird oder die Simulation endet |
+
+Um zu zeigen, was wartet und warum, listen Sie `pending()` auf. Bieten Sie `sync()` als Schaltfläche „Jetzt wiederholen“ an:
+
+```tsx
+import React from "react";
+import type { CreateCorabaseClientResult, QueuedMutation } from "@corabase/client";
+
+export function WaitingWrites({ client }: { client: CreateCorabaseClientResult }) {
+    const offline = client.offline!;
+    const [waiting, setWaiting] = React.useState<QueuedMutation[]>([]);
+    React.useEffect(() => {
+        const read = () => void offline.pending().then(setWaiting);
+        read();
+        return offline.onStatusChange(read);
+    }, [offline]);
+
+    if (waiting.length === 0) return null;
+    return <div>
+        <ul>
+            {waiting.map((write) => <li key={write.mutationId}>
+                {write.table}, {new Date(write.queuedAt).toLocaleString()}
+                {write.lastError ? `: ${write.lastError}` : null}
+            </li>)}
+        </ul>
+        <button onClick={() => void offline.sync()}>Retry now</button>
+    </div>;
+}
+```
 
 ## Mehrere Tabs
 
 Tabs derselben Anwendung teilen sich eine IndexedDB-Datenbank und damit auch die lokalen Zeilen und das Postausgangsfach (Outbox). Ein Schreibvorgang in einem Tab erscheint in den anderen, und immer nur ein Tab zur gleichen Zeit spielt die Warteschlange erneut ab. Eine Zeile in einem Tab zu bearbeiten oder zu löschen, während ein anderer ihren eingereihten Schreibvorgang sendet, verliert keines von beiden. Es ist keine Konfiguration erforderlich.
 
 Diese letzte Garantie basiert auf der [Web Locks API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) des Browsers, die nur in einem sicheren Kontext (HTTPS oder `localhost`) existiert und in Safari vor Version 15.4 oder in manchen eingebetteten Webviews nicht verfügbar ist. Ohne diese API spielt jeder geöffnete Tab die Warteschlange erneut ab, wenn er synchronisiert. Erstellungen, Bulk-Schreibvorgänge, Aktualisierungen und Löschungen werden alle unter einem Idempotenzschlüssel erneut abgespielt, sodass ein Server, der Schlüssel speichert, jeden davon nur einmal anwendet; sichtbar werden kann dabei lediglich derselbe Schreibvorgang, der aus zwei Tabs gesendet wird. Ohne sie können außerdem zwei Tabs, die denselben eingereihten Schreibvorgang im selben Moment bearbeiten, eine der Änderungen verlieren.
+
+Ein Tab, in dem noch 0.43 läuft, teilt sich die Warteschlange mit neueren und behält seine eigenen Regeln: Er gibt einen Schreibvorgang nach fünf Antworten mit 429 oder 503 auf, und ebenso bei einem 401. Laden Sie alte Tabs nach dem Upgrade neu.
 
 ## Benutzer
 
@@ -227,6 +271,8 @@ client.auth.onAuthStateChange(async (event) => {
 
 `clear({ orphaned: true })` verwirft sie zusammen mit den lokalen Zeilen, auf die sie angewendet wurden; die eigene Outbox des angemeldeten Benutzers bleibt unberührt. Wenn die Anwendung nichts damit unternimmt, werden sie das nächste Mal erneut abgespielt, wenn niemand angemeldet ist. Solange niemand angemeldet ist, bilden sie einfach die aktuelle Outbox, und `pending({ orphaned: true })` gibt eine leere Liste zurück.
 
+Beantwortet der Server einen davon mit einem 401, bleibt er erhalten und wird erneut versucht, wenn die Seite das nächste Mal lädt, ohne dass jemand angemeldet ist, oder wenn Sie `sync()` aufrufen. Schreibvorgänge an anderen Tabellen werden weiterhin gesendet. Ein im abgemeldeten Zustand getätigter Schreibvorgang wird niemals im Namen der Person gesendet, die sich anmeldet, auch wenn sie das tut, während er unterwegs ist.
+
 ### Offline-Neuladen im Cookie-Modus
 
 Im Cookie-Modus wird nichts über die Sitzung auf dem Gerät gespeichert, sodass ein Neuladen ohne Verbindung zum Server keinen Benutzer hat. Standardmäßig wird dies wie abgemeldet behandelt: Die lokalen Zeilen des Benutzers werden ausgeblendet, und Schreibvorgänge, die dann getätigt werden, werden für den abgemeldeten Benutzer eingereiht.
@@ -255,7 +301,7 @@ createCorabaseClient({
         maxCachedRowsPerTable: 5000,          // rows with unsent writes are never evicted
         maxCachedQueriesPerTable: 50,         // remembered server page compositions
         syncIntervalMs: 60_000,               // ceiling for the retry backoff; 0 disables auto-retry
-        maxRetries: 5,                        // deferrals before a write is given up on
+        maxRetries: 5,                        // 500s for one write, while the server answers others, before it is given up on
         crossTab: true,                       // default: on for IndexedDB, off for memory
         keepLastUser: false,                  // open the last user's data on an offline reload (cookie mode)
         replayBatchSize: 1,                   // queued creates sent per request on replay (max 1000)
@@ -280,7 +326,7 @@ class AsyncStorageOfflineStore implements OfflineStore {
 }
 ```
 
-Die einzige Anforderung über das Naheliegende hinaus besteht darin, dass Präfix-Auflistungen in lexikografischer Schlüsselreihenfolge zurückgegeben werden – dies macht die Outbox zu einer FIFO-Warteschlange.
+Die einzige Anforderung über das Naheliegende hinaus besteht darin, dass Präfix-Auflistungen in lexikografischer Schlüsselreihenfolge zurückgegeben werden – dies macht die Outbox zu einer FIFO-Warteschlange. Ein Member, das vor 2.0 zu `OfflineStore` hinzukommt, ist optional, sodass sich Ihre Implementierung weiterhin kompilieren lässt.
 
 ## Einschränkungen
 
@@ -292,7 +338,8 @@ Der Client ist kein vollständiges Replikat Ihrer Datenbank und gibt dies auch n
 - **`searchString` wird angenähert** als Substring-Suche ohne Berücksichtigung der Groß-/Kleinschreibung über zwischengespeicherte String-Felder. Der Server führt eine echte Volltextsuche über die konfigurierten Spalten der Tabelle durch.
 - **Eingebundene Relationen (`include`) können lokal nicht ausgewertet werden** – die zugehörigen Zeilen befinden sich in Tabellen, die die Abfrage nie geladen hat. Eine solche Abfrage wird immer als `partial` markiert, wenn sie aus dem Cache beantwortet wird.
 - **Konflikte werden feldweise nach dem Prinzip „Last Writer Wins“ aufgelöst, sofern Sie nicht `onConflict` übergeben.** Ein erneut abgespieltes `update` sendet nur die vom Benutzer geänderten Felder und nichts weiter; nicht berührte Felder behalten also den Zustand auf dem Server. Wurde ein Feld jedoch geändert, wird eine Änderung, die jemand anderes während der Offline-Zeit auf dem Server vorgenommen hat, beim Replay der Warteschlange überschrieben, ohne dass einer der Benutzer benachrichtigt wird. Mit [`onConflict`](#konflikte) wird eine Bearbeitung, deren Zeilenversion bekannt ist, mit der Version des Servers abgeglichen, und die Anwendung entscheidet. Erstellungen, Löschungen und Bulk-Schreibvorgänge werden nie geprüft.
-- **Das erneute Abspielen erfolgt nach dem At-least-once-Prinzip.** Ein Schreibvorgang, der den Server erreicht, dessen Antwort jedoch verloren geht, wird möglicherweise erneut gesendet. Bevorzugen Sie idempotente Schreibvorgänge (`createMany` mit `upsert`), wo Duplikate problematisch wären.
+- **Das erneute Abspielen erfolgt nach dem At-least-once-Prinzip.** Ein Schreibvorgang, dessen Antwort verloren ging, wird unter demselben Idempotenzschlüssel erneut gesendet, und der Server wendet ihn nur einmal an, wenn er den Schlüssel noch hat: 24 Stunden lang und nur für angemeldete Aufrufer. Danach, oder bei einem im abgemeldeten Zustand getätigten Schreibvorgang, kann eine Erstellung in einer Tabelle, die ihre Zeilen selbst nummeriert, zweimal gespeichert werden. Wo Duplikate problematisch wären, verwenden Sie auf dem Client erzeugte IDs oder `createMany` mit `upsert`.
+- **Der Browser kann das Gespeicherte löschen.** Safari löscht die gespeicherten Daten einer Website, einschließlich nicht gesendeter Schreibvorgänge, nach sieben Tagen, an denen der Browser benutzt, die Website aber nicht besucht wurde. Andere Browser tun das unter Umständen, wenn dem Gerät der Speicherplatz ausgeht. `status().persisted` sagt, ob der Browser zugestimmt hat, die Daten zu behalten. Zeigen Sie den Nutzern, wie viel noch nicht gesendet ist, und bitten Sie sie, die App vor einer längeren Pause online zu öffnen.
 - **Der Papierkorb benötigt den Server.** Die lokale Datenbank enthält nur aktive Zeilen, daher werden `trash.find()`, `trash.count()`, `trash.restore()` und `trash.purge()` (siehe [Soft Delete](/docs/collections/soft-delete#from-the-sdk)) niemals lokal beantwortet oder eingereiht: Offline schlagen sie mit dem Fehler `OFFLINE` fehl. Das Wiederherstellen oder endgültige Löschen einer Zeile, für die noch ein Schreibvorgang eingereiht ist, synchronisiert zunächst die Warteschlange und wird mit `TRASH_PENDING_WRITE` abgelehnt, wenn der Schreibvorgang noch nicht gesendet werden kann.
 - **Ein Upsert auf einem natürlichen Schlüssel benötigt den Server.** Welche Zeile ein `onConflict`-Ziel benennt, kann nur der Server ermitteln; daher werden `upsert()` auf einem natürlichen Schlüssel (oder ohne die ID der Zeile) sowie ein noch nie gesendetes `createMany()` mit `onConflict` im Offline-Modus mit `OFFLINE_UPSERT_UNSUPPORTED` abgelehnt. Online wartet ein solcher auf die Warteschlange davor und wird genauso abgelehnt, wenn diese nicht gesendet werden kann. Einer, der gesendet wurde und dessen Antwort verloren ging, wird eingereiht und erneut versucht. Ein Upsert auf dem Primärschlüssel, bei dem der Schlüssel in jeder Zeile vorhanden ist, wird eingereiht.
 - **Lokale Lesezugriffe wenden Postgres-Semantik an, nicht die Daten der Datenbank.** Filter werden so ausgewertet, wie es SQL tun würde – Vergleiche mit `NULL` sind unbestimmt, `ORDER BY` platziert Nullwerte aufsteigend zuletzt und bricht verbleibende Gleichstände anhand der Zeilen-ID absteigend auf, genau wie der Server –, jedoch bezogen auf die Kopie der Zeilen des Clients, die veraltet sein kann.

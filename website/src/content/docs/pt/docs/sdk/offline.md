@@ -1,5 +1,5 @@
 ---
-sourceHash: 05687bd7064846a0
+sourceHash: 40560723b17e92fe
 title: Sincronização Offline e Local-First
 sidebar_label: Offline
 description: Ative o motor de sincronização local-first do SDK tipado do Corabase — um banco de dados local de linhas, gravações offline instantâneas com reversão e consultas reativas em tempo real.
@@ -70,13 +70,13 @@ const drafts = await client.data.posts.where("status", "==", "draft").find();
 
 Linhas criadas offline recebem um ID gerado pelo cliente, no mesmo tipo que os IDs da tabela já possuem: um **número inteiro negativo** onde forem números, uma string UUID onde forem strings. O sinal é o indicativo — uma chave real nunca é negativa — de modo que uma linha que ainda não chegou ao servidor é reconhecível sem a necessidade de uma busca, e o `id` continua passando na checagem de tipos conforme o `Row` gerado indicar. Em uma tabela que este dispositivo nunca leu, não há nada local de onde inferir o tipo, e o ID será um UUID.
 
-Se o servidor atribuir seu próprio ID durante a reprodução da fila, a linha local e quaisquer gravações na fila que ainda apontem para o ID temporário são migradas para o ID real, em todas as tabelas: uma postagem enfileirada com `author_id` apontando para um autor criado offline é enviada com o ID que o servidor atribuiu ao autor. Se, em vez disso, o servidor recusar o autor, as gravações que fazem referência a ele são descartadas juntamente e reportadas como `DEPENDENCY_REJECTED` (consulte [Quando o servidor recusa](#quando-o-servidor-recusa)). Até lá, não persista um ID temporário em nenhum lugar fora do banco de dados offline — uma chave estrangeira ou uma URL favoritada contendo um ID temporário apontará para uma linha prestes a ser renumerada.
+Se o servidor atribuir seu próprio ID durante a reprodução da fila, a linha local e quaisquer gravações na fila que ainda apontem para o ID temporário são migradas para o ID real, em todas as tabelas: uma postagem enfileirada com `author_id` apontando para um autor criado offline é enviada com o ID que o servidor atribuiu ao autor. Se, em vez disso, o servidor recusar o autor, as gravações que fazem referência a ele são descartadas juntamente e reportadas como `DEPENDENCY_REJECTED` (consulte [Quando o servidor recusa](#quando-o-servidor-recusa)). No seu aplicativo, um ID temporário continua funcionando depois que a linha é enviada: leituras, edições, exclusões, filtros e referências que o usam chegam à linha pelo ID real, também em outras abas e depois de uma recarga. O dispositivo lembra um ID substituído por 7 dias. Por isso, não guarde um em nenhum outro lugar, como em uma URL favoritada ou em outro sistema.
 
 As gravações são reproduzidas na ordem em que foram feitas, entre tabelas — portanto, a criação em uma tabela ainda ocorre antes da linha em outra que faz referência a ela.
 
 Uma escrita feita online enquanto uma anterior à mesma linha, ou a uma linha à qual ela se refere, ainda está na fila não passa na frente. Ela é enfileirada atrás, e a chamada retorna a linha local, que ainda pode ter um id temporário.
 
-Cada gravação enfileirada é uma requisição por padrão; portanto, 500 linhas digitadas offline levam 500 idas e voltas (round trips) para serem esvaziadas. Com `replayBatchSize` configurado (até 1.000), uma sequência de criações consecutivas offline em uma mesma tabela é reproduzida como um único `createMany`. Apenas criações com um ID gerado pelo SDK como string são agrupadas, e nunca uma que faça referência a outra linha da mesma sequência. Se o servidor recusar ou adiar a sequência por qualquer motivo que não seja perda de conexão, nada é gravado (uma gravação em lote é uma transação única), e a sequência é reproduzida uma gravação por vez, como faria por padrão.
+Cada gravação enfileirada é uma requisição por padrão; portanto, 500 linhas digitadas offline levam 500 idas e voltas (round trips) para serem esvaziadas. Com `replayBatchSize` configurado (até 1.000), uma sequência de criações consecutivas offline em uma mesma tabela é reproduzida como um único `createMany`. Apenas criações com um ID gerado pelo SDK como string são agrupadas, e nunca uma que faça referência a outra linha da mesma sequência. Se o servidor recusar a sequência ou estiver ocupado demais para ela, nada foi gravado (uma gravação em lote é uma transação única), e a sequência é reproduzida uma gravação por vez, como faria por padrão. Se a resposta se perder, ou um proxy responder no lugar do servidor (um 502 ou 504), ninguém sabe se houve gravação, então o mesmo lote é enviado de novo inteiro, com a mesma chave. Um lote que estoura o tempo limite `maxRetries` vezes passa a ser enviado uma gravação por vez.
 
 ### Gravações enfileiradas por uma versão anterior
 
@@ -155,7 +155,7 @@ const client = createCorabaseClient({
     baseUrl: API_URL,
     offline: {
         onSyncError: (error, mutation) => {
-            toast(`Couldn't save your change to ${mutation.collection}: ${error.message}`);
+            toast(`Couldn't save your change to ${mutation.table}: ${error.message}`);
         }
     }
 });
@@ -176,7 +176,7 @@ const client = createCorabaseClient({
     baseUrl: API_URL,
     offline: {
         onConflict: async (error, mutation) =>
-            (await askUser(`${mutation.collection} changed while you were offline. Keep your edit?`))
+            (await askUser(`${mutation.table} changed while you were offline. Keep your edit?`))
                 ? "overwrite"
                 : "discard"
     }
@@ -190,13 +190,57 @@ A fila aguarda enquanto `onConflict` é executado, permitindo consultar o usuár
 
 A versão contra a qual uma edição é feita é aquela informada na última leitura da linha: `findById()`, um frame do `listenById()` ou a resposta a um `update()` anterior. Uma linha lida pela última vez em uma lista de `find()` ou `listen()` não possui versão, e tampouco uma edição feita sobre outra gravação já enfileirada para a mesma linha. Essas são reproduzidas sem pré-condição. Um `ifMatch` passado manualmente por você para `update()` ou `delete()` é mantido quando a gravação entra na fila, com ou sem `onConflict`, e `findById()` em um cliente com offline habilitado retorna a linha com sua versão, para que `etagOf(row)` funcione da mesma forma que online. Sem `onConflict`, uma gravação enfileirada recusada devido ao seu próprio `ifMatch` é revertida e reportada para `onSyncError` com um erro 412 `PRECONDITION_FAILED`.
 
-Uma falha puramente temporária — um 429, 503 ou queda de conexão — não é uma rejeição. Elas permanecem na fila e são tentadas novamente; somente após `maxRetries` adiamentos uma gravação é revertida.
+### Quando o servidor não consegue responder
+
+Um servidor indisponível não disse não. Depois de uma queda de conexão, de um 408, 425, 429, 502, 503 ou 504, de um banco de dados que fica um tempo somente leitura, ou de uma página que não é da API (a página de login de um hotel, o erro de um proxy), uma gravação continua na fila pelo tempo que for preciso, mesmo entre recargas. Ela é tentada de novo com uma espera crescente de até um minuto, ou quando o `Retry-After` indicar. Tudo o que está na fila atrás dela espera junto.
+
+Uma gravação para a qual o servidor não tem tempo continua na fila e é tentada de novo. É a que recebe como resposta `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_DEADLOCK` ou `DATABASE_SERIALIZATION_FAILURE`. Enquanto isso, as gravações que não dependem dela são enviadas. As da mesma linha, ou que fazem referência a ela, esperam.
+
+Estas respostas também não rejeitam uma gravação:
+
+| Resposta | O que acontece com a gravação |
+|--------|---------------------------|
+| Um 500 | Só conta contra a gravação se o servidor responder direito a outra coisa logo em seguida. Depois de `maxRetries` desses, a gravação é revertida e reportada |
+| `DATABASE_SCHEMA_STALE`, `DB_PERMISSION_DENIED` | O servidor não está configurado corretamente. A gravação espera até que esteja |
+| Um 401 | Ela fica em `pending()` com o motivo em `lastError`. É enviada de novo quando o autor faz login, quando você define outro token ou chama `sync()`, ou quando a página é carregada outra vez |
+| `TABLE_NOT_FOUND` | O servidor não serve a tabela, como depois de voltar a uma versão anterior. A gravação espera, com o motivo em `lastError`. Se a tabela continuar ausente uma semana depois da primeira resposta dessas, a gravação é revertida e reportada |
+| `CSRF_REFUSED`, `SIMULATION_READ_ONLY` | Ela espera até ser enviada de uma origem permitida, ou até a simulação terminar |
+
+Para mostrar às pessoas o que está esperando, e por quê, liste `pending()`. Ofereça `sync()` como um botão "tentar agora":
+
+```tsx
+import React from "react";
+import type { CreateCorabaseClientResult, QueuedMutation } from "@corabase/client";
+
+export function WaitingWrites({ client }: { client: CreateCorabaseClientResult }) {
+    const offline = client.offline!;
+    const [waiting, setWaiting] = React.useState<QueuedMutation[]>([]);
+    React.useEffect(() => {
+        const read = () => void offline.pending().then(setWaiting);
+        read();
+        return offline.onStatusChange(read);
+    }, [offline]);
+
+    if (waiting.length === 0) return null;
+    return <div>
+        <ul>
+            {waiting.map((write) => <li key={write.mutationId}>
+                {write.table}, {new Date(write.queuedAt).toLocaleString()}
+                {write.lastError ? `: ${write.lastError}` : null}
+            </li>)}
+        </ul>
+        <button onClick={() => void offline.sync()}>Retry now</button>
+    </div>;
+}
+```
 
 ## Múltiplas abas
 
 Abas da mesma aplicação compartilham o mesmo banco de dados IndexedDB, logo compartilham as linhas locais e a caixa de saída (outbox). Uma gravação em uma aba aparece nas outras, e apenas uma aba por vez reproduz a fila. Editar ou excluir uma linha em uma aba enquanto outra envia a escrita dela que estava na fila não perde nenhuma das duas. Não há nada a configurar.
 
 Essa última garantia provém da [Web Locks API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) do navegador, que existe apenas em contextos seguros (HTTPS ou `localhost`) e não está presente no Safari antes da versão 15.4 ou em algumas webviews embarcadas. Sem ela, todas as abas abertas reproduzem a fila ao sincronizar. Criações, gravações em lote, atualizações e exclusões são todas reproduzidas com uma chave de idempotência; assim, um servidor que armazena chaves aplica cada uma apenas uma vez. O que você poderá observar é a mesma gravação sendo enviada a partir de duas abas. Sem ela, duas abas que editam a mesma escrita enfileirada no mesmo momento também podem perder uma das edições.
+
+Uma aba que ainda roda a 0.43 compartilha a fila com as mais novas e mantém as próprias regras: ela desiste de uma gravação depois de cinco respostas 429 ou 503, e diante de um 401. Recarregue as abas antigas depois de atualizar.
 
 ## Usuários
 
@@ -227,6 +271,8 @@ client.auth.onAuthStateChange(async (event) => {
 
 `clear({ orphaned: true })` as descarta, juntamente com as linhas locais às quais foram aplicadas; a caixa de saída própria do usuário conectado não é afetada. Se o aplicativo não fizer nada com elas, elas serão reproduzidas na próxima vez em que ninguém estiver conectado. Enquanto ninguém estiver conectado, elas constituem simplesmente a caixa de saída atual, e `pending({ orphaned: true })` não lista nada.
 
+Se o servidor responder a uma delas com um 401, ela é mantida e tentada de novo na próxima vez que a página carregar sem ninguém autenticado, ou quando você chamar `sync()`. As gravações em outras tabelas continuam sendo enviadas. Uma gravação feita sem login nunca é enviada como a pessoa que faz login, mesmo que ela faça isso enquanto a gravação está a caminho.
+
 ### Recargas offline no modo de cookie
 
 No modo de cookie, nada referente à sessão é armazenado no dispositivo, de modo que uma recarga que não alcance o servidor não terá nenhum usuário associado. Por padrão, ela é tratada como desconectada: as linhas locais do usuário são ocultadas e as gravações feitas nesse momento entram na fila como sendo do usuário desconectado.
@@ -255,7 +301,7 @@ createCorabaseClient({
         maxCachedRowsPerTable: 5000,          // linhas com gravações pendentes nunca são descartadas
         maxCachedQueriesPerTable: 50,         // composições de páginas do servidor memorizadas
         syncIntervalMs: 60_000,               // limite máximo para o recuo de repetição; 0 desativa a repetição automática
-        maxRetries: 5,                        // adiamentos antes de desistir de uma gravação
+        maxRetries: 5,                        // erros 500 de uma mesma gravação, com o servidor respondendo a outras, antes de desistir dela
         crossTab: true,                       // padrão: ativado para IndexedDB, desativado para memória
         keepLastUser: false,                  // abre os dados do último usuário em recargas offline (modo cookie)
         replayBatchSize: 1,                   // criações enfileiradas enviadas por requisição na reprodução (máx. 1000)
@@ -280,7 +326,7 @@ class AsyncStorageOfflineStore implements OfflineStore {
 }
 ```
 
-O único contrato além do evidente é que as listagens por prefixo retornem em ordem lexicográfica de chave — é isso que garante o comportamento FIFO da caixa de saída.
+O único contrato além do evidente é que as listagens por prefixo retornem em ordem lexicográfica de chave — é isso que garante o comportamento FIFO da caixa de saída. Um membro adicionado a `OfflineStore` antes da 2.0 é opcional, então a sua implementação continua compilando.
 
 ## Limitações
 
@@ -292,7 +338,8 @@ O cliente não é uma réplica integral do seu banco de dados, nem finge ser:
 - **`searchString` é uma aproximação**, consistindo em uma varredura de substring que não diferencia maiúsculas de minúsculas sobre campos de texto em cache. O servidor executa busca textual completa (full-text search) real sobre as colunas configuradas da tabela.
 - **Relações incluídas via `include` não podem ser avaliadas localmente** — as linhas relacionadas residem em tabelas que a consulta original não carregou. Uma consulta desse tipo é sempre marcada como `partial` quando respondida a partir do cache.
 - **Conflitos são resolvidos com a vitória da última gravação (last-writer-wins), por campo, a menos que você passe `onConflict`.** Um `update` reproduzido envia os campos alterados pelo usuário e nada mais; portanto, campos não tocados por ele mantêm os valores que o servidor já possui. Para um campo que ele *de fato* alterou, uma modificação feita por outra pessoa no servidor enquanto ele esteve offline é sobrescrita quando a fila é reproduzida, e nenhum dos usuários é notificado. Com [`onConflict`](#conflitos), uma edição cuja versão de linha seja conhecida é verificada contra a do servidor, e o aplicativo toma a decisão. Criações, exclusões e gravações em lote nunca são verificadas.
-- **A reprodução é do tipo at-least-once (ao menos uma vez).** Uma gravação que alcança o servidor mas cuja resposta é perdida pode ser reenviada. Prefira gravações idempotentes (`createMany` com `upsert`) onde duplicidades forem problemáticas.
+- **A reprodução é do tipo at-least-once (ao menos uma vez).** Uma gravação cuja resposta se perdeu é enviada de novo com a mesma chave de idempotência, e o servidor a aplica uma única vez se ainda tiver a chave: por 24 horas, e somente para chamadores autenticados. Depois disso, ou em uma gravação feita sem login, uma criação em uma tabela que numera as próprias linhas pode ser salva duas vezes. Onde duplicidades forem problemáticas, use IDs criados no cliente, ou `createMany` com `upsert`.
+- **O navegador pode apagar o que está armazenado.** O Safari apaga os dados armazenados de um site, inclusive as gravações não enviadas, depois de sete dias de uso sem uma visita ao site. Outros navegadores podem fazer isso quando o dispositivo fica sem espaço. `status().persisted` informa se o navegador concordou em mantê-los. Mostre às pessoas quanto ainda não foi enviado, e peça que abram o aplicativo online antes de uma pausa longa.
 - **A lixeira exige o servidor.** O banco de dados local mantém apenas linhas ativas; portanto, `trash.find()`, `trash.count()`, `trash.restore()` e `trash.purge()` (consulte [soft delete](/docs/collections/soft-delete#from-the-sdk)) nunca são respondidos localmente nem enfileirados: offline, falham com o erro `OFFLINE`. A restauração ou expurgo de uma linha que ainda possua uma gravação enfileirada sincroniza a fila primeiro e é recusada com `TRASH_PENDING_WRITE` caso a gravação ainda não possa ser enviada.
 - **Um upsert com chave natural exige o servidor.** Descobrir qual linha o alvo de `onConflict` referencia cabe ao servidor; portanto, `upsert()` em uma chave natural (ou sem o ID da linha), e um `createMany()` com `onConflict` que nunca tenha sido enviado, são recusados quando offline com `OFFLINE_UPSERT_UNSUPPORTED`. Online, um deles espera a fila à sua frente e é recusado da mesma forma se ela não puder ser enviada. Um que foi enviado e cuja resposta se perdeu é enfileirado e tentado de novo. Um upsert sobre a chave primária, com a chave presente em cada linha, é devidamente enfileirado.
 - **Leituras locais aplicam a semântica do Postgres, não os dados originais do banco.** Filtros são avaliados como o SQL faria — comparações com `NULL` resultam em desconhecido (unknown), `ORDER BY` posiciona nulos por último na ordem ascendente e desempata pelo ID da linha em ordem descendente, exatamente como o servidor opera —, porém sobre a cópia local das linhas mantida pelo cliente, que pode estar desatualizada.

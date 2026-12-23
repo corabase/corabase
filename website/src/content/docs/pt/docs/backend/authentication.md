@@ -1,5 +1,5 @@
 ---
-sourceHash: eed9ad07387f0758
+sourceHash: 3fa1e05bdf6fff56
 title: Autenticação
 sidebar_label: Autenticação
 description: Configure a autenticação JWT, provedores OAuth, e-mail SMTP, proteção contra bots e a tabela de usuários no backend do Corabase.
@@ -122,10 +122,16 @@ O cookie carrega `Secure` a menos que você o desative, e nada na requisição p
 | Chave | Padrão | |
 |-----|---------|--|
 | `cookieName` | `__rb_refresh` | `cora dev` acrescenta um hash do caminho do projeto, para que os projetos em `localhost` mantenham sessões separadas |
-| `domain` | domínio atual | |
+| `domain` | apenas este host | Defina só se você confia em todos os aplicativos hospedados sob esse domínio: qualquer um deles pode substituir o cookie e, com isso, conectar um visitante a uma conta que é dele |
 | `path` | `/` | |
 | `sameSite` | `Lax` | `None` é apenas para um frontend genuinamente cross-site |
 | `secure` | `true` | Seguro por padrão; `AUTH_COOKIE_SECURE=false` para http simples |
+
+A menos que `domain` esteja definido ou `secure` seja `false`, cada login grava um segundo
+cookie com o mesmo token, `__Host-corabase_refresh` (ou `__Host-` e o seu `cookieName`).
+Nenhum outro host pode gravar um cookie com esse nome, então o servidor se guia primeiro por
+ele. Um proxy ou uma CDN que repassa cookies pelo nome precisa repassar os dois, e também
+`__Host-corabase_refresh_trial`.
 
 :::caution[Hooks de tabela não são acionados para usuários de auth]
 A criação e atualização de usuários pelo sistema de autenticação — cadastro, gerenciamento de usuários pelo admin e OAuth — gravam **diretamente** no repositório de usuários e ignoram o pipeline de salvamento da tabela. Um hook `beforeSave`/`afterSave`/`beforeDelete`/`afterDelete` na tabela de usuários **não** será executado nesses caminhos. Para efeitos colaterais como provisionar uma equipe pessoal no cadastro, utilize os hooks de ciclo de vida de autenticação (`afterUserCreate`, `beforeUserCreate`, `afterUserDelete`, …), que recebem o registro de usuário totalmente preenchido.
@@ -139,7 +145,7 @@ Um hook que recusa a operação (`beforeUserCreate`, `beforeLogin`, `beforeUserD
 
 ### Proteção contra bots
 
-O rate limiting limita um único chamador. Mil endereços enviando uma requisição cada nunca atingirão uma janela por IP — e `/auth/register`, `/auth/forgot-password` e `/auth/magic-link` enviam e-mails, portanto a conta de um formulário desprotegido é paga na reputação do seu domínio de envio.
+O rate limiting limita um único chamador. Mil endereços enviando uma requisição cada nunca atingirão uma janela por IP — e `/auth/register`, `/auth/forgot-password` e `/auth/magic-link` enviam e-mails, portanto a conta de um formulário desprotegido é paga na reputação do seu domínio de envio. Um mesmo remetente pode fazer com que cinco e-mails sejam enviados a um endereço em 15 minutos, e o endereço aceita vinte de todos juntos. Por isso, sem um captcha, alguém que envie a partir de várias redes pode esgotar os e-mails de que uma pessoa precisa para fazer login ou redefinir a senha.
 
 ```ts
 auth: {
@@ -234,7 +240,7 @@ O endereço é enviado novamente com o código, e isso não é por conveniência
 O restante do que torna seis dígitos suficientes:
 
 - **Dez minutos** e uso único.
-- **Cinco tentativas de verificação por endereço por janela**, indexadas pelo endereço em vez do IP do chamador: o IP pode ser rotacionado pelo invasor, enquanto a conta sob ataque não. As contagens ficam onde quer que esteja o armazenamento de rate-limit da implantação — por réplica por padrão, compartilhado com `CORABASE_RATE_LIMIT_STORE=sql`.
+- **Cinco tentativas a cada 15 minutos** de um mesmo remetente para um endereço, e vinte para esse endereço de todos juntos. Um /64 de IPv6 conta como um só remetente. As contagens ficam onde quer que esteja o armazenamento de rate-limit da implantação — por réplica por padrão, compartilhado com `CORABASE_RATE_LIMIT_STORE=sql`.
 - **Dígitos uniformes**, gerados a partir de `randomInt` em vez do módulo de bytes aleatórios.
 - `POST /auth/otp` responde de forma idêntica para um endereço sem conta, de modo que não pode ser usado para descobrir se alguém é cliente.
 

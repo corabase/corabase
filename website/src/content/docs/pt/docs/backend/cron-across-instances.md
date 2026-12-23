@@ -1,5 +1,5 @@
 ---
-sourceHash: e80ba805c4d3cf3f
+sourceHash: ebb9a0f53e2fa3fa
 title: Cron entre instâncias
 sidebar_label: Cron entre instâncias
 description: "Como os cron jobs se comportam com mais de um processo de servidor: uma execução por slot, um slot perdido por reinicialização, uma pausa que todas as réplicas respeitam e execuções que nunca se sobrepõem."
@@ -36,11 +36,12 @@ export default defineCron({
 });
 ```
 
-Três coisas que você deve saber:
+Quatro coisas que você deve saber:
 
 - **Desativado por padrão.** Sem `catchUpWindowSeconds`, o comportamento permanece inalterado.
 - **Apenas o slot perdido mais recente é executado.** Inicializar após uma interrupção de seis horas recupera um job horário uma única vez, não seis vezes. O catch-up impede que uma execução seja perdida; ele não reproduz o histórico.
 - **É necessário um armazenamento compatível com claims.** O catch-up reivindica o slot por meio da mesma chave `(job_id, slot)` que o caminho agendado utiliza, que é a única coisa que distingue "este slot nunca foi executado" de "este slot já foi executado na instância que está sendo substituída". Sem um store conectado, o catch-up é ignorado e um aviso é registrado no log — caso contrário, uma instância reciclada a cada 30 minutos executaria novamente o mesmo job horário toda vez que inicializasse.
+- **A janela também cobre um banco de dados fora do ar.** Um slot que vence nesse período fica retido até o banco de dados responder, e é executado uma vez. Uma execução que falhou porque o banco de dados caiu no meio dela é feita de novo, então escreva um handler que possa recomeçar. Se a janela passar antes, o slot é registrado como perdido, com `success: false` e `result: { "skipped": true, "reason": "missed" }`.
 
 No caso comum — uma reinicialização minutos após um slot ter sido executado normalmente — o slot mais recente já foi reivindicado, portanto o catch-up custa uma verificação de claim por job por inicialização e não faz nada.
 
@@ -83,11 +84,11 @@ slot — uma consulta por disparo — para que um job pausado não gaste seu slo
 retomado em uma réplica seja executado em seu próximo slot em qualquer réplica que o reivindicar.
 O catch-up na inicialização também o lê.
 
-Se o estado não puder ser lido — a tabela estiver ausente, o banco de dados estiver temporariamente
-inacessível — o agendador recorre ao `enabled` no arquivo do job e registra
+Se o estado não puder ser lido, o agendador recorre ao `enabled` no arquivo do job e registra
 um aviso. Isso é deliberado: uma execução agendada opera em modo fail-open, assim como faz quando
 a tabela de claims não responde, porque uma tabela corrompida não deve interromper silenciosamente
-todos os jobs. Se a alteração em si não puder ser salva, o `PUT` responde com `503` e nenhum
+todos os jobs. Já um job com `catchUpWindowSeconds` espera quando é o banco de dados inteiro
+que está fora do ar. Se a alteração em si não puder ser salva, o `PUT` responde com `503` e nenhum
 processo é modificado.
 
 Com `cronPersistence: false` não há

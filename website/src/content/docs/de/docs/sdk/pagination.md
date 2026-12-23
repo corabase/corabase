@@ -1,5 +1,5 @@
 ---
-sourceHash: 9821c17375b5e1fd
+sourceHash: 457f0b22323e875e
 title: Paginierung
 sidebar_label: Paginierung
 description: Tabellen mit Limit/Offset, Seitennummern oder einem Keyset-Cursor paginieren – und wann welcher Ansatz an seine Grenzen stößt.
@@ -112,8 +112,8 @@ const { data, meta } = await client.data.orders.find({ limit: 100, count: "none"
 meta.hasMore; // exact
 ```
 
-Ohne Zählung gibt es keine Gesamtzahl zu melden: Über HTTP fehlt `meta.total`,
-und im Prozess entspricht der Wert den Zeilen bis zum Ende der Seite (`offset` plus die
+Ohne Zählung gibt es keine Gesamtzahl zu melden: Über HTTP ist `meta.total`
+`undefined`, und Ihr Editor markiert es bei einem solchen Lesezugriff als veraltet. Im Prozess entspricht der Wert den Zeilen bis zum Ende der Seite (`offset` plus die
 Seite). Über HTTP lautet der Parameter `?count=none`; `?count=exact` ist der Standardwert, und
 jeder andere Wert führt zu einem 400 `INVALID_COUNT`. `iterate()` und `findAll()` senden dies
 automatisch bei jeder Seite mit, da ein Durchlauf keine Gesamtzahl meldet.

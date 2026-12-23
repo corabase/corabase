@@ -1,5 +1,5 @@
 ---
-sourceHash: 915d866a9a9e93f9
+sourceHash: a88fef127cd58132
 title: REST API
 sidebar_label: REST API
 description: Endpoint API REST generati automaticamente per ogni tabella, con filtri, ordinamento, paginazione e inclusione delle relazioni.
@@ -245,10 +245,11 @@ Tutti gli errori, provenienti da qualsiasi route, vengono restituiti in una stru
 | 400 | `BAD_REQUEST`, `INVALID_INPUT`, `INVALID_LIMIT`, `INVALID_OFFSET`, `INVALID_PAGE` | La richiesta non è valida o richiede un'operazione impossibile |
 | 401 | `UNAUTHORIZED` | Nessuna credenziale fornita o credenziale non associata ad alcuna identità |
 | 403 | `FORBIDDEN`, `SCOPE_MISSING`, `WRITE_DENIED` | Credenziale associata a un'identità priva delle autorizzazioni necessarie |
-| 404 | `NOT_FOUND` | La risorsa richiesta non esiste |
+| 404 | `NOT_FOUND`, `TABLE_NOT_FOUND` | La riga, o la tabella, non esiste |
 | 409 | `CONFLICT` | Conflitto di stato — chiave duplicata, stato dell'albero non coerente |
 | 501 | variabile | La funzionalità esiste ma **non è configurata** in questa installazione |
-| 503 | `SERVICE_UNAVAILABLE` | Una dipendenza non è raggiungibile; la richiesta non è stata elaborata |
+| 503 | `SERVICE_UNAVAILABLE`, `DATABASE_UNAVAILABLE` | Una dipendenza non è raggiungibile o non può servire la richiesta in questo momento. Non è stato salvato nulla; inviala di nuovo |
+| 504 | `WRITE_OUTCOME_UNKNOWN` | La connessione al database si è persa durante il commit di una scrittura. La scrittura potrebbe essere stata salvata |
 
 Una funzionalità non disponibile perché disabilitata in questa installazione risponde con 501 accompagnato da codice e motivazione, non con 404 — un 404 imprevisto su una route appena invocata dall'interfaccia utente farebbe pensare a un deploy non funzionante.
 
@@ -342,7 +343,7 @@ Request ──► BEGIN ──► beforeSave/beforeDelete ──► DB operation
 Ogni hook viene atteso in modo asincrono (`await`), e qualsiasi eccezione generata annulla l'intera operazione di scrittura:
 
 1. **`beforeSave`, `beforeDelete`** vengono eseguiti prima della scrittura. Possono modificare i valori in ingresso, convalidare o rifiutare la richiesta lanciando un'eccezione — il chiamante riceverà un errore **400 `CALLBACK_REJECTED`** e non verrà scritto nulla.
-2. **`afterSave`, `afterDelete`** vengono eseguiti dopo la scrittura ma *prima* del commit. Il lancio di un'eccezione esegue il rollback della riga e restituisce lo stesso errore 400, con `details.stage` che indica l'hook interessato. Mantengono la transazione aperta durante l'esecuzione, il che li rende il luogo inadatto per invocare webhook o altre chiamate di rete — la sezione [Hook](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) spiega dove gestire queste operazioni.
+2. **`afterSave`, `afterDelete`** vengono eseguiti dopo la scrittura ma *prima* del commit. Il lancio di un'eccezione esegue il rollback della riga e restituisce lo stesso errore 400, con `details.stage` che indica l'hook interessato. (Un [errore del database](/docs/backend/hooks#blocking-vs-async-semantics) dentro un hook mantiene il proprio codice.) Mantengono la transazione aperta durante l'esecuzione, il che li rende il luogo inadatto per invocare webhook o altre chiamate di rete — la sezione [Hook](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) spiega dove gestire queste operazioni.
 
 ## Endpoint di sistema
 

@@ -1,0 +1,43 @@
+---
+sourceHash: fb64b650cc1264db
+slug: pt/docs/upgrading/0-40-to-0-41
+title: Atualizando da 0.40 para a 0.41
+sidebar_label: 0.40 → 0.41
+description: As mudanças incompatíveis que a 0.41 traz para um aplicativo na 0.40 — o número do contrato do runtime recomeça em 1.
+---
+
+# Atualizando da 0.40 → 0.41
+
+Estas são as entradas `### Breaking` que a 0.41 traz para um aplicativo na 0.40.
+
+---
+
+## 146. O número do contrato do runtime recomeça em 1
+
+**Quem é afetado:** um projeto auto-hospedado que executa o seu bundle na imagem do
+runtime, e código que lê o número do contrato: `RUNTIME_CONTRACT_VERSION` de
+`@corabase/types`, `runtime.contract` no manifesto de um bundle, ou
+`GET /api/meta/contract`. No Corabase Cloud não há nada a fazer: a plataforma
+escolhe um runtime que serve para o bundle.
+
+**O que mudou:** o contrato é o mesmo que a 0.40.0 implementa; só o número dele
+mudou. A numeração do Corabase começa em 1, então `cora build` escreve
+`runtime.contract: 1` e `RUNTIME_CONTRACT_VERSION` é `1`. A 0.40.0 chamava esse mesmo
+contrato de 3, então o runtime novo lê como 1 um bundle que diz 3, e o inicializa.
+Um bundle que diz 2 (compilado com a 0.39 ou anterior) continua sendo recusado,
+como na 0.40.0 ([seção 145](/docs/upgrading/0-39-to-0-40/)).
+
+**O sintoma que você veria:** um bundle compilado com a 0.41 não inicia em uma imagem
+0.40.0. O runtime da 0.40.0 só conhece o contrato como 3 e recusa um manifesto que
+diz 1, antes de tocar no banco de dados, dizendo que o bundle precisa de um runtime
+mais novo. Um bundle da 0.40.0 inicia na imagem nova, e o log de inicialização diz que
+leu o contrato 3 como 1.
+
+**O que fazer:** mova a imagem do runtime e o bundle juntos: faça o deploy da imagem
+nova e, em seguida, do bundle que você compilou com a mesma versão. Código que compara
+o número do contrato com 3 deve compará-lo com `RUNTIME_CONTRACT_VERSION`,
+ou passar o número por `normalizeRuntimeContract()` de `@corabase/types`,
+que responde 1 para 1 e para 3, e nada para qualquer outro número.
+
+Veja [Compatibilidade](/docs/compatibility/) para saber o que o contrato cobre, e
+[o changelog](/docs/changelog/) para ler a entrada completa.

@@ -1,5 +1,5 @@
 ---
-sourceHash: e80ba805c4d3cf3f
+sourceHash: ebb9a0f53e2fa3fa
 title: Cron su più istanze
 sidebar_label: Cron su più istanze
 description: "Come si comportano i cron job con più di un processo server: un'esecuzione per slot, uno slot perso a causa di un riavvio, una pausa rispettata da ogni replica ed esecuzioni che non si sovrappongono mai."
@@ -36,11 +36,12 @@ export default defineCron({
 });
 ```
 
-Tre aspetti da tenere a mente:
+Quattro aspetti da tenere a mente:
 
 - **Disattivato per impostazione predefinita.** Senza `catchUpWindowSeconds`, il comportamento rimane invariato.
 - **Viene eseguito solo lo slot perso più recente.** Il riavvio dopo un'interruzione di sei ore recupera un job orario una sola volta, non sei volte. Il catch-up impedisce che un'esecuzione vada persa; non ripete la cronologia passata.
 - **È richiesto uno store che supporti i claim.** Il catch-up rivendica lo slot tramite la stessa chiave `(job_id, slot)` utilizzata dal percorso pianificato, che è l'unico elemento in grado di distinguere "questo slot non è mai stato eseguito" da "questo slot è già stato eseguito sull'istanza in fase di sostituzione". In assenza di uno store collegato, il catch-up viene ignorato e viene registrato un avviso — altrimenti un'istanza riciclata ogni 30 minuti rieseguirebbe lo stesso job orario a ogni avvio.
+- **La finestra copre anche un database assente.** Uno slot che scade in quel momento viene trattenuto finché il database non risponde, e viene eseguito una volta. Un'esecuzione fallita perché il database è sparito nel mentre viene ripetuta, quindi scrivi un handler che possa ricominciare da capo. Se la finestra si chiude prima, lo slot viene registrato come mancato, con `success: false` e `result: { "skipped": true, "reason": "missed" }`.
 
 Nel caso ordinario — un riavvio pochi minuti dopo la normale esecuzione di uno slot — lo slot più recente è già stato rivendicato, quindi il catch-up richiede un solo controllo del claim per job a ogni avvio e non fa nulla.
 
@@ -83,9 +84,8 @@ rivendicarlo — una query per attivazione — in modo che un job sospeso non co
 suo slot, e un job riattivato su una replica venga eseguito al suo prossimo slot su qualunque replica lo rivendichi.
 Anche il catch-up all'avvio legge questo stato.
 
-Se lo stato non può essere letto — la tabella non esiste, il database è temporaneamente
-non raggiungibile — lo scheduler ricorre al valore di `enabled` definito nel file del job e
-registra un avviso. Questo comportamento è intenzionale: un'esecuzione pianificata adotta una strategia di "fail-open", esattamente come quando la tabella dei claim non può rispondere, perché una tabella non funzionante non deve arrestare silenziosamente ogni job. Se la modifica stessa non può essere salvata, la richiesta `PUT` risponde con `503` e nessun processo viene modificato.
+Se lo stato non può essere letto, lo scheduler ricorre al valore di `enabled` definito nel file del job e
+registra un avviso. Questo comportamento è intenzionale: un'esecuzione pianificata adotta una strategia di "fail-open", esattamente come quando la tabella dei claim non può rispondere, perché una tabella non funzionante non deve arrestare silenziosamente ogni job. Un job con `catchUpWindowSeconds` invece attende, quando è l'intero database a mancare. Se la modifica stessa non può essere salvata, la richiesta `PUT` risponde con `503` e nessun processo viene modificato.
 
 Con `cronPersistence: false` non c'è
 alcun posto in cui conservare lo stato: una pausa si applica solo al processo che l'ha gestita e

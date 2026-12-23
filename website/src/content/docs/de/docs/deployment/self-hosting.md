@@ -1,5 +1,5 @@
 ---
-sourceHash: bbed5e361b51d6c5
+sourceHash: a9d46ee9c57999f8
 title: Self-Hosting
 sidebar_label: Self-Hosting
 description: Führen Sie Corabase überall mit dem offiziellen Runtime-Image und Ihrem Projekt-Bundle aus – Docker Compose, Fly, Railway oder auf einem einfachen VPS.
@@ -40,6 +40,8 @@ docker compose -f infra/docker/docker-compose.selfhost.yml \
 ```
 
 Sie müssen die Datenbank nicht separat starten – `api` wartet auf deren Healthcheck.
+
+Corabase wird auf PostgreSQL 18 getestet. Ein regulärer [View](/docs/collections/views/) benötigt 15 oder neuer.
 
 ### Die sechs erforderlichen Werte
 
@@ -118,8 +120,9 @@ Führen Sie den Befehl aus einem Checkout oder einem CI-Job aus, der auf die Dat
 Wenn das Provisioning deaktiviert ist, erstellt und ändert die Runtime nichts: keine Tabelle, Spalte, keinen Index, keine Funktion, keinen Trigger, keine Policy, Rolle oder Berechtigung. Das gilt sowohl beim Start als auch später, einschließlich der Tabellen, die ein Serverprozess ansonsten bei der ersten Verwendung anlegt (Idempotenzschlüssel, Cron-Claims, die gemeinsamen Rate-Limit-Zähler). Stattdessen liest er das aus, was vorhanden ist:
 
 - **Auth-Tabellen oder eine Spalte, die die Authentifizierung liest, fehlen:** Der Start wird verweigert und die fehlenden Elemente werden einzeln aufgelistet.
-- **Die Request-Rolle kann auf eine Framework-Tabelle zugreifen**, wie etwa `cora.refresh_tokens` oder `cora.api_keys`: Der Start wird verweigert und der auszuführende `REVOKE`-Befehl ausgegeben. Ein Start mit aktivem Provisioning entzieht diese Privilegien selbstständig. Bei deaktiviertem Provisioning geschieht dies nicht.
-- **Eine optionale Tabelle fehlt** (API-Keys, Idempotenzschlüssel, Cron-Claims, Rate-Limit-Zähler, Presence, Metriken-Historie): Dieses Feature ist deaktiviert und das Log gibt an, welche Tabelle dafür benötigt wird.
+- **Die Request-Rolle kann auf eine Framework-Tabelle zugreifen**, wie etwa `cora.refresh_tokens` oder `cora.api_keys`: Der Start wird verweigert und der auszuführende `REVOKE`-Befehl ausgegeben. Ein Start mit aktivem Provisioning entzieht diese Privilegien selbstständig. Bei deaktiviertem Provisioning geschieht dies nicht. Eine Datenbank, auf die ein Push von 0.40 bis 0.43 angewendet wurde, ist in diesem Zustand: Führen Sie `cora db push` mit der neuen CLI oder die ausgegebenen `REVOKE`s als Eigentümer der Tabellen aus, bevor Sie dieses Release ausrollen.
+- **Eine Datenbank nimmt keine Schreibvorgänge an**, etwa ein Replikat nach einem Failover: Lesezugriffe werden bedient, ein Schreibvorgang wird mit `503 DATABASE_READ_ONLY` beantwortet, und `/health` enthält den Hinweis `database_read_only`.
+- **Eine optionale Tabelle fehlt** (API-Keys, Idempotenzschlüssel, Cron-Claims, Rate-Limit-Zähler, Presence, Metriken-Historie, Webhooks, Rollen, Storage-Policies, Tabelleneinstellungen): Der Server startet, dieses Feature ist deaktiviert, und das Log nennt die Tabelle.
 - **Eine deklarierte Tabelle wird von der Datenbank nicht geschützt** – Row-Level Security ist deaktiviert, keine der von ihr deklarierten Policies ist vorhanden oder eine von ihr deklarierte restriktive Policy fehlt: Diese Tabelle wird nicht bedient (eine fehlende permissive Policy wird bedient, mit einer Boot-Warnung, die sie benennt). Eine Anfrage für diese Tabelle wird mit `503 TABLE_WITHHELD` beantwortet, und das Boot-Log nennt das SQL, das sie schützt (oder verweist auf `cora db push`). Die anderen Tabellen werden ausgeliefert, und der Start wird fortgesetzt. Eine Many-to-Many-Junction wird auf die gleiche Weise geprüft: Ist sie von der Datenbank nicht geschützt, werden die Tabellen zurückgehalten, deren Relationen sie verwenden, und `TABLE_WITHHELD` nennt die Junction. Eine Tabelle, deren `via`-Relation über eine zurückgehaltene Tabelle verläuft, wird ebenfalls zurückgehalten, und die Meldung nennt die Relation. Dies gilt auch für `CORABASE_MIGRATE_ON_BOOT=none` und bei einer Live-Schema-Aktualisierung. Eine Tabelle, deren Zugriff die Anwendung selbst durchsetzt, gibt `rlsRequired: false` an, um trotzdem bedient zu werden ([Anleitung](/docs/deployment/existing-database/#another-tool-owns-the-schema-and-the-app-enforces-access)).
 
 Zeilen ändern sich weiterhin wie in jeder Datenbank: Anmeldungen, Sitzungen, API-Key-Nutzung, Idempotenzschlüssel, Cron-Claims. Das erste Administratorkonto (`CORABASE_ADMIN_EMAIL`) wird durch den Provisioning-Lauf initialisiert, nicht durch die ausführenden Prozesse. Das [Live Schema Editing](/docs/backend/live-schema-editing) kann eine Änderung weiterhin als Quellcode committen, weigert sich jedoch, sie auf die Datenbank anzuwenden.

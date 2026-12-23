@@ -1,5 +1,5 @@
 ---
-sourceHash: 649b01d762b88ea2
+sourceHash: 70dcf052d1ac93f4
 title: Endpoints de autenticación y tokens
 sidebar_label: Endpoints de autenticación
 description: Las rutas de autenticación que monta el backend de Corabase, las estructuras de sus respuestas, autenticación multifactor, el contexto de base de datos que ve una política, JWKS y claves de servicio.
@@ -111,8 +111,9 @@ Con hashes de contraseña:
   esa cuenta. Una tabla users cuya columna `id` sea un `uuid` solo acepta uuids.
 - **`email`** es obligatorio. `displayName`, `photoUrl`, `createdAt` (ISO 8601) y
   `roles` son opcionales; `emailVerified` es `false` a menos que se indique lo contrario. Una cuenta
-  no verificada se confirma con el primer magic link o reseteo que siga, y no puede
-  recibir inicios de sesión mediante un proveedor hasta entonces.
+  no verificada se confirma con el primer magic link o reseteo que siga, o con un inicio
+  de sesión mediante un proveedor que haya verificado la dirección. Eso elimina la contraseña
+  importada, así que importe `emailVerified: true` cuando el otro sistema lo sabía.
 - **Sin correo y sin contraseña a menos que proporcione el hash.** No se envía nada por correo.
   Un campo `password` hace fallar esa cuenta. Una cuenta sin `passwordHash`
   inicia sesión mediante magic link, un código por correo, un proveedor o un restablecimiento de contraseña.
@@ -124,7 +125,11 @@ Con hashes de contraseña:
   contraseña que tenía, y su primer inicio de sesión reemplaza el hash con el propio
   scrypt de Corabase, sin cerrar otras sesiones. Un hash sin `passwordHashAlgorithm`,
   o uno que no coincida con ese formato, hace fallar esa cuenta (`INVALID_INPUT`,
-  `INVALID_PASSWORD_HASH`); el hash nunca se devuelve en la respuesta. Un proyecto con sus
+  `INVALID_PASSWORD_HASH`); el hash nunca se devuelve en la respuesta. Una contraseña
+  incorrecta se rechaza en el mismo tiempo que en cualquier otra cuenta si el hash tiene un
+  coste de hasta 12; con un coste mayor puede tardar más, y así delatarse. Alguien con
+  varias redes aún puede averiguar que una dirección fue importada y no ha iniciado sesión
+  desde entonces. Un proyecto con sus
   propios hooks `hashPassword` o `verifyPassword` conserva el hash tal como se importó, y
   su `verifyPassword` decide qué acepta.
 - **Nada se actualiza.** Una cuenta cuyo id ya esté en uso se marca como `skipped` con
@@ -202,9 +207,10 @@ Cada endpoint que emite una sesión responde con el mismo envoltorio — `regist
 Envíe el token de acceso de vuelta como `Authorization: Bearer <accessToken>`.
 `accessTokenExpiresAt` se expresa en milisegundos de la época unix.
 
-`POST /api/auth/refresh` responde con el mismo envoltorio, excepto que `user` se
-omite por completo cuando la cuenta no puede volver a leerse, por lo que debe tratarse como opcional
-en ese caso.
+`POST /api/auth/refresh` responde con el mismo envoltorio. Cuando no se puede leer la cuenta
+o su revocación, responde `503` y el refresh token sigue siendo válido para el siguiente
+intento. En modo cookie puede responder uno o dos `307` a su propia dirección, que un
+navegador sigue por sí solo.
 
 `providerId` indica cómo se inició la sesión: `password`, `anonymous`,
 `magic-link`, `otp`, `mfa` (un inicio de sesión completado con un segundo factor), o el

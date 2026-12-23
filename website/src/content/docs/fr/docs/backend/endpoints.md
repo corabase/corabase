@@ -1,5 +1,5 @@
 ---
-sourceHash: bbe2811d0daa87d1
+sourceHash: dba6d8614221e848
 title: Index des points de terminaison
 sidebar_label: Index des points de terminaison
 description: Toutes les routes HTTP montées par un backend Corabase — données, authentification, stockage, administration, méta — avec les conditions d'accès (gates) de chacune et la page associée.
@@ -173,8 +173,8 @@ Tout ce qui se trouve sous `/api/admin` nécessite un scope du plan d'administra
 | `POST` | `/api/admin/schema/reconcile/apply` | `schema:write` | Applique un plan de réconciliation, uniquement si son `digest` correspond au `confirm` envoyé |
 | `POST` | `/api/admin/schema/reload` | `schema:write` | Ré-inspecte PostgreSQL et recharge REST, Realtime, OpenAPI, les politiques de stockage, les webhooks, les rôles et les tâches planifiées à chaud, sans redémarrage |
 | `GET` | `/api/admin/db/tables` | `database:read` | Liste les tables PostgreSQL utilisateur avec colonnes, index, politiques RLS et surcharges `cora.table_meta` |
-| `POST` | `/api/admin/db/tables` | `database:write` | Crée une table PostgreSQL avec d'éventuelles politiques RLS et métadonnées initiales (`dryRun: true` prévisualise le SQL), puis recharge à chaud. `meta` pour une table déclarée dans le code donne `409` |
-| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Renomme une table, active/désactive le Row Level Security (`rlsEnabled`), ou met à jour les paramètres de surcharge API `cora.table_meta` (`meta` : seules les clés envoyées changent ; `null`, `[]` ou `{}` en efface une), puis recharge à chaud. `meta` pour une table déclarée dans le code donne `409` : ses réglages sont dans la déclaration |
+| `POST` | `/api/admin/db/tables` | `database:write` | Crée une table PostgreSQL avec d'éventuelles politiques RLS et métadonnées initiales (`dryRun: true` prévisualise le SQL), puis recharge à chaud. Dans un projet qui déclare ses tables dans le code, `meta` donne `409` |
+| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Renomme une table, active/désactive le Row Level Security (`rlsEnabled`), ou met à jour les paramètres de surcharge API `cora.table_meta` (`meta` : seules les clés envoyées changent ; `null`, `[]` ou `{}` en efface une), puis recharge à chaud. Dans un projet qui déclare ses tables dans le code, `meta` donne `409` : les réglages d'une table sont dans sa déclaration |
 | `DELETE` | `/api/admin/db/tables/:table` | `database:write` | Supprime une table PostgreSQL (requiert `{ confirm: "<table>" }` sauf si `dryRun: true`) |
 | `POST` | `/api/admin/db/tables/:table/columns` | `database:write` | Ajoute une colonne à une table PostgreSQL et recharge à chaud |
 | `PATCH` | `/api/admin/db/tables/:table/columns/:column` | `database:write` | Modifie une colonne (renommage, type, possibilité de valeurs nulles, valeur par défaut) et recharge à chaud |

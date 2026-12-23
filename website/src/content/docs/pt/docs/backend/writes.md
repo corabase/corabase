@@ -1,5 +1,5 @@
 ---
-sourceHash: 805038b41829e7a9
+sourceHash: 2f5c70c6eaaf8c67
 title: Escrita via REST
 sidebar_label: Escrita via REST
 description: Chaves de idempotência, escritas condicionais com ETag e If-Match, operações de campo, upserts em chave natural, return=minimal e lotes entre tabelas.
@@ -73,6 +73,14 @@ exclusão lógica anterior é uma requisição diferente, não uma reprodução.
 parâmetros não importa.
 
 Respeitado em `POST`, `PATCH`, `DELETE`, em todas as três rotas `/bulk` e em `/_batch`.
+Quando nenhuma resposta chegou, envie a mesma chave de novo: a escrita é feita uma única vez.
+Depois de um `504 WRITE_OUTCOME_UNKNOWN`, envie-a de novo com a chave de
+`details.idempotencyKey`, que está lá também quando foi o SDK que a criou para você. Se ela não
+estiver lá, verifique se a escrita foi armazenada antes de enviá-la de novo: nenhuma chave foi
+enviada, ou ela não foi guardada, como acontece com um chamador que não fez login e com uma escrita
+que cria usuários. (Uma tabela em
+[outro banco de dados](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
+tem uma lacuna.)
 As chaves duram 24 horas e têm escopo restrito ao chamador autenticado; uma
 requisição não autenticada não possui um principal ao qual associar o escopo, portanto o cabeçalho é
 ignorado nesse caso. Um backend que não consiga armazenar chaves ignora o cabeçalho em vez de

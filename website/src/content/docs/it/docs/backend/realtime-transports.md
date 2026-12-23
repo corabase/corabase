@@ -1,5 +1,5 @@
 ---
-sourceHash: 95d959d8becea7d5
+sourceHash: 76d95bf35293d5c4
 title: Realtime su più istanze
 sidebar_label: Realtime su più istanze
 description: "Come i canali broadcast e la presence sopravvivono a più di un processo server: il bus LISTEN/NOTIFY, cosa appartiene a ciascuna istanza e come scrivere il proprio transport."
@@ -164,6 +164,8 @@ export class MyChannelBus implements ChannelBus {
     }
 }
 ```
+
+Un membro aggiunto a `ChannelBus` prima della 2.0 è opzionale, quindi la tua implementazione continua a compilare.
 
 Passa l'istanza dove andrebbe il nome integrato:
 

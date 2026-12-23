@@ -1,5 +1,5 @@
 ---
-sourceHash: 915d866a9a9e93f9
+sourceHash: a88fef127cd58132
 title: API REST
 sidebar_label: API REST
 description: Endpoints de API REST gerados automaticamente para cada tabela, com filtragem, ordenação, paginação e inclusão de relações.
@@ -245,10 +245,11 @@ Toda falha, de qualquer rota, retorna em um único envelope:
 | 400 | `BAD_REQUEST`, `INVALID_INPUT`, `INVALID_LIMIT`, `INVALID_OFFSET`, `INVALID_PAGE` | A requisição está malformada ou solicita algo impossível |
 | 401 | `UNAUTHORIZED` | Nenhuma credencial, ou uma credencial que não identifica ninguém |
 | 403 | `FORBIDDEN`, `SCOPE_MISSING`, `WRITE_DENIED` | Uma credencial que identifica alguém sem a permissão necessária |
-| 404 | `NOT_FOUND` | O recurso solicitado não existe |
+| 404 | `NOT_FOUND`, `TABLE_NOT_FOUND` | A linha, ou a tabela, não existe |
 | 409 | `CONFLICT` | O estado está em conflito — uma chave duplicada, uma árvore suja |
 | 501 | varia | O recurso existe, mas **não está configurado** nesta implantação |
-| 503 | `SERVICE_UNAVAILABLE` | Uma dependência está fora do ar; a requisição nunca chegou a ela |
+| 503 | `SERVICE_UNAVAILABLE`, `DATABASE_UNAVAILABLE` | Uma dependência está fora do ar ou não pode atender a requisição agora. Nada foi armazenado; envie de novo |
+| 504 | `WRITE_OUTCOME_UNKNOWN` | A conexão com o banco de dados caiu durante o commit de uma escrita. Ela pode ter sido armazenada |
 
 Um recurso ausente porque esta implantação não o habilitou responde 501 com um código e um motivo, não 404 — um 404 inexplicado em uma rota que a UI acabou de chamar parece uma implantação com problemas.
 
@@ -344,7 +345,7 @@ Request ──► BEGIN ──► beforeSave/beforeDelete ──► DB operation
 Cada hook é aguardado com await, e uma exceção (throw) em qualquer um deles desfaz toda a escrita:
 
 1. **`beforeSave`, `beforeDelete`** são executados antes da escrita. Eles podem alterar os valores recebidos, validar ou recusar a requisição lançando um erro — o chamador recebe **400 `CALLBACK_REJECTED`** e nada é gravado.
-2. **`afterSave`, `afterDelete`** são executados após a escrita, mas *antes* do commit. Um throw reverte a linha e responde com o mesmo 400, com `details.stage` indicando o hook. Eles mantêm a transação aberta enquanto são executados, o que os torna o lugar inadequado para webhooks ou qualquer outra chamada de rede — [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) explica onde esse trabalho deve ser feito.
+2. **`afterSave`, `afterDelete`** são executados após a escrita, mas *antes* do commit. Um throw reverte a linha e responde com o mesmo 400, com `details.stage` indicando o hook. (Uma [falha do banco de dados](/docs/backend/hooks#blocking-vs-async-semantics) dentro de um hook mantém o próprio código.) Eles mantêm a transação aberta enquanto são executados, o que os torna o lugar inadequado para webhooks ou qualquer outra chamada de rede — [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) explica onde esse trabalho deve ser feito.
 
 ## Endpoints do sistema
 

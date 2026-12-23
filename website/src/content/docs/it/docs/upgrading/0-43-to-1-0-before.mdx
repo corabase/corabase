@@ -1,0 +1,89 @@
+---
+sourceHash: 25770d0f9dfceb95
+slug: it/docs/upgrading/0-43-to-1-0-before
+title: Prima di passare alla 1.0
+sidebar_label: Prima della 1.0
+description: Cosa controllare prima di portare un'app dalla 0.43 alla 1.0 — l'unico comando da eseguire, cosa ferma un server, cosa disconnette le persone, cosa fa fallire un deploy e cosa parte da solo.
+---
+
+# Prima di passare alla 1.0
+
+Questa pagina richiede tre minuti. I dettagli di ogni punto sono in
+[Aggiornare dalla 0.43 → 1.0](/docs/upgrading/0-43-to-1-0/).
+
+## L'unico comando
+
+```bash
+pnpm dlx @corabase/cli upgrade
+```
+
+Eseguilo nel tuo progetto, su un branch. Fa questo per te:
+
+- porta ogni pacchetto `@corabase` alla nuova release e lo installa
+- rinomina nel tuo codice ciò che ha un nuovo nome
+- aggiorna le skill per agenti che hai installato
+
+Non tocca il tuo database e non distribuisce nulla. Quando finisce con `✓`, il tuo codice è a
+posto. Quando finisce con `⚠`, elenca ogni punto che lascia a te, per file e riga, con ciò che va
+scritto.
+
+I punti qui sotto non può farli al posto tuo. Scorrili prima del deploy.
+
+## Cosa ferma un server
+
+- **Usi `CORABASE_PROVISION=false`.** Il nuovo server potrebbe rifiutarsi di partire finché non
+  hai eseguito `cora db push` con la nuova CLI, con il ruolo proprietario delle tabelle nello
+  schema `cora`. Fallo prima del deploy
+  ([sezione 198](/docs/upgrading/0-43-to-1-0/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push)).
+  Con il provisioning attivo, che è il valore predefinito, non c'è niente da fare.
+- **Usi un captcha.** Controlla che `CAPTCHA_SECRET` sia impostato, e che `CAPTCHA_ROUTES`
+  contenga solo `register`, `login`, `forgotPassword`, `magicLink` ed `emailOtp`. Qualsiasi altro
+  valore blocca l'avvio.
+
+## Cosa disconnette le persone
+
+- **Un proxy o una CDN davanti alla tua API inoltra i cookie per nome.** Aggiungi
+  `__Host-corabase_refresh` e `__Host-corabase_refresh_trial` alla sua lista prima di aggiornare.
+  Senza, tutti vengono disconnessi a ogni ricaricamento.
+- **Cambi le impostazioni del cookie.** Togliere `cookieAuth.domain` o `secure: false`, o cambiare
+  `cookieAuth.path`, disconnette i browser una volta.
+- **`SHOW timezone` nel tuo database non dice `UTC`.** Dopo l'aggiornamento disconnetti tutti una
+  volta, di proposito: gli orari di inizio delle sessioni aperte sono sbagliati
+  ([come fare](/docs/upgrading/0-43-to-1-0/#a-database-whose-time-zone-is-not-utc)).
+
+Se nessuno di questi è il tuo caso, le persone restano connesse.
+
+## Cosa fa fallire un deploy
+
+- **`cora db push` o `cora db migrate` viene eseguito con un ruolo che non è proprietario delle
+  tabelle nello schema `cora`.** Può applicare tutto e finire comunque con codice di uscita 1. Le
+  sue ultime righe sono SQL. Eseguilo una volta come proprietario, e i deploy successivi passano.
+- **La CI esegue `cora doctor --policies` o `rls-check --fail-on`.** Entrambi trovano più cose di
+  prima. Eseguili prima sul tuo branch.
+- **Hai una `defineView` non materializzata, su PostgreSQL 14 o precedente.** Richiede
+  PostgreSQL 15. Corabase stesso è testato sulla 18.
+- **I tuoi test costruiscono a mano un oggetto `corabase`.** Ora il tipo richiede ogni membro che
+  un server ha.
+
+## Cosa parte da solo
+
+- **I webhook su "All tables" inviano.** Finora non l'hanno mai fatto. Apri Webhooks in Studio e
+  disattiva quelli a cui avevi rinunciato, prima del deploy.
+
+## Cosa notano le persone nella tua app
+
+- **Le tue schermate dell'account hanno bisogno della password attuale** per cambiare un indirizzo
+  email, attivare l'autenticazione a due fattori, collegare un provider o creare una chiave API.
+  Finché non aggiungi il campo, lì le persone vedono un errore. L'accesso è invariato, e così le
+  schermate del pannello stesso.
+- **Un collegamento many-to-many è una modifica della riga che lo possiede.** Se un hook sulla
+  tabella collegata reagisce ai collegamenti, spostalo sulla proprietaria.
+
+## L'ordine
+
+1. Esegui il comando e completa ciò che elenca.
+2. Controlla i punti qui sopra.
+3. Provalo su una copia del tuo database, o su una preview.
+4. Modifica il proxy e i webhook. Esegui `cora db push` se il provisioning è disattivato.
+5. Fai prima il deploy dei server, e guarda `/health`. Poi fai il deploy delle app che usano l'SDK.
+6. Se la tua app funziona offline, chiedi alle persone di ricaricare le schede che erano aperte.

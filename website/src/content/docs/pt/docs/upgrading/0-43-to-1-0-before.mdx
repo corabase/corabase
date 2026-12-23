@@ -1,0 +1,89 @@
+---
+sourceHash: 25770d0f9dfceb95
+slug: pt/docs/upgrading/0-43-to-1-0-before
+title: Antes de atualizar para a 1.0
+sidebar_label: Antes da 1.0
+description: O que verificar antes de levar um aplicativo da 0.43 para a 1.0 — o único comando a executar, o que impede um servidor de iniciar, o que desconecta as pessoas, o que faz um deploy falhar e o que começa sozinho.
+---
+
+# Antes de atualizar para a 1.0
+
+Esta página leva três minutos. Os detalhes de cada ponto estão em
+[Atualizando da 0.43 → 1.0](/docs/upgrading/0-43-to-1-0/).
+
+## O único comando
+
+```bash
+pnpm dlx @corabase/cli upgrade
+```
+
+Execute-o no seu projeto, em uma branch. Ele faz isto por você:
+
+- leva todos os pacotes `@corabase` para a nova versão e a instala
+- renomeia no seu código o que tem um nome novo
+- atualiza as skills de agente que você instalou
+
+Ele não toca no seu banco de dados e não faz nenhum deploy. Quando termina com `✓`, o seu código
+está pronto. Quando termina com `⚠`, ele lista cada lugar que ficou para você, por arquivo e linha,
+com o que escrever.
+
+Os pontos abaixo ele não pode resolver por você. Passe por eles antes de fazer o deploy.
+
+## O que impede um servidor de iniciar
+
+- **Você roda com `CORABASE_PROVISION=false`.** O servidor novo pode se recusar a iniciar até
+  que você tenha executado `cora db push` com a CLI nova, com a role dona das tabelas do
+  schema `cora`. Faça isso antes do deploy
+  ([seção 198](/docs/upgrading/0-43-to-1-0/#198-with-provisioning-off-a-server-may-refuse-to-start-until-you-push)).
+  Com o provisionamento ativado, que é o padrão, não há nada a fazer.
+- **Você usa um captcha.** Verifique se `CAPTCHA_SECRET` está definido e se `CAPTCHA_ROUTES` tem
+  apenas `register`, `login`, `forgotPassword`, `magicLink` e `emailOtp`. Qualquer outra coisa
+  impede a inicialização.
+
+## O que desconecta as pessoas
+
+- **Um proxy ou uma CDN na frente da sua API repassa cookies pelo nome.** Adicione
+  `__Host-corabase_refresh` e `__Host-corabase_refresh_trial` à lista dele antes de
+  atualizar. Sem eles, todo mundo é desconectado a cada recarga.
+- **Você muda as configurações de cookie.** Remover `cookieAuth.domain` ou `secure: false`, ou
+  mudar `cookieAuth.path`, desconecta os navegadores uma vez.
+- **`SHOW timezone` no seu banco de dados não diz `UTC`.** Desconecte todo mundo uma vez depois da
+  atualização, de propósito: os horários de início das sessões abertas estão errados
+  ([como](/docs/upgrading/0-43-to-1-0/#a-database-whose-time-zone-is-not-utc)).
+
+Se nenhum desses é o seu caso, as pessoas continuam conectadas.
+
+## O que faz um deploy falhar
+
+- **`cora db push` ou `cora db migrate` roda com uma role que não é dona das tabelas do
+  schema `cora`.** Ele pode aplicar tudo e mesmo assim terminar com o código de saída 1. As últimas
+  linhas dele são SQL. Execute-o uma vez como dono, e os próximos deploys passam.
+- **A CI roda `cora doctor --policies` ou `rls-check --fail-on`.** Os dois encontram mais do que
+  antes. Execute-os primeiro na sua branch.
+- **Você tem um `defineView` que não é materializado, no PostgreSQL 14 ou anterior.** Ele precisa
+  do PostgreSQL 15. O próprio Corabase é testado no 18.
+- **Os seus testes montam um objeto `corabase` à mão.** O tipo agora exige todos os membros que um
+  servidor tem.
+
+## O que começa sozinho
+
+- **Os webhooks em "All tables" enviam.** Até agora, nunca enviaram. Abra Webhooks no Studio e
+  desative os que você tinha dado como perdidos, antes do deploy.
+
+## O que as pessoas notam no seu aplicativo
+
+- **As suas próprias telas de conta precisam da senha atual** para mudar um endereço de e-mail,
+  ativar a autenticação de dois fatores, vincular um provedor ou criar uma chave de API. Até você
+  adicionar o campo, as pessoas veem um erro ali. O login não muda, nem as telas do próprio painel.
+- **Um vínculo muitos-para-muitos é uma alteração da linha à qual ele pertence.** Se um hook na
+  tabela vinculada reage a vínculos, mova-o para a dona.
+
+## A ordem
+
+1. Execute o comando e termine o que ele listar.
+2. Verifique os pontos acima.
+3. Experimente em uma cópia do seu banco de dados, ou em um preview.
+4. Mude o proxy e os webhooks. Execute `cora db push` se o provisionamento estiver desativado.
+5. Faça primeiro o deploy dos servidores e olhe o `/health`. Depois faça o deploy dos aplicativos
+   que usam o SDK.
+6. Se o seu aplicativo funciona offline, peça às pessoas que recarreguem as abas que estavam abertas.

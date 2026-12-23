@@ -1,5 +1,5 @@
 ---
-sourceHash: eed9ad07387f0758
+sourceHash: 3fa1e05bdf6fff56
 title: Authentifizierung
 sidebar_label: Authentifizierung
 description: Konfigurieren Sie JWT-Authentifizierung, OAuth-Provider, SMTP-E-Mail, Bot-Schutz und die Users-Tabelle im Corabase-Backend.
@@ -124,10 +124,12 @@ Das Cookie trägt das Flag `Secure`, sofern Sie es nicht deaktivieren, und keine
 | Key | Standard | |
 |-----|---------|--|
 | `cookieName` | `__rb_refresh` | `cora dev` hängt einen Hash des Projektpfads an, damit Projekte auf `localhost` getrennte Sitzungen behalten |
-| `domain` | aktuelle Domain | |
+| `domain` | nur dieser Host | Setzen Sie es nur, wenn Sie jeder App auf einem Host unter dieser Domain vertrauen: Jede kann das Cookie ersetzen und einen Besucher so in ein eigenes Konto einloggen |
 | `path` | `/` | |
 | `sameSite` | `Lax` | `None` ist nur für ein echtes Cross-Site-Frontend gedacht |
 | `secure` | `true` | Standardmäßig sicher; `AUTH_COOKIE_SECURE=false` für reines HTTP |
+
+Sofern nicht `domain` gesetzt oder `secure` auf `false` gestellt ist, setzt jede Anmeldung ein zweites Cookie mit demselben Token, `__Host-corabase_refresh` (oder `__Host-` und Ihr `cookieName`). Kein anderer Host kann ein Cookie dieses Namens setzen, daher richtet sich der Server zuerst danach. Ein Proxy oder CDN, das Cookies nach Namen weiterleitet, muss beide weiterleiten, und außerdem `__Host-corabase_refresh_trial`.
 
 :::caution[Tabellen-Hooks werden für Auth-Benutzer nicht ausgelöst]
 Benutzererstellung und -aktualisierungen über das Auth-System — Registrierung, Admin-Benutzerverwaltung und OAuth — schreiben **direkt** in den Benutzerspeicher und umgehen die Save-Pipeline der Tabelle. Ein `beforeSave`/`afterSave`/`beforeDelete`/`afterDelete`-Hook auf der Users-Tabelle wird für diese Pfade **nicht** ausgeführt. Verwenden Sie für Nebeneffekte wie das Bereitstellen eines persönlichen Teams bei der Registrierung die Auth-Lifecycle-Hooks (`afterUserCreate`, `beforeUserCreate`, `afterUserDelete`, …), die den vollständig befüllten Benutzerdatensatz erhalten.
@@ -141,7 +143,7 @@ Ein Hook, der die Aktion verweigert (`beforeUserCreate`, `beforeLogin`, `beforeU
 
 ### Bot-Schutz
 
-Rate Limiting beschränkt einen einzelnen Aufrufer. Tausend Adressen, die jeweils eine einzige Anfrage senden, erreichen nie ein fensterbasiertes Limit pro IP — und `/auth/register`, `/auth/forgot-password` sowie `/auth/magic-link` versenden alle E-Mails, sodass die Zeche für ein ungeschütztes Formular mit der Reputation Ihrer Absenderdomain bezahlt wird.
+Rate Limiting beschränkt einen einzelnen Aufrufer. Tausend Adressen, die jeweils eine einzige Anfrage senden, erreichen nie ein fensterbasiertes Limit pro IP — und `/auth/register`, `/auth/forgot-password` sowie `/auth/magic-link` versenden alle E-Mails, sodass die Zeche für ein ungeschütztes Formular mit der Reputation Ihrer Absenderdomain bezahlt wird. Ein einzelner Absender kann innerhalb von 15 Minuten fünf E-Mails an eine Adresse auslösen, und die Adresse nimmt zwanzig von allen zusammen an. Ohne Captcha kann also jemand, der aus mehreren Netzwerken sendet, die E-Mails aufbrauchen, die eine Person zum Anmelden oder zum Zurücksetzen ihres Passworts braucht.
 
 ```ts
 auth: {
@@ -236,7 +238,7 @@ Die Adresse wird zusammen mit dem Code erneut gesendet, und das ist kein bloßer
 Was sechs Ziffern sonst noch sicher macht:
 
 - **Zehn Minuten** Gültigkeit und einmalige Verwendung.
-- **Fünf Verifizierungsversuche pro Adresse und Zeitfenster**, bezogen auf die Adresse und nicht auf die IP des Aufrufers: Eine IP kann vom Angreifer gewechselt werden, das angegriffene Konto jedoch nicht. Die Zähler befinden sich dort, wo der Rate-Limit-Speicher des Deployments liegt — standardmäßig pro Replik, geteilt bei `CORABASE_RATE_LIMIT_STORE=sql`.
+- **Fünf Versuche pro 15 Minuten** von einem Absender für eine Adresse und zwanzig für diese Adresse von allen zusammen. Ein IPv6-/64 zählt als ein Absender. Die Zähler befinden sich dort, wo der Rate-Limit-Speicher des Deployments liegt — standardmäßig pro Replik, geteilt bei `CORABASE_RATE_LIMIT_STORE=sql`.
 - **Gleichmäßig verteilte Ziffern**, erzeugt über `randomInt` statt über einen Modulo von Zufallsbytes.
 - `POST /auth/otp` antwortet bei einer Adresse ohne Konto identisch, sodass der Endpunkt nicht verwendet werden kann, um herauszufinden, ob jemand Kunde ist.
 

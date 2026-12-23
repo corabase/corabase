@@ -1,5 +1,5 @@
 ---
-sourceHash: 22a2d5a9a2d660a3
+sourceHash: 89326587e28d4283
 title: Job in background
 sidebar_label: Job in background
 description: "Una coda di job persistente basata su Postgres: lavoro che sopravvive a un riavvio, ritentato con backoff, con i fallimenti conservati anziché scartati."
@@ -90,6 +90,10 @@ Un processo arrestato a metà di un job non può rilasciare la propria presa in 
 
 Di conseguenza, un handler lento su un worker attivo mantiene il proprio job, per quanto tempo possa richiedere, e il timeout decide soltanto con quale rapidità vengono recuperati i job di un worker terminato. Inoltre, un tentativo che ha perso il proprio claim non può sovrascrivere l'esito del job: il suo successo o fallimento viene registrato nei log e scartato, mentre è il tentativo che detiene il claim a determinarne l'esito finale.
 
+I job ripresi da un worker terminato vengono riassegnati uno alla volta a ciascun worker, così un job che fa cadere il suo worker non consuma i tentativi degli altri.
+
+Se il database diventa irraggiungibile mentre un job è in esecuzione, il worker continua per un minuto a provare a salvarne l'esito, così un job riuscito non viene registrato come fallito.
+
 ```typescript no-verify
 jobs: {
     enabled: true,
@@ -98,6 +102,8 @@ jobs: {
     visibilityTimeoutMs: 300_000 // how long an unrenewed claim holds
 }
 ```
+
+Un worker con handler per più di un task non dà mai tutti i suoi slot a uno solo: con `concurrency: 5`, un singolo task esegue al massimo quattro job alla volta, così un lungo arretrato di un tipo lascia spazio agli altri.
 
 ### Un handler che non termina mai
 
@@ -147,7 +153,13 @@ jobQueue?.register(WEBHOOK_DELIVERY_TASK, ctx => dispatcher.deliverQueuedJob(ctx
 
 Sul job viene memorizzato solo l'**id** del webhook, mai il webhook stesso — altrimenti il suo segreto di firma rimarrebbe in chiaro in `cora.jobs` per tutta la durata del periodo di retention della riga, mentre un webhook modificato tra l'accodamento e la consegna deve essere inoltrato con lo stato attuale. Passare `ctx` come secondo argomento fa sì che ogni tentativo invii il proprio header `X-Webhook-Attempt`; ogni tentativo relativo a una determinata consegna invia lo stesso `X-Webhook-Delivery`, consentendo al destinatario di deduplicare i tentativi ripetuti.
 
-Una consegna che il dispatcher rifiuta di inviare (una destinazione di loopback, link-local, privata o non-`http(s)`), o una a cui il destinatario risponde con un redirect, fallisce nello stesso modo a ogni tentativo. Viene inviata in dead-letter dopo un solo tentativo, con la motivazione memorizzata in `last_error`. Qualsiasi altro fallimento viene ritentato normalmente come qualsiasi job.
+Una consegna che il dispatcher rifiuta di inviare (una destinazione di loopback, link-local, privata o non-`http(s)`), o una a cui il destinatario risponde con un redirect, fallisce nello stesso modo a ogni tentativo. Viene inviata in dead-letter dopo un solo tentativo, con la motivazione memorizzata in `last_error`.
+
+Qualsiasi altro fallimento viene ritentato secondo un calendario proprio, qualunque siano gli `attempts` degli altri tuoi job: 15 tentativi in circa 25 ore. Le attese sono di 5 secondi, 30 secondi, 2, 10 e 30 minuti, 1 e 2 ore, poi 3 ore ciascuna. Un destinatario fermo per un giorno riceve quindi comunque ciò che si è perso. `onDelivery` viene chiamato dopo ogni tentativo inviato, e `givenUp: true` indica l'ultimo. Un destinatario che ha superato il timeout tre volte di seguito viene lasciato in pace per 30 secondi alla volta, così le sue consegne non riempiono il worker.
+
+Una consegna il cui webhook non è noto a nessun processo viene ritentata per circa un quarto d'ora, il tempo che copre un deploy che aggiunge il webhook, e poi resta `failed`. Quella il cui webhook è disattivato fallisce subito. Quando sia il tuo dispatcher sia i webhook di Studio sono sulla coda, ogni consegna va a quello che conosce il suo webhook.
+
+La consegna viene salvata nella stessa transazione della scrittura che segnala, quindi nessuna delle due esiste senza l'altra. Per una tabella in [un altro database](/docs/backend/multiple-sources/#what-a-second-database-does-not-share) viene invece salvata subito dopo il commit.
 
 ## Shutdown
 

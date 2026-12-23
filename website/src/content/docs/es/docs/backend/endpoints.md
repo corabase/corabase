@@ -1,5 +1,5 @@
 ---
-sourceHash: bbe2811d0daa87d1
+sourceHash: dba6d8614221e848
 title: Índice de endpoints
 sidebar_label: Índice de endpoints
 description: Cada ruta HTTP que monta un backend de Corabase — datos, autenticación, almacenamiento, administración, meta — con el control de acceso en cada una y la página que la explica.
@@ -190,8 +190,8 @@ clave con alcance limitado a una tabla no accede a nada de esto. Consulta [Roles
 | `POST` | `/api/admin/schema/reconcile/apply` | `schema:write` | Aplica un plan de reconciliación, únicamente si su `digest` coincide con el `confirm` enviado |
 | `POST` | `/api/admin/schema/reload` | `schema:write` | Reintrospecciona PostgreSQL y recarga REST, Realtime, OpenAPI, políticas de almacenamiento, webhooks, roles y trabajos programados en el lugar sin necesidad de reiniciar |
 | `GET` | `/api/admin/db/tables` | `database:read` | Lista las tablas de PostgreSQL del usuario con columnas, índices, políticas RLS y superposiciones `cora.table_meta` |
-| `POST` | `/api/admin/db/tables` | `database:write` | Crea una tabla de PostgreSQL con políticas RLS y metadatos iniciales opcionales (`dryRun: true` previsualiza el SQL), luego recarga en vivo. `meta` para una tabla declarada en código es `409` |
-| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Renombra una tabla, alterna Row Level Security (`rlsEnabled`) o actualiza la configuración de superposición de API `cora.table_meta` (`meta`: solo cambian las claves enviadas; `null`, `[]` o `{}` limpia un valor), luego recarga en vivo. `meta` para una tabla declarada en código es `409`: su configuración está en la declaración |
+| `POST` | `/api/admin/db/tables` | `database:write` | Crea una tabla de PostgreSQL con políticas RLS y metadatos iniciales opcionales (`dryRun: true` previsualiza el SQL), luego recarga en vivo. En un proyecto que declara sus tablas en código, `meta` es `409` |
+| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Renombra una tabla, alterna Row Level Security (`rlsEnabled`) o actualiza la configuración de superposición de API `cora.table_meta` (`meta`: solo cambian las claves enviadas; `null`, `[]` o `{}` limpia un valor), luego recarga en vivo. En un proyecto que declara sus tablas en código, `meta` es `409`: la configuración de una tabla está en su declaración |
 | `DELETE` | `/api/admin/db/tables/:table` | `database:write` | Elimina una tabla de PostgreSQL (requiere `{ confirm: "<table>" }` a menos que sea `dryRun: true`) |
 | `POST` | `/api/admin/db/tables/:table/columns` | `database:write` | Añade una columna a una tabla de PostgreSQL y recarga en vivo |
 | `PATCH` | `/api/admin/db/tables/:table/columns/:column` | `database:write` | Modifica una columna (nombre, tipo, nulabilidad, valor por defecto) y recarga en vivo |

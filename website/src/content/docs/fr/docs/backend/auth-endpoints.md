@@ -1,5 +1,5 @@
 ---
-sourceHash: 649b01d762b88ea2
+sourceHash: 70dcf052d1ac93f4
 title: Points de terminaison d'authentification et jetons
 sidebar_label: Points de terminaison d'authentification
 description: Les routes d'authentification montées par le backend Corabase, la structure de leurs réponses, l'authentification multifacteur, le contexte de base de données vu par une stratégie, JWKS et clés de service.
@@ -111,8 +111,9 @@ Avec des empreintes de mot de passe (password hashes) :
   ce compte. Une table d'utilisateurs dont la colonne `id` est de type `uuid` n'accepte que des uuids.
 - **`email`** est obligatoire. `displayName`, `photoUrl`, `createdAt` (ISO 8601) et
   `roles` sont optionnels ; `emailVerified` vaut `false` sauf s'il est renseigné. Un compte non vérifié
-  est confirmé dès le premier lien magique ou e-mail de réinitialisation qu'il suit, et ne peut pas
-  faire l'objet d'une connexion via un fournisseur d'ici là.
+  est confirmé par le premier lien magique ou lien de réinitialisation qu'il suit, ou par une connexion
+  via un fournisseur qui a vérifié l'adresse. Cette confirmation supprime un mot de passe importé :
+  importez donc `emailVerified: true` là où l'autre système le savait.
 - **Aucun e-mail, et aucun mot de passe sauf si vous fournissez l'empreinte.** Aucun message n'est envoyé.
   Un champ `password` entraîne l'échec de ce compte. Un compte sans `passwordHash`
   se connecte par lien magique, code reçu par e-mail, fournisseur OAuth ou réinitialisation de mot de passe.
@@ -124,7 +125,10 @@ Avec des empreintes de mot de passe (password hashes) :
   mot de passe qu'il possédait, et sa première connexion remplace l'empreinte par l'algorithme scrypt propre
   à Corabase, sans fermer les autres sessions. Une empreinte sans `passwordHashAlgorithm`,
   ou qui ne respecte pas ce format, fait échouer le compte concerné (`INVALID_INPUT`,
-  `INVALID_PASSWORD_HASH`) ; l'empreinte n'est jamais renvoyée en réponse. Un projet disposant de ses
+  `INVALID_PASSWORD_HASH`) ; l'empreinte n'est jamais renvoyée en réponse. Un mauvais mot de passe est refusé
+  après le même délai que pour tout autre compte si l'empreinte a un coût de 12 au plus ; un coût plus
+  élevé peut prendre plus de temps, et donc se voir. Quelqu'un qui dispose de plusieurs réseaux peut
+  encore deviner qu'une adresse a été importée et ne s'est pas connectée depuis. Un projet disposant de ses
   propres hooks `hashPassword` ou `verifyPassword` conserve l'empreinte telle qu'importée, et
   son `verifyPassword` détermine ce qu'il accepte.
 - **Rien n'est mis à jour.** Un compte dont l'identifiant est déjà pris est ignoré (`skipped`) avec
@@ -202,9 +206,10 @@ Chaque point de terminaison qui émet une session répond avec la même envelopp
 Renvoyez le jeton d'accès sous la forme `Authorization: Bearer <accessToken>`.
 `accessTokenExpiresAt` est exprimé en millisecondes epoch.
 
-`POST /api/auth/refresh` répond avec la même enveloppe, à ceci près que `user` est
-totalement omis lorsque le compte ne peut pas être relu ; traitez-le donc comme optionnel
-dans ce contexte.
+`POST /api/auth/refresh` répond avec la même enveloppe. Quand le compte ou sa révocation
+ne peut pas être lu, il répond `503` et le jeton de rafraîchissement reste valable pour l'essai
+suivant. En mode cookie, il peut répondre par un ou deux `307` vers sa propre adresse, qu'un
+navigateur suit de lui-même.
 
 `providerId` indique le mode de connexion de la session : `password`, `anonymous`,
 `magic-link`, `otp`, `mfa` (une connexion finalisée avec un second facteur), ou l'identifiant

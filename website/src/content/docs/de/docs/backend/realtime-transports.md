@@ -1,5 +1,5 @@
 ---
-sourceHash: 95d959d8becea7d5
+sourceHash: 76d95bf35293d5c4
 title: Realtime über mehrere Instanzen
 sidebar_label: Realtime über mehrere Instanzen
 description: "Wie Broadcast-Channels und Presence über mehr als einen Server-Prozess hinweg funktionieren: der LISTEN/NOTIFY-Bus, was jede Instanz besitzt und wie Sie Ihren eigenen Transport schreiben."
@@ -158,6 +158,8 @@ export class MyChannelBus implements ChannelBus {
     }
 }
 ```
+
+Ein Member, das vor 2.0 zu `ChannelBus` hinzukommt, ist optional, sodass sich Ihre Implementierung weiterhin kompilieren lässt.
 
 Übergeben Sie die Instanz an der Stelle, an der sonst ein Built-in-Name stehen würde:
 

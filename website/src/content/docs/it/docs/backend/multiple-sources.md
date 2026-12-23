@@ -1,5 +1,5 @@
 ---
-sourceHash: fdbc89ebcf589e6d
+sourceHash: ae486dca8771a968
 title: Database e bucket multipli
 sidebar_label: Più sorgenti
 description: Instrada le tabelle verso diversi database e le colonne di archiviazione verso diversi bucket, e configura ciascuno di essi dall'ambiente.
@@ -344,6 +344,17 @@ di esse leggerebbe silenziosamente la configurazione dell'altra.
 Le sorgenti dichiarate con `transport: "direct"` vengono completamente ignorate: il client
 comunica direttamente con esse, quindi il backend non mantiene alcuna connessione e non richiede
 alcuna configurazione al riguardo.
+
+## Cosa non condivide un secondo database
+
+Le tabelle proprie di Corabase sono nel database predefinito. Una scrittura su una tabella di
+un altro database non può stare nella stessa transazione, quindi lì due garanzie sono più deboli:
+
+- **Chiavi di idempotenza.** La risposta a una `Idempotency-Key` viene salvata subito dopo la
+  scrittura e non insieme a essa. Se il server si ferma nel mezzo, un nuovo tentativo dopo più di
+  un minuto può eseguire la scrittura una seconda volta.
+- **Webhook.** Una consegna viene messa in coda subito dopo il commit e non insieme a esso. Un
+  crash nel mezzo la fa perdere.
 
 ## Controllo degli accessi allo storage
 

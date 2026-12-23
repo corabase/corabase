@@ -1,5 +1,5 @@
 ---
-sourceHash: bbe2811d0daa87d1
+sourceHash: dba6d8614221e848
 title: Indice degli endpoint
 sidebar_label: Indice degli endpoint
 description: Tutte le route HTTP montate da un backend Corabase — data, auth, storage, admin, meta — con il gate di ciascuna e la pagina di spiegazione.
@@ -173,8 +173,8 @@ Tutto ciò che si trova sotto `/api/admin` richiede uno scope del piano amminist
 | `POST` | `/api/admin/schema/reconcile/apply` | `schema:write` | Applica un piano di riconciliazione, solo se il relativo `digest` corrisponde al valore `confirm` inviato |
 | `POST` | `/api/admin/schema/reload` | `schema:write` | Esegue nuovamente l'introspezione di PostgreSQL e ricarica REST, Realtime, OpenAPI, policy di storage, webhook, ruoli e job pianificati sul posto, senza riavvio |
 | `GET` | `/api/admin/db/tables` | `database:read` | Elenca le tabelle PostgreSQL dell'utente con colonne, indici, policy RLS e overlay `cora.table_meta` |
-| `POST` | `/api/admin/db/tables` | `database:write` | Crea una tabella PostgreSQL con policy RLS e metadati iniziali opzionali (`dryRun: true` visualizza l'anteprima dell'SQL), quindi ricarica a caldo. `meta` per una tabella dichiarata nel codice dà `409` |
-| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Rinomina una tabella, attiva/disattiva Row Level Security (`rlsEnabled`) o aggiorna le impostazioni di overlay dell'API `cora.table_meta` (`meta`: cambiano solo le chiavi inviate; `null`, `[]` o `{}` ne cancella una), quindi ricarica a caldo. `meta` per una tabella dichiarata nel codice dà `409`: le sue impostazioni sono nella dichiarazione |
+| `POST` | `/api/admin/db/tables` | `database:write` | Crea una tabella PostgreSQL con policy RLS e metadati iniziali opzionali (`dryRun: true` visualizza l'anteprima dell'SQL), quindi ricarica a caldo. In un progetto che dichiara le sue tabelle nel codice, `meta` dà `409` |
+| `PATCH` | `/api/admin/db/tables/:table` | `database:write` | Rinomina una tabella, attiva/disattiva Row Level Security (`rlsEnabled`) o aggiorna le impostazioni di overlay dell'API `cora.table_meta` (`meta`: cambiano solo le chiavi inviate; `null`, `[]` o `{}` ne cancella una), quindi ricarica a caldo. In un progetto che dichiara le sue tabelle nel codice, `meta` dà `409`: le impostazioni di una tabella sono nella sua dichiarazione |
 | `DELETE` | `/api/admin/db/tables/:table` | `database:write` | Elimina (drop) una tabella PostgreSQL (richiede `{ confirm: "<table>" }` a meno che non sia `dryRun: true`) |
 | `POST` | `/api/admin/db/tables/:table/columns` | `database:write` | Aggiunge una colonna a una tabella PostgreSQL e ricarica a caldo |
 | `PATCH` | `/api/admin/db/tables/:table/columns/:column` | `database:write` | Modifica una colonna (rinomina, tipo, ammissibilità di null, valore predefinito) e ricarica a caldo |

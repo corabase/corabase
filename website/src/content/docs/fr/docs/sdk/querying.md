@@ -1,5 +1,5 @@
 ---
-sourceHash: a60230da71af5511
+sourceHash: 6fae61c341582c5c
 title: Interroger les données
 sidebar_label: Interroger les données
 description: Opérations CRUD, query builder fluide, opérateurs de filtrage, tri, sélection de colonnes et agrégats avec le SDK typé Corabase.
@@ -70,6 +70,8 @@ async function loadProduct(id: string) {
 const maybe = await client.data.products.findById(42);
 // Row | undefined
 ```
+
+`undefined` signifie que la ligne n'existe pas. Une table que le serveur ne sert pas lève `TABLE_NOT_FOUND`.
 
 `findById` prend les relations à charger, tout comme `find` :
 `findById(1, { include: ["tags"] })`.

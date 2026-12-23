@@ -1,5 +1,5 @@
 ---
-sourceHash: ca17ca3a12d6bf8e
+sourceHash: c4c6fa53deef9fca
 title: Hooks Backend Globaux
 sidebar_label: Hooks globaux
 description: "Appliquez des hooks de cycle de vie transversaux à chaque table au niveau du serveur : exportez les hooks depuis backend/hooks.ts, selon la même structure TableHooks que celle utilisée par les hooks propres à une table."
@@ -145,6 +145,8 @@ Chaque hook reçoit un objet de propriétés unique. Champs communs :
 :::caution[Cette page indiquait auparavant le contraire]
 Les versions précédentes mentionnaient que `afterSave` et `afterDelete` « s'exécutent après la validation de la transaction » et « ne bloquent pas la réponse HTTP ». Elles n'ont en réalité jamais fonctionné ainsi. Le code écrit sur la base de cette affirmation — un appel de webhook dans `afterSave`, par exemple — a maintenu une transaction de base de données ouverte pendant toute la durée d'un aller-retour HTTP, tout en annulant la ligne à chaque fois que le service distant était indisponible.
 :::
+
+Une défaillance de la base de données dans un hook n'est pas un refus du hook. Si la base disparaît, si une instruction dépasse son délai ou si une contrainte refuse quelque chose que le hook a écrit, l'écriture est annulée et l'appelant reçoit la réponse propre à cette défaillance (`503 DATABASE_UNAVAILABLE`, `409 PG_23505`), de sorte qu'un client qui réessaie après une panne le fait toujours. Interceptez l'erreur et levez la vôtre pour répondre `CALLBACK_REJECTED`.
 
 ### Quand `afterSaveError` s'exécute-t-il
 

@@ -1,0 +1,43 @@
+---
+sourceHash: fb64b650cc1264db
+slug: es/docs/upgrading/0-40-to-0-41
+title: Actualizar de 0.40 a 0.41
+sidebar_label: 0.40 → 0.41
+description: Los cambios incompatibles que trae la 0.41 para una aplicación en la 0.40 — el número del contrato del runtime vuelve a empezar en 1.
+---
+
+# Actualizar de 0.40 → 0.41
+
+Estas son las entradas `### Breaking` que trae la 0.41 para una aplicación en la 0.40.
+
+---
+
+## 146. El número del contrato del runtime vuelve a empezar en 1
+
+**A quién afecta:** a un proyecto autoalojado que ejecuta su bundle en la imagen del
+runtime, y al código que lee el número del contrato: `RUNTIME_CONTRACT_VERSION` de
+`@corabase/types`, `runtime.contract` en el manifiesto de un bundle, o
+`GET /api/meta/contract`. En Corabase Cloud no hay nada que hacer: la plataforma
+elige un runtime que encaja con el bundle.
+
+**Qué cambió:** el contrato es el mismo que implementa la 0.40.0; solo cambió su
+número. La numeración de Corabase empieza en 1, así que `cora build` escribe
+`runtime.contract: 1` y `RUNTIME_CONTRACT_VERSION` es `1`. La 0.40.0 llamaba 3 a ese
+mismo contrato, así que el runtime nuevo lee como 1 un bundle que dice 3, y lo
+arranca. Un bundle que dice 2 (construido con la 0.39 o anterior) se sigue
+rechazando, como en la 0.40.0 ([sección 145](/docs/upgrading/0-39-to-0-40/)).
+
+**El síntoma que verías:** un bundle construido con la 0.41 no arranca en una imagen
+0.40.0. El runtime de la 0.40.0 solo conoce el contrato como 3 y rechaza un
+manifiesto que dice 1, antes de tocar la base de datos, diciendo que el bundle
+necesita un runtime más nuevo. Un bundle de la 0.40.0 arranca en la imagen nueva, y el
+log de arranque dice que leyó el contrato 3 como 1.
+
+**Qué hacer:** mueve juntos la imagen del runtime y el bundle: despliega la imagen
+nueva y después el bundle que construiste con la misma versión. El código que compara
+el número del contrato con 3 debería compararlo con `RUNTIME_CONTRACT_VERSION`,
+o pasar el número por `normalizeRuntimeContract()` de `@corabase/types`,
+que responde 1 para 1 y para 3, y nada para cualquier otro número.
+
+Consulta [Compatibilidad](/docs/compatibility/) para saber qué cubre el contrato, y
+[el registro de cambios](/docs/changelog/) para leer la entrada completa.

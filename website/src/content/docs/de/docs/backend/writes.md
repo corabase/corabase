@@ -1,5 +1,5 @@
 ---
-sourceHash: 805038b41829e7a9
+sourceHash: 2f5c70c6eaaf8c67
 title: Schreiben über REST
 sidebar_label: Schreiben über REST
 description: Idempotenz-Schlüssel, bedingte Schreibvorgänge mit ETag und If-Match, Feldoperationen, Upserts auf einem natürlichen Schlüssel, return=minimal und tabellenübergreifende Batches.
@@ -73,6 +73,13 @@ früheren Soft-Deletes ist eine andere Anfrage, keine Wiederholung. Die Reihenfo
 der Parameter spielt keine Rolle.
 
 Wird bei `POST`, `PATCH`, `DELETE`, allen drei `/bulk`-Routen und `/_batch` berücksichtigt.
+Kam keine Antwort, senden Sie denselben Schlüssel erneut: Der Schreibvorgang wird genau einmal ausgeführt. Nach
+`504 WRITE_OUTCOME_UNKNOWN` senden Sie ihn mit dem Schlüssel in `details.idempotencyKey` erneut, der dort auch dann
+steht, wenn das SDK ihn für Sie erzeugt hat. Steht dort keiner, sehen Sie nach, ob der Schreibvorgang gespeichert wurde,
+bevor Sie ihn erneut senden: Es wurde kein Schlüssel gesendet, oder er wurde nicht aufbewahrt, wie bei einem nicht
+angemeldeten Aufrufer und bei einem Schreibvorgang, der Benutzer anlegt. (Bei einer Tabelle in
+[einer anderen Datenbank](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
+gibt es eine Lücke.)
 Schlüssel sind 24 Stunden gültig und an den angemeldeten Aufrufer gebunden; eine
 nicht authentifizierte Anfrage hat keinen Principal, auf den sie bezogen werden könnte, daher wird der Header dort
 ignoriert. Ein Backend, das keine Schlüssel speichern kann, ignoriert den Header, anstatt

@@ -1,5 +1,5 @@
 ---
-sourceHash: 915d866a9a9e93f9
+sourceHash: a88fef127cd58132
 title: API REST
 sidebar_label: API REST
 description: Endpoints de API REST autogenerados para cada tabla, con filtrado, ordenación, paginación e inclusión de relaciones.
@@ -245,10 +245,11 @@ Cada fallo, desde cualquier ruta, se devuelve en una misma estructura:
 | 400 | `BAD_REQUEST`, `INVALID_INPUT`, `INVALID_LIMIT`, `INVALID_OFFSET`, `INVALID_PAGE` | La solicitud está mal formada o pide algo imposible |
 | 401 | `UNAUTHORIZED` | Sin credencial, o con una que no identifica a nadie |
 | 403 | `FORBIDDEN`, `SCOPE_MISSING`, `WRITE_DENIED` | Una credencial que identifica a alguien sin los permisos suficientes |
-| 404 | `NOT_FOUND` | El elemento solicitado no existe |
+| 404 | `NOT_FOUND`, `TABLE_NOT_FOUND` | La fila, o la tabla, no existe |
 | 409 | `CONFLICT` | El estado entra en conflicto: una clave duplicada, un árbol desincronizado |
 | 501 | varía | La funcionalidad existe pero **no está configurada** en este despliegue |
-| 503 | `SERVICE_UNAVAILABLE` | Una dependencia está caída; la solicitud nunca llegó a ella |
+| 503 | `SERVICE_UNAVAILABLE`, `DATABASE_UNAVAILABLE` | Una dependencia está caída o no puede atender la solicitud ahora. No se guardó nada; envíala de nuevo |
+| 504 | `WRITE_OUTCOME_UNKNOWN` | Se perdió la conexión con la base de datos mientras se confirmaba una escritura. Puede que se haya guardado |
 
 Una funcionalidad que está ausente porque este despliegue no la habilitó responde con 501 junto con un código y un motivo, no 404; un 404 inexplicable en una ruta que la interfaz de usuario acaba de llamar se interpreta como un despliegue roto.
 
@@ -343,7 +344,7 @@ Request ──► BEGIN ──► beforeSave/beforeDelete ──► DB operation
 Cada hook se espera con `await`, y cualquier excepción lanzada por alguno de ellos revierte la escritura por completo:
 
 1. **`beforeSave`, `beforeDelete`** se ejecutan antes de la escritura. Pueden modificar los valores entrantes, validar o rechazar la solicitud lanzando un error: el cliente recibe un **400 `CALLBACK_REJECTED`** y no se escribe nada.
-2. **`afterSave`, `afterDelete`** se ejecutan después de la escritura pero *antes* del commit. Un error revierte la fila y responde con el mismo 400, indicando el hook en `details.stage`. Mantienen la transacción abierta mientras se ejecutan, por lo que no son el lugar adecuado para webhooks ni llamadas de red externas; consulta [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) para saber dónde ubicar ese trabajo.
+2. **`afterSave`, `afterDelete`** se ejecutan después de la escritura pero *antes* del commit. Un error revierte la fila y responde con el mismo 400, indicando el hook en `details.stage`. (Un [fallo de la base de datos](/docs/backend/hooks#blocking-vs-async-semantics) dentro de un hook conserva su propio código.) Mantienen la transacción abierta mientras se ejecutan, por lo que no son el lugar adecuado para webhooks ni llamadas de red externas; consulta [Hooks](/docs/backend/hooks#side-effects-that-must-not-hold-the-transaction) para saber dónde ubicar ese trabajo.
 
 ## Endpoints del sistema
 

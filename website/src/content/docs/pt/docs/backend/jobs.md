@@ -1,5 +1,5 @@
 ---
-sourceHash: 22a2d5a9a2d660a3
+sourceHash: 89326587e28d4283
 title: Jobs em Segundo Plano
 sidebar_label: Jobs em Segundo Plano
 description: Uma fila de jobs durável, baseada em Postgres — trabalho que sobrevive a reinicializações, com novas tentativas com backoff e falhas mantidas em vez de descartadas.
@@ -90,6 +90,10 @@ Um processo encerrado no meio de um job não pode liberar sua reivindicação, p
 
 Assim, um handler lento em um worker ativo mantém seu job, não importa quanto tempo leve, e o timeout apenas define a rapidez com que os jobs de um worker inativo retornam. Uma tentativa que perdeu sua reivindicação também não pode sobrescrever o resultado do job: seu sucesso ou falha é registrado no log e descartado, e a tentativa que detiver a reivindicação decide o resultado.
 
+Os jobs recuperados de um worker que morreu são entregues um por vez a cada worker, então um job que derruba o seu worker não gasta as tentativas dos outros.
+
+Se o banco de dados sai do ar enquanto um job roda, o worker continua tentando armazenar o resultado dele por um minuto, para que um job que deu certo não seja registrado como falha.
+
 ```typescript no-verify
 jobs: {
     enabled: true,
@@ -98,6 +102,8 @@ jobs: {
     visibilityTimeoutMs: 300_000 // how long an unrenewed claim holds
 }
 ```
+
+Um worker com handlers para mais de uma task nunca entrega todos os seus slots a uma só: com `concurrency: 5`, uma task roda no máximo quatro jobs ao mesmo tempo, então um acúmulo grande de um tipo deixa espaço para os outros.
 
 ### Um handler que nunca termina
 
@@ -147,7 +153,13 @@ jobQueue?.register(WEBHOOK_DELIVERY_TASK, ctx => dispatcher.deliverQueuedJob(ctx
 
 Apenas o **id** do webhook é armazenado no job, nunca o webhook em si — caso contrário, seu segredo de assinatura ficaria exposto em texto simples em `cora.jobs` pelo tempo em que a retenção mantiver a linha, além de que um webhook editado entre o enfileiramento e a entrega deve ser enviado com as informações atuais. Passar `ctx` como segundo argumento faz com que cada tentativa envie seu próprio `X-Webhook-Attempt`; todas as tentativas de uma mesma entrega enviam o mesmo `X-Webhook-Delivery`, permitindo que o destinatário faça a desduplicação das novas tentativas.
 
-Uma entrega que o dispatcher recusa enviar (um destino loopback, link-local, privado ou que não seja `http(s)`), ou uma na qual o destinatário responde com um redirecionamento, falha da mesma maneira todas as vezes. Ela é movida para dead-letter após uma tentativa, com o motivo registrado em `last_error`. Qualquer outra falha passa por novas tentativas como qualquer outro job.
+Uma entrega que o dispatcher recusa enviar (um destino loopback, link-local, privado ou que não seja `http(s)`), ou uma na qual o destinatário responde com um redirecionamento, falha da mesma maneira todas as vezes. Ela é movida para dead-letter após uma tentativa, com o motivo registrado em `last_error`.
+
+Qualquer outra falha é repetida em um cronograma próprio, sejam quais forem os `attempts` dos seus outros jobs: 15 tentativas ao longo de cerca de 25 horas. As esperas são de 5 segundos, 30 segundos, 2, 10 e 30 minutos, 1 e 2 horas, e depois 3 horas cada. Assim, um destinatário que fica fora do ar por um dia ainda recebe o que perdeu. `onDelivery` é chamado depois de cada tentativa enviada, e `givenUp: true` marca a última. Um destinatário que estourou o tempo limite três vezes seguidas é deixado em paz por 30 segundos de cada vez, para que as entregas dele não ocupem o worker inteiro.
+
+Uma entrega cujo webhook nenhum processo conhece é repetida por cerca de um quarto de hora, o que cobre um deploy que adiciona o webhook, e depois fica como `failed`. Uma cujo webhook está desativado falha na hora. Quando tanto o seu dispatcher quanto os webhooks do Studio estão na fila, cada entrega vai para quem conhece o webhook dela.
+
+A entrega é armazenada na mesma transação que a escrita que ela informa, então nenhuma das duas existe sem a outra. Para uma tabela em [outro banco de dados](/docs/backend/multiple-sources/#what-a-second-database-does-not-share), ela é armazenada logo depois do commit.
 
 ## Encerramento
 

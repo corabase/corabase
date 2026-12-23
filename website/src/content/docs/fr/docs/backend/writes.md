@@ -1,5 +1,5 @@
 ---
-sourceHash: 805038b41829e7a9
+sourceHash: 2f5c70c6eaaf8c67
 title: Écriture via REST
 sidebar_label: Écriture via REST
 description: Clés d'idempotence, écritures conditionnelles avec ETag et If-Match, opérations de champ, upserts sur clé naturelle, return=minimal et lots multi-tables.
@@ -33,7 +33,7 @@ Un client qui ne reçoit jamais de réponse ne peut pas savoir si l'écriture a 
 
 Une clé désigne **une seule requête** : elle enregistre la méthode, le chemin, la chaîne de requête (query string) et le corps pour lesquels elle a été revendiquée. Renvoyez cette requête exacte et sa réponse sera rejouée ; envoyez-en une différente sous la même clé et elle sera refusée avec `IDEMPOTENCY_KEY_REUSED` (422) au lieu de recevoir le résultat de la première. Une nouvelle tentative qui arrive alors que la première est toujours en cours reçoit `IDEMPOTENCY_KEY_IN_PROGRESS` (409) — renvoyez-la une fois la première terminée. La chaîne de requête compte car elle modifie l'action de la requête : `DELETE /api/data/posts/5?hard=true` sous la clé d'une suppression réversible antérieure est une requête différente, pas un rejeu. L'ordre de ses paramètres n'a pas d'importance.
 
-Pris en charge sur `POST`, `PATCH`, `DELETE`, sur les trois routes `/bulk` et sur `/_batch`. Les clés ont une durée de vie de 24 heures et sont limitées à l'appelant connecté ; une requête non authentifiée n'ayant pas d'entité principale à laquelle s'associer, l'en-tête y est ignoré. Un backend incapable de stocker des clés ignore l'en-tête plutôt que de refuser l'écriture.
+Pris en charge sur `POST`, `PATCH`, `DELETE`, sur les trois routes `/bulk` et sur `/_batch`. Quand aucune réponse n'est arrivée, renvoyez la même clé : l'écriture est faite une seule fois. Après `504 WRITE_OUTCOME_UNKNOWN`, renvoyez l'écriture avec la clé de `details.idempotencyKey`, qui s'y trouve même quand le SDK l'a créée pour vous. Si elle n'y est pas, vérifiez si l'écriture a été enregistrée avant de la renvoyer : aucune clé n'a été envoyée, ou elle n'a pas été conservée, comme pour un appelant qui n'est pas connecté et pour une écriture qui crée des utilisateurs. (Une table d'[une autre base de données](/docs/backend/multiple-sources/#what-a-second-database-does-not-share) a une lacune.) Les clés ont une durée de vie de 24 heures et sont limitées à l'appelant connecté ; une requête non authentifiée n'ayant pas d'entité principale à laquelle s'associer, l'en-tête y est ignoré. Un backend incapable de stocker des clés ignore l'en-tête plutôt que de refuser l'écriture.
 
 `DELETE` est le cas qui mérite une double lecture. Rejouée sans clé, la deuxième tentative constate que la ligne n'existe plus et renvoie `404` — ce qu'un client qui réessaie interprète comme un échec définitif pour une suppression qui a en réalité réussi. Avec une clé, elle rejoue le `204`.
 

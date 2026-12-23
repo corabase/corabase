@@ -1,5 +1,5 @@
 ---
-sourceHash: fdbc89ebcf589e6d
+sourceHash: ae486dca8771a968
 title: Bases de données et buckets multiples
 sidebar_label: Sources multiples
 description: Acheminez des tables vers différentes bases de données et des colonnes de stockage vers différents buckets, et configurez chacun d'eux depuis l'environnement.
@@ -242,6 +242,13 @@ Une source de données déclarée avec un transport serveur et sans chaîne de c
 Deux clés qui produiraient le même nom de variable sont également rejetées, car l'une d'entre elles lirait silencieusement la configuration de l'autre.
 
 Les sources déclarées avec `transport: "direct"` sont totalement ignorées : le client communique directement avec elles, de sorte que le backend ne maintient aucune connexion et n'exige aucune configuration à leur sujet.
+
+## Ce qu'une seconde base de données ne partage pas
+
+Les tables propres à Corabase se trouvent dans la base de données par défaut. Une écriture dans une table d'une autre base ne peut pas être dans la même transaction qu'elles ; deux garanties y sont donc plus faibles :
+
+- **Clés d'idempotence.** La réponse à une `Idempotency-Key` est enregistrée juste après l'écriture, et non avec elle. Si le serveur s'arrête entre les deux, une nouvelle tentative plus d'une minute après peut faire l'écriture une seconde fois.
+- **Webhooks.** Un envoi est mis en file d'attente juste après le commit, et non avec lui. Un plantage entre les deux le perd.
 
 ## Contrôle d'accès au stockage
 

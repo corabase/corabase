@@ -1,5 +1,5 @@
 ---
-sourceHash: ca17ca3a12d6bf8e
+sourceHash: c4c6fa53deef9fca
 title: Hooks Globais de Backend
 sidebar_label: Hooks Globais
 description: "Aplique hooks de ciclo de vida transversais a todas as tabelas no nível do servidor: exporte hooks de backend/hooks.ts, no mesmo formato TableHooks que os hooks da própria tabela usam."
@@ -164,6 +164,12 @@ Código que foi escrito com base nessa frase — uma chamada de webhook em `afte
 por exemplo — esteve mantendo uma transação de banco de dados aberta durante o tempo de
 ida e volta (round trip) HTTP, revertendo a linha sempre que o serviço remoto estava fora do ar.
 :::
+
+Uma falha do banco de dados dentro de um hook não é uma recusa do hook. Se o banco de dados
+sai do ar, uma instrução excede o tempo limite ou uma restrição recusa algo que o hook
+gravou, a escrita é revertida e o chamador recebe a resposta da própria falha
+(`503 DATABASE_UNAVAILABLE`, `409 PG_23505`), então um cliente que tenta de novo após uma
+queda continua fazendo isso. Capture o erro e lance o seu para responder `CALLBACK_REJECTED`.
 
 ### Quando o `afterSaveError` é executado
 

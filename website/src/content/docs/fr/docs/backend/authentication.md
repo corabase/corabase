@@ -1,5 +1,5 @@
 ---
-sourceHash: eed9ad07387f0758
+sourceHash: 3fa1e05bdf6fff56
 title: Authentification
 sidebar_label: Authentification
 description: Configurez l'authentification JWT, les fournisseurs OAuth, l'e-mail SMTP, la protection contre les bots et la table des utilisateurs sur le backend Corabase.
@@ -123,10 +123,16 @@ Le cookie porte l'attribut `Secure` sauf si vous le désactivez, et aucun élém
 | Clé | Valeur par défaut | |
 |-----|-------------------|--|
 | `cookieName` | `__rb_refresh` | `cora dev` ajoute un hash du chemin du projet, pour que les projets sur `localhost` gardent des sessions séparées |
-| `domain` | domaine actuel | |
+| `domain` | cet hôte uniquement | Ne le définissez que si vous faites confiance à toutes les applications hébergées sous ce domaine : chacune peut remplacer le cookie, et donc connecter un visiteur à un compte à elle |
 | `path` | `/` | |
 | `sameSite` | `Lax` | `None` sert uniquement pour un frontend véritablement cross-site |
 | `secure` | `true` | Sécurisé par défaut ; `AUTH_COOKIE_SECURE=false` pour le HTTP simple |
+
+Sauf si `domain` est défini ou si `secure` vaut `false`, chaque connexion pose un second cookie
+contenant le même jeton, `__Host-corabase_refresh` (ou `__Host-` suivi de votre `cookieName`).
+Aucun autre hôte ne peut poser un cookie de ce nom : c'est donc lui que le serveur regarde
+d'abord. Un proxy ou un CDN qui transmet les cookies par leur nom doit transmettre les deux, ainsi
+que `__Host-corabase_refresh_trial`.
 
 :::caution[Les hooks de table ne se déclenchent pas pour les utilisateurs d'authentification]
 La création et les mises à jour d'utilisateurs via le système d'authentification — inscription, gestion des utilisateurs par un admin et OAuth — écrivent **directement** dans le magasin d'utilisateurs et contournent le pipeline de sauvegarde de la table. Un hook `beforeSave`/`afterSave`/`beforeDelete`/`afterDelete` sur la table des utilisateurs ne s'exécutera **pas** pour ces opérations. Pour des effets de bord tels que l'attribution d'une équipe personnelle lors de l'inscription, utilisez les hooks de cycle de vie de l'authentification (`afterUserCreate`, `beforeUserCreate`, `afterUserDelete`, …), qui reçoivent l'enregistrement utilisateur complet.
@@ -140,7 +146,7 @@ Un hook qui refuse (`beforeUserCreate`, `beforeLogin`, `beforeUserDelete`, `befo
 
 ### Protection contre les bots
 
-La limitation de débit (rate limiting) restreint un seul appelant. Mille adresses envoyant une seule requête chacune n'atteignent jamais une fenêtre par IP — or `/auth/register`, `/auth/forgot-password` et `/auth/magic-link` envoient tous des e-mails : la facture d'un formulaire non protégé se paie donc sur la réputation de votre domaine d'envoi.
+La limitation de débit (rate limiting) restreint un seul appelant. Mille adresses envoyant une seule requête chacune n'atteignent jamais une fenêtre par IP — or `/auth/register`, `/auth/forgot-password` et `/auth/magic-link` envoient tous des e-mails : la facture d'un formulaire non protégé se paie donc sur la réputation de votre domaine d'envoi. Un même expéditeur peut faire partir cinq e-mails vers une adresse en 15 minutes, et l'adresse en accepte vingt, tous expéditeurs confondus. Sans captcha, quelqu'un qui envoie depuis plusieurs réseaux peut donc épuiser les e-mails dont une personne a besoin pour se connecter ou réinitialiser un mot de passe.
 
 ```ts
 auth: {
@@ -235,7 +241,7 @@ L'adresse est envoyée à nouveau avec le code, et ce n'est pas par simple commo
 Le reste de ce qui garantit la sécurité de six chiffres :
 
 - **Dix minutes**, et à usage unique.
-- **Cinq tentatives de vérification par adresse par fenêtre**, indexées sur l'adresse plutôt que sur l'IP de l'appelant : l'attaquant peut faire varier l'IP, mais le compte attaqué reste le même. Les compteurs résident là où se trouve le magasin de limitation de débit du déploiement — par réplica par défaut, partagé avec `CORABASE_RATE_LIMIT_STORE=sql`.
+- **Cinq tentatives par tranche de 15 minutes** d'un même expéditeur pour une adresse, et vingt pour cette adresse, tous expéditeurs confondus. Un /64 IPv6 compte pour un seul expéditeur. Les compteurs résident là où se trouve le magasin de limitation de débit du déploiement — par réplica par défaut, partagé avec `CORABASE_RATE_LIMIT_STORE=sql`.
 - **Chiffres uniformes**, issus de `randomInt` plutôt que d'un modulo d'octets aléatoires.
 - `POST /auth/otp` répond de manière identique pour une adresse sans compte, empêchant son utilisation pour vérifier si quelqu'un est client.
 

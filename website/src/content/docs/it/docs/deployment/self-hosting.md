@@ -1,5 +1,5 @@
 ---
-sourceHash: bbed5e361b51d6c5
+sourceHash: a9d46ee9c57999f8
 title: Self-Hosting
 sidebar_label: Self-Hosting
 description: Esegui Corabase ovunque con l'immagine di runtime ufficiale e il bundle del tuo progetto — Docker Compose, Fly, Railway o un semplice VPS.
@@ -37,6 +37,8 @@ docker compose -f infra/docker/docker-compose.selfhost.yml \
 ```
 
 Non occorre avviare il database separatamente — `api` attende il suo healthcheck.
+
+Corabase è testato su PostgreSQL 18. Una [vista](/docs/collections/views/) semplice richiede la versione 15 o successiva.
 
 ### I sei valori necessari
 
@@ -114,8 +116,9 @@ Eseguilo da un checkout o da un job di CI, puntando al database del deployment. 
 Con il provisioning disattivato, il runtime non crea né altera alcunché: nessuna tabella, colonna, indice, funzione, trigger, policy, ruolo o grant. Questo vale all'avvio e successivamente, comprese le tabelle che un processo di servizio creerebbe al primo utilizzo (chiavi di idempotenza, claim dei cron, contatori condivisi di rate limit). Si limita invece a leggere ciò che è presente:
 
 - **Tabelle di autenticazione, o una colonna letta da auth, mancanti:** l'avvio si rifiuta e le elenca singolarmente.
-- **Il ruolo di richiesta può accedere a una tabella del framework** come `cora.refresh_tokens` o `cora.api_keys`: l'avvio si rifiuta e stampa il comando `REVOKE` da eseguire. Un avvio con provisioning rimuove automaticamente tali privilegi. Con il provisioning disattivato, non lo fa nessuno.
-- **Una tabella opzionale mancante** (chiavi API, chiavi di idempotenza, claim dei cron, contatori di rate limit, presence, storico metriche): tale funzionalità rimane disattivata e il log indica quale tabella è necessaria.
+- **Il ruolo di richiesta può accedere a una tabella del framework** come `cora.refresh_tokens` o `cora.api_keys`: l'avvio si rifiuta e stampa il comando `REVOKE` da eseguire. Un avvio con provisioning rimuove automaticamente tali privilegi. Con il provisioning disattivato, non lo fa nessuno. Un database su cui ha fatto push una versione dalla 0.40 alla 0.43 è in questo stato: esegui `cora db push` con la nuova CLI, oppure i `REVOKE` stampati come proprietario delle tabelle, prima di distribuire questa release.
+- **Un database che non accetta scritture**, come una replica dopo un failover: le letture vengono servite, una scrittura risponde `503 DATABASE_READ_ONLY` e `/health` riporta l'avviso `database_read_only`.
+- **Una tabella opzionale mancante** (chiavi API, chiavi di idempotenza, claim dei cron, contatori di rate limit, presence, storico metriche, webhook, ruoli, policy di storage, impostazioni delle tabelle): il server si avvia, tale funzionalità rimane disattivata e il log nomina la tabella.
 - **Una tabella dichiarata che il database non protegge** — row-level security disabilitata, nessuna delle policy dichiarate presente o una policy restrittiva dichiarata mancante: tale tabella non viene servita (una policy permissiva mancante viene servita, con un avviso di avvio che la specifica). Una richiesta per essa risponde con `503 TABLE_WITHHELD`, e il log di avvio indica l'SQL per proteggerla (o suggerisce `cora db push`). Le altre tabelle vengono servite e l'avvio prosegue. Una tabella di giunzione many-to-many viene controllata allo stesso modo: una non protetta dal database blocca le tabelle le cui relazioni la utilizzano, e `TABLE_WITHHELD` indica la giunzione. Anche una tabella la cui relazione `via` passa attraverso una tabella bloccata viene bloccata a sua volta, e il messaggio specifica la relazione. Ciò vale anche con `CORABASE_MIGRATE_ON_BOOT=none` e durante un aggiornamento a caldo dello schema. Una tabella il cui accesso è regolato direttamente dall'applicazione specifica `rlsRequired: false` per essere comunque servita ([come fare](/docs/deployment/existing-database/#another-tool-owns-the-schema-and-the-app-enforces-access)).
 
 I record continuano a cambiare, come avverrebbe in qualsiasi database: accessi, sessioni, utilizzo delle chiavi API, chiavi di idempotenza, claim dei cron. Il primo account admin (`CORABASE_ADMIN_EMAIL`) viene creato dall'esecuzione di provisioning, non dai processi di servizio. La [modifica dello schema dal vivo](/docs/backend/live-schema-editing) può comunque effettuare il commit di una modifica nel codice sorgente, ma si rifiuta di applicarla al database.

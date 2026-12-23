@@ -1,0 +1,537 @@
+---
+sourceHash: ac6b5daa2e328eb0
+slug: fr/docs/upgrading/0-43-to-1-0
+title: Passer de la 0.43 à la 1.0
+sidebar_label: 0.43 → 1.0
+description: Les changements cassants qu'apporte la 1.0 à une application en 0.43 — un serveur qui ne provisionne rien peut refuser sa base de données, un captcha qui ne peut pas fonctionner arrête le démarrage, les webhooks sur toutes les tables se mettent à envoyer, les changements de compte redemandent le mot de passe, et un lien many-to-many est un changement de la ligne qui le possède.
+---
+
+# Passer de la 0.43 → 1.0
+
+Lisez d'abord [Avant de passer à la 1.0](/docs/upgrading/0-43-to-1-0-before/). La page est
+courte et dit ce qu'il faut vérifier avant de déployer. Celle-ci donne les détails : ce qui a
+changé, comment vous le remarqueriez, et ce qu'il faut faire.
+
+Aucun import ne cesse de fonctionner et aucune route ne change de place. Ce qui change, c'est
+le comportement, surtout celui des comptes et des hooks. Les sections numérotées vous
+demandent quelque chose, ou changent ce que fait votre application. Les changements plus
+petits viennent à la suite.
+
+Mettez à jour les serveurs avant les applications. Le nouveau SDK ne perd rien avec un serveur
+0.43, mais une écriture qu'il renvoie peut encore y être faite deux fois.
+
+## 198. Sans provisionnement, un serveur peut refuser de démarrer tant que vous n'avez pas fait de push
+
+**Qui est concerné :** un déploiement qui définit `CORABASE_PROVISION=false` (ou
+`provision: false`) sur une base de données dans laquelle un `cora db push` de la 0.40 à la
+0.43 a écrit. Avec le provisionnement activé, le serveur corrige cela lui-même au démarrage.
+
+**Ce qui a changé :** ces push donnaient aux appelants connectés le privilège, dans la base de
+données, de lire et d'écrire certaines tables propres à Corabase : les webhooks avec leurs
+secrets, les rôles, les politiques de stockage, les tâches planifiées et les réglages des
+tables. L'API ne les a jamais offertes, mais du SQL exécuté en tant qu'appelant pouvait les
+atteindre. Un serveur qui n'a le droit de rien changer refuse de démarrer sur une telle base.
+
+**Le symptôme que vous verriez :** la nouvelle version ne démarre pas. Son log dit que le rôle
+de requête "can read or write framework tables", les nomme, et affiche un `REVOKE` pour
+chacune.
+
+**Ce qu'il faut faire :** avant de déployer, exécutez un push avec la nouvelle CLI, avec le
+rôle qui possède les tables :
+
+```bash
+cora db push
+```
+
+Si votre processus de changement demande plutôt du SQL, `cora doctor --database` affiche les
+`REVOKE`. La commande échoue tant qu'une table est encore ouverte : relancez-la donc pour
+vérifier.
+
+Si vous avez un jour exécuté le SQL affiché par `cora db provision --print` ou
+`cora doctor --database`, exécutez aussi `cora db push` une fois, que le provisionnement soit
+activé ou non. Ce SQL ouvrait les mêmes tables, ainsi que les lignes stockées des vues
+matérialisées.
+
+Cette version ajoute aussi un index, `idx_jobs_runnable_task` sur `cora.jobs`. Votre
+[exécution de provisionnement](/docs/deployment/self-hosting/#the-provisioning-run) le crée.
+Sans lui, les tâches s'exécutent toujours, plus lentement quand beaucoup attendent.
+
+## 199. Un serveur dont le captcha ne peut pas fonctionner ne démarre pas
+
+**Qui est concerné :** un déploiement qui définit `CAPTCHA_PROVIDER` sans `CAPTCHA_SECRET`,
+ou qui nomme dans `CAPTCHA_ROUTES` (ou dans l'option `routes`) une route que le captcha ne
+connaît pas.
+
+**Ce qui a changé :** le serveur refuse de démarrer et dit quelle valeur est fausse. Avant, il
+démarrait et tournait sans la vérification que vous aviez demandée.
+
+**Le symptôme que vous verriez :** la nouvelle version ne démarre pas, et son log nomme
+`CAPTCHA_SECRET` ou la route inconnue.
+
+**Ce qu'il faut faire :** définissez le secret, ou retirez `CAPTCHA_PROVIDER` pour tourner sans
+captcha. Les routes sont `register`, `login`, `forgotPassword`, `magicLink` et `emailOtp` :
+
+```bash
+CAPTCHA_PROVIDER=turnstile
+CAPTCHA_SECRET=...
+CAPTCHA_ROUTES=register,forgotPassword
+```
+
+## 200. Un webhook sur « All tables » est livré
+
+**Qui est concerné :** un projet qui a dans Studio un webhook dont la table est « All tables »,
+la valeur par défaut, ou dont l'événement est `*`.
+
+**Ce qui a changé :** ces webhooks n'ont jamais rien envoyé. Ils le font désormais. « All
+tables » désigne vos propres tables : les utilisateurs, les sessions, les clés d'API et les
+autres tables de Corabase ne sont envoyés qu'à un webhook qui les nomme.
+
+**Le symptôme que vous verriez :** des requêtes qui arrivent chez un récepteur resté jusque-là
+silencieux. Si ce récepteur écrit en retour dans votre API, chaque envoi provoque le suivant.
+De plus, tant qu'un tel webhook est activé, chaque écriture lit d'abord la ligne stockée, pour
+remplir `old_record`.
+
+**Ce qu'il faut faire :** avant la mise à niveau, ouvrez Webhooks dans Studio et désactivez
+ceux que vous aviez abandonnés. Pour un récepteur qui écrit en retour, nommez les tables dont
+il doit être informé et laissez de côté celles dans lesquelles il écrit.
+
+## 201. Changer une adresse e-mail demande le mot de passe actuel
+
+**Qui est concerné :** une application qui a son propre écran pour changer l'adresse e-mail, et
+les appelants de `POST /api/auth/change-email`.
+
+**Ce qui a changé :** l'appel a besoin du mot de passe actuel du compte. Une connexion récente
+ne le remplace pas. Un compte sans mot de passe doit s'être connecté dans les 10 dernières
+minutes. Un compte avec un second facteur doit l'avoir utilisé dans cette session.
+
+**Le symptôme que vous verriez :** 403 `REAUTHENTICATION_REQUIRED`. `details.needs` vaut
+`password` ou `recent_sign_in`.
+
+**Ce qu'il faut faire :** demandez le mot de passe dans le même formulaire, et envoyez-le avec
+le reste :
+
+```typescript
+try {
+    await client.auth.changeEmail(newEmail, { password });
+} catch (error) {
+    if (error instanceof CorabaseApiError && error.code === "REAUTHENTICATION_REQUIRED") {
+        // error.details is { needs: "password" } or { needs: "recent_sign_in" }:
+        // show the password field, or send the person through sign-in again.
+    }
+}
+```
+
+Un mauvais mot de passe donne 401 `INVALID_CREDENTIALS`, et partage sa limite avec le
+changement de mot de passe : 10 tentatives en 15 minutes pour un compte.
+
+Si vous avez écrit votre propre dépôt d'authentification, `setPendingEmailChange` peut recevoir
+un `passwordHash` à enregistrer dans la même écriture, et `applyPendingEmailChange` doit effacer
+le marqueur d'invité. Renvoyez `sessionStartedAt` avec vos jetons de rafraîchissement, sinon les
+comptes sans mot de passe ne pourront jamais passer cette vérification.
+
+## 202. Activer l'authentification à deux facteurs et lier un fournisseur demandent le mot de passe actuel
+
+**Qui est concerné :** une application qui a son propre écran de sécurité : `mfa.enroll()`,
+`linkProvider()`, et les routes qui sont derrière.
+
+**Ce qui a changé :** les deux ont besoin du mot de passe actuel, ou d'une connexion dans les
+10 dernières minutes pour un compte qui n'en a pas, comme dans la section 201. Enregistrer un
+deuxième ou un troisième facteur demande une session qui a utilisé le premier, et aucun mot de
+passe. On ne demande rien à un invité.
+
+**Le symptôme que vous verriez :** 403 `REAUTHENTICATION_REQUIRED`, ou 403 `AAL2_REQUIRED`
+quand le compte a un facteur que cette session n'a pas utilisé.
+
+**Ce qu'il faut faire :** passez le mot de passe.
+
+```typescript
+await client.auth.mfa.enroll({ friendlyName: "Phone", password });
+await client.auth.linkProvider("google", { idToken }, { password });
+```
+
+Quand la personne quitte votre page pour aller chez le fournisseur puis revient, ne gardez pas
+le mot de passe entre-temps. Échangez-le d'abord contre une preuve, et passez celle-ci :
+
+```typescript
+const { linkProof } = await client.auth.startProviderLink("github", { password });
+// … the round trip to the provider …
+await client.auth.linkProvider("github", { code, redirectUri }, { linkProof });
+```
+
+La preuve dure 10 minutes et vaut pour ce compte, cette session et ce fournisseur. En HTTP, elle
+vient de `POST /api/auth/link/:provider/start` ; la route de liaison elle-même ne prend pas de
+mot de passe.
+
+## 203. Créer une clé d'API personnelle et approuver un appareil demandent une connexion récente
+
+**Qui est concerné :** une application qui laisse les utilisateurs créer leurs propres clés d'API ou
+approuver la connexion d'un appareil, et ceux qui créent des clés avec la CLI.
+
+**Ce qui a changé :** la personne doit s'être connectée dans les 10 dernières minutes ou donner
+le mot de passe actuel. Un compte avec un second facteur doit aussi l'avoir utilisé dans cette
+session. Avant, une session volée suffisait pour créer une clé qui lui survit.
+
+**Le symptôme que vous verriez :** 403 `REAUTHENTICATION_REQUIRED` ou 403 `AAL2_REQUIRED`. Les
+clés existantes continuent de fonctionner.
+
+**Ce qu'il faut faire :** envoyez le mot de passe avec l'appel :
+
+```typescript
+await client.personalKeys.createKey({ name: "CI", scopes }, { password });
+await client.auth.approveDeviceLogin(userCode, { password });
+```
+
+Dans la CLI, relancez `cora auth login`, puis exécutez la commande dans les 10 minutes.
+
+## 204. Avec requireEmailVerification, un invité devient un compte quand le lien est suivi
+
+**Qui est concerné :** une application avec la connexion anonyme et `requireEmailVerification`
+qui appelle `linkAnonymous()`. Sans `requireEmailVerification`, rien ne change.
+
+**Ce qui a changé :** `linkAnonymous()` envoie un lien par e-mail et répond comme `signUp()` :
+`confirmationRequired: true`, avec `user`, `accessToken` et `refreshToken` à `null`. L'invité
+garde sa session et ses lignes, et devient le compte quand le lien est suivi. Une adresse qui a
+déjà un compte reçoit la même réponse : un invité ne peut donc plus découvrir lesquelles en ont
+un.
+
+**Le symptôme que vous verriez :** lire `user.uid` dans le résultat échoue parce que `user` vaut
+`null`, et TypeScript signale ce code. Se connecter avec la nouvelle adresse avant que le lien soit suivi répond
+`INVALID_CREDENTIALS`.
+
+**Ce qu'il faut faire :** vérifiez d'abord `confirmationRequired` :
+
+```typescript
+const result = await client.auth.linkAnonymous(email, password);
+if (result.confirmationRequired) {
+    showCheckYourInbox(email); // still signed in as the guest
+} else {
+    welcome(result.user);
+}
+```
+
+## 205. Un lien many-to-many est une mise à jour de la ligne qui le possède
+
+**Qui est concerné :** une table avec une relation many-to-many dont l'un des deux côtés a des
+hooks, des colonnes remplies à la mise à jour ou un webhook, et les appelants de chemins comme
+`posts/1/tags/5`.
+
+**Ce qui a changé :** ajouter, modifier (`_pivot`) ou retirer un lien sous `posts/1/tags` est une
+mise à jour du post 1, comme `PATCH posts/1 { tags: [...] }` l'a toujours été. Les hooks
+d'enregistrement du post, ses colonnes automatiques, son webhook et son événement temps réel
+s'exécutent, et l'appelant doit avoir le droit de mettre à jour le post. Les hooks du tag
+lui-même ne s'exécutent que quand le tag est créé ou écrit.
+
+**Le symptôme que vous verriez :**
+
+- `DELETE /posts/1/tags/5` n'exécute plus les `beforeDelete` et `afterDelete` du tag, ni son
+  webhook de suppression. Le tag n'était jamais supprimé ; seul le lien l'était.
+- Le `updated_at` d'un post change quand ses tags changent.
+- Un `beforeSave` sur le post qui lève une exception refuse désormais un ajout ou un retrait de
+  lien.
+
+**Ce qu'il faut faire :** si un hook sur le tag réagissait à l'ajout ou au retrait d'un lien,
+déplacez-le vers le post. Si vous nettoyiez des fichiers dans l'`afterDelete` du tag, vérifiez ce
+que les retraits précédents ont supprimé : d'autres posts les utilisaient peut-être encore.
+
+## 206. updateWhere et deleteWhere sautent les lignes que l'appelant n'a pas le droit d'écrire
+
+**Qui est concerné :** les appelants de `updateWhere()`, de `deleteWhere()` et des routes en
+masse avec un filtre, sur une table avec historique, hooks ou suppression logique.
+
+**Ce qui a changé :** les lignes qu'une politique n'autorise pas l'appelant à écrire sont
+laissées de côté et ne sont pas comptées. Sur ces tables, une seule ligne de ce genre faisait
+refuser toute la requête. Les tables sans hooks ni historique les sautaient déjà.
+
+**Le symptôme que vous verriez :** un succès avec un nombre plus bas là où vous receviez un 403.
+
+**Ce qu'il faut faire :** comparez le nombre à ce que vous attendiez, si votre code comptait sur
+le refus. Un hook qui refuse une ligne refuse toujours toute la requête.
+
+## 207. Un RPC répond numeric sous forme de nombre
+
+**Qui est concerné :** les appelants d'un RPC qui renvoie `numeric`, ou un tableau de nombres ou
+de dates.
+
+**Ce qui a changé :** un `numeric` est un nombre, comme depuis `/api/data`, et un tableau est un
+tableau. C'était du texte : `"12.50"`, `"{1,2}"`. `NaN` et une valeur trop grande pour un double
+donnent `null`. `getSql(c)` est inchangé et donne toujours le texte.
+
+**Le symptôme que vous verriez :** `12.5` là où vous attendiez `"12.50"`, ou une méthode de
+chaîne qui échoue sur un nombre.
+
+**Ce qu'il faut faire :** retirez l'analyse du texte. Là où chaque chiffre compte, convertissez
+en `text` dans le SQL de la fonction elle-même.
+
+## 208. --field est typé et --raw-field est une chaîne
+
+**Qui est concerné :** les scripts qui appellent `cora api` ou `cora functions invoke` avec les
+options longues `--field` ou `--raw-field`.
+
+**Ce qui a changé :** les deux noms longs ont échangé leur sens, pour s'aligner sur `gh api`. Les
+options courtes sont inchangées : `-F` est typé, `-f` est une chaîne.
+
+**Le symptôme que vous verriez :** un nombre là où votre fonction attend une chaîne, ou
+l'inverse. Pour chaque option longue dont la valeur est désormais envoyée avec un autre type, la
+commande affiche sur stderr une ligne qui commence par `!`.
+
+**Ce qu'il faut faire :** échangez les noms longs.
+
+```bash
+cora functions invoke create-order --field quantity=2 --raw-field sku=00123
+```
+
+---
+
+Le reste est plus petit. Lisez les titres et arrêtez-vous là où l'un d'eux vous concerne.
+
+### La connexion pose un second cookie
+
+**Qui est concerné :** une application dans le navigateur en mode cookie, le mode par défaut, qui
+a un proxy ou un CDN devant son API, qui se connecte avec son propre `fetch` depuis une autre
+origine, ou qui partage son domaine avec d'autres applications.
+
+Le jeton de rafraîchissement est aussi posé dans `__Host-corabase_refresh`. Aucun autre hôte ne
+peut poser ce cookie, et c'est lui que le serveur regarde d'abord. Avant, une application sur un
+hôte voisin pouvait connecter un visiteur à un compte à elle.
+
+- **Un proxy qui transmet les cookies par leur nom** doit laisser passer
+  `__Host-corabase_refresh` et `__Host-corabase_refresh_trial` avant la mise à niveau, sinon
+  chaque rechargement déconnecte. Si vous définissez un `cookieName`, les noms sont `__Host-`
+  suivi du vôtre.
+- **Une connexion à vous depuis une autre origine** doit envoyer `Content-Type:
+  application/json`, sinon elle répond `403 CSRF_REFUSED`. Le SDK le fait.
+- **`cookieAuth.domain` et `secure: false`** signifient qu'il n'y a pas de second cookie. Laissez
+  `domain` non défini, sauf si vous faites confiance à toutes les applications sous ce domaine.
+  Retirer l'un ou l'autre, ou changer `cookieAuth.path`, déconnecte les navigateurs une fois.
+- **Un navigateur qui n'a que l'ancien cookie** reçoit un ou deux `307` de `POST
+  /api/auth/refresh`, vers la même adresse. Les navigateurs les suivent d'eux-mêmes.
+
+La protection est complète quand les jetons de rafraîchissement de la 0.43 ont expiré : 30 jours
+après la mise à niveau, sauf si vous définissez `JWT_REFRESH_EXPIRES_IN`. Pour l'avoir tout de
+suite, révoquez les sessions ouvertes comme dans la section suivante.
+
+### Une base de données dont le fuseau horaire n'est pas UTC
+
+**Qui est concerné :** une base de données où `SHOW timezone` ne répond pas `UTC`.
+
+Les heures des sessions étaient lues avec le décalage de la base de données : des sessions
+pouvaient donc survivre à « se déconnecter partout », ou se terminer trop tôt. Les nouvelles
+sessions sont correctes. Les heures de début déjà enregistrées ne le sont pas : révoquez les
+sessions ouvertes une fois après la mise à niveau. Les utilisateurs se reconnectent dans l'heure, quand
+leur jeton d'accès expire.
+
+```sql
+UPDATE cora.refresh_tokens SET revoked = true WHERE NOT revoked;
+```
+
+### Les liens et codes envoyés par e-mail se terminent avec les sessions
+
+Un changement ou une réinitialisation de mot de passe et « se déconnecter partout » mettent aussi
+fin aux liens magiques, aux codes par e-mail et aux liens de réinitialisation qui attendent dans
+une boîte de réception. Une connexion en cours pendant que le mot de passe changeait répond 401.
+
+Avec `requireEmailVerification`, inscrire de nouveau une adresse renvoie son lien au plus une fois
+par minute, et trop de requêtes pour une même adresse répondent 429. Prévoyez un message pour le
+429 dans votre formulaire.
+
+### Un mauvais mot de passe prend au moins une seconde
+
+Il est refusé après le même délai, que l'adresse ait un compte ou non. Les tests qui se connectent
+avec un mauvais mot de passe deviennent plus lents. `POST /api/auth/login` peut répondre 429 tant
+que beaucoup de mots de passe importés attendent d'être vérifiés.
+
+### Un fournisseur ne change plus un nom ou une photo
+
+Google, GitHub et les autres remplissent un nom ou une photo vide, et n'en écrasent jamais. Avant,
+chaque connexion remettait ceux du fournisseur à la place de ce que la personne avait choisi.
+
+### Un administrateur qui change un e-mail fait repartir la nouvelle adresse de zéro
+
+La nouvelle adresse n'est pas vérifiée, sauf si la même requête dit `emailVerified: true`. Les
+invitations, les liens de réinitialisation et les codes envoyés à l'ancienne adresse cessent de
+fonctionner, et les connexions par fournisseur dont l'ancienne adresse se portait garante sont
+détachées. Les sessions restent. Renvoyez l'invitation après avoir corrigé une adresse.
+
+### Votre propre dépôt d'authentification ou magasin d'appareils
+
+`updatePassword` reçoit un troisième argument, `replacing` : n'écrivez le nouveau hachage que tant
+que celui-là est encore enregistré, et résolvez à `false` quand il ne l'est plus. Le `decide` d'un
+magasin de connexions d'appareils peut recevoir `at`, l'heure à laquelle dater l'approbation. Les
+deux fonctionnent si vous les ignorez, mais deux changements au même instant peuvent alors
+s'annuler l'un l'autre.
+
+### Une table que le serveur ne sert pas donne `TABLE_NOT_FOUND`
+
+C'était `NOT_FOUND`, le code d'une ligne manquante, et `400 INVALID_BATCH_BODY` dans un `_batch`.
+`findById()` lève désormais une exception quand la table n'existe pas, là où il renvoyait
+`undefined`. Si vous traitiez une table manquante par son code, comparez à `TABLE_NOT_FOUND`.
+
+### Les problèmes de base de données ont leurs propres codes
+
+**Qui est concerné :** un client qui n'est pas le SDK, et les alertes qui comptent les 500.
+
+Une base de données en lecture seule, pleine, ou qui a renoncé à cause d'un verrou, d'une
+instruction ou d'un interblocage répond 503 avec un code `DATABASE_…` et `Retry-After`. La plupart
+de ces cas donnaient un 500. Réessayez plus tard.
+
+Quand la connexion est perdue pendant le commit d'une écriture, la réponse est `504
+WRITE_OUTCOME_UNKNOWN` : l'écriture a peut-être été enregistrée. Renvoyez-la avec la
+clé de `details.idempotencyKey`. S'il n'y en a pas, vérifiez d'abord. Les codes sont dans [Codes d'erreur](/docs/backend/errors/).
+
+### Un `bigint` au-delà de 2^53 est une chaîne
+
+**Qui est concerné :** une colonne `col.bigint({ mode: "number" })` avec des valeurs supérieures à
+9 007 199 254 740 991.
+
+Une telle valeur était arrondie : deux identifiants pouvaient donc se lire pareil. C'est désormais
+une chaîne de ses chiffres, acceptée telle quelle en retour. Les valeurs plus petites sont des
+nombres, comme avant. Le type généré dit toujours `number` : vérifiez donc avec `typeof` avant tout
+calcul, ou lisez-la avec `BigInt(value)`.
+
+### Les réglages d'une table que votre code ne déclare pas
+
+`/api/admin/db/tables` répond 409 à une requête qui enregistre les réglages d'une table, dans un
+projet qui déclare ses tables dans le code. Avant, la route enregistrait des réglages que rien ne
+lisait. Déclarez la table dans `backend/schema`.
+
+### `/health` reste à 200 quand une version plus récente a migré le schéma d'authentification
+
+Un serveur en marche répond 200 avec `"notices": ["auth_schema_newer"]`, là où il répondait 503 et
+quittait le répartiteur de charge. Cela commence avec la 1.0 : pendant que vous partez **de** la
+0.43, les anciennes instances répondent encore 503. Si votre déploiement attendait le 503, arrêtez
+vous-même les anciennes instances une fois que les nouvelles répondent 200.
+
+### Hors ligne : les écritures en file attendent plus longtemps
+
+**Qui est concerné :** une application avec `offline` activé.
+
+Une écriture en file n'est plus abandonnée parce que le serveur était indisponible, en lecture
+seule ou mal configuré. Un 401 la garde jusqu'à ce que son auteur se connecte. Ces écritures
+restent dans `pending()` avec un `lastError`, là où elles disparaissaient avec un appel à
+`onSyncError` : montrez donc aux utilisateurs combien attendent. Demandez-leur de recharger les onglets qui
+étaient ouverts pendant la mise à niveau : un onglet en 0.43 partage la file et garde les anciennes
+règles. Voir [Quand le serveur ne peut pas répondre](/docs/sdk/offline/#when-the-server-cannot-say).
+
+### Hors ligne : des lignes enregistrées sous une clé temporaire
+
+**Qui est concerné :** une application avec `offline` activé, et une table avec une clé d'identité
+`bigint`.
+
+Jusqu'à la 0.43, une ligne créée hors ligne dans une telle table pouvait être enregistrée sous une
+clé négative temporaire. Trouvez-les avec ceci, où `made_at` est le moment où la ligne a été créée :
+
+```sql
+select id, to_timestamp(-id / 1e6) as made_at from orders where id < -1e15;
+```
+
+Une clé `integer` ne peut pas contenir une telle valeur. Vos propres clés négatives,
+comme -1 ou -500, ne sont pas trouvées par la requête : ne touchez pas à celles-là.
+
+Dans une seule transaction, donnez à chaque ligne un numéro tiré de
+`nextval(pg_get_serial_sequence('orders', 'id'))` : insérez une copie sous la nouvelle clé, faites
+pointer vers elle les colonnes qui la référencent, et supprimez l'ancienne ligne. Si la table a
+d'autres colonnes uniques, mettez plutôt à jour la clé elle-même, avec les clés étrangères en
+`ON UPDATE CASCADE`.
+
+### `cora db push` et `cora db migrate` échouent dans deux cas de plus
+
+**Qui est concerné :** un déploiement qui les exécute avec un rôle qui ne possède pas les tables.
+
+- **Les appelants peuvent encore atteindre les tables propres à Corabase**, comme dans la section
+  198, et le rôle n'a pas le droit de les fermer. Tout est appliqué, et la commande se termine avec
+  le code de sortie 1. Exécutez une fois le SQL de ses dernières lignes, en tant que propriétaire.
+- **La politique d'une règle que vous avez modifiée, renommée ou retirée ne peut pas être
+  supprimée.** `cora db push` n'applique aucune politique et se termine avec le code 1, là où il
+  avertissait et se terminait avec 0. Tant que la politique existe, elle accorde ce qu'accordait
+  l'ancienne règle. Supprimez-la en tant que propriétaire et relancez la commande.
+
+`cora db migrate` applique aussi les règles d'accès seulement une fois la dernière migration
+passée, et se termine avec le code 1 quand une table ne les a pas reçues.
+
+### `cora doctor --policies` compare ce que dit une politique
+
+La commande comparait le nom, les rôles et l'opération de la politique. Elle compare désormais aussi
+la condition : une vérification en CI peut donc échouer sur une politique que quelqu'un a modifiée à
+la main. Exécutez `cora db push` pour remettre la règle déclarée, ou écrivez la condition dans le
+`rls` de la table.
+
+Quand elle avertit qu'une politique est `uid() IS NOT NULL`, ce qui est vrai aussi pour les visiteurs
+déconnectés, elle dit maintenant quoi changer. Si la règle est à vous, remplacez le SQL brut et
+faites un push :
+
+```typescript no-verify
+rls: [{ operation: "select", condition: policy.authenticated() }]
+```
+
+### Les vues demandent PostgreSQL 15
+
+Un `defineView` qui n'est pas matérialisé n'a jamais fonctionné sur un serveur plus ancien : un push
+échouait à mi-chemin. Il est désormais refusé avant que quoi que ce soit soit appliqué. Mettez
+PostgreSQL à niveau, ou déclarez la vue `materialized: true`. Corabase est testé sur PostgreSQL 18.
+
+### Connexions Postgres
+
+Un processus qui n'exécute que des fonctions ou que des tâches garde une connexion de plus, pour être
+informé des changements de rôles, de politiques et de webhooks. Comptez-la si vous êtes proche de
+votre limite.
+
+### Docker Compose : laissez au serveur le temps de s'arrêter
+
+Docker arrête un serveur au bout de 10 secondes, ce qui peut couper des webhooks et des requêtes. Les
+nouveaux projets lui en donnent 20. Ajoutez la ligne au vôtre :
+
+```yaml
+services:
+  api:
+    stop_grace_period: 20s
+```
+
+### Hooks : une écriture refusée est annulée en entier
+
+**Qui est concerné :** un hook de table qui intercepte l'erreur d'une écriture `context.data` et
+continue, et le code qui écrit par `backend.driver` ou `openPostgresDriver`.
+
+La ligne, l'historique, les tâches, les webhooks et les événements temps réel de l'écriture refusée
+sont tous annulés. Avant, la ligne restait. Une écriture sur `backend.driver` forme une seule
+transaction avec ses hooks : un `afterSave` qui lève une exception emporte donc la ligne avec lui, et
+un hook qui intercepte l'échec d'une requête puis continue d'écrire reçoit `TRANSACTION_ABORTED`.
+Faites dans `afterCommit` ce qui doit survivre, et laissez passer l'erreur d'une requête échouée.
+
+### Types : ce que le serveur a toujours n'est plus optionnel
+
+**Qui est concerné :** les tests et les fonctions d'aide qui construisent un objet `corabase` à la
+main.
+
+`functions`, `storage`, `rpc`, `admin`, `cron` et les autres membres qu'un serveur a toujours sont
+obligatoires dans les types de `corabase`, du `context.client` d'un hook et du contexte d'un
+gestionnaire de file d'attente. Vos `?.` compilent toujours. Ajoutez les membres manquants à une
+doublure ; pour un hook, `createCallContext()` de `@corabase/server` construit un contexte complet.
+
+### Des noms qui ont un successeur
+
+Les anciens noms continuent de fonctionner et avertissent une fois. `cora upgrade` réécrit ceux du
+panneau d'administration, à une exception près.
+
+- `entity` devient `adminRow` dans les composants, les slots et les hooks du panneau :
+  l'enregistrement tel que le panneau le tient, `{ id, path, values }`. `row` est toujours la ligne
+  qu'envoie le serveur.
+- `entityId` devient `rowId`, `parentEntityIds` devient `parentRowIds`, et `highlightedEntities`
+  devient `highlightedRows`. Le [changelog](/docs/changelog/) liste les autres.
+- `onEntityClick(entity)` devient `onRowClick(row, id)`. **Celui-ci, c'est à vous de le changer**,
+  parce que les arguments diffèrent.
+- Si vous annotez votre propre code avec `RowViewBindingProps`, `DetailViewBindingProps` ou
+  `EditViewBindingProps`, lancez `cora upgrade` : les types exigent désormais `adminRow`, `rowId` et
+  `parentRowIds`.
+- Un composant enveloppant qui ne remplace que l'ancien nom, comme `<OriginalComponent {...props}
+  entity={x} />`, n'a plus d'effet. Remplacez le nouveau.
+
+### `cora upgrade` ne se termine par ✓ que quand il ne reste rien à faire
+
+Quand quelque chose vous est laissé, le résultat commence par `⚠` et les dernières lignes listent
+chaque endroit sous la forme `file:line`, avec ce qu'il faut écrire. Le code de sortie est 0 dans les
+deux cas. Un script qui cherche `✓ Moved` devrait lire `--json` et échouer quand `nameLeftovers` ou
+`slotLeftovers` n'est pas vide.
+
+Voir [`cora upgrade`](/docs/cli/#cora-upgrade) et [`cora doctor`](/docs/cli/) pour les commandes,
+[Sécurité au niveau des lignes](/docs/collections/security-rules/) pour les conditions qu'une règle
+peut prendre, et [Dépannage](/docs/troubleshooting/) pour ce que répondent `/health` et `/livez`.

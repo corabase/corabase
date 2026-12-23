@@ -1,5 +1,5 @@
 ---
-sourceHash: bbed5e361b51d6c5
+sourceHash: a9d46ee9c57999f8
 title: Autoalojamiento
 sidebar_label: Autoalojamiento
 description: Ejecuta Corabase en cualquier lugar con la imagen oficial del runtime y el bundle de tu proyecto — Docker Compose, Fly, Railway o un VPS estándar.
@@ -40,6 +40,8 @@ docker compose -f infra/docker/docker-compose.selfhost.yml \
 ```
 
 No necesitas iniciar la base de datos por separado: `api` espera su healthcheck.
+
+Corabase se prueba con PostgreSQL 18. Una [vista](/docs/collections/views/) normal necesita la 15 o posterior.
 
 ### Los seis valores que necesita
 
@@ -119,8 +121,9 @@ Con el aprovisionamiento desactivado, el runtime no crea ni altera nada: ninguna
 
 - **Faltan tablas de autenticación o una columna que la autenticación lee:** el arranque se rechaza y se lista cada una.
 - **El rol de solicitud puede acceder a una tabla del framework** como
-  `cora.refresh_tokens` o `cora.api_keys`: el arranque se rechaza y muestra la sentencia `REVOKE` que se debe ejecutar. Un arranque con aprovisionamiento revoca esos privilegios automáticamente. Con el aprovisionamiento desactivado, nada lo hace.
-- **Falta una tabla opcional** (API keys, claves de idempotencia, bloqueos de cron, contadores de límite de tasa, presencia, historial de métricas): esa funcionalidad queda deshabilitada y el log indica qué tabla necesita.
+  `cora.refresh_tokens` o `cora.api_keys`: el arranque se rechaza y muestra la sentencia `REVOKE` que se debe ejecutar. Un arranque con aprovisionamiento revoca esos privilegios automáticamente. Con el aprovisionamiento desactivado, nada lo hace. Una base de datos a la que hizo push una versión de la 0.40 a la 0.43 está en este estado: ejecuta `cora db push` con la nueva CLI, o las sentencias `REVOKE` que se muestran como propietario de las tablas, antes de desplegar esta versión.
+- **Una base de datos que no acepta escrituras**, como una réplica tras un failover: las lecturas se sirven, una escritura responde `503 DATABASE_READ_ONLY` y `/health` lleva el aviso `database_read_only`.
+- **Falta una tabla opcional** (API keys, claves de idempotencia, bloqueos de cron, contadores de límite de tasa, presencia, historial de métricas, webhooks, roles, políticas de almacenamiento, ajustes de tablas): el servidor arranca, esa funcionalidad queda deshabilitada y el log nombra la tabla.
 - **Una tabla declarada que la base de datos no protege** — seguridad a nivel de fila (RLS) deshabilitada, ninguna de las políticas que declara está presente, o falta una política restrictiva que declara: esa tabla no se servirá (si falta una política permisiva, sí se sirve, pero con una advertencia en el arranque que la menciona). Una solicitud a dicha tabla responderá `503 TABLE_WITHHELD`, y el log de arranque indicará el SQL que la protege (o `cora db push`). Las demás tablas sí se sirven y el arranque continúa. Las tablas intermedias de relaciones muchos a muchos se verifican de la misma manera: si la base de datos no protege una de ellas, se retienen las tablas cuyas relaciones la utilicen, y `TABLE_WITHHELD` nombrará la unión. Una tabla cuya relación `via` pase por una tabla retenida también será retenida, y el mensaje nombrará la relación. Esto también aplica con `CORABASE_MIGRATE_ON_BOOT=none` y durante una actualización del esquema en caliente. Una tabla cuyo acceso gestiona la propia aplicación puede especificar `rlsRequired: false` para servirse de todos modos ([cómo hacerlo](/docs/deployment/existing-database/#another-tool-owns-the-schema-and-the-app-enforces-access)).
 
 Las filas se siguen modificando como en cualquier base de datos: inicios de sesión, sesiones, uso de API keys, claves de idempotencia, bloqueos de cron. La primera cuenta de administrador (`CORABASE_ADMIN_EMAIL`) es creada por la ejecución de aprovisionamiento, no por los procesos que sirven tráfico. La [Edición de esquema en vivo](/docs/backend/live-schema-editing) aún puede guardar cambios en el código fuente, pero se negará a aplicarlos a la base de datos.
