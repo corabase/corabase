@@ -65,6 +65,11 @@ policies to, and nothing they could add. See
 [Row-level security](/docs/collections/security-rules/) for the policies on the
 tables underneath.
 
+A plain view needs PostgreSQL 15 or later, which is the first version that can run
+a view as its caller. On an older server, `cora db push` and a boot refuse it
+before they apply anything. A materialized view works there. Corabase is tested on
+PostgreSQL 18.
+
 ## Materialized views
 
 `materialized: true` stores the rows, so a read does not run the query:

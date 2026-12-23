@@ -58,6 +58,8 @@ docker compose -f infra/docker/docker-compose.selfhost.yml \
 You do not need to start the database separately — `api` waits on its
 healthcheck.
 
+Corabase is tested on PostgreSQL 18. A plain [view](/docs/collections/views/) needs 15 or later.
+
 ### The six values it needs
 
 `quickstart.sh` generates these for you. To write the `.env` yourself:
@@ -190,10 +192,16 @@ is there instead:
 - **The request role can reach a framework table** such as
   `cora.refresh_tokens` or `cora.api_keys`: the boot refuses and prints the
   `REVOKE` to run. A provisioning boot takes those privileges away on its own.
-  With provisioning off, nothing does.
+  With provisioning off, nothing does. A database pushed by 0.40 to 0.43 is in
+  this state: run `cora db push` with the new CLI, or the printed `REVOKE`s as the
+  tables' owner, before you roll this release out.
+- **A database that accepts no writes**, such as a replica after a failover: reads
+  are served, a write answers `503 DATABASE_READ_ONLY`, and `/health` carries the
+  notice `database_read_only`.
 - **An optional table missing** (API keys, idempotency keys, cron claims,
-  rate-limit counters, presence, metrics history): that feature is off, and the
-  log says which table it needs.
+  rate-limit counters, presence, metrics history, webhooks, roles, storage
+  policies, table settings): the server starts, that feature is off, and the log
+  names the table.
 - **A declared table the database does not protect** — row-level security
   disabled, none of the policies it declares present, or a restrictive policy
   it declares missing: that table is not served (a missing permissive policy
