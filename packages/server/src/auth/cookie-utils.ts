@@ -226,10 +226,11 @@ const trialCookieName = (hostName: string) => `${hostName}_trial`;
  * Clear that note with the cookie it was about, and not before: a refresh that
  * fails on the way leaves the browser with both, to answer again.
  *
- * Where no cookie of ours is left, an empty note stays for a minute: another
- * tab may be on its way back, and is told by it from a proxy, which has none.
+ * Where no cookie of ours is left, an empty note stays as long as a
+ * full one: another tab may be on its way back, a laptop closed in between, and
+ * is told by it from a proxy, which has none.
  */
-function forgetQuestion(c: Context<HonoEnv>, config: CookieAuthConfig, hostName: string, note = "-", seconds = 60): void {
+function forgetQuestion(c: Context<HonoEnv>, config: CookieAuthConfig, hostName: string, note = "-", seconds = TRIAL_SECONDS): void {
     const name = trialCookieName(hostName);
     if (cookieValues(c, name).length > 0) writeHostCookie(c, config, name, note, seconds);
 }

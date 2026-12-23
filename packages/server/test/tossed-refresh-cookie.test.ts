@@ -197,6 +197,20 @@ describe("a refresh cookie tossed by a sibling host", () => {
         expect(answered).toBe(true);
     });
 
+    // The lid closed between the answer to a tab and what it sends next.
+    it("signs nobody in to a tab that goes on hours after another was answered", async () => {
+        const w = await world();
+        const token = await w.older(w.mallory.user.uid);
+        const refresh = (url: string, cookies: string[]) => w.app.request(`https://${HOST}${url}`, {
+            method: "POST", headers: { "content-type": "application/json", origin: `https://${HOST}`, cookie: cookies.join("; ") }, body: JSON.stringify({ probe: true })
+        });
+        const kept = (res: Response) => res.headers.getSetCookie().filter(line => Number(/Max-Age=(\d+)/.exec(line)?.[1]) > 3600).map(line => line.split(";")[0]);
+        const asked = await refresh("/auth/refresh", [`${LEGACY}=${token}`]);
+        const answered = await refresh("/auth/refresh?cookie=set", [`${LEGACY}=${token}`, ...kept(asked)]);
+        expect(answered.status).toBe(204);
+        expect((await refresh("/auth/refresh?cookie=set", [`${LEGACY}=${token}`, ...kept(answered)])).status).not.toBe(200);
+    });
+
     it("is not taken for the visitor's own under a respelling, twice over", async () => {
         const w = await world();
         const browser = w.browser();
