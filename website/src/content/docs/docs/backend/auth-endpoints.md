@@ -126,7 +126,8 @@ With password hashes:
   or one that is not that format, fails that account (`INVALID_INPUT`,
   `INVALID_PASSWORD_HASH`); the hash is never echoed back. A wrong password is
   refused after the same time for a hash up to cost 12 as for any other account;
-  a higher cost can take longer, and so show. A project with its
+  a higher cost can take longer, and so show. Someone with several networks
+  may still tell that an address was imported and has not signed in since. A project with its
   own `hashPassword` or `verifyPassword` hooks keeps the hash as imported, and
   its `verifyPassword` decides what it accepts.
 - **Nothing is updated.** An account whose id is taken is `skipped` with
@@ -206,7 +207,7 @@ Send the access token back as `Authorization: Bearer <accessToken>`.
 
 `POST /api/auth/refresh` answers with the same envelope. When the account or its
 revocation cannot be read, it answers `503` and the refresh token stays good for
-the next try. In cookie mode it can answer one `307` to its own address, which a
+the next try. In cookie mode it can answer one or two `307`s to its own address, which a
 browser follows by itself.
 
 `providerId` says how the session was signed in: `password`, `anonymous`,
