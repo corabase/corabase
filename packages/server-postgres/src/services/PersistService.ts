@@ -92,6 +92,13 @@ export interface PersistSaveOptions {
     /** Called when the row answered is one the caller may not be shown. */
     onUnreadable?: () => void;
     /**
+     * An upsert's caller that must know whether it inserted. The INSERT then
+     * runs alone first, and this is called when a stored row holds the key,
+     * before the statement that updates it. The statement's own answer does not
+     * say which it did: `xmax` would, and no partitioned table can return it.
+     */
+    onStoredRow?: () => Promise<void>;
+    /**
      * Through a many-to-many path, what puts the row in the parent's set once
      * it is written, in place of the junction row this service writes: the
      * driver's save of the parent, or nothing for a row already in it.
@@ -953,11 +960,20 @@ export class PersistService {
                         // The whole row, when it can stand in for the read back
                         // below — whichever branch wrote it.
                         const returning = rowIsWrittenLast ? this.fetchService.insertReturning(runtime.slug) : undefined;
-                        const statement = updating
-                            ? insertQuery.onConflictDoUpdate({ target, set, setWhere }).returning(returning?.columns ?? returningKeys)
-                            : insertQuery.onConflictDoNothing({ target }).returning(returning?.columns ?? returningKeys);
-                        lastStatement();
-                        result = await statement;
+                        const columns = returning?.columns ?? returningKeys;
+                        const insertOnly = () => tx.insert(table).values(dataForInsert).onConflictDoNothing({ target }).returning(columns);
+                        result = [];
+                        if (options.onStoredRow && !options.ignoreDuplicates) {
+                            result = await insertOnly();
+                            if (result.length === 0) await options.onStoredRow();
+                        }
+                        if (result.length === 0) {
+                            const statement = updating
+                                ? insertQuery.onConflictDoUpdate({ target, set, setWhere }).returning(columns)
+                                : insertOnly();
+                            lastStatement();
+                            result = await statement;
+                        }
                         if (returning && result[0]) returnedRow = returning.render(result[0]);
 
                         // A stored row the rule left alone. Out of scope or in

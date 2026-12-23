@@ -1987,6 +1987,20 @@ export class PostgresBackendDriver implements DataDriver {
         // Set when the caller may add this row and not read it: what was stored
         // is then the server's alone, and the caller is answered its key.
         let unreadable = false;
+        // What the write turns out to be: an upsert whose INSERT meets a row
+        // put there since the read above updates it.
+        let outcome = status;
+        const tellsOutcome = Boolean(runtime?.descriptor.history)
+            || hasRowHook(hooks, "afterSave") || hasRowHook(hooks, "afterSaveError") || hasAfterCommit(hooks);
+        const onStoredRow = upserting && runtime && tellsOutcome ? async () => {
+            const met = await this.findUpsertTarget<M>(path, runtime, updatedValues, id, onConflict);
+            if (!met) return;
+            await this.dataService.getPersistService().lockRow(this.storedRowPath(path), met.id);
+            const locked = await this.findUpsertTarget<M>(path, runtime, updatedValues, id, onConflict);
+            if (!locked) return;
+            outcome = "existing";
+            previousValuesForHistory = locked.row as Partial<M>;
+        } : undefined;
         try {
             const persistOptions = {
                 returning,
@@ -1997,6 +2011,7 @@ export class PostgresBackendDriver implements DataDriver {
                 unreadRow,
                 live: status === "existing" && !(runtime && isSoftDeleteRestore(runtime.descriptor, values as Record<string, unknown>)),
                 commitsTransaction: this.lastWriteCommits(runtime, hooks),
+                onStoredRow,
                 link
             };
             const storedRow = change && runtime && isPresentKey(id)
@@ -2044,10 +2059,10 @@ export class PostgresBackendDriver implements DataDriver {
             const runAfterCommit = deferAfterCommit(
                 afterCommitTask(hooks, {
                     path,
-                    operation: status === "existing" ? "update" : "create",
+                    operation: outcome === "existing" ? "update" : "create",
                     id: savedId,
                     values: savedValues as Record<string, unknown>,
-                    ...(status === "existing" && previousValuesForHistory !== undefined
+                    ...(outcome === "existing" && previousValuesForHistory !== undefined
                         ? { previousValues: previousValuesForHistory as Record<string, unknown> }
                         : {})
                 }, frame),
@@ -2071,7 +2086,7 @@ export class PostgresBackendDriver implements DataDriver {
                     path,
                     id,
                     previousValues: previousValuesForHistory as Record<string, unknown> | undefined,
-                    status,
+                    status: outcome,
                     context: contextForCallback
                 });
             } catch (callbackError) {
@@ -2092,7 +2107,7 @@ export class PostgresBackendDriver implements DataDriver {
                     // appeared in the row's own history.
                     tableName: runtime.slug,
                     id: savedId,
-                    action: status === "existing" ? "update" : "create",
+                    action: outcome === "existing" ? "update" : "create",
                     // The row the table holds, not the writer's view of it: a
                     // column they are served masked was recorded as its mask,
                     // and a revert wrote the mask over the value. The history
@@ -2162,7 +2177,7 @@ export class PostgresBackendDriver implements DataDriver {
                         path,
                         id,
                         previousValues: previousValuesForHistory as Record<string, unknown> | undefined,
-                        status,
+                        status: outcome,
                         context
                     },
                     (tier, hookError) => logger.error(`[save] The ${tier} afterSaveError hook for "${path}" threw; answering with the save's own failure`, { error: hookError })
