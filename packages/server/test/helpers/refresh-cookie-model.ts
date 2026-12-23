@@ -55,10 +55,12 @@ export type Known =
     | "older server took the sibling's cookie"
     | "older server left this one's cookie at sign-out"
     | "window: a token of 0.43, by a race"
+    | "window: a visitor who is signed in, by a race and a newer token of 0.43"
     | "sibling removed the cookie"
     | "answer to the question lost for a day"
     | "beside 0.43, a request or its answer was late or lost"
     | "an older server answered other tabs twice during one question"
+    | "a sign-out came late, with a token replaced meanwhile"
     | "answers of two tabs crossed a sign-in";
 
 export interface Outcome {
@@ -376,7 +378,9 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
             out = true;
             if (!given.older && held && q.since.signs === signs - 1 && q.since.expected === held.session && alive()
                 && ![...excuses].some(known => known === "sibling removed the cookie" || known === "answers of two tabs crossed a sign-in")) {
-                settle(3, "a sign-out left the session open", late ? "beside 0.43, a request or its answer was late or lost" : undefined);
+                // The row of a token another tab has replaced goes after ten seconds, and the session is not found by it.
+                settle(3, "a sign-out left the session open", now - q.since.at > 10 * SECOND ? "a sign-out came late, with a token replaced meanwhile"
+                    : late ? "beside 0.43, a request or its answer was late or lost" : undefined);
             }
             // It ends what its own cookie says, and does not know of ours.
             if (given.older && (hosted || tossed(q))) excuses.add("older server left this one's cookie at sign-out");
@@ -385,9 +389,17 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
     };
 
     const tossed = (q: Request) => depart(q).some(k => !k.hostOnly && olderNames(config).includes(k.name.trim())) && !config.domain;
-    /** The accepted way into Mallory's session: a token of 0.43, a visitor with no session of this release, and a race. */
-    const window = (session: string, trusted: boolean): Known | undefined =>
-        oldSessions.has(session) && !trusted && raced ? "window: a token of 0.43, by a race" : undefined;
+    /**
+     * The accepted way into Mallory's session: a token of 0.43, and a race with
+     * the question. A visitor with a session of this release is open to it only
+     * beside a server of 0.43, by a token issued there later than theirs: it looks
+     * like a sign-in of their own that such a server answered.
+     */
+    const window = (session: string, trusted: boolean): Known | undefined => {
+        if (!oldSessions.has(session) || !raced) return undefined;
+        if (!trusted) return "window: a token of 0.43, by a race";
+        return scene.older ? "window: a visitor who is signed in, by a race and a newer token of 0.43" : undefined;
+    };
     const excuse = (promise: 2 | 3, ...also: (Known | false | undefined)[]): Known | undefined => {
         const sticky: Known[] = promise === 2
             ? ["sibling removed the cookie", "older server took the sibling's cookie", "answers of two tabs crossed a sign-in"]
@@ -433,7 +445,7 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
             if (out && q.kind === "refresh" && opens(await rowOf(issued))) return settle(3, "a refresh after the sign-out brought a session back", excuse(3, crossed && "answers of two tabs crossed a sign-in"));
             if (q.kind === "refresh" && held && given.session !== held.session && given.session !== q.since.expected && alive()) {
                 return settle(2, "a refresh went on with another session than the last", excuse(2,
-                    scene.older && now - q.since.at > 10 * SECOND && "beside 0.43, a request or its answer was late or lost"));
+                    scene.older && (q.since.late || now - q.since.at > 10 * SECOND) && "beside 0.43, a request or its answer was late or lost"));
             }
             late = false;
             before = held?.session === given.session ? before : crossed || q.kind === "refresh" ? held?.session : undefined;
@@ -449,6 +461,8 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
                 given.older && tossed(q) && "older server took the sibling's cookie",
                 given.older && (late || q.since.late) && "beside 0.43, a request or its answer was late or lost",
                 q.since.moves !== moves && "sibling removed the cookie",
+                // It has no other cookie to go by. The session is back with the next answer of this release.
+                given.older && scene.sibling === "racing" && !depart(q).some(k => k.hostOnly && k.name === name) && "sibling removed the cookie",
                 scene.older && q.url.endsWith("=again") && "an older server answered other tabs twice during one question"
             ));
         }
@@ -554,6 +568,8 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
             const ms = pick([SECOND, 5 * SECOND, 11 * SECOND, 61 * SECOND, 61 * SECOND, DAY + SECOND, ...(chance(0.2) ? [31 * DAY] : [])]);
             // Asked, and the answer not yet in: the note of it lasts a day.
             if (ms > DAY && question()) day = true;
+            // Renewed, and the browser does not know: what another tab still has opens nothing by then.
+            if (scene.older && ms > 10 * SECOND && flying.some(f => f.kind === "refresh" && f.answer?.session)) late = true;
             pass(ms);
             log.push(`${ms / SECOND} seconds later`);
             if (ms >= DAY) flying.length = 0;

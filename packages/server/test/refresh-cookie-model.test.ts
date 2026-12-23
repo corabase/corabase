@@ -54,7 +54,7 @@ const setups: Record<string, Setup> = {
 };
 
 /** Two tabs, as in any release: the answer that lands last is the one the browser keeps. */
-const always: Known[] = ["answers of two tabs crossed a sign-in"];
+const always: Known[] = ["answers of two tabs crossed a sign-in", "a sign-out came late, with a token replaced meanwhile"];
 const asking: Known[] = [...always, "answer to the question lost for a day"];
 const besideOlder: Known[] = [
     ...asking, "beside 0.43, a request or its answer was late or lost", "an older server answered other tabs twice during one question",
@@ -67,7 +67,8 @@ const scenes: [string, Scene, Known[], Record<string, Setup>][] = [
     ["a patient sibling, beside 0.43", { older: true, olderTokens: true, sibling: "patient" }, [...besideOlder, "older server took the sibling's cookie"], guarded],
     ["a racing sibling", { older: false, olderTokens: true, sibling: "racing" }, [...asking, "window: a token of 0.43, by a race", "sibling removed the cookie"], guarded],
     ["a racing sibling, beside 0.43", { older: true, olderTokens: true, sibling: "racing" },
-        [...besideOlder, "older server took the sibling's cookie", "window: a token of 0.43, by a race", "sibling removed the cookie"], guarded],
+        [...besideOlder, "older server took the sibling's cookie", "window: a token of 0.43, by a race",
+            "window: a visitor who is signed in, by a race and a newer token of 0.43", "sibling removed the cookie"], guarded],
     ["a racing sibling, after the last token of 0.43", { older: false, olderTokens: false, sibling: "racing" }, [...always, "sibling removed the cookie"], guarded]
 ];
 
@@ -90,7 +91,9 @@ const caught: [string, string, keyof typeof setups, number][] = [
     ["a form from a page on http", "a patient sibling", "the default cookie", 70000097],
     ["a second tab on its way back after a minute", "a patient sibling", "the default cookie", 90000939],
     ["a visitor who is signed in, their plain cookie removed", "a racing sibling", "the default cookie", 70000051],
-    ["a sign-in an older server answered, beside an older cookie", "a patient sibling, beside 0.43", "the default cookie", 90000802]
+    ["a sign-in an older server answered, beside an older cookie", "a patient sibling, beside 0.43", "the default cookie", 90000802],
+    ["a form posted over a sign-in an older server answered", "a racing sibling, beside 0.43", "a cookieName", 610101227],
+    ["a cookie set to the value of an empty note", "a racing sibling, beside 0.43", "a path", 610202779]
 ];
 
 const LONG = Number(process.env.COOKIE_MODEL_RUNS ?? 0), SEED = Number(process.env.COOKIE_MODEL_SEED ?? 1);
