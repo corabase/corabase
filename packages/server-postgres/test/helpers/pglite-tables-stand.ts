@@ -23,6 +23,7 @@ import { readCatalogueSchema } from "../../src/schema/catalogue-schema";
 import { planSchema } from "../../src/schema/plan/plan-schema";
 import { renderPostgresDdl, renderViewsDdl } from "../../src/schema/plan/render-ddl";
 import { RealtimeService } from "../../src/services/realtimeService";
+import { patchPgNumericToNumber } from "../../src/utils/pg-numeric-number-patch";
 import { testUser } from "./spg-b-fixtures";
 import { pgliteNodePg } from "./spg-b-pglite-node-pg";
 
@@ -61,6 +62,7 @@ export async function pgliteStand(defs: Parameters<typeof compileSchema>[0], see
         query: async <T = unknown>(statement: string, values?: unknown[]) => ({ rows: (await db.query<T>(statement, values)).rows })
     };
     const catalogue = await readCatalogueSchema({ client, tables: compiled.map(table => table.descriptor), defaultSchema: "public" });
+    patchPgNumericToNumber(catalogue.tables);
     const registry = new PostgresTableRegistry();
     registry.registerTables(compiled);
     for (const [name, table] of Object.entries(catalogue.tables)) registry.registerPgTable(table, name);

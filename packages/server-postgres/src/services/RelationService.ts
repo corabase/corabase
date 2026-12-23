@@ -325,6 +325,22 @@ function viaStepAlias(index: number): string {
     return `__via_j${index}`;
 }
 
+/** A number with a fraction, as an address made of a row spells it. */
+const FRACTION = /^-?\d+(\.\d+|(\.\d+)?e[+-]?\d+)$/i;
+
+/**
+ * The key columns of a row that was read, from the address made of them.
+ *
+ * `parseIdValues` reads what a request names, where a numeric key is an
+ * integer. A row may hold a fraction there, which is compared as the text it is.
+ */
+function keyOfRow(address: string | number, keys: PrimaryKeyInfo[]): Record<string, string | number> {
+    const text = keys.map((key): PrimaryKeyInfo => ({ ...key, type: "string" }));
+    const parts = parseIdValues(address, text);
+    return parseIdValues(address, keys.map((key, i) =>
+        key.type === "number" && FRACTION.test(String(parts[key.fieldName])) ? text[i] : key));
+}
+
 /**
  * A `via` relation's steps, resolved for one read: the source table the
  * statement selects FROM, the joins in order, and the table the last step
@@ -542,12 +558,12 @@ export class RelationService {
         };
 
         if (parentPks.length === 1) {
-            const values = parentIds.map(id => parseIdValues(id, parentPks)[parentPks[0].fieldName]);
+            const values = parentIds.map(id => keyOfRow(id, parentPks)[parentPks[0].fieldName]);
             return inArray(columnFor(parentPks[0].fieldName), values);
         }
 
         const perParent = parentIds.map(id => {
-            const values = parseIdValues(id, parentPks);
+            const values = keyOfRow(id, parentPks);
             return and(...parentPks.map(pk => eq(columnFor(pk.fieldName), values[pk.fieldName])));
         });
         return or(...perParent) as SQL;
@@ -634,7 +650,7 @@ export class RelationService {
             // string from a URL, and comparing "7" against an integer column is
             // how this returns nothing at all.
             for (const id of parentIds) {
-                const value = parseIdValues(id, parentPks)[parentPks[0].fieldName];
+                const value = keyOfRow(id, parentPks)[parentPks[0].fieldName];
                 keyByParentId.set(String(id), value);
                 parentIdByKey.set(String(value), id);
             }
@@ -983,7 +999,7 @@ export class RelationService {
         const render = this.restRendering(target, targetTable);
         const targetIdInfo = targetPks[0];
 
-        const parsedParentIds = parentIds.map(id => parseIdValues(id, parentPks)[parentPks[0].fieldName]);
+        const parsedParentIds = parentIds.map(id => keyOfRow(id, parentPks)[parentPks[0].fieldName]);
 
         // Soft delete and the target's own `beforeQuery`, once, for every
         // branch below: folded into `narrow`, they compose with the include's
@@ -1178,7 +1194,7 @@ export class RelationService {
         const { target, targetTable, targetPks, targetIdField, parentTable, parentPks, parentIdCol } = this.ends(parent, relation);
         const render = this.restRendering(target, targetTable);
 
-        const parsedParentIds = parentIds.map(id => parseIdValues(id, parentPks)[parentPks[0].fieldName]);
+        const parsedParentIds = parentIds.map(id => keyOfRow(id, parentPks)[parentPks[0].fieldName]);
 
         // Soft delete and the target's own `beforeQuery`, once, for every
         // branch below — see {@link batchFetchRelatedEntities}.

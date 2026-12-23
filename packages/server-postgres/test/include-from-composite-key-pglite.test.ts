@@ -4,7 +4,7 @@
  * a belongs-to never needs, and the refusal was only a line in the server log.
  */
 import { describe, it, expect, beforeAll, afterAll, jest } from "@jest/globals";
-import { col, defineTable, rel } from "@corabase/types";
+import { col, defineTable, rel, type AnyTableDef } from "@corabase/types";
 
 import { RelationService } from "../src/services/RelationService";
 import { ADMIN, pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
@@ -65,4 +65,54 @@ describe("an include from a table with a composite key", () => {
             spy.mockRestore();
         }
     });
+});
+
+/**
+ * A numeric key with a fraction is in no address, and its row is listed all the
+ * same: with its relations, which were refused as if a request had named it.
+ */
+describe.each([false, true])("an include from a table with a fractional key (composite: %s)", (composite) => {
+    it("loads every kind of relation", async () => {
+        const makers = defineTable("makers", { columns: { id: col.integer().primaryKey(), name: col.text() }, rls: [...RLS] });
+        const tags = defineTable("tags", { columns: { id: col.integer().primaryKey() }, rls: [...RLS] });
+        const sizes: AnyTableDef = defineTable("sizes", {
+            columns: { size: col.numeric().primaryKey(), ...(composite && { unit: col.text().primaryKey() }), title: col.text() },
+            relations: {
+                maker: rel.belongsTo(() => makers),
+                ...(!composite && {
+                    parts: rel.hasMany(() => parts, { foreignKey: "size_ref" }),
+                    tags: rel.manyToMany(() => tags, { through: "size_tags" })
+                })
+            },
+            rls: [...RLS]
+        });
+        const parts: AnyTableDef = defineTable("parts", { columns: { id: col.integer().primaryKey(), size_ref: col.numeric() }, rls: [...RLS] });
+        const own = await pgliteStand([makers, tags, sizes, parts], `
+            INSERT INTO makers VALUES (1, 'acme');
+            INSERT INTO sizes (size, ${composite ? "unit, " : ""}title, maker_id) VALUES (1.50, ${composite ? "'mm', " : ""}'x', 1), (-0.0000001, ${composite ? "'mm', " : ""}'y', 1);
+            INSERT INTO tags VALUES (4);
+            INSERT INTO parts VALUES (9, 1.5);
+            ${composite ? "" : "INSERT INTO size_tags VALUES (1.5, 4)"}
+        `);
+        try {
+            const maker = { id: 1, name: "acme" };
+            const list = async (query: string) => {
+                const { status, body } = await own.rest(ADMIN, `sizes?orderBy=title:asc&${query}`);
+                return [status, body.data];
+            };
+            const key = composite ? { unit: "mm" } : {};
+            expect(await list("include=maker")).toEqual([200, [
+                { size: 1.5, ...key, title: "x", makerId: 1, maker }, { size: -1e-7, ...key, title: "y", makerId: 1, maker }
+            ]]);
+            expect(await list("fields=title&include=maker")).toEqual([200, [
+                { size: 1.5, ...key, title: "x", maker }, { size: -1e-7, ...key, title: "y", maker }
+            ]]);
+            if (composite) return;
+            expect(await list("fields=title&include=parts,tags")).toEqual([200, [
+                { size: 1.5, title: "x", parts: [{ id: 9, size_ref: 1.5 }], tags: [{ id: 4 }] }, { size: -1e-7, title: "y", parts: [], tags: [] }
+            ]]);
+        } finally {
+            await own.close();
+        }
+    }, 60_000);
 });
