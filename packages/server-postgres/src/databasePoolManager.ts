@@ -2,7 +2,7 @@ import { Pool, type PoolConfig } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { logger } from "@corabase/server";
-import { guardPoolAgainstDirtyRelease, keepPoolThroughLostConnections, pinSearchPath, cappedPoolMax, defaultPoolTimeouts, trackPoolDemand } from "./connection";
+import { guardPoolAgainstDirtyRelease, keepPoolThroughLostConnections, pinSearchPath, cappedPoolMax, defaultPoolTimeouts, setValueFormats, trackPoolDemand } from "./connection";
 import { returnClientsOfTransactions } from "./transaction-clients";
 import { reportPoolError } from "./pool-disconnects";
 
@@ -60,7 +60,8 @@ export class DatabasePoolManager {
             allowExitOnIdle: true, // Prevent idle clients from hanging the Node.js process
             // The main pool's limits: a full pool answers 503 after 10 s rather
             // than queueing forever, and a statement stops at 30 s server-side.
-            ...defaultPoolTimeouts()
+            ...defaultPoolTimeouts(),
+            onConnect: setValueFormats
         };
         const pool = new Pool(config);
 

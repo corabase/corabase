@@ -27,7 +27,7 @@ import { looksLikeSupabase, renderLeftBehindSql } from "./introspect-foreign";
 import { out, outWarn, outError } from "../cli-output";
 import { promptAnswer } from "../cli-prompt";
 import { diagnoseDbError } from "../cli-errors";
-import { pinSearchPath } from "../connection";
+import { pinSearchPath, VALUE_FORMATS_STATEMENT } from "../connection";
 import { DEFAULT_SCHEMA_DIR } from "../cli-schema-dir";
 
 /** A relative import between two files, POSIX-separated, without the extension. */
@@ -113,6 +113,10 @@ async function main() {
         }
         process.exit(1);
     }
+
+    // A default is read back in the session's spelling: `'03.02.2026'::date`
+    // from a database set to `German`, another day or none anywhere else.
+    await client.query(VALUE_FORMATS_STATEMENT);
 
     // Only once there is something to write into: created before connecting,
     // a run against a database that was down left an empty directory behind.

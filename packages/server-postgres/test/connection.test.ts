@@ -55,6 +55,7 @@ import {
     isPooledPool,
     pooledTransactionSettings,
     searchPathList,
+    transactionSettingsConfig,
     transactionSettingsStatements
 } from "../src/connection";
 import { logger } from "@corabase/server";
@@ -383,6 +384,23 @@ describe("pinSearchPath", () => {
  */
 describe("a pooled pool", () => {
     const connStr = "postgresql://user:pass@pooler:6432/mydb";
+    /** How the values a transaction reads are spelled, whatever the database is set to. */
+    const FORMATS = [
+        "SET LOCAL DateStyle = 'ISO'",
+        "SET LOCAL IntervalStyle = 'postgres'",
+        "SET LOCAL bytea_output = 'hex'",
+        "SET LOCAL extra_float_digits = '1'"
+    ];
+
+    it("sets how values are spelled where it can: at connect, or in each transaction", () => {
+        createPostgresDatabaseConnection({ connectionString: connStr });
+        expect(lastPool().config.onConnect).toEqual(expect.any(Function));
+        const { pool } = createPostgresDatabaseConnection({ connectionString: connStr, poolConfig: { pooled: true } });
+        expect(lastPool().config).not.toHaveProperty("onConnect");
+        expect(transactionSettingsConfig(pooledTransactionSettings(pool)).slice(2)).toEqual([
+            ["DateStyle", "ISO"], ["IntervalStyle", "postgres"], ["bytea_output", "hex"], ["extra_float_digits", "1"]
+        ]);
+    });
 
     it("sends no statement_timeout and no search_path at connect", () => {
         const result = createPostgresDatabaseConnection({ connectionString: connStr, poolConfig: { pooled: true } });
@@ -400,7 +418,8 @@ describe("a pooled pool", () => {
         expect(pooledTransactionSettings(pool)).toEqual({ searchPath: "public", statementTimeoutMs: 12_000 });
         expect(transactionSettingsStatements(pooledTransactionSettings(pool))).toEqual([
             "SET LOCAL search_path TO \"public\"",
-            "SET LOCAL statement_timeout = 12000"
+            "SET LOCAL statement_timeout = 12000",
+            ...FORMATS
         ]);
     });
 
@@ -419,7 +438,7 @@ describe("a pooled pool", () => {
 
     it("sets no search_path when told to inherit the server's", () => {
         expect(transactionSettingsStatements({ searchPath: false, statementTimeoutMs: 1000 }))
-            .toEqual(["SET LOCAL statement_timeout = 1000"]);
+            .toEqual(["SET LOCAL statement_timeout = 1000", ...FORMATS]);
     });
 });
 

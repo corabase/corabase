@@ -29,11 +29,11 @@ import { ensurePooledRoleDefaults, roleSearchPathStatement, searchPathMatches } 
  * schema. The boot sets the role's default to the path every direct
  * connection already pins.
  */
-function pooledAnswering(searchPath: string): Pool {
+function pooledAnswering(searchPath: string, formats?: Record<string, string>): Pool {
     // Never connected: `query` is replaced, and nothing else is asked of it.
     const pool = new Pool({ connectionString: "postgres://nobody@127.0.0.1:1/none" });
     jest.spyOn(pool, "query").mockImplementation(async () => ({
-        rows: [{ search_path: searchPath, role: "rebase", database: "app" }], command: "SELECT", rowCount: 1, oid: 0, fields: []
+        rows: [{ search_path: searchPath, role: "rebase", database: "app", formats }], command: "SELECT", rowCount: 1, oid: 0, fields: []
     }));
     return pool;
 }
@@ -68,6 +68,31 @@ describe("ensurePooledRoleDefaults", () => {
         await expect(ensurePooledRoleDefaults(pooledAnswering("\"$user\", public"), "postgres://db/app", { provision: true }))
             .resolves.toBeUndefined();
         expect(String(warn.mock.calls[0]?.[0])).toContain("Run once");
+    });
+});
+
+describe("how the values of a statement outside a transaction are spelled", () => {
+    const ISO = { DateStyle: "ISO, DMY", IntervalStyle: "postgres", bytea_output: "hex", extra_float_digits: "3" };
+
+    it("changes nothing where the values are spelled as the driver reads them", async () => {
+        await ensurePooledRoleDefaults(pooledAnswering("public", ISO), "postgres://db/app", { provision: true });
+        expect(queries).toEqual([]);
+    });
+
+    it("sets the role's own default of each that is not, and keeps the order of day and month", async () => {
+        const german = { ...ISO, DateStyle: "German, DMY", extra_float_digits: "0" };
+        await ensurePooledRoleDefaults(pooledAnswering("public", german), "postgres://db/app", { provision: true });
+        expect(queries).toEqual([
+            `ALTER ROLE "rebase" IN DATABASE "app" SET DateStyle TO 'ISO, DMY'`,
+            `ALTER ROLE "rebase" IN DATABASE "app" SET extra_float_digits TO '1'`
+        ]);
+    });
+
+    it("says what to run on a boot that runs no DDL", async () => {
+        await ensurePooledRoleDefaults(pooledAnswering("public", { ...ISO, IntervalStyle: "sql_standard" }), "postgres://db/app", { provision: false });
+        expect(queries).toEqual([]);
+        expect(String(warn.mock.calls[0]?.[0])).toContain("SET IntervalStyle TO 'postgres'");
+        expect(String(warn.mock.calls[0]?.[0])).not.toContain("search_path");
     });
 });
 

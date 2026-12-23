@@ -1,4 +1,4 @@
-import { Pool, PoolConfig, type PoolClient } from "pg";
+import { Pool, PoolConfig, type ClientBase, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { uncodedConnectionFailure } from "@corabase/common";
 import { logger } from "@corabase/server";
@@ -140,6 +140,51 @@ export interface PooledTransactionSettings {
 const pooledPools = new WeakMap<object, PooledTransactionSettings>();
 
 /**
+ * The settings that decide how Postgres spells a value, as the text every
+ * value is read from needs them: a database or a role may set others. A
+ * `DateStyle` of `ISO` alone keeps the session's order of day and month,
+ * which decides how `03/02/2026` is read, not how a day is spelled.
+ */
+export const VALUE_FORMATS: readonly (readonly [setting: string, value: string])[] = [
+    ["DateStyle", "ISO"],
+    ["IntervalStyle", "postgres"],
+    ["bytea_output", "hex"],
+    ["extra_float_digits", "1"]
+];
+
+/**
+ * {@link VALUE_FORMATS} for the rest of a session. Not startup parameters:
+ * those are applied before the database's own settings, whose order of day and
+ * month is then lost.
+ */
+export const VALUE_FORMATS_STATEMENT =
+    `SELECT ${VALUE_FORMATS.map(([setting, value]) => `set_config('${setting}', '${value}', false)`).join(", ")}`;
+
+/** A pool's `onConnect`. pg-pool waits for it before it hands the connection out, though its type does not say so. */
+export const setValueFormats = async (client: Pick<ClientBase, "query">): Promise<void> => {
+    await client.query(VALUE_FORMATS_STATEMENT);
+};
+
+/**
+ * Have the connections of a pool the application made spell values as the
+ * ones of this module's pools do: those it opens, and those it holds idle.
+ * Not behind a transaction-mode pooler, where each transaction sets them.
+ */
+export async function setValueFormatsOnPool(pool: Pool): Promise<void> {
+    if (!isPoolEmitter(pool) || !pool.options || isPooledPool(pool)) return;
+    const own = pool.options.onConnect;
+    if (own === setValueFormats) return;
+    pool.options.onConnect = async (client) => {
+        await setValueFormats(client);
+        await own?.(client);
+    };
+    await Promise.all(Array.from({ length: pool.idleCount }, async () => {
+        const client = await pool.connect();
+        await setValueFormats(client).then(() => client.release(), (error: unknown) => client.release(error instanceof Error ? error : true));
+    }));
+}
+
+/**
  * The settings a transaction on `pool` must `SET LOCAL` for itself, or
  * `undefined` when the pool talks to the database directly and sent them at
  * connect.
@@ -168,6 +213,7 @@ export function transactionSettingsStatements(settings: PooledTransactionSetting
     if (settings.statementTimeoutMs > 0) {
         statements.push(`SET LOCAL statement_timeout = ${Math.floor(settings.statementTimeoutMs)}`);
     }
+    for (const [setting, value] of VALUE_FORMATS) statements.push(`SET LOCAL ${setting} = '${value}'`);
     return statements;
 }
 
@@ -181,6 +227,7 @@ export function transactionSettingsConfig(settings: PooledTransactionSettings | 
     const config: [string, string][] = [];
     if (settings.searchPath !== false) config.push(["search_path", searchPathList(settings.searchPath)]);
     if (settings.statementTimeoutMs > 0) config.push(["statement_timeout", String(Math.floor(settings.statementTimeoutMs))]);
+    for (const [setting, value] of VALUE_FORMATS) config.push([setting, value]);
     return config;
 }
 
@@ -214,7 +261,7 @@ function poolOptions(
         idleTimeoutMillis: opts.idleTimeoutMillis,
         connectionTimeoutMillis: opts.connectionTimeoutMillis,
         query_timeout: opts.queryTimeout,
-        ...(opts.pooled ? {} : { statement_timeout: opts.statementTimeout }),
+        ...(opts.pooled ? {} : { statement_timeout: opts.statementTimeout, onConnect: setValueFormats }),
         keepAlive: opts.keepAlive,
         keepAliveInitialDelayMillis: 0
     };
