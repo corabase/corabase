@@ -1811,14 +1811,23 @@ export class PostgresBackendDriver implements DataDriver {
                 // nested path reads the row from elsewhere.
                 const reusable = !hasBeforeQueryHook(hooks)
                     && !hasColumnAccessRules(runtime.descriptor) && !isNestedPath(path);
-                return this.saveInFrame<M>(
-                    { path, id: stored.id, values: stored.values, status: "existing" },
-                    frame,
-                    reusable ? stored.row : undefined,
-                    undefined,
-                    undefined,
-                    link
-                );
+                try {
+                    return await this.saveInFrame<M>(
+                        { path, id: stored.id, values: stored.values, status: "existing" },
+                        frame,
+                        reusable ? stored.row : undefined,
+                        undefined,
+                        undefined,
+                        link
+                    );
+                } catch (error) {
+                    // Trashed since it was read, it is refused as a row that
+                    // was in the trash already: this throws that refusal.
+                    if (error instanceof ApiError && error.statusCode === 404 && resolveSoftDelete(runtime)) {
+                        await this.findUpsertTarget<M>(path, runtime, values, id, onConflict);
+                    }
+                    throw error;
+                }
             }
         }
 

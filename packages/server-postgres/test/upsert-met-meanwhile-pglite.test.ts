@@ -92,3 +92,17 @@ describe("an upsert that meets a row put there meanwhile", () => {
         expect(await s.rows("SELECT id FROM docs")).toEqual([{ id: 1 }]);
     });
 });
+
+describe("an upsert of a row trashed meanwhile", () => {
+    it.each<[string, string, Record<string, unknown>]>([
+        ["one", "docs?on_conflict=id", { id: 1, name: "late" }],
+        ["several", "docs/bulk", { rows: [{ id: 1, name: "late" }], upsert: true }]
+    ])("is the 409 of a row in the trash, %s", async (_name, path, body) => {
+        meanwhile = data => data.table("docs").delete(1);
+        expect(await s.rest(ADMIN, path, "POST", body))
+            .toMatchObject({ status: 409, body: { error: { code: "ROW_IN_TRASH" } } });
+        expect(meanwhile).toBeUndefined();
+        expect(await s.rows("SELECT name, deleted_at FROM docs")).toEqual([{ name: "one", deleted_at: null }]);
+        expect(await history()).toEqual([]);
+    });
+});
