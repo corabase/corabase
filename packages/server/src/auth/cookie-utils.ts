@@ -374,8 +374,8 @@ export async function presentedRefreshToken(
     // one, from a jar a sibling host has filled, for a token kept from before.
     const replacesTrusted = (row: PresentedToken | null) => row?.usable === true && (!trustedRow || row.issuedAt >= trustedRow.issuedAt);
     if (trusted && trustedRow?.usable && (plain.length === 0 || plain.includes(own))) return { token: trusted };
+    let another = false;
     if (trusted) {
-        let another = false;
         for (const value of plain.slice(0, MAX_LOOKUPS)) {
             const token = decodeCookieValue(value);
             const row = token ? await look(token) : null;
@@ -389,7 +389,9 @@ export async function presentedRefreshToken(
     if (!asked) return { token: readRefreshToken(c, body, cookieAuth) };
 
     const otherwise = { token: trusted ?? (couldBeForged(c) ? undefined : body.refreshToken || undefined) };
-    if (couldBeForged(c)) return otherwise;
+    // Beside a newer one that may be ours, a form gets neither: the answer
+    // would be written over the sign-in an older server has made.
+    if (couldBeForged(c)) return another ? {} : otherwise;
 
     if (trial && answered) {
         const ours = whichWasOurs(trial, plain);

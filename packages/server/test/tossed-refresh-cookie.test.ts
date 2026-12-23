@@ -439,6 +439,21 @@ describe("an older server beside this one", () => {
         for (let i = 0; i < 2; i++) expect(await browser.load()).toMatchObject(VICTIM);
     });
 
+    it.each([["goes on"], ["has ended"]])("keeps the session it opened when a sibling host posts a form, and the one before it %s", async before => {
+        const w = await world();
+        const browser = w.browser();
+        await w.signIn(browser, "mallory@corp.com");
+        for (const row of w.store.refreshTokens) {
+            row.createdAt = new Date(Date.now() - 60_000);
+            row.revoked = before === "has ended";
+        }
+        browser.receive(`${LEGACY}=${await w.older(w.victim.user.uid)}; Path=/; HttpOnly; Secure`);
+        browser.form = { origin: "https://evil.example.test", "sec-fetch-site": "same-site", "content-type": "text/plain" };
+        expect(await browser.post("/auth/refresh")).toMatchObject({ status: 401, code: "NO_SESSION" });
+        browser.form = {};
+        expect(await browser.load()).toMatchObject(VICTIM);
+    });
+
     it("opens a session after one this server had ended", async () => {
         const w = await world();
         const browser = w.browser();
