@@ -92,7 +92,10 @@ describe("the doors of a table in a second database", () => {
             return c.json({
                 events: await driver.fetchCollection({ path: "events", orderBy: "id", order: "asc" }),
                 posts: await driver.count!({ path: "posts" }),
-                other: await driver.sql!("SELECT current_database() AS name")
+                other: await driver.sql!("SELECT current_database() AS name"),
+                together: await driver.readTogether!(reader => Promise.all([
+                    reader.fetchCollection({ path: "events", orderBy: "id", order: "asc" }), reader.count!({ path: "events" }), reader.count!({ path: "posts" })
+                ]))
             });
         });
         for (const level of ["log", "info", "warn"] as const) {
@@ -178,6 +181,8 @@ describe("the doors of a table in a second database", () => {
         expect(json.events.map((row: { id: number }) => row.id)).toEqual(expect.arrayContaining([1, 20]));
         expect(JSON.stringify(json)).not.toContain("hidden");
         expect(json).toMatchObject({ posts: expect.any(Number), other: [{ name: "rebase" }] });
+        // Reads run together are the caller's too, wherever each table is.
+        expect(json.together).toEqual([json.events, json.events.length, json.posts]);
     });
 
     it("answers a socket's one-shot reads and writes", async () => {

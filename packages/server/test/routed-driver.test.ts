@@ -47,6 +47,15 @@ describe("a driver over several databases", () => {
             .toThrow(expect.objectContaining({ statusCode: 400, code: "BATCH_UNSUPPORTED" }));
     });
 
+    it("reads together what is in the default database, and another's table where that is", async () => {
+        const snapshot = fakeDataDriver({ fetchCollection: async () => [{ from: "snapshot" }] });
+        const main = fakeDataDriver({ readTogether: work => work(snapshot) });
+        const analytics = fakeDataDriver({ fetchCollection: async () => [{ from: "analytics" }] });
+        expect(await routed(main, analytics).readTogether!(together => Promise.all([
+            together.fetchCollection({ path: "posts" }), together.fetchCollection({ path: "events" })
+        ]))).toEqual([[{ from: "snapshot" }], [{ from: "analytics" }]]);
+    });
+
     it("scopes every database to the caller, and runs none unscoped", async () => {
         const scopable = (key: string) => Object.assign(fakeDataDriver({ key }), {
             withAuth: async ({ uid }: { uid: string }) => fakeDataDriver({ fetchCollection: async () => [{ from: key, as: uid }] })

@@ -73,6 +73,15 @@ export function routeByTable(databases: {
         driverServing: serving,
         batchWrite: (props: BatchWriteProps) =>
             call(driverServingAll(routed, props.operations.map(operation => operation.path)), "batchWrite", [props]),
+        // One snapshot is one database's: the default's reads share it, and a
+        // read of another's table is one of its own there, as it is with a
+        // driver that has no `readTogether`.
+        ...(defaultDriver.readTogether && {
+            readTogether: <T>(work: (driver: DataDriver) => Promise<T>) => defaultDriver.readTogether!(together => {
+                const on = (driver: DataDriver): DataDriver => driver === defaultDriver ? together : driver;
+                return work(routeByTable({ defaultDriver: together, all: all.map(on), serving: path => on(serving(path)) }));
+            })
+        }),
         ...(supportsRlsScoping(defaultDriver) && {
             withAuth: async (user: ScopeIdentity) => {
                 const scoped = new Map<DataDriver, DataDriver>();
