@@ -2620,6 +2620,9 @@ export class PostgresBackendDriver implements DataDriver {
         }
 
         return this.inBatchTransaction(`updateMany "${path}"`, async (txDriver) => {
+            // In key order, whatever order the batch names them in: two batches
+            // of the same rows then wait for each other instead of deadlocking.
+            if (updates.length > 1) await txDriver.dataService.getPersistService().lockRows(path, updates.map(update => String(update.id)));
 
             const saved: Record<string, unknown>[] = [];
 
@@ -2674,6 +2677,9 @@ export class PostgresBackendDriver implements DataDriver {
         this.assertWritable(path);
         const commitsWithLastWrite = this._commitsWithLastWrite;
         await this.inBatchTransaction(`deleteMany "${path}"`, async (txDriver) => {
+            // In key order, whatever order the batch names them in: two batches
+            // of the same rows then wait for each other instead of deadlocking.
+            if (ids.length > 1) await txDriver.dataService.getPersistService().lockRows(path, ids.map(String));
 
             for (let i = 0; i < ids.length; i++) {
                 const id = ids[i];

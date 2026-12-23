@@ -357,15 +357,17 @@ export class PersistService {
      * deadlocking. Answers the ids it locked, which are the rows the caller's
      * policies let them update: Postgres locks no other. `undefined` when it
      * refuses the lock to a role with no UPDATE privilege, which may be
-     * allowed to delete all the same.
+     * allowed to delete all the same. An id the key cannot hold names no row,
+     * and is left for the write to refuse.
      */
     async lockRows(collectionPath: string, ids: readonly string[]): Promise<Set<string> | undefined> {
-        const runtime = requireTableAt(collectionPath, this.registry);
+        const hop = isNestedPath(collectionPath) ? resolveNestedPath(collectionPath, this.registry) : undefined;
+        const runtime = hop ? hop.target : requireTableAt(collectionPath, this.registry);
         const table = pgTableOf(runtime, this.registry);
         const idInfoArray = requirePrimaryKeys(runtime, this.registry);
         const keyColumns = idInfoArray.map(info => table[info.fieldName as keyof typeof table] as AnyPgColumn);
         const keys: Record<string, AnyPgColumn> = Object.fromEntries(idInfoArray.map((info, i) => [info.fieldName, keyColumns[i]]));
-        const ordered = [...ids].sort();
+        const ordered = ids.filter(id => idCanAddressTable(id, table, idInfoArray)).sort();
         const locked = new Set<string>();
         try {
             // A savepoint inside a transaction, so a refused lock does not abort it.
@@ -1414,7 +1416,18 @@ export class PersistService {
                 const column = columnOf(field);
                 return sql`${sql.param(value ?? null, column)}::${sql.raw(castableType(column.getSQLType()))}`;
             };
-            const rows = slice.map(row => sql`(${sql.join([
+            // Listed in key order, which is the order a plan that looks each one
+            // up locks them in, so two batches naming the same rows wait for
+            // each other instead of deadlocking.
+            const listed = [...slice].sort((a, b) => {
+                for (const field of keyFields) {
+                    const [x, y] = [a.key[field], b.key[field]];
+                    const [left, right] = typeof x === "number" && typeof y === "number" ? [x, y] : [String(x), String(y)];
+                    if (left !== right) return left < right ? -1 : 1;
+                }
+                return 0;
+            });
+            const rows = listed.map(row => sql`(${sql.join([
                 ...keyFields.map(field => valueOf(field, row.key[field])),
                 ...setFields.map(field => valueOf(field, row.data[field]))
             ], sql`, `)})`);

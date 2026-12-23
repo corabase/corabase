@@ -249,4 +249,48 @@ describe("bulk update/delete (E2E)", () => {
             expect((await rows()).map(r => r.id)).toEqual(["a", "b", "c"]);
         });
     });
+
+    /**
+     * Two batches naming the same rows in opposite order each held a row the
+     * other waited for, and Postgres ended one of them. A batch waiting for
+     * its first row by key holds none of the others.
+     */
+    describe("a batch waits for its rows in key order, whatever order it names them in", () => {
+        const update = (writer = driver) => writer.updateMany<Item>({ path: "items", updates: ["c", "b", "a"].map(id => ({ id, values: { name: "new" } })) });
+        it.each<[string, () => Promise<unknown>, (() => void)?]>([
+            ["deleteMany", () => driver.deleteMany({ path: "items", ids: ["c", "b", "a"] })],
+            ["updateMany", async () => {
+                // The plan of a large table: the rows are found one by one, in the order the statement lists them.
+                const looping = new pg.Pool({
+                    connectionString: container.connectionString,
+                    options: "-c enable_hashjoin=off -c enable_mergejoin=off -c enable_seqscan=off"
+                });
+                const db = drizzle(looping);
+                await update(new PostgresBackendDriver(db, new RealtimeService(db, registry), registry)).finally(() => looping.end());
+            }],
+            ["updateMany with a hook", () => update(), () => {
+                (itemsCollection as { callbacks?: unknown }).callbacks = { beforeSave: ({ values }: { values: unknown }) => values };
+                registry.registerMultiple([itemsCollection]);
+            }]
+        ])("%s", async (_name, write, prepare) => {
+            prepare?.();
+            await admin.query("BEGIN");
+            await admin.query("SELECT 1 FROM public.items WHERE id = 'a' FOR UPDATE");
+            const batch = write();
+            try {
+                await expect.poll(async () => (await pool.query(
+                    "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                )).rows[0].n, { timeout: 10_000 }).toBe(1);
+                expect((await admin.query("SELECT id FROM public.items WHERE id IN ('b', 'c') FOR UPDATE NOWAIT")).rows).toHaveLength(2);
+            } finally {
+                await admin.query("ROLLBACK");
+            }
+            await batch;
+        });
+
+        it("still names an id no row can have", async () => {
+            await expect(driver.deleteMany({ path: "items", ids: ["a", "nope"] })).rejects.toThrow(/Delete 1 of 2/);
+            expect(await rows()).toHaveLength(3);
+        });
+    });
 });
