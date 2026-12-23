@@ -273,10 +273,10 @@ describe("PersistService – composite key delete bug", () => {
     });
 
     it("delete should throw for malformed composite IDs", async () => {
-        // Only one part instead of two → parseIdValues should reject it
+        // One part instead of two names no row, and is not matched on that part alone.
         await expect(
             dataService.delete("project_users", "only-one-part")
-        ).rejects.toThrow("Composite ID parts mismatch");
+        ).rejects.toMatchObject({ statusCode: 404 });
     });
 });
 
