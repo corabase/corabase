@@ -12,12 +12,13 @@ import {
     Vector,
     AdminRow
 } from "@corabase/cms-types";
-import { downloadRowsExport, entryToCSVRow, getRowCSVExportableData } from "../../src/data_export/export/export";
+import { type CsvExportWriter, createCsvExportWriter, downloadRowsExport, entryToCSVRow, getRowCSVExportableData } from "../../src/data_export/export/export";
 import { parseCsvToObjects } from "../../src/data_import/utils/csv";
 import { mapJsonParse, unflattenObject } from "../../src/data_import/utils/transforms";
 import { ImportCollectionLookup, ImportConversionProblem, convertDataToAdminRow, convertImportData } from "../../src/data_import/utils/data";
 import { convertFileToJson } from "../../src/data_import/utils/file_to_json";
 import { buildHeadersMappingFromData } from "../../src/data_import/utils/import_columns";
+import { changedValues } from "../../src/data_import/utils/changed_values";
 import { guessIdColumn } from "../../src/data_import/utils/id_column";
 import { getPropertyInPath } from "../../src/util";
 import { DEFAULT_FIELD_CONFIGS, getDefaultFieldId } from "../../src/components/field_configs";
@@ -189,6 +190,15 @@ const edgeCases = {
     nested_key_value: {
         property: { type: "map", properties: { title: { type: "string" }, extra: { type: "map", keyValue: true } } },
         value: { title: "Nested", extra: { a: "1", b: { c: true } } }
+    },
+    // A `json.object({ … }, { additional: true })`: keys the schema does not name.
+    unnamed_keys: {
+        property: { type: "map", properties: { a: { type: "string" }, at: { type: "date" } } },
+        value: { a: "x", at: new Date("2024-03-05T10:20:30.000Z"), colour: "red", tags: ["k", null], "dotted.key": { deep: 1, none: {} } }
+    },
+    unnamed_keys_below: {
+        property: { type: "map", properties: { title: { type: "string" }, inner: { type: "map", properties: { b: { type: "number" } } } } },
+        value: { title: "Outer", inner: { b: 1, more: [1, 2] } }
     }
 } satisfies Record<string, RoundTripCase>;
 
@@ -313,6 +323,47 @@ describe("a record of every field type, exported and imported back", () => {
             ...differs.map(key => `${key}: ${describeValue(expected[key])} came back as ${describeValue(values[key])}`)
         ]).toEqual([]);
         expect(values).toStrictEqual(expected);
+        // Over the record it came from, it changes nothing: nothing is written.
+        expect(changedValues(original, values, collectionProperties)).toEqual({});
+    });
+});
+
+describe("a map with keys its schema does not name", () => {
+    const properties = {
+        meta: { type: "map", properties: { a: { type: "string" }, b: { type: "string" } } },
+        tags: { type: "array", of: { type: "string" } },
+        name: { type: "string" }
+    } satisfies Properties;
+    const row = (id: string, values: Record<string, unknown>): AdminRow<Record<string, unknown>> => ({ id, path: "places", values });
+    const lines = (writer: CsvExportWriter) => writer.finish().map(String).join("").split("\r\n");
+    const writerOf = () => createCsvExportWriter({
+        properties, propertiesOrder: undefined, additionalHeaders: undefined, flattenArrays: true, dateExportType: "string"
+    });
+
+    test("a table without one keeps a column per field", () => {
+        const writer = writerOf();
+        writer.addPage([row("1", { meta: { a: "x", b: null }, tags: ["t"], name: "n" })]);
+        expect(lines(writer)).toEqual(["\"id\",\"meta.a\",\"meta.b\",\"tags\",\"name\"", "\"1\",\"x\",,\"[\"\"t\"\"]\",\"n\"", ""]);
+    });
+
+    test("is one column of JSON in the whole file, on whichever page it is met", async () => {
+        const writer = writerOf();
+        writer.addPage([row("1", { meta: { a: "x, \"y\"" }, tags: ["t"], name: "n" }), row("2", { meta: null, name: "m" })]);
+        writer.addPage([row("3", { meta: { colour: "red" }, tags: ["u", "v"], name: "o" })]);
+        const text = lines(writer).join("\r\n");
+        expect(text.split("\r\n")[0]).toBe("\"id\",\"meta\",\"tags[0]\",\"tags[1]\",\"name\"");
+        const { entities, problems } = await importFile(new File([text], "places.csv", { type: "text/csv" }), properties);
+        expect(problems).toEqual([]);
+        expect(entities.map(entity => entity.values)).toStrictEqual([
+            { meta: { a: "x, \"y\"" }, tags: ["t"], name: "n" },
+            { name: "m" },
+            { meta: { colour: "red" }, tags: ["u", "v"], name: "o" }
+        ]);
+    });
+
+    test("an object with none of the fields the schema names is still mapped key by key", () => {
+        expect(buildHeadersMappingFromData([{ meta: { first: "1", second: "2" } }], properties))
+            .toEqual({ meta: "meta", "meta.first": "meta.first", "meta.second": "meta.second" });
     });
 });
 

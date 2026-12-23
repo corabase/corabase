@@ -52,7 +52,8 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
                     setProcessedEntities(written);
                 },
                 bulkUnsupported: bulkUnsupportedRef.current,
-                collection
+                collection,
+                splitColumns: Object.values(importConfig.headersMapping).filter((path): path is string => !!path?.includes("."))
             }
         ).then(() => {
             onImportSuccess(collection);

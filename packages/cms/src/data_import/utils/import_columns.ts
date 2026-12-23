@@ -12,7 +12,8 @@ import { getPropertyInPath } from "../../util";
  *
  * Any other object is read one column per key: a map with declared fields
  * field by field, as the export writes it, and an object no property takes
- * so that its keys can be mapped one by one.
+ * so that its keys can be mapped one by one. The exception is a map that holds
+ * more than its declared fields (see {@link wholeMapColumns}).
  */
 export function takesObjectWhole(property: Property): boolean {
     return property.type === "geopoint"
@@ -53,7 +54,8 @@ function propertyAt(properties: Properties | undefined, path: string | null): Pr
  *
  * Each key of the row is a column. A key whose value is an object is also
  * read as one column per key of that object (`address.street`) — unless the
- * property it lands in takes the object whole (see {@link takesObjectWhole}).
+ * property it lands in takes the object whole (see {@link takesObjectWhole}),
+ * or the column is one of `whole`.
  *
  * The mapping step lists these columns and the conversion reads them, so both
  * get them from here: a list built one way and rows read another is a mapping
@@ -61,7 +63,8 @@ function propertyAt(properties: Properties | undefined, path: string | null): Pr
  */
 export function importColumns(row: Record<string, unknown>,
     properties: Properties | undefined,
-    targetOf: ColumnTarget): ImportColumn[] {
+    targetOf: ColumnTarget,
+    whole?: ReadonlySet<string>): ImportColumn[] {
     const columns: ImportColumn[] = [];
     const walk = (object: Record<string, unknown>, parent?: Pick<ImportColumn, "column" | "target">) => {
         for (const key of Object.keys(object)) {
@@ -75,7 +78,7 @@ export function importColumns(row: Record<string, unknown>,
             const value = object[key];
             const target = targetOf(column, key, parent);
             const property = propertyAt(properties, target);
-            const splitValue = isObjectCell(value) && !(property && takesObjectWhole(property))
+            const splitValue = isObjectCell(value) && !whole?.has(column) && !(property && takesObjectWhole(property))
                 ? value
                 : undefined;
             columns.push({ column, value, target, split: splitValue !== undefined });
@@ -84,6 +87,34 @@ export function importColumns(row: Record<string, unknown>,
     };
     walk(row);
     return columns;
+}
+
+/**
+ * The columns whose objects are a map's own, with keys its schema does not
+ * name: `{ street, floor }` for a map that declares `street`. They are taken
+ * whole. Read key by key, `floor` was a column no property holds, and was
+ * dropped from every row.
+ *
+ * An object that has none of the declared fields under their names is some
+ * other file's, and its keys are there to be mapped.
+ */
+export function wholeMapColumns(rows: object[], properties: Properties | undefined, targetOf: ColumnTarget): Set<string> {
+    const keysOf = new Map<string, { named: boolean, unnamed: boolean, slugged: boolean }>();
+    for (const row of rows) {
+        if (!row) continue;
+        for (const { column, value, target, split } of importColumns(row as Record<string, unknown>, properties, targetOf)) {
+            const property = split ? propertyAt(properties, target) : undefined;
+            if (property?.type !== "map" || !property.properties || !isObjectCell(value)) continue;
+            const seen = keysOf.get(column) ?? { named: false, unnamed: false, slugged: false };
+            for (const key of Object.keys(value)) {
+                if (Object.hasOwn(property.properties, key)) seen.named = true;
+                else if (Object.hasOwn(property.properties, slugify(key))) seen.slugged = true;
+                else seen.unnamed = true;
+            }
+            keysOf.set(column, seen);
+        }
+    }
+    return new Set([...keysOf].filter(([, { named, unnamed, slugged }]) => named && unnamed && !slugged).map(([column]) => column));
 }
 
 /**
@@ -104,9 +135,10 @@ export function buildHeadersMappingFromData(rows: object[], properties?: Propert
         const name = siblings && !Object.hasOwn(siblings, key) && Object.hasOwn(siblings, slug) ? slug : key;
         return parent === undefined ? name : `${parent.target ?? parent.column}.${name}`;
     };
+    const whole = wholeMapColumns(rows, properties, targetOf);
     for (const row of rows) {
         if (!row) continue;
-        for (const { column, target } of importColumns(row as Record<string, unknown>, properties, targetOf)) {
+        for (const { column, target } of importColumns(row as Record<string, unknown>, properties, targetOf, whole)) {
             headersMapping[column] ??= target ?? column;
         }
     }

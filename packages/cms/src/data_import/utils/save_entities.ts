@@ -1,5 +1,6 @@
 import type { CollectionConfig, TableAccessor, AdminRow } from "@corabase/cms-types";
 import { findEntitiesByIds } from "../../util/find_entities_by_ids";
+import { changedValues } from "./changed_values";
 
 /**
  * The reads and writes an import makes through a collection accessor. A
@@ -131,19 +132,6 @@ function isConflict(error: unknown): boolean {
 }
 
 /**
- * The server refused a row only for the required columns it leaves out.
- *
- * `POST /bulk` with `upsert: true` judges each row as a create, since it may
- * insert, so a row meant to update a stored record with some of its columns
- * (`id,price`) is refused as `'name' is required`.
- */
-function isMissingRequiredOnly(error: unknown): boolean {
-    const violations = (error as { details?: { violations?: unknown } })?.details?.violations;
-    return Array.isArray(violations) && violations.length > 0
-        && violations.every(v => (v as { code?: unknown })?.code === "required");
-}
-
-/**
  * Whether the collection's rows are the users, read the way the server reads it
  * (`collection.auth`, `true` or `{ enabled: true }`).
  *
@@ -167,48 +155,45 @@ function toUserCreationRow(entity: Partial<AdminRow<any>>): Record<string, unkno
     return typeof row.password === "string" && row.password !== "" ? { ...row, skipPasswordPolicy: true } : row;
 }
 
-/**
- * A batch split by whether each row's id is stored: the rows whose id is
- * stored are updates — the given columns are written, the rest keep their
- * values, as the per-row path and the preview's "overwritten" say — and the
- * others are created, where a new row still needs every required column. A
- * refusal of one of those names its row in `batch`.
- *
- * Used when the bulk upsert refused a batch for missing required columns
- * (the creates then go back as an upsert), and for every batch of the auth
- * collection, which takes no upsert (the creates go as a plain bulk create,
- * which the server runs through user creation).
- */
-async function writeUpdatesAndCreates(accessor: ImportAccessor,
-    batch: Partial<AdminRow<any>>[],
-    collection: CollectionConfig,
-    createMany: NonNullable<TableAccessor["createMany"]>,
-    upsert: boolean): Promise<void> {
+/** What an import writes to, for a batch: the collection, and the columns that carry a part of a map. */
+interface ImportTarget {
+    collection: CollectionConfig;
+    splitColumns: readonly string[];
+}
 
+/** A row of a batch: an update of a stored row, with what it changes there, or a new one. */
+interface ImportRow {
+    entity: Partial<AdminRow<any>>;
+    /** Its index in the batch. */
+    index: number;
+    /** For an update: the values it changes, which may be none. */
+    changes?: Record<string, unknown>;
+}
+
+/** Each row of a batch, read against what is stored under its id. */
+async function readBatch(accessor: ImportAccessor, batch: Partial<AdminRow<any>>[], target: ImportTarget): Promise<ImportRow[]> {
     const ids = batch.map(entity => entity.id).filter((id): id is string | number => id !== undefined && id !== null && id !== "");
-    const stored = await findEntitiesByIds(accessor, collection, ids);
-    const isUpdate = (entity: Partial<AdminRow<any>>) => entity.id !== undefined && entity.id !== null && stored.has(String(entity.id));
+    const stored = new Map([...await findEntitiesByIds(accessor, target.collection, ids)].map(([id, row]) => [id, row.values]));
+    return batch.map((entity, index) => {
+        const id = String(entity.id);
+        const before = entity.id === undefined || entity.id === null ? undefined : stored.get(id);
+        if (!before) return { entity, index };
+        const changes = changedValues(before, entity.values ?? {}, target.collection.properties ?? {}, target.splitColumns);
+        // A file may name a row twice: the later one is read against the earlier.
+        stored.set(id, { ...before, ...changes });
+        return { entity, index, changes };
+    });
+}
 
-    const updates = batch.filter(isUpdate);
-    if (updates.length > 0) {
-        if (accessor.updateMany) {
-            await accessor.updateMany(updates.map(entity => ({ id: entity.id as string | number, data: entity.values ?? {} })));
-        } else {
-            for (const entity of updates) await accessor.update(entity.id as string | number, entity.values ?? {});
-        }
-    }
-
-    const creates = batch.map((entity, index) => ({ entity, index })).filter(({ entity }) => !isUpdate(entity));
-    if (creates.length === 0) return;
+/** Runs a bulk write of some rows of a batch; "Row 1" of the rows sent is "Row <n>" of the batch. */
+async function writeRows(rows: ImportRow[], write: () => Promise<unknown>): Promise<void> {
     try {
-        const rows = creates.map(({ entity }) => isAuthCollection(collection) ? toUserCreationRow(entity) : toBulkRow(entity));
-        await (upsert ? createMany(rows, { upsert: true }) : createMany(rows));
+        await write();
     } catch (e) {
-        // "Row 1" of the rows sent is "Row <n>" of the batch.
         const message = (e as Error)?.message;
         const match = typeof message === "string" ? /^Row (\d+)/.exec(message) : null;
-        if (match && creates[Number(match[1])]) {
-            (e as Error).message = `Row ${creates[Number(match[1])].index}` + message.slice(match[0].length);
+        if (match && rows[Number(match[1])]) {
+            (e as Error).message = `Row ${rows[Number(match[1])].index}` + message.slice(match[0].length);
         }
         throw e;
     }
@@ -217,41 +202,51 @@ async function writeUpdatesAndCreates(accessor: ImportAccessor,
 /**
  * Write one batch, all-or-nothing wherever the data source can.
  *
- * `POST /<collection>/bulk` validates every row before the transaction opens,
- * names a failure by row index, and takes the `upsert` flag the preview screen
- * promises — none of which one `create` per row inside a `Promise.all` could
- * offer, since `Promise.all` does not cancel its siblings and every request was
- * its own transaction.
+ * A row whose id is stored is an update of what it changes there: the columns
+ * the file does not carry keep their values, and so does what the file shows as
+ * it is stored. The rest are created, where a new row needs every required
+ * column: as an upsert, or on the users collection, which takes none, as a
+ * plain create the server runs through user creation. There a stored id among
+ * them is a conflict, never an overwrite of a user's password.
+ *
+ * A batch that has both is two transactions. A refused create leaves the
+ * updates before it written, and a retry finds nothing left to change in them.
+ *
+ * Without the collection nothing says what is stored, and every row is an upsert.
  */
 async function writeBatch(accessor: ImportAccessor,
     batch: Partial<AdminRow<any>>[],
     bulkUnsupported: { current: boolean },
     written: { count: number },
-    collection: CollectionConfig | undefined): Promise<void> {
+    target: ImportTarget | undefined): Promise<void> {
+
+    const rows: ImportRow[] = target
+        ? await readBatch(accessor, batch, target)
+        : batch.map((entity, index) => ({ entity, index }));
+    const usersCollection = isAuthCollection(target?.collection);
+    const updates = rows.filter(({ changes }) => changes && Object.keys(changes).length > 0);
+    const creates = rows.filter(({ changes }) => !changes);
 
     if (accessor.createMany && !bulkUnsupported.current) {
+        const createMany = accessor.createMany.bind(accessor);
         try {
-            if (collection && isAuthCollection(collection)) {
-                // Not one transaction: the updates are written before the
-                // creates, and a retry of the batch writes them again, to the
-                // same values — while a stored id among the creates is a
-                // conflict, never an overwrite of a user's password.
-                await writeUpdatesAndCreates(accessor, batch, collection, accessor.createMany.bind(accessor), false);
-                written.count = batch.length;
-                return;
+            if (updates.length > 0) {
+                const { updateMany } = accessor;
+                if (updateMany) {
+                    await writeRows(updates, () => updateMany.call(accessor,
+                        updates.map(({ entity, changes }) => ({ id: entity.id as string | number, data: changes ?? {} }))));
+                } else {
+                    for (const { entity, changes } of updates) await accessor.update(entity.id as string | number, changes ?? {});
+                }
             }
-            await accessor.createMany(batch.map(toBulkRow), { upsert: true });
+            if (creates.length > 0) {
+                await writeRows(creates, () => usersCollection
+                    ? createMany(creates.map(({ entity }) => toUserCreationRow(entity)))
+                    : createMany(creates.map(({ entity }) => toBulkRow(entity)), { upsert: true }));
+            }
             written.count = batch.length;
             return;
         } catch (e) {
-            if (collection && !isAuthCollection(collection) && isMissingRequiredOnly(e) && batch.some(entity => entity.id !== undefined && entity.id !== null && entity.id !== "")) {
-                // Not one transaction any more: a refused create leaves the
-                // updates before it written, and a retry of the batch writes
-                // them again, to the same values.
-                await writeUpdatesAndCreates(accessor, batch, collection, accessor.createMany.bind(accessor), true);
-                written.count = batch.length;
-                return;
-            }
             if (!isBulkUnsupported(e)) throw e;
             // A data source without bulk writes: remember it, so the failed
             // round trip is not paid again on every later batch.
@@ -262,8 +257,12 @@ async function writeBatch(accessor: ImportAccessor,
     // Sequential, not `Promise.all`: a rejected write does not cancel its
     // siblings, so a parallel batch commits an indeterminate subset of itself
     // and nobody can say which rows landed.
-    const usersCollection = !!collection && isAuthCollection(collection);
-    for (const entity of batch) {
+    for (const { entity, changes } of rows) {
+        if (changes) {
+            if (Object.keys(changes).length > 0) await accessor.update(entity.id as string | number, changes);
+            written.count++;
+            continue;
+        }
         try {
             const values = usersCollection
                 ? toUserCreationRow({ values: entity.values })
@@ -301,7 +300,8 @@ export async function saveImportedRows(dataClient: { table(slug: string): Import
         maxBatchBytes = IMPORT_BATCH_MAX_BYTES,
         onBatchCommitted = () => undefined,
         bulkUnsupported = { current: false },
-        collection
+        collection,
+        splitColumns = []
     }: {
         offset?: number;
         batchSize?: number;
@@ -310,11 +310,15 @@ export async function saveImportedRows(dataClient: { table(slug: string): Import
         onBatchCommitted?: (rowsWritten: number) => void;
         bulkUnsupported?: { current: boolean };
         /**
-         * The collection written to. With it, a row that updates a stored
-         * record with some of its columns is written as an update rather
-         * than refused for the required columns it leaves out.
+         * The collection written to. With it, a row whose id is stored is
+         * written as an update of what it changes there.
          */
         collection?: CollectionConfig;
+        /**
+         * The property paths the file fills a map through, key by key
+         * (`address.city`). The stored map keeps its other keys.
+         */
+        splitColumns?: readonly string[];
     } = {}): Promise<void> {
 
     console.debug("Saving imported data", offset, batchSize);
@@ -330,7 +334,7 @@ export async function saveImportedRows(dataClient: { table(slug: string): Import
         const batch = data.slice(start, batchEnd(data, start, maxRows, maxBatchBytes));
         const written = { count: 0 };
         try {
-            await writeBatch(accessor, batch, bulkUnsupported, written, collection);
+            await writeBatch(accessor, batch, bulkUnsupported, written, collection && { collection, splitColumns });
         } catch (e) {
             if (written.count === 0 && batch.length > 1 && isTooLarge(e)) {
                 maxRows = Math.max(1, Math.floor(batch.length / 2));

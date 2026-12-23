@@ -1,7 +1,7 @@
 import { getPropertyInPath } from "../../util";
 import { AuthController, AdminCollection, CollectionRegistryController, isPropertyBuilder, ArrayProperty, DataType, Properties, Property, RowReference, GeoPoint, Vector, AdminRow } from "@corabase/cms-types";
 import { unflattenObject } from "./transforms";
-import { ColumnTarget, importColumns } from "./import_columns";
+import { ColumnTarget, importColumns, wholeMapColumns } from "./import_columns";
 import { inferTypeFromValue, readNumberExactly } from "@corabase/inference";
 import { mergeDeep } from "@corabase/utils";
 
@@ -67,10 +67,12 @@ export function convertImportData(authController: AuthController,
     defaultValues: Record<string, any>): { entities: AdminRow<any>[], problems: ImportConversionProblem[] } {
     const problems: ImportConversionProblem[] = [];
     const dateOrders = slashDateOrdersByColumn(data, properties, mappedColumnTarget(headersMapping));
+    const wholeColumns = wholeMapColumns(data, properties, mappedColumnTarget(headersMapping));
     const entities = data.map((row, index) => convertDataToAdminRow(authController, navigation,
         row as Record<string, unknown>, idColumn, headersMapping, properties, path, defaultValues,
         (problem) => problems.push({ row: index, ...problem }),
-        dateOrders));
+        dateOrders,
+        wholeColumns));
     return { entities, problems };
 }
 
@@ -83,8 +85,10 @@ export function convertDataToAdminRow(authController: AuthController,
     path: string,
     defaultValues: Record<string, any>,
     onProblem?: (problem: Omit<ImportConversionProblem, "row">) => void,
-    dateOrders?: Record<string, SlashDateOrder | undefined>): AdminRow<any> {
-    const flatObject = flattenEntry(data, properties, mappedColumnTarget(headersMapping));
+    dateOrders?: Record<string, SlashDateOrder | undefined>,
+    wholeColumns?: ReadonlySet<string>): AdminRow<any> {
+    const targetOf = mappedColumnTarget(headersMapping);
+    const flatObject = flattenEntry(data, properties, targetOf, wholeColumns ?? wholeMapColumns([data], properties, targetOf));
     if (idColumn)
         delete flatObject[idColumn];
     // One accumulator, written in place: spreading it once per column made
@@ -164,9 +168,10 @@ export function mappedColumnTarget(headersMapping: Record<string, string | null>
  */
 export function flattenEntry(obj: Record<string, unknown>,
     properties?: Properties,
-    targetOf: ColumnTarget = (column) => column): Record<string, unknown> {
+    targetOf: ColumnTarget = (column) => column,
+    whole?: ReadonlySet<string>): Record<string, unknown> {
     const cells: Record<string, unknown> = {};
-    for (const { column, value, split } of importColumns(obj, properties, targetOf)) {
+    for (const { column, value, split } of importColumns(obj, properties, targetOf, whole)) {
         if (!split) cells[column] = value;
     }
     return cells;
