@@ -18,6 +18,7 @@ import type { resolveAuthHooks } from "./auth-hooks";
 import { generateSecureToken, hashToken } from "./admin-user-ops";
 import type { CreateUserData, UserData } from "./interfaces";
 import { livePendingEmail } from "./email-change-routes";
+import { gotNoAnswer } from "../cron/database-away";
 
 interface SessionRoutesConfig {
     router: Hono<HonoEnv>;
@@ -103,11 +104,15 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
      * Read off the session's refresh tokens, which carry it from sign-in
      * through every rotation, found by the access token's `sid`. A token from
      * before `sid`, or a session whose rows say nothing, reads `"password"` —
-     * what `/me` always answered.
+     * what `/me` always answered. A database that did not answer says nothing
+     * about the session, so that is thrown.
      */
     async function sessionMethod(userCtx: { uid: string; sid?: string }): Promise<string> {
         if (!userCtx.sid) return "password";
-        const tokens = await authRepo.listRefreshTokensForUser(userCtx.uid).catch(() => []);
+        const tokens = await authRepo.listRefreshTokensForUser(userCtx.uid).catch((error: unknown) => {
+            if (gotNoAnswer(error)) throw error;
+            return [];
+        });
         const own = tokens.find(token => (token.sessionId ?? token.id) === userCtx.sid && token.method);
         return own?.method ?? "password";
     }
