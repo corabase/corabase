@@ -553,15 +553,15 @@ describe("door parity: one operation, one answer (E2E)", () => {
      * got no answer at all, so the client's request simply timed out.
      */
     describe("a request the socket cannot serve (DD-14)", () => {
-        it("an unknown collection is NOT_FOUND, as over REST", async () => {
-            expect((await http("GET", "/nope")).status).toBe(404);
+        it("an unknown collection is TABLE_NOT_FOUND, as over REST", async () => {
+            expect(await http("GET", "/nope")).toMatchObject({ status: 404, json: { error: { code: "TABLE_NOT_FOUND" } } });
             for (const [type, payload] of [
                 ["FETCH_COLLECTION", { path: "nope" }],
                 ["FETCH_ONE", { path: "nope", id: "1" }],
                 ["SAVE", { path: "nope", values: { title: "x" }, status: "new" }]
             ] as const) {
                 const answer = await frame(type, payload);
-                expect([type, answer.type, answer.payload?.error?.code]).toEqual([type, "ERROR", "NOT_FOUND"]);
+                expect([type, answer.type, answer.payload?.error?.code]).toEqual([type, "ERROR", "TABLE_NOT_FOUND"]);
                 expect(answer.payload?.error?.message).toContain("nope");
             }
         });

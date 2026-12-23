@@ -338,16 +338,22 @@ body })).status).toBe(404);
         expect(answer.status, `${path} → ${answer.text}`).toBeGreaterThanOrEqual(400);
     });
 
-    it("refuses a batch naming it", async () => {
-        const answer = await call("/api/data/_batch", {
-            method: "POST",
-            body: { operations: [{ op: "create",
-table: "memberships",
-values: { personId: "bob",
-projectId: SENTINEL } }] }
-        });
-        expect(answer.status).toBe(400);
-        expect(answer.text).toContain("unknown table");
+    it("refuses a read, a write and a batch naming it in the words a table that exists nowhere gets", async () => {
+        const values = { personId: "bob", projectId: SENTINEL };
+        const answers = async (table: string) => {
+            const all = [
+                await call(`/api/data/${table}`),
+                await call(`/api/data/${table}`, { method: "POST", body: values }),
+                await call("/api/data/_batch", { method: "POST", body: { operations: [{ op: "create", table, values }] } })
+            ];
+            return all.map(({ status, text }) => {
+                const { code, message, ...rest } = JSON.parse(text).error;
+                return { status, code, message: message.replaceAll(table, "<table>"), also: Object.keys(rest) };
+            });
+        };
+        const refused = await answers("memberships");
+        expect(refused.map(({ status, code }) => [status, code])).toEqual(Array(3).fill([404, "TABLE_NOT_FOUND"]));
+        expect(refused).toEqual(await answers("nowhere"));
         const { rows } = await admin.query("SELECT 1 FROM public.memberships WHERE person_id = 'bob'");
         expect(rows).toHaveLength(1);
     });
