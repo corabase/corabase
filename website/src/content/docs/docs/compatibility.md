@@ -257,6 +257,9 @@ are tagged `@outsidePromise` in the types, and any release may change them:
   `ChannelBus`.
 - `ApiKeyStore`, `CronStore`: the server's own tables of API keys and cron runs.
   To manage them, use the client and the CLI.
+- `HistoryService`: what a driver implements for row history, and what
+  `backend.history.historyService` is. To turn history on, use the `history`
+  option.
 - `NavigationViewInternal`, `NavigationViewRowInternal`,
   `NavigationViewCollectionInternal`, `NavigationViewRowCustomInternal`: how the
   admin panel reads its own addresses. To open a row from your own code, use
