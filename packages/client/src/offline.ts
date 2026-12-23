@@ -999,6 +999,12 @@ interface CollectionState {
     repeats: number;
     repeatedAt: number;
     repeating: boolean;
+    /**
+     * The reads on screen that last failed for a reason that passes and are to
+     * be made again, and when that one was sent: an answer to an earlier one
+     * does not stand in for it.
+     */
+    owed: Map<string, number>;
     /** What realtime last said of the reads on screen, by {@link OfflineManager.readKey}. */
     frames: Map<string, LiveFrame>;
     loaded?: Promise<void>;
@@ -1023,6 +1029,7 @@ function emptyCollection(ready: boolean): CollectionState {
         repeats: 0,
         repeatedAt: 0,
         repeating: false,
+        owed: new Map(),
         frames: new Map(),
         ready
     };
@@ -1340,7 +1347,7 @@ export class OfflineManager {
             respectBackoff: maxBackoffMs > 0
         });
         if (maxBackoffMs > 0) {
-            this.connectivity.onRetryDue = () => { void this.sync().catch(() => undefined); };
+            this.connectivity.onRetryDue = () => { void this.retryDue(); };
         }
         // Whatever the retry policy: `0` turns off the timer, not the
         // browser's word that the connection is back (see `syncIntervalMs`).
@@ -1830,9 +1837,12 @@ export class OfflineManager {
             const ticket = this.ticket() ?? await this.nextTicket();
             const state = await this.ensureCollection(slug);
             params = this.withCurrentIds(params);
-            if (this.connectivity.shouldAttempt()) {
+            const key = buildQueryString(params);
+            const asOf = this.tick();
+            if (!this.connectivity.shouldAttempt()) this.oweRead(slug, key, asOf);
+            else {
+                state.owed.delete(key);
                 try {
-                    const asOf = this.tick();
                     const res = await inner.find(params);
                     this.connectivity.markSuccess();
                     // Answered for a user who has since signed out: theirs
@@ -1849,7 +1859,8 @@ export class OfflineManager {
                     }
                 } catch (error) {
                     if (isNetworkError(error)) this.connectivity.markFailure();
-                    else if (!this.refusedForNobody(error, ticket)) {
+                    if (this.isCurrent(ticket) && this.isPassing(error)) this.oweRead(slug, key, asOf, error);
+                    if (!isNetworkError(error) && !this.refusedForNobody(error, ticket)) {
                         // A 5xx or a rate limit still deserves the cached
                         // answer rather than an exception the app has to
                         // special-case, but only when we have one.
@@ -1859,7 +1870,7 @@ export class OfflineManager {
                             return { data: answer.data, meta: answer.meta };
                         }
                         // Refused, and it will be again.
-                        if (!isRetryableError(error)) state.overtaken.delete(buildQueryString(params));
+                        if (!isRetryableError(error)) state.overtaken.delete(key);
                         throw error;
                     }
                 }
@@ -1893,9 +1904,12 @@ export class OfflineManager {
                 id = this.currentId(slug, id);
                 // Read once more when something newer overtook the answer: what
                 // is handed over is the row, and its version with it.
+                const key = this.readKey(slug, { id });
+                if (!this.connectivity.shouldAttempt()) this.oweRead(slug, key, this.tick());
                 for (let read = 0; read < 2 && this.connectivity.shouldAttempt(); read++) {
+                    this.collections.get(slug)?.owed.delete(key);
+                    const asOf = this.tick();
                     try {
-                        const asOf = this.tick();
                         const row = await inner.findById(id, options);
                         this.connectivity.markSuccess();
                         if (!this.isCurrent(ticket)) return row;
@@ -1924,6 +1938,7 @@ export class OfflineManager {
                             ? withETag({ ...local }, etag)
                             : local;
                     } catch (error) {
+                        if (this.isCurrent(ticket) && this.isPassing(error)) this.oweRead(slug, key, asOf, error);
                         if (isNetworkError(error)) this.connectivity.markFailure();
                         else if (this.refusedForNobody(error, ticket)) break;
                         else if (read === 0 && !this.isOverQueuedRow(error, id)) {
@@ -2821,6 +2836,7 @@ data: u.data as AnyRow })),
     private revalidateAll(): void {
         for (const slug of this.observers.keys()) {
             this.notifyCollection(slug, false);
+            this.collections.get(slug)?.owed.clear();
             this.scheduleRefresh(slug);
         }
     }
@@ -3424,6 +3440,63 @@ data: u.data as AnyRow })),
         this.repeatTimers.add(timer);
     }
 
+    /** Whether a read that failed like this may well succeed later. */
+    private isPassing(error: unknown): boolean {
+        return isRetryableError(error) || verdictOn(error, this.scope === SIGNED_OUT_SCOPE) === "unavailable";
+    }
+
+    /** A read of what is on screen failed, or was not worth sending: it is made with the next retry. */
+    private oweRead(slug: string, key: string, asOf: number, error?: unknown): void {
+        const state = this.collectionState(slug);
+        // One that was overtaken is being repeated as it is.
+        if (!this.autoSync || state.overtaken.has(key) || !this.observerOf(slug, key)) return;
+        state.owed.set(key, asOf);
+        if (error !== undefined && !isNetworkError(error) && !this.connectivity.retryScheduled()) this.connectivity.deferRetry(retryAfterMs(error));
+        this.ensureReplay();
+    }
+
+    /**
+     * The reads on screen that wait for the server to be well: those that
+     * failed, or every one while it cannot be reached, since they are all made
+     * again when it can.
+     */
+    private readsOwed(): { slug: string; key: string; observer: Observer }[] {
+        if (this.scopeHold || this.unverified) return [];
+        const offline = !this.connectivity.isOnline();
+        const reads = new Map<string, { slug: string; key: string; observer: Observer }>();
+        for (const [slug, observers] of this.observers) {
+            const owed = this.collections.get(slug)?.owed;
+            if (!offline && !owed?.size) continue;
+            for (const observer of observers) {
+                const key = this.readKey(slug, observer);
+                if (offline || owed?.has(key)) reads.set(`${slug}|${key}`, { slug, key, observer });
+            }
+        }
+        return [...reads.values()];
+    }
+
+    /** The wait is over: what is queued is sent, and what is owed to the screen is read. */
+    private async retryDue(): Promise<void> {
+        const { failures } = this.connectivity;
+        if (this.scopeHold || this.unverified || this.canSend()) await this.sync().catch(() => undefined);
+        if (this.disposed) return;
+        if (this.connectivity.isOnline()) await Promise.all(this.readsOwed().map(({ observer }) => observer.refresh()));
+        else if (this.connectivity.failures === failures) {
+            this.connectivity.allowAttempt();
+            // One is enough to find out whether it is worth asking for the rest.
+            for (const { slug, key, observer } of this.readsOwed()) {
+                if (!this.connectivity.shouldAttempt()) break;
+                await observer.refresh();
+                if (this.connectivity.failures !== failures) break;
+                // Refused is answered too.
+                const state = this.collections.get(slug);
+                if (this.observerOf(slug, key) && !state?.owed.has(key) && !state?.overtaken.has(key)) this.connectivity.markSuccess();
+                if (this.connectivity.isOnline()) break;
+            }
+        }
+        if (this.readsOwed().length > 0 && !this.connectivity.retryScheduled()) this.connectivity.deferRetry();
+    }
+
     private observerOf(slug: string, key: string): Observer | undefined {
         return [...this.observers.get(slug) ?? []].find((observer) => this.readKey(slug, observer) === key);
     }
@@ -3537,6 +3610,7 @@ data: u.data as AnyRow })),
         state.answersAsOf.set(key, asOf);
         state.fresh.add(key);
         state.overtaken.delete(key);
+        if ((state.owed.get(key) ?? asOf) <= asOf) state.owed.delete(key);
         for (const observer of this.observers.get(slug) ?? []) {
             if (observer.error && this.readKey(slug, observer) === key) observer.error = undefined;
         }
@@ -4134,19 +4208,22 @@ data: u.data as AnyRow })),
     }
 
     /**
-     * While anything is queued that may be sent, or a user is unconfirmed, a
-     * replay is running or a retry is scheduled. This is the one place that
-     * holds it, so it is called wherever either half can have changed: a write
-     * joined the queue, a replay ended (whatever it did, and whatever joined
-     * meanwhile), the queue was read from the store, the connection was found
-     * back. A replay that is asked for takes the place of the retry that was
+     * While anything is queued that may be sent, a user is unconfirmed, or a
+     * read on screen waits for the server to be well, that is under way or a
+     * retry is scheduled. This is the one place that holds it, so it is called
+     * wherever either half can have changed: a read failed, a write joined the
+     * queue, a replay ended (whatever it did, and whatever joined meanwhile),
+     * the queue was read from the store, the connection was found back. A replay that is asked for takes the place of the retry that was
      * waiting, and may end without having sent anything, so "offline" does not
      * mean that a retry is on its way.
      */
     private ensureReplay(): void {
         if (!this.autoSync || this.disposed || this.flushPromise) return;
         if (this.scopeHold || this.connectivity.retryScheduled()) return;
-        if (!(this.unverified ? this.askWhoIsSignedIn : this.canSend())) return;
+        if (!(this.unverified ? this.askWhoIsSignedIn : this.canSend())) {
+            if (this.readsOwed().length > 0) this.connectivity.ensureRetry();
+            return;
+        }
         if (this.connectivity.shouldAttempt()) void this.sync().catch(() => undefined);
         else this.connectivity.ensureRetry();
     }

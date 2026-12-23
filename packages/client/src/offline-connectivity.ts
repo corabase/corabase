@@ -232,8 +232,12 @@ export class ConnectivityMonitor {
         this.setState("online");
     }
 
+    /** How many requests have not reached the server. */
+    failures = 0;
+
     /** A request did not reach the server: we are offline until proven otherwise. */
     markFailure(): void {
+        this.failures++;
         this.deferRetry();
         this.setState("offline");
     }
@@ -260,6 +264,15 @@ export class ConnectivityMonitor {
     /** The retry that was waited for is happening now. Its outcome decides the next. */
     retryStarted(): void {
         this.clearPendingTimer();
+    }
+
+    /**
+     * Let one request through now, whatever wait was set: a retry came due (a
+     * timer drops the fraction of its delay, so it can be a moment early), or
+     * the server answered another request that it has no time.
+     */
+    allowAttempt(): void {
+        this.retryAt = 0;
     }
 
     /**

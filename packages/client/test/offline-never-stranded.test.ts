@@ -1,17 +1,18 @@
 /**
- * While anything is queued that may be sent, a request is under way or a retry
- * is scheduled: a write is never left with nothing to send it.
+ * While anything is queued that may be sent, or a list on screen waits for a
+ * good read, a request is under way or a retry is scheduled: neither is left
+ * with nothing to ask for it.
  *
  * Asked from outside, as a user would find out: whatever happened before, the
  * server is well again and the app does nothing more. A few minutes later the
- * queue is empty.
+ * queue is empty and the list is the server's.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { createCorabaseClient } from "../src/index";
-import type { OfflineManager } from "../src/offline";
+import type { LiveResult, OfflineManager } from "../src/offline";
 import { MemoryOfflineStore } from "../src/offline-store";
-import { restoreNavigator, setNavigatorOnLine } from "./support/offline-fake-server";
-import { busy, connectTabs, offlineWorld, type OfflineWorld } from "./support/offline-world";
+import { restoreNavigator, setNavigatorOnLine, type Row } from "./support/offline-fake-server";
+import { busy, connectTabs, offlineWorld, refused, type OfflineWorld } from "./support/offline-world";
 
 const MINUTE = 60_000;
 const SEEDS = 400;
@@ -117,6 +118,12 @@ describe("a queued write", () => {
         let user: string | undefined = "ann";
         for (const { offline } of tabs) offline.setScope(user);
         const log: string[] = [];
+        // Some have the list on screen, which has to be right in the end too.
+        const screens = tabs.filter(() => random() < 0.5).map(({ offline, posts }) => {
+            const screen: { result?: LiveResult<Row>; offline: OfflineManager } = { offline };
+            posts.observe(undefined, (result) => { screen.result = result; }, () => undefined);
+            return screen;
+        });
         for (let step = 0, steps = 3 + below(10); step < steps; step++) {
             const { offline, posts } = pick(tabs);
             const what = pick(["connection", "connection", "trouble", "read", "read", "write", "write", "write", "sync", "sync", "user", "again", "clear", "time"]);
@@ -140,27 +147,168 @@ describe("a queued write", () => {
         }
         world.state.online = true;
         trouble = 0;
-        await jest.advanceTimersByTimeAsync(4 * MINUTE);
+        for (let i = 0; i < 8; i++) await jest.advanceTimersByTimeAsync(MINUTE / 2);
         const left = await store.listQueue(`${user ?? "anon"}|`);
+        const truth = [...world.rows("posts").values()].map((row) => JSON.stringify(row)).sort();
+        // Cleared, a list stays empty until it is asked for again.
+        const wrong = log.includes("clear") ? 0 : screens.filter(({ result, offline }) => !result || result.fromCache || result.error !== undefined || !offline.api.status().online
+            // What another tab or another user wrote is no news to it, without realtime.
+            || (tabs.length === 1 && !log.includes("user") && JSON.stringify(result.data.map((row) => JSON.stringify(row)).sort()) !== JSON.stringify(truth))).length;
         const shown = tabs.map(({ offline }) => offline.api.status().pending);
         for (const { offline } of tabs) offline.dispose();
         jest.clearAllTimers();
-        return { seed, left: left.length, shown: Math.max(...shown), log: log.join(" ") };
+        return { seed, left: left.length, shown: Math.max(...shown), wrong, log: log.join(" ") };
     };
 
-    it(`is sent once the server is well, whatever came before (${SEEDS} runs)`, async () => {
+    it(`is sent once the server is well, and a list on screen read, whatever came before (${SEEDS} runs)`, async () => {
         const disconnect = connectTabs();
         try {
             const stranded = [];
             for (let seed = 1; seed <= SEEDS; seed++) {
                 const run = await play(seed);
-                if (run.left > 0 || run.shown > 0) stranded.push(run);
+                if (run.left > 0 || run.shown > 0 || run.wrong > 0) stranded.push(run);
             }
             expect(stranded.slice(0, 5)).toEqual([]);
         } finally {
             disconnect();
         }
     }, 60_000);
+});
+
+describe("a list on screen whose last read failed, with nothing queued", () => {
+    let world: OfflineWorld;
+    let open: OfflineManager[];
+    let requests: () => number;
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        world = offlineWorld();
+        world.rows("posts").set("1", { id: "1", title: "there" });
+        world.rows("tags").set("1", { id: "1", title: "a tag" });
+        open = [];
+        requests = () => world.requests.length;
+    });
+    afterEach(() => {
+        for (const offline of open) offline.dispose();
+        restoreNavigator();
+        jest.restoreAllMocks();
+        jest.useRealTimers();
+    });
+    const tab = (config = {}) => {
+        const opened = world.tab(config);
+        open.push(opened.offline);
+        return opened;
+    };
+    /** In steps: what a timer sets off is not waited for. */
+    const pass = async (ms: number) => { for (let i = 0; i < ms / 500; i++) await jest.advanceTimersByTimeAsync(500); };
+    type Screen = { result?: LiveResult<Row>; error?: unknown };
+    const watch = (opened: ReturnType<typeof tab>, table = "posts") => {
+        const screen: Screen = {};
+        const stop = opened.table(table).observe(undefined, (result) => { screen.result = result; }, (error) => { screen.error = error; });
+        return { screen, stop };
+    };
+    const good = (title: string) => ({ data: [{ id: "1", title }], fromCache: false });
+
+    it.each([
+        ["was too busy", () => { world.state.fault = () => busy(503); }, () => { world.state.fault = undefined; }],
+        ["was not reached", () => { world.state.online = false; }, () => { world.state.online = true; }]
+    ])("is read again once the server, which %s, is well", async (_, trouble, well) => {
+        const opened = tab();
+        trouble();
+        const { screen } = watch(opened);
+        let row: unknown;
+        opened.table("posts").observeById("1", (value) => { row = value; });
+        await pass(5 * MINUTE);
+        expect(screen.error).toBeDefined();
+        // A minute apart by now.
+        const before = requests();
+        await pass(5 * MINUTE);
+        expect(requests() - before).toBeLessThanOrEqual(14);
+        well();
+        await pass(2 * MINUTE);
+        expect(screen.result).toMatchObject(good("there"));
+        expect(row).toMatchObject({ title: "there" });
+        expect(opened.offline.api.status().online).toBe(true);
+        const settled = requests();
+        await pass(10 * MINUTE);
+        expect(requests()).toBe(settled);
+    });
+
+    it("is read again after another request found the server gone", async () => {
+        const opened = tab();
+        const { screen } = watch(opened);
+        await pass(1_000);
+        world.state.online = false;
+        await opened.table("tags").find().catch(() => undefined);
+        world.rows("posts").set("1", { id: "1", title: "changed" });
+        world.state.online = true;
+        await pass(2 * MINUTE);
+        expect(screen.result).toMatchObject(good("changed"));
+        expect(opened.offline.api.status().online).toBe(true);
+    });
+
+    it("is read again where the browser says there is no network and no event says that there is one again", async () => {
+        const opened = tab();
+        setNavigatorOnLine(false);
+        const { screen } = watch(opened);
+        await pass(MINUTE);
+        expect(requests()).toBe(0);
+        setNavigatorOnLine(true);
+        await pass(2 * MINUTE);
+        expect(screen.result).toMatchObject(good("there"));
+    });
+
+    it("is read again though a write to another table waits for a server that has no time for it", async () => {
+        const opened = tab();
+        world.state.online = false;
+        void opened.table("tags").create({ title: "new" }, "2");
+        await pass(1_000);
+        world.state.online = true;
+        world.state.fault = ({ table }) => table === "tags" ? busy(503) : undefined;
+        await pass(MINUTE);
+        expect(opened.offline.api.status().pending).toBe(1);
+        world.state.fault = () => busy(503);
+        const { screen } = watch(opened);
+        await pass(1_000);
+        world.state.fault = ({ table }) => table === "tags" ? busy(503) : undefined;
+        await pass(4 * MINUTE);
+        expect(opened.offline.api.status().pending).toBe(1);
+        expect(screen.result).toMatchObject(good("there"));
+    });
+
+    it("is not read again once nobody looks, nor when it was refused for good, nor with retries off", async () => {
+        world.state.fault = () => busy(503);
+        const { stop } = watch(tab());
+        await pass(3_000);
+        stop();
+        const before = requests();
+        await pass(10 * MINUTE);
+        expect(requests()).toBe(before);
+
+        world.state.fault = () => refused();
+        const second = watch(tab());
+        await pass(10 * MINUTE);
+        expect(second.screen.error).toBeDefined();
+        expect(requests()).toBe(before + 1);
+
+        world.state.fault = () => busy(503);
+        watch(tab({ syncIntervalMs: 0 }));
+        await pass(10 * MINUTE);
+        expect(requests()).toBe(before + 2);
+    });
+
+    it("is waited for with one timer, however many lists there are", async () => {
+        const opened = tab();
+        world.state.fault = () => busy(503);
+        const names = Array.from({ length: 20 }, (_, i) => `table${i}`);
+        for (const name of names) watch(opened, name);
+        await pass(1_000);
+        expect(jest.getTimerCount()).toBeLessThanOrEqual(1);
+        const before = requests();
+        await pass(10 * MINUTE);
+        // Each of them every minute, once the wait has grown to that.
+        expect((requests() - before) / names.length).toBeLessThanOrEqual(16);
+    });
 });
 
 describe("a sign-in just after a request failed", () => {
