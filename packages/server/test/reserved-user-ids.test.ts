@@ -24,8 +24,9 @@ import { fakeDataDriver } from "./helpers/server-a-fakes";
 
 /**
  * Nothing but the service key acts as `service`, and no session acts as
- * `default`, `anonymous` or `anon`, whatever an identity provider outside
- * says: hooks, policies and the server trust those names.
+ * `anonymous` or `anon`, whatever an identity provider outside says: hooks,
+ * policies and the server trust those names. `default` is no account's id, and
+ * an adapter or a validator may answer with it: it gains nothing.
  */
 
 const KEY = "adapter-service-key-0123456789";
@@ -81,13 +82,20 @@ async function boot(auth: AuthAdapter) {
 }
 
 describe.each(Object.keys(ADAPTERS))("an outside identity from %s", name => {
-    it.each(["service", "default", "anonymous", "anon"])("is not let in with the subject %s", async subject => {
+    it.each(["service", "anonymous", "anon"])("is not let in with the subject %s", async subject => {
         const { backend, ask } = await boot(ADAPTERS[name]());
         for (const path of ["/api/data/notes", "/api/schema/tables"]) {
             expect([path, await ask(`sub:${subject}`, path)]).toEqual([path, 401]);
         }
         expect(await backend.verifyCredential(`sub:${subject}`)).toBeNull();
         expect(await ask("sub:ann", "/api/data/notes")).toBe(200);
+    });
+
+    it("may be default, which an adapter with one user answers with", async () => {
+        const { backend, ask } = await boot(ADAPTERS[name]());
+        expect(await ask("sub:default", "/api/data/notes")).toBe(200);
+        expect(await ask("sub:default", "/api/schema/tables")).toBe(200);
+        expect(await backend.verifyCredential("sub:default")).toMatchObject({ uid: "default", roles: ["admin"], kind: "session" });
     });
 
     it("is let in as service with the service key the adapter was given", async () => {
@@ -108,8 +116,12 @@ describe("createAuthMiddleware", () => {
         return { status: response.status, body: await response.json() };
     }
 
-    it.each(["service", "default", "anonymous", "anon"])("refuses a validator that answers with the uid %s", async uid => {
+    it.each(["service", "anonymous", "anon"])("refuses a validator that answers with the uid %s", async uid => {
         expect((await ask({ validator: async () => ({ uid, roles: ["admin"] }) })).status).toBe(401);
+    });
+
+    it("lets a validator answer with the uid default", async () => {
+        expect(await ask({ validator: async () => ({ uid: "default", roles: ["admin"] }) })).toEqual({ status: 200, body: { uid: "default", serviceKey: false } });
     });
 
     it("keeps `true` as the uid default, and marks the service key alone", async () => {

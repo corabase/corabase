@@ -9,8 +9,9 @@ import { ANONYMOUS_USER_IDS } from "../types/policy";
  * The server, an app's hooks and its policies all tell the service key by its
  * uid (`context.user.uid === "service"`), and the uid is all the database has
  * to tell it by. So the name is kept: no account is created under one of these
- * ({@link reservedUserIdProblem}), and no token, session or outside identity
- * provider acts under one ({@link isReservedUserId}).
+ * ({@link reservedUserIdProblem}), and no token or session of an account acts
+ * under one ({@link isReservedUserId}). A custom auth adapter or validator may
+ * still answer `default`, which nothing trusts.
  */
 const RESERVED_USER_IDS: ReadonlySet<string> = new Set(["service", "default", ...ANONYMOUS_USER_IDS]);
 

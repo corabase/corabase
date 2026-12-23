@@ -15,7 +15,7 @@ import { deserializeFilter, redactSqlLiterals, relationOf, UnknownFilterOperator
 import { budgetSendBuffers, reapSilentSockets, terminateIfBacklogged } from "./services/socket-liveness";
 import { closerOf, noteServerClose, socketStats } from "./services/socket-stats";
 import { DEFAULT_HEARTBEAT_INTERVAL_MS, HEARTBEAT_FRAME, LEGACY_SOCKET_OPT_IN_PARAM, SOCKET_OPT_IN_PARAM, helloFrame, requestedOptIns, startHeartbeats, type SocketOptIn } from "./socket-opt-ins";
-import { ANONYMOUS_USER_ID, hasAdminRole, isReservedUserId, isSQLAdmin, isSchemaAdmin, resolveClientListLimit, ListLimitError, scopeGrants, scopesForRoles, type AccessModel, type AdminScope } from "@corabase/types";
+import { ANONYMOUS_USER_ID, hasAdminRole, isAnonymousUid, isReservedUserId, isSQLAdmin, isSchemaAdmin, resolveClientListLimit, ListLimitError, scopeGrants, scopesForRoles, type AccessModel, type AdminScope } from "@corabase/types";
 import type { CallerCredential, User } from "@corabase/types";
 
 import { WebSocketServer, WebSocket, type RawData } from "ws";
@@ -860,7 +860,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
             const isServiceKey = adapterUser.uid === SERVICE_KEY_UID
                 && Boolean(authAdapter.serviceKey) && safeCompare(token, authAdapter.serviceKey ?? "");
             // As the HTTP routes answer (`admittedAdapterUser` in the server).
-            if (isReservedUserId(adapterUser.uid) && !isServiceKey) return { refused: "Invalid or expired token" };
+            if (isAnonymousUid(adapterUser.uid) || (adapterUser.uid === SERVICE_KEY_UID && !isServiceKey)) return { refused: "Invalid or expired token" };
             return {
                 credential: isServiceKey ? "service-key" : "session",
                 user: {

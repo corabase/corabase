@@ -103,7 +103,7 @@ describe("WebSocket Server identity from an auth adapter", () => {
         })]);
     });
 
-    it.each(["service", "default", "anonymous", "anon"])("lets no session in as %s, a name for a caller who is not an account", async uid => {
+    it.each(["service", "anonymous", "anon"])("lets no session in as %s, a name for a caller who is not an account", async uid => {
         start({ uid, email: "", roles: ["admin"], isAdmin: true });
         const { send, frames } = connect();
 
@@ -112,6 +112,15 @@ describe("WebSocket Server identity from an auth adapter", () => {
 
         expect(frames()[0]).toEqual(expect.objectContaining({ type: "AUTH_ERROR" }));
         expect(scopedAs).toEqual([]);
+    });
+
+    it("lets an adapter's default user in", async () => {
+        start({ uid: "default", email: "", roles: ["admin"], isAdmin: true });
+        const { send, frames } = connect();
+
+        await send({ type: "AUTHENTICATE", requestId: "auth", payload: { token: "t" } });
+
+        expect(frames()[0]).toEqual(expect.objectContaining({ type: "AUTH_SUCCESS" }));
     });
 
     it("lets the service key itself in as service", async () => {
