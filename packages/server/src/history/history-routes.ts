@@ -519,9 +519,10 @@ export function createHistoryRoutes(params: {
         if (readsEveryRow(c, served.table, params.hasBeforeQuery?.(slug) ?? false)) return { row, id, life: undefined, scoped };
         const softDeleteField = served.table.softDelete?.field;
         if (softDeleteField === undefined) return { row, id, life: { inTrash: false }, scoped };
-        // A caller who is not served the column learns it from the read that
-        // leaves the trash out.
-        const inTrash = softDeleteField in row ? row[softDeleteField] != null : await read(id, false) === undefined;
+        // Asked of the read that leaves the trash out, never of `row`: that is
+        // the caller's view, and a hook may show another time of deletion, or
+        // the column may be withheld.
+        const inTrash = await read(id, false) === undefined;
         return { row, id, life: { softDeleteField, inTrash }, scoped };
     }
 

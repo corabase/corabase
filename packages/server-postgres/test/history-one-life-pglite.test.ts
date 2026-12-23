@@ -27,6 +27,12 @@ const bins = defineTable("bins", {
     columns: { ...text, deletedAt: col.timestamp({ withTimezone: true }) },
     history: true, softDelete: true, rls: own
 });
+/** Bins whose readers are shown another `deletedAt` than the row's: none ever, and one always. */
+const [cleared, stamped] = ([["cleared", null], ["stamped", "2026-01-01T00:00:00.000Z"]] as const).map(([name, deletedAt]) => defineTable(name, {
+    columns: { ...text, deletedAt: col.timestamp({ withTimezone: true }) },
+    history: true, softDelete: true, rls: own,
+    hooks: { afterRead: ({ values }) => ({ ...values, deletedAt }) }
+}));
 /** No admin baseline: an admin reads what they own, like anybody. */
 const diaries = defineTable("diaries", { columns: text, history: true, rls: own, defaultPolicies: false });
 /** An admin is under the tenant rule too. */
@@ -50,7 +56,7 @@ const scoped = defineTable("scoped", {
     hooks: { beforeQuery: () => undefined }
 });
 
-const DEFS = [notes, bins, diaries, papers, pairs, numbers, scoped];
+const DEFS = [notes, bins, cleared, stamped, diaries, papers, pairs, numbers, scoped];
 const DESCRIPTORS = compileSchema(DEFS).map(table => table.descriptor);
 
 const ANN = testUser({ uid: "ann", roles: ["user"] });
@@ -236,6 +242,22 @@ describe("a table with a trash", () => {
             expect(await seen(BOB, "bins/k")).toEqual(["delete bob 2", "update bob 2"]);
         }
     );
+});
+
+describe("a trash the readers are shown another way", () => {
+    it("keeps the history of a row in it that is shown as live", async () => {
+        await create(ANN, "cleared", { slug: "k", owner: "ann", body: "ann 1" });
+        await edit(ANN, "cleared", "k", { body: "ann 2" });
+        await remove(ANN, "cleared", "k");
+        expect(await seen(ANN, "cleared/k")).toEqual(["delete ann 2", "update ann 2", "create ann 1"]);
+    });
+
+    it("does not take a live row shown as deleted for the one deleted before it", async () => {
+        await create(ANN, "stamped", { slug: "k", owner: "ann", body: "ann 1" });
+        await remove(ANN, "stamped", "k", true);
+        await s.db.exec("INSERT INTO stamped VALUES ('k', 'bob', 'bob 1', NULL)");
+        expect(await seen(BOB, "stamped/k")).toEqual([]);
+    });
 });
 
 describe("who is served every life", () => {
