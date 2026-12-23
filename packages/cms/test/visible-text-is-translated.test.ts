@@ -37,6 +37,7 @@ const EXEMPT: Record<string, string> = {
     "app/src/auth/api.ts": "the browser's message, to recognise it",
     "app/src/components/SchemaDriftBanner.tsx": "the server's message, to recognise it",
     "app/src/collections/form-layout.ts": "a section's fallback title, translated where it is drawn",
+    "cms/src/util/in_english.ts": "a copy of the English catalogue, held to it by a test",
     "cms/src/util/resolutions.ts": "a tab's fallback name, translated where it is drawn",
     "cms/src/components/field_configs.tsx": "a field kind's English name; `fieldKindName` translates it",
     "cms/src/saved_apps/SavedAppsView.tsx": "a view an app registers and names itself",

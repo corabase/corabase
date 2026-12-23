@@ -51,6 +51,8 @@ const EN = path.join(ROOT, "packages/app/src/locales/en.ts");
  * exactly the same defect as one in the panel — it was simply out of scope.
  */
 const SCANNED = ["packages/cms/src", "packages/studio/src"];
+/** The catalogue's own English lines, copied for the modules that cannot load it. */
+const CATALOGUE_COPY = path.join(ROOT, "packages/cms/src/util/in_english.ts");
 const update = process.argv.includes("--update");
 
 const red = (s) => `\x1b[31m${s}\x1b[0m`;
@@ -75,7 +77,7 @@ function sourceFiles(dir) {
             const full = path.join(d, entry.name);
             if (entry.isDirectory()) {
                 if (!/node_modules|locales/.test(full)) walk(full);
-            } else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
+            } else if (full !== CATALOGUE_COPY && /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
                 out.push(full);
             }
         }
