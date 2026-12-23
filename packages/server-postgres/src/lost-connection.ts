@@ -57,6 +57,15 @@ export function writeOutcomeUnknown(cause: unknown): ApiError {
 }
 
 /**
+ * Whether what a write that failed with `error` wrote may be stored all the
+ * same. Whoever writes something again after a failure asks this first: only
+ * what is known to be undone can be written again.
+ */
+export function mayBeStored(error: unknown): boolean {
+    return typeof error === "object" && error !== null && Reflect.get(error, "code") === "WRITE_OUTCOME_UNKNOWN";
+}
+
+/**
  * What a transaction says that was rolled back because its work threw `error`,
  * the unknown outcome of another opened within it, on a connection of its
  * own, by a hook or by the application's own code. `undefined` for any other error.
@@ -66,7 +75,7 @@ export function writeOutcomeUnknown(cause: unknown): ApiError {
  * done once. `error` is the cause: the REST API names no key by that.
  */
 export function outcomeUnknownBeside(error: unknown): ApiError | undefined {
-    if (typeof error !== "object" || error === null || Reflect.get(error, "code") !== "WRITE_OUTCOME_UNKNOWN") return undefined;
+    if (!mayBeStored(error)) return undefined;
     const beside = new ApiError(
         504,
         "WRITE_OUTCOME_UNKNOWN",

@@ -95,7 +95,7 @@ import { PgNotifyListener } from "./services/pg-notify-listener";
 import { diffDatabaseBranch, mergeDatabaseBranch } from "./branching/branch-diff";
 import { isPooledPool, pooledTransactionSettings, transactionSettingsConfig, transactionSettingsStatements } from "./connection";
 import { commitWithNextStatement, inTransaction, pipelineTarget, recordOutcome, runPipelinedTransaction, type PipelineStatement } from "./pipelined-transaction";
-import { connectionLossOf, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
+import { connectionLossOf, mayBeStored, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
 import { isWaiting } from "./transaction-clients";
 import { assertTableWritable, assertViewReadable } from "./services/view-access";
 import { isReplicaFallbackError, type ReadRouter } from "./read-routing";
@@ -2437,6 +2437,7 @@ export class PostgresBackendDriver implements DataDriver {
                 });
                 if (together) return together;
             } catch (error) {
+                if (mayBeStored(error)) throw error;
                 logger.debug(`[saveMany] A batch write to "${path}" failed; saving its rows one by one to name the row`, {
                     detail: error instanceof Error ? error.message : String(error)
                 });
@@ -2647,6 +2648,7 @@ export class PostgresBackendDriver implements DataDriver {
                 const together = await this.inBatchTransaction(`updateMany "${path}"`, txDriver => txDriver.updateRowsTogether<M>(path, updates));
                 if (together) return together;
             } catch (error) {
+                if (mayBeStored(error)) throw error;
                 logger.debug(`[updateMany] A batch update of "${path}" failed; updating its rows one by one to name the row`, {
                     detail: error instanceof Error ? error.message : String(error)
                 });
