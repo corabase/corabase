@@ -310,4 +310,61 @@ describe("gaps on a retained channel", () => {
             expect(fake.historyAsks()).toEqual([0]);
         });
     });
+
+    describe("a hole the server's history does not fill", () => {
+        const history = (seqs: number[], retained: boolean, latestSeq?: number): ChannelMessage =>
+            ({ type: "channel_history", channel: CHANNEL, messages: seqs.map((seq) => entry(seq)), retained, ...(latestSeq !== undefined && { latestSeq }) });
+
+        /** A channel whose every history request is answered with `answer`, 20 ms later. */
+        async function answeredWith(answer: () => ChannelMessage, start?: ChannelMessage) {
+            const fake = fakeTransport(["channel_seq"]);
+            const send = fake.transport.sendMessage;
+            fake.transport.sendMessage = async (message) => {
+                if (message.type === "channel_history") setTimeout(() => fake.push(fake.historyAsks().length === 1 && start ? start : answer()), 20);
+                return send(message);
+            };
+            const channel = new CorabaseRealtimeChannel(CHANNEL, fake.transport, { history: true });
+            const gaps: unknown[] = [];
+            channel.onBroadcast((event) => received.push(event));
+            channel.onError((error) => gaps.push(error.details));
+            await channel.join();
+            await jest.advanceTimersByTimeAsync(100);
+            return { fake, channel, gaps };
+        }
+        const seqs = () => received.map((e) => e.seq);
+
+        // A deploy that drops the channel's retention rule, both versions up:
+        // the messages carry numbers, and this instance keeps none of them.
+        it("is reported at once where the channel is not retained, and not asked for again", async () => {
+            const { fake, gaps } = await answeredWith(() => history([], false), history([1, 2, 3, 4, 5], true, 5));
+            for (const seq of [8, 9, 10]) fake.push(live(seq));
+            await jest.advanceTimersByTimeAsync(60_000);
+            expect(seqs()).toEqual([1, 2, 3, 4, 5, 8, 9, 10]);
+            expect(gaps).toEqual([{ from: 6, to: 7 }]);
+            expect(fake.historyAsks()).toHaveLength(2);
+        });
+
+        it("is asked for a few times where the answer leaves it open, then reported", async () => {
+            const { fake, gaps } = await answeredWith(() => history([], true, 5), history([1, 2, 3, 4, 5], true, 5));
+            for (const seq of [8, 9, 10]) fake.push(live(seq));
+            await jest.advanceTimersByTimeAsync(60_000);
+            expect(seqs()).toEqual([1, 2, 3, 4, 5, 8, 9, 10]);
+            expect(gaps).toEqual([{ from: 6, to: 7 }]);
+            expect(fake.historyAsks().length).toBeLessThanOrEqual(4);
+        });
+
+        it.each([["not retained", () => history([], false)], ["never filling", () => history([], true, 5)]])(
+            "never makes more than about a request a second, however many holes there are (%s)", async (_what, answer) => {
+                const { fake, gaps } = await answeredWith(answer, history([1, 2, 3, 4, 5], true, 5));
+                for (let seq = 7; seq <= 1_207; seq += 2) {
+                    fake.push(live(seq));
+                    await jest.advanceTimersByTimeAsync(50);
+                }
+                expect(fake.historyAsks().length).toBeLessThanOrEqual(35);
+                await jest.advanceTimersByTimeAsync(10_000);
+                expect(seqs().at(-1)).toBe(1_207);
+                expect(new Set(seqs()).size).toBe(seqs().length);
+                expect(gaps).toHaveLength(601);
+            });
+    });
 });

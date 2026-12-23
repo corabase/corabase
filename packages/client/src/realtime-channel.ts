@@ -154,6 +154,15 @@ const CATCH_UP_TIMEOUT_MS = 10_000;
 const CATCH_UP_WAITS = 2;
 const CATCH_UP_WAITS_OFFLINE = 6;
 
+/**
+ * The shortest time from an answer that brought nothing new to the next request
+ * this channel makes by itself, and how many such answers a hole gets before it
+ * is reported. A request asked again at once, for the same reason, gets the same
+ * answer: without a floor that is a loop as fast as the connection.
+ */
+const HISTORY_RETRY_MS = 1_000;
+const HISTORY_TRIES = 3;
+
 export class CorabaseRealtimeChannel {
     private presenceHandlers = new Set<(state: PresenceState, diff?: PresenceDiff) => void>();
     private broadcastHandlers = new Set<(event: BroadcastEvent) => void>();
@@ -239,6 +248,12 @@ export class CorabaseRealtimeChannel {
 
     /** Whether the last history request was written to a socket. */
     private catchUpSent = false;
+
+    /** How many answers in a row left the hole being asked for open. */
+    private fruitlessAnswers = 0;
+    /** See {@link HISTORY_RETRY_MS}. */
+    private askAgainAt = 0;
+    private askAgainTimer: ReturnType<typeof setTimeout> | null = null;
 
     /**
      * Callers of {@link history} awaiting the next `channel_history` frame.
@@ -398,6 +413,7 @@ export class CorabaseRealtimeChannel {
     private async requestHistory(limit?: number): Promise<void> {
         this.catchUpInFlight = true;
         this.catchUpLimit = limit;
+        this.cancelAskAgain();
 
         this.catchUpSent = false;
         this.armCatchUpTimeout();
@@ -415,6 +431,24 @@ export class CorabaseRealtimeChannel {
             // timeout to ask again; the rest is in order and can go.
             if (this.catchUpInFlight && !this.holdsPastHole()) this.endCatchUp(false);
         }
+    }
+
+    /** Ask for what lies in a hole, no sooner than {@link askAgainAt}; what is past it stays held back. */
+    private askForHole(): void {
+        const wait = this.askAgainAt - Date.now();
+        if (wait <= 0) {
+            void this.requestHistory();
+            return;
+        }
+        this.catchUpInFlight = true;
+        this.cancelAskAgain();
+        this.askAgainTimer = setTimeout(() => void this.requestHistory(), wait);
+        unref(this.askAgainTimer);
+    }
+
+    private cancelAskAgain(): void {
+        if (this.askAgainTimer) clearTimeout(this.askAgainTimer);
+        this.askAgainTimer = null;
     }
 
     private armCatchUpTimeout(): void {
@@ -668,6 +702,9 @@ export class CorabaseRealtimeChannel {
         this.catchUpInFlight = false;
         this.catchUpWaits = 0;
         this.catchUpOwed = false;
+        this.fruitlessAnswers = 0;
+        this.askAgainAt = 0;
+        this.cancelAskAgain();
         if (this.catchUpTimeout) {
             clearTimeout(this.catchUpTimeout);
             this.catchUpTimeout = null;
@@ -755,6 +792,7 @@ export class CorabaseRealtimeChannel {
                 }
                 this.catchUpWaits = 0;
                 this.catchUpOwed = false;
+                this.cancelAskAgain();
 
                 const { messages: entries, retained, latestSeq } = message;
 
@@ -827,7 +865,25 @@ export class CorabaseRealtimeChannel {
                 this.catchUpInFlight = false;
                 // A client with no position and an empty answer has missed
                 // nothing: the first message held back is where it starts.
-                this.flushPendingLive(this.watchesForGaps() ? "fill" : "deliver", wasPositioned || entries.length > 0);
+                if (firstNew) {
+                    this.fruitlessAnswers = 0;
+                    this.askAgainAt = 0;
+                } else {
+                    this.fruitlessAnswers = this.holdsPastHole() ? this.fruitlessAnswers + 1 : 0;
+                    this.askAgainAt = Date.now() + HISTORY_RETRY_MS;
+                }
+                const positioned = wasPositioned || entries.length > 0;
+                if (!this.watchesForGaps()) {
+                    this.flushPendingLive("deliver", positioned);
+                } else if (!retained || this.fruitlessAnswers >= HISTORY_TRIES) {
+                    // Nothing to fill it from here, however often it is asked.
+                    this.fruitlessAnswers = 0;
+                    this.flushPendingLive("report", positioned, retained
+                        ? "the server's history does not have them"
+                        : "the server keeps no history for this channel");
+                } else {
+                    this.flushPendingLive("fill", positioned);
+                }
                 break;
             }
             case "ERROR":
@@ -873,7 +929,7 @@ export class CorabaseRealtimeChannel {
         const seq = event.seq;
         if (seq === undefined || !(this.positioned || this.catchUpOwed) || seq <= this.lastSeq + 1 || !this.watchesForGaps()) return false;
         this.pendingLive.push(event);
-        void this.requestHistory();
+        this.askForHole();
         return true;
     }
 
@@ -912,8 +968,11 @@ export class CorabaseRealtimeChannel {
      *   catch-up runs, too — `"report"` tells the app, and `"deliver"` steps
      *   over it, for a server whose numbers skip the client's own messages.
      * @param positioned Whether a number missing before the first one counts.
+     * @param why What a reported hole is said to come from.
      */
-    private flushPendingLive(holes: "fill" | "report" | "deliver", positioned = true): void {
+    private flushPendingLive(
+        holes: "fill" | "report" | "deliver", positioned = true, why = "the server did not answer for them in time"
+    ): void {
         if (this.pendingLive.length === 0) return;
         const buffered = this.pendingLive.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
         this.pendingLive = [];
@@ -924,11 +983,11 @@ export class CorabaseRealtimeChannel {
                 if (positioned && seq > this.lastSeq + 1) {
                     if (holes === "fill") {
                         this.pendingLive.push(...buffered.slice(index));
-                        void this.requestHistory();
+                        this.askForHole();
                         return;
                     }
                     if (holes === "report") {
-                        this.reportHistoryGap(this.lastSeq + 1, seq - 1, "the server did not answer for them in time");
+                        this.reportHistoryGap(this.lastSeq + 1, seq - 1, why);
                     }
                 }
                 this.lastSeq = seq;
