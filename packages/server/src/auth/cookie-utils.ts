@@ -270,8 +270,8 @@ function cookieValues(c: Context<HonoEnv>, name: string): string[] {
         .filter(part => part.startsWith(prefix)).map(part => part.slice(prefix.length));
 }
 
-/** What a refresh needs to know of a token's row: its session, and whether it still opens it. */
-export interface PresentedToken { sessionId?: string; usable: boolean }
+/** What a refresh needs to know of a token's row: its session, when it was issued, and whether it still opens it. */
+export interface PresentedToken { sessionId?: string; issuedAt: Date; usable: boolean }
 
 /**
  * How long a browser has to come back from {@link askWhoSetIt}. At once, as a
@@ -318,7 +318,10 @@ export async function presentedRefreshToken(
     const asked = origin !== undefined && !isLocalHttp(origin);
 
     const trustedRow = trusted ? await look(trusted) : null;
-    // The two are written together, and no other host can take ours away.
+    // The two are written together. What an older server has written over the
+    // plain one since is newer than they are. A browser may also drop just that
+    // one, from a jar a sibling host has filled, for a token kept from before.
+    const replacesTrusted = (row: PresentedToken | null) => row?.usable === true && (!trustedRow || row.issuedAt >= trustedRow.issuedAt);
     if (trusted && trustedRow?.usable && (plain.length === 0 || plain.includes(own))) return { token: trusted };
     if (trusted) {
         let another = false;
@@ -326,8 +329,8 @@ export async function presentedRefreshToken(
             const token = decodeCookieValue(value);
             const row = token ? await look(token) : null;
             const carriesOn = trustedRow?.sessionId !== undefined && row?.sessionId === trustedRow.sessionId;
-            if (row?.usable && (carriesOn || !asked)) return { token };
-            another ||= row?.usable === true;
+            if (row?.usable && (carriesOn || (!asked && replacesTrusted(row)))) return { token };
+            another ||= replacesTrusted(row);
         }
         if (trustedRow?.usable && !another) return { token: trusted };
     }
@@ -343,7 +346,7 @@ export async function presentedRefreshToken(
     if (trial && plain.includes(trial[0])) {
         writeHostCookie(c, config, trialName, "", 0);
         const ours = whichWasOurs(trial, plain);
-        if (ours && (!trustedRow?.usable || (await look(ours))?.usable)) return { token: ours };
+        if (ours && (!trustedRow || replacesTrusted(await look(ours)))) return { token: ours };
         writePlainCookie(c, config, "", 0);
         return otherwise;
     }

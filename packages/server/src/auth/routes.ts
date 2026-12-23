@@ -1870,7 +1870,7 @@ message: "Verification email sent" });
             const row = await authRepo.findRefreshTokenByHash(await hashRefreshToken(token));
             if (!row) return null;
             const superseded = row.rotatedAt ? Date.now() - new Date(row.rotatedAt).getTime() > reuseWindowMs : false;
-            return { sessionId: row.sessionId, usable: !row.revoked && row.expiresAt > new Date() && !superseded };
+            return { sessionId: row.sessionId, issuedAt: row.createdAt, usable: !row.revoked && row.expiresAt > new Date() && !superseded };
         });
         // 307: the browser sends the same request again, with the cookies it
         // holds after this answer.

@@ -190,6 +190,25 @@ describe("a refresh cookie tossed by a sibling host", () => {
     });
 });
 
+describe("a visitor who is signed in", () => {
+    // A sibling host can fill the jar until the browser drops the plain cookie
+    // and keeps the other, and can take its own away while the question is out.
+    it("is not handed a session older than theirs in place of the plain cookie", async () => {
+        const w = await world();
+        const token = await w.older(w.mallory.user.uid);
+        for (const row of w.store.refreshTokens) row.createdAt = new Date(Date.now() - 60_000);
+        const browser = w.browser();
+        await w.signIn(browser);
+        browser.jar = browser.jar.filter(cookie => cookie.name !== LEGACY);
+        browser.toss(LEGACY, token, "/");
+        browser.answeredBy = url => {
+            if (url.includes("?")) browser.jar = browser.jar.filter(cookie => cookie.value !== token);
+            return undefined;
+        };
+        for (let i = 0; i < 2; i++) expect(await browser.load()).toMatchObject(VICTIM);
+    });
+});
+
 describe("a session of before the upgrade", () => {
     it.each<[string, CookieAuthConfig]>([
         ["the default cookie", {}],
