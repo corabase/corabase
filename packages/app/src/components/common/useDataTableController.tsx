@@ -756,7 +756,7 @@ function parseFilterAndSort<M>(search: string, properties: AdminCollection["prop
                 // reading `?orderBy=name` gets everywhere else.
                 .map((field, index): OrderByTuple => [field, directions[index] === "desc" ? "desc" : "asc"]);
             sortBy = keys.length > 0 ? keys : undefined;
-        } else if (key.endsWith(OP_SUFFIX) && !(key.slice(0, -OP_SUFFIX.length) in filterValues)) {
+        } else if (key.endsWith(OP_SUFFIX) && !Object.hasOwn(filterValues, key.slice(0, -OP_SUFFIX.length))) {
             // The suffix, not the first `_op` in the name: `shop_open_op`
             // belongs to `shop_open`.
             const field = key.slice(0, -OP_SUFFIX.length);
