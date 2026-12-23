@@ -323,7 +323,8 @@ export const PropertyPreview = React.memo(function PropertyPreview<P extends Pro
             content = buildWrongValueType(propertyKey, property.type, value);
         }
     } else if (property.type === "number") {
-        if (typeof value === "number") {
+        // An integer past 2^53 arrives as its digits, which a number cannot hold.
+        if (typeof value === "number" || (typeof value === "string" && /^-?\d+$/.test(value))) {
             content = <NumberPropertyPreview {...props}
                 value={value}
                 property={property as NumberProperty}/>;
