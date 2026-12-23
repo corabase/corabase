@@ -55,7 +55,7 @@ import { collectErrorCodes } from "./docs-verify/check-error-codes.mjs";
 import { ENV_REGISTRY, FOREIGN_ENV_NAMES } from "./env-registry.mjs";
 import { RECORDED_SURFACES, recordedFile } from "./recorded-surface.mjs";
 import {
-    braced, cliFlags, codeEnvNames, compareSurface, configKeyPaths, decide, deprecatedReexports, docsEnvNames, envRegistryProblems,
+    braced, cliFlags, codeEnvNames, compareSurface, configKeyPaths, cookieNames, decide, deprecatedReexports, docsEnvNames, envRegistryProblems,
     markDeprecatedShortFlag, mustBeEmptyViolations, queryParamNames, parseSurface, renderSurface, sourceFiles, stripComments
 } from "./surfaces-lib.mjs";
 import type { EnvEntry } from "./surfaces-lib.mjs";
@@ -154,7 +154,7 @@ function collectWire(): Section[] {
         for (const file of sourceFiles(path.join(ROOT, "packages", pkg, "src"))) {
             const text = stripComments(fs.readFileSync(file, "utf8"));
             for (const m of text.matchAll(/["'`](x-[a-z0-9-]*[a-z0-9])["'`]/g)) if (!FOREIGN_HEADER.test(m[1])) headers.add(m[1]);
-            for (const m of text.matchAll(/["'`](__(?:rb|cora|corabase)_[a-z0-9_]+)["'`]/g)) cookies.add(m[1]);
+            for (const name of cookieNames(text)) cookies.add(name);
             // Credentials already handed out start with it, and their readers
             // tell a key from a token by it.
             for (const m of text.matchAll(/["'`](rk_[a-z]*_?)["'`$]/g)) keyPrefixes.add(m[1]);

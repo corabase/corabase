@@ -33,6 +33,7 @@ x-refresh-token
 __corabase_history
 __corabase_refresh
 __corabase_test__
+__Host-corabase_refresh
 __rb_refresh (legacy)
 
 ## socket frames in

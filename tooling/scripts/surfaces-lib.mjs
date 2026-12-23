@@ -368,6 +368,27 @@ export function queryParamNames(source) {
 }
 
 /**
+ * The cookies, and browser storage keys, a file names. Three ways, because a
+ * browser that holds one keeps it, whatever it is called: a literal with one of
+ * our prefixes, behind `__Host-` or `__Secure-` or not; a constant that says it
+ * is a cookie's name; and a name written where the cookie is set.
+ *
+ * The first alone let `__Host-corabase_refresh` arrive without a word.
+ *
+ * @param {string} source
+ * @returns {Set<string>}
+ */
+export function cookieNames(source) {
+    const text = stripComments(source);
+    const names = new Set();
+    for (const m of text.matchAll(/["'`]((?:__(?:Host|Secure)-_{0,2}|__)(?:rb|cora|corabase)_[A-Za-z0-9_]+)["'`]/g)) names.add(m[1]);
+    for (const m of text.matchAll(/\b[A-Z0-9_]*COOKIE_NAME\s*(?::\s*string\s*)?=\s*["'`]([^"'`$\s]+)["'`]/g)) names.add(m[1]);
+    for (const m of text.matchAll(/\bset(?:Signed)?Cookie\(\s*[\w.]+\s*,\s*["'`]([^"'`$\s]+)["'`]/g)) names.add(m[1]);
+    for (const m of text.matchAll(/(?:["'`]set-cookie["'`]\s*[,:]|\bdocument\.cookie\s*=)\s*["'`]([^"'`$\s=]+)=/gi)) names.add(m[1]);
+    return names;
+}
+
+/**
  * `/** @deprecated … *\/ export { A as B }` — an alias whose deprecation lives
  * on an export specifier, where TypeScript does not read it: editors show no
  * strike-through and the checker reports nothing. Returns `[alias, target]`.
