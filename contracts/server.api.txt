@@ -191,8 +191,8 @@ function versionColumn
 function waitUntil
 interface AccessControl { model, resolveKeyOwner }
 interface AccessTokenPayload { aal, amr, claims, displayName, email, exp, iat, isAnonymous, mfa_verified, photoURL, roles, sid, uid }
-interface AccountAccessState { disabled, roles, sessionActive, tokensValidAfter }
-interface AmbientTransaction { afterCommit, exec }
+interface AccountAccessState { disabled, email, roles, sessionActive, tokensValidAfter }
+interface AmbientTransaction { afterCommit, driver, exec }
 interface AnyRpcDef { brand, config, name }
 interface AnyTableDef { auth, brand, config, name }
 interface AnyViewDef { brand, config, name }
@@ -259,7 +259,7 @@ interface FunctionUser { email, roles, uid }
 interface GCSStorageConfig { allowedMimeTypes, bucket, credentials, keyFilename, maxFileSize, projectId, type }
 interface GoogleProviderConfig { clientId, clientSecret }
 interface GuestData { createdAt, id, lastSeenAt }
-interface ImpersonationRequest { audit, caller, credential, requestedUid, resolveUser }
+interface ImpersonationRequest { accessModel, audit, caller, credential, requestedUid, resolveUser }
 interface InitializedDataSource { bootstrapper, connection, driverPackage, driverVersion, engine, key }
 interface JobClaim { attempt, workerId }
 interface JobContext { attempt, id, maxAttempts, payload, signal, task }
@@ -267,7 +267,7 @@ interface JobQueue { enqueue, isRunning, register, runOnce, start, stop }
 interface JobQueueClient { enqueue }
 interface JobQueueOptions { backoff, concurrency, enabled, maxAttempts, pollIntervalMs, tasks, timeoutMs, visibilityTimeoutMs }
 interface JobRecord { attempts, createdAt, id, lastError, maxAttempts, payload, runAt, status, task, updatedAt }
-interface JobStore { claim, complete, ensureTable, fail, fetch, heartbeat, insert, nextRunIn, reapExpired, subscribe, sweepExpired }
+interface JobStore { claim, complete, ensureTable, fail, fetch, heartbeat, insert, joinsWrite, nextRunIn, reapExpired, subscribe, sweepExpired }
 interface JwtConfig { accessExpiresIn, activeKid, refreshExpiresIn, secret, signingKeys }
 interface JwtService { accessExpiresIn, generateAccessToken, generateDownloadToken, generateMcpAccessToken, generateMfaPendingToken, getAccessTokenExpiry, getAccessTokenExpiryMs, getJwks, getRefreshTokenExpiry, getRefreshTokenTtlMs, hasAsymmetricSigningKey, hmacSecret, isConfigured, refreshExpiresIn, signPurposeToken, verifyAccessToken, verifyDownloadToken, verifyMcpAccessToken, verifyMfaPendingToken, verifyPurposeToken }
 interface JwtSigningKeyConfig { algorithm, kid, privateKey }
@@ -384,6 +384,7 @@ interface WebhookDeliveryResult { attemptNumber, event, givenUp, payload, respon
 interface WebhookDispatcherOptions { allowPrivateNetworks, jobQueue, lookup, onDelivery, timeoutMs }
 module z
 type ApiKeyKind
+type AuthHookRepository
 type AuthMethod
 type AuthResult
 type BackendStorageConfig
@@ -446,6 +447,7 @@ type SqlExec
 type StorageAuthorize
 type StorageOperation
 type StoragePolicyPredicate
+type TableHookContext
 type TableIndexPredicate
 type TableRow
 type UserInvitationTemplateFunction
@@ -855,7 +857,7 @@ interface CronJobStatus { description, enabled, id, lastDurationMs, lastError, l
 interface CronResourceOptions { catchUpWindowSeconds, description, enabled, engine, label, schedule, timeoutSeconds, timezone, transport }
 interface CustomAuthAdapterOptions { capabilities, serviceKey, transformAuthResponse, userManagement, verifyRequest, verifyToken }
 interface CustomConfig { dataType }
-interface DataDriver { admin, batchWrite, checkUniqueField, checksRowPreconditions, cmsToDelegateModel, count, currentTime, delegateToCMSModel, delete, deleteAll, deleteMany, deleteWhere, fetchCollection, fetchOne, initialised, isFilterCombinationValid, key, listenCollection, listenOne, needsInitTextSearch, readTogether, refreshView, restFetchService, save, saveMany, scanStoredRows, serveStoredRows, sql, subscribeToExternalChanges, updateMany, updateRelationPivot, updateWhere }
+interface DataDriver { admin, batchWrite, checkUniqueField, checksRowPreconditions, cmsToDelegateModel, count, currentTime, delegateToCMSModel, delete, deleteAll, deleteMany, deleteWhere, fetchCollection, fetchOne, initialised, isFilterCombinationValid, key, listenCollection, listenOne, needsInitTextSearch, readTogether, recordingOutcome, refreshView, restFetchService, save, saveMany, scanOtherTables, scanStoredRows, serveStoredRows, sql, subscribeToExternalChanges, updateMany, updateRelationPivot, updateWhere }
 interface DataRateLimitCaller { apiKey, header, socketAddress, uid }
 interface DataRepository { checkUniqueField, count, delete, fetchCollection, fetchOne, save, searchRows }
 interface DataSourceCapabilities { filterOperators, filterableRelationKinds, key, label, relationAggregateSorts, supportsColumnTypes, supportsRLS, supportsRealtime, supportsReferences, supportsRelationFieldFilters, supportsRelations, supportsSQLAdmin, supportsSchemaAdmin, supportsSubcollections, supportsVectors }
@@ -930,6 +932,9 @@ interface NumberValidation { integer, lessThan, max, min, moreThan, negative, po
 interface NumericConfig { mode, precision, scale }
 interface OrPolicyExpression { kind, operands }
 interface OrphanSweepOptions { olderThanHours, schedule }
+interface OtherTablesScan { except, exceptHistory, pageSize, visit }
+interface OtherTablesScanned { scanned, unscanned }
+interface OutcomeStatement { params, sql }
 interface OuterFieldPolicyOperand { kind, name }
 interface OwnerSecurityRule { access, check, condition, mode, name, operation, operations, ownerField, pgRoles, roles, using, withCheck }
 interface PageWalkOptions { cursor, maxPages, pageSize }
@@ -957,6 +962,7 @@ interface QueryNarrowing { filter, logical }
 interface QueueConsumer { handler, queue }
 interface QueueEnqueueOptions { maxAttempts, runAt }
 interface QueueHandle { engine, enqueue, handler, key, kind, label, options, toString, transport, usedBy }
+interface QueueJobContext { attempt, id, jobId, maxAttempts, queue, signal, task }
 interface QueueOptions { engine, label, maxAttempts, transport }
 interface QueueRuntime { enqueue }
 interface RawPolicyExpression { kind, sql }
@@ -1004,7 +1010,7 @@ interface RpcConfig { access, args, description, rateLimit, schema, write }
 interface RpcDef { brand, config, name }
 interface RpcRateLimit { limit, windowMs }
 interface SDKQueryBuilderInterface { after, aggregate, count, distinct, fields, find, findAll, include, iterate, limit, listen, offset, orderBy, search, vectorSearch, where, where, where }
-interface SDKTableClient { after, aggregate, count, create, create, createMany, delete, deleteMany, deleteWhere, distinct, fields, find, findAll, findById, get, include, iterate, limit, listen, listenById, listenCount, offset, orderBy, refresh, search, trash, update, update, updateMany, updateWhere, upsert, upsert, upsert, vectorSearch, where, where, where }
+interface SDKTableClient { after, aggregate, count, create, create, createMany, delete, deleteMany, deleteWhere, distinct, fields, find, find, findAll, findById, get, include, iterate, limit, listen, listenById, listenCount, offset, orderBy, refresh, search, trash, update, update, updateMany, updateWhere, upsert, upsert, upsert, vectorSearch, where, where, where }
 interface SQLAdmin { aroundSchemaChange, executeSql, executeSqlTransaction, fetchApplicationRoles, fetchAvailableDatabases, fetchAvailableRoles, fetchCurrentDatabase, listen, openSqlCursor, poolStats, probe, runSqlScript, sampleHealth, syncCompatibilitySchema }
 interface SaveManyProps { conflictWhere, ignoreDuplicates, onConflict, path, returning, rows, upsert }
 interface SaveProps { id, onConflict, path, precondition, previousValues, returning, status, upsert, values }
@@ -1100,7 +1106,7 @@ interface TopicRuntime { publish }
 interface TopicSubscription { handler, maxAttempts, name, topic }
 interface TransformAuthResponseContext { method, request, uid }
 interface TransformNode { fields, items, transform, variants }
-interface TrashClient { count, find, purge, purgeMany, restore, restoreMany }
+interface TrashClient { count, find, find, purge, purgeMany, restore, restoreMany }
 interface TruePolicyExpression { kind }
 interface UiDisplayPreferences { date, image, status, subtitle, tags, title }
 interface UiEnumLabel { color, disabled, label }
@@ -1108,14 +1114,16 @@ interface UiFieldPreferences { canAddElements, clearable, columnWidth, condition
 interface UiPreferenceProblem { message, path }
 interface UiPreferences { tables }
 interface UiTablePreferences { alwaysApplyDefaultValues, customViews, defaultFilter, defaultRowAction, defaultSelectedView, defaultSize, defaultViewMode, disableDefaultActions, display, enabledViews, exportable, fieldOrder, fields, formAutoSave, group, hideFromNavigation, hideFromRowViews, hideIdFromCollection, hideIdFromForm, icon, includeJsonView, inlineEditing, kanban, listFields, localChangesBackup, name, openRowMode, pagination, previewFields, rowActions, rowViews, selectionEnabled, sideDialogWidth, singularName, sort }
+interface UncountedFindResult { data, meta }
 interface UnmappedTable { descriptor, notes, policies, rlsEnabled, rlsRaised, schema, table, unimportable }
 interface UpdateApiKeyRequest { expires_at, name, rate_limit, roles, scopes }
 interface UpdateManyProps { path, updates }
 interface UpdateRelationPivotProps { path, pivot, targetId }
 interface UpdateWhereProps { filter, logical, path, values }
+interface UploadColumnContext { column, table }
 interface UploadFileProps { bucket, context, file, key, metadata, public }
 interface UploadFileResult { bucket, key, storageUrl }
-interface UploadPropertyContext { collection, property }
+interface UploadPropertyContext { collection, column, property, table }
 interface UpsertOptions { idempotencyKey, ifMatch, ignoreDuplicates, onConflict, returning, where }
 interface UserCreationFinalizeResult { emailDeliveryFailed, invitationSent, temporaryPassword }
 interface UserCreationOptions { mayWaivePasswordPolicy }
@@ -1123,6 +1131,7 @@ interface UserCreationPrepareResult { clearPassword, hookHandledEmail, invitatio
 interface UserCreationWriteContract { extraFields, independent, validate }
 interface UserManagementAdapter { createUser, deleteUser, getUserById, getUserRoles, listUsers, setUserRoles, updateUser }
 interface VectorConfig { dimensions, index }
+interface VectorIndexDefinition { efConstruction, lists, m, method, metric }
 interface VectorIndexOptions { efConstruction, lists, m, method, metric }
 interface VectorSearchParams { distance, property, threshold, vector }
 interface ViaDef { access, brand, cardinality, kind, private, steps, target }
@@ -1185,7 +1194,7 @@ type DatabaseOf
 type DefaultRls
 type DefaultValueFor
 type ElementOf
-type EntityHistoryEntry { action, changed_fields, entity_id, format, id, previous_values, table_name, updated_at, updated_by, values }
+type EntityHistoryEntry
 type EntityStatus
 type FieldOperation
 type FieldOperationFor
@@ -1284,6 +1293,7 @@ type StorageRuleAllow
 type StorageSourceTransport
 type TableAccessorOf
 type TableAfterCommitContext
+type TableHookContext
 type TableHookTier
 type TableIndexPredicate
 type TableOptionKey
@@ -1307,7 +1317,9 @@ type UpdateValues
 type User { claims, createdAt, credential, displayName, email, emailVerified, getIdToken, isAnonymous, metadata, pendingEmail, photoURL, providerId, roles, uid }
 type ValidationFor
 type ValidationInput
+type VectorDistanceName
 type VectorMetric
+type VectorSearch
 type WhereConditionFor
 type WhereElementOf
 type WhereFilterOp
@@ -1397,24 +1409,27 @@ interface OfflineStatus { lastError, lastSyncedAt, online, pending, persisted, s
 interface OfflineStore { clear, deleteCache, dequeue, enqueue, getCache, listCache, listCacheEntries, listQueue, setCache, setCacheMany }
 interface PageWalkOptions { cursor, maxPages, pageSize }
 interface PaginationMeta { hasMore, limit, nextCursor, offset, total }
-interface PendingMutation { attempts, collection, data, generatedId, id, ids, ifMatch, lastError, mutationId, parts, queuedAt, rollback, schemaVersion, sent, type, updates, upsert }
+interface PendingMutation { attempts, collection, data, generatedId, id, ids, ifMatch, lastError, mintedIds, mutationId, parts, queuedAt, rollback, schemaVersion, sent, type, unservedSince, updates, upsert }
 interface PresenceDiff { joins, leaves }
 interface PushClient { getSubscription, isSupported, subscribe, unsubscribe }
 interface PushRegistrationOptions { registration }
 interface PushSubscribeOptions { lang, registration }
+interface QueuedMutation { attempts, collection, data, generatedId, id, ids, ifMatch, lastError, mintedIds, mutationId, parts, queuedAt, rollback, schemaVersion, sent, table, type, unservedSince, updates, upsert }
 interface RealtimeClientOptions { affinity }
 interface RestoreOptions { field, idempotencyKey, ifMatch, returning }
 interface RowSnapshotMeta { fromCache, hasPendingWrites }
 interface SDKQueryBuilderInterface { after, aggregate, count, distinct, fields, find, findAll, include, iterate, limit, listen, offset, orderBy, search, vectorSearch, where, where, where }
-interface SDKTableClient { after, aggregate, count, create, create, createMany, delete, deleteMany, deleteWhere, distinct, fields, find, findAll, findById, get, include, iterate, limit, listen, listenById, listenCount, offset, orderBy, refresh, search, trash, update, update, updateMany, updateWhere, upsert, upsert, upsert, vectorSearch, where, where, where }
+interface SDKTableClient { after, aggregate, count, create, create, createMany, delete, deleteMany, deleteWhere, distinct, fields, find, find, findAll, findById, get, include, iterate, limit, listen, listenById, listenCount, offset, orderBy, refresh, search, trash, update, update, updateMany, updateWhere, upsert, upsert, upsert, vectorSearch, where, where, where }
 interface SchemaAPI { tables }
 interface SchemaTablesOptions { signal }
 interface StorageReferenceTarget { key, storageId }
 interface StorageSource { deleteObject, getObject, getObjectStream, getSignedUrl, listObjects, putObject, putObjectStream, statObject }
 interface TableClient { after, aggregate, count, create, createMany, delete, deleteMany, deleteWhere, distinct, fields, find, findAll, findById, get, include, iterate, limit, listen, listenById, listenCount, observe, observeById, offset, orderBy, refresh, search, trash, update, updateMany, updateWhere, upsert, vectorSearch, where }
 interface TableDescriptor { auth, checks, columns, database, description, history, hooks, indexes, kind, metadata, name, primaryKey, relations, rls, schema, search, slug, softDelete, strictWrites, table, tenant, view }
-interface TrashClient { count, find, purge, purgeMany, restore, restoreMany }
+interface TrashClient { count, find, find, purge, purgeMany, restore, restoreMany }
+interface UncountedFindResult { data, meta }
 interface UpdateApiKeyRequest { expires_at, name, rate_limit, roles, scopes }
+interface UploadColumnContext { column, table }
 interface UploadFileResult { bucket, key, storageUrl }
 interface UpsertOptions { idempotencyKey, ifMatch, ignoreDuplicates, onConflict, returning, where }
 interface WriteOptions { idempotencyKey, ifMatch, returning }
@@ -1574,6 +1589,8 @@ function isJsNumberType
 function isLoopbackUrl
 function isSchemaDefinitionError
 function isSoftDeleteRestore
+function joinCompositeId
+function joinDataPath
 function junctionPolicyTable
 function keyAddressInfoOf
 function keyColumns
@@ -1639,6 +1656,8 @@ function serializeOrderBy
 function softDeleteColumn
 function sortCollectionsBySlug
 function sortTablesBySlug
+function splitCompositeId
+function splitDataPath
 function sqlRows
 function stampModifier
 function storageAt
@@ -1660,6 +1679,7 @@ function toFilterTuples
 function toPascalCase
 function toSafeIdentifier
 function toTableAccessor
+function toVectorSearchParams
 function unknownAggregateField
 function unknownFilterField
 function unknownIncludeRelation
@@ -1980,6 +2000,7 @@ type SecurityOperation
 type SecurityRule
 type StorageAuthorize
 type StorageOperation
+type TableHookContext
 type TableIndexPredicate
 type TableRow
 
@@ -2023,8 +2044,8 @@ function safeCompare
 function setLogOutput
 function splitFieldOps { fieldOps, values }
 interface AccessTokenPayload { aal, amr, claims, displayName, email, exp, iat, isAnonymous, mfa_verified, photoURL, roles, sid, uid }
-interface AccountAccessState { disabled, roles, sessionActive, tokensValidAfter }
-interface AmbientTransaction { afterCommit, exec }
+interface AccountAccessState { disabled, email, roles, sessionActive, tokensValidAfter }
+interface AmbientTransaction { afterCommit, driver, exec }
 interface AuthRepository { applyPendingEmailChange, assignDefaultRole, claimMfaFactorCounter, createMagicLinkToken, createMfaChallenge, createMfaFactor, createPasswordResetToken, createRecoveryCodes, createRefreshToken, createUser, deleteAllMagicLinkTokensForUser, deleteAllPasswordResetTokensForUser, deleteAllRecoveryCodes, deleteAllRefreshTokensForUser, deleteExpiredTokens, deleteGuest, deleteMfaFactor, deleteRefreshToken, deleteRefreshTokenById, deleteUser, findPendingEmailChange, findRefreshTokenByHash, findValidMagicLinkToken, findValidPasswordResetToken, firstUserIds, getAccountAccessState, getMfaChallengeById, getMfaFactorById, getMfaFactors, getPendingEmailChange, getTokensValidAfter, getUnusedRecoveryCodeCount, getUserByEmail, getUserById, getUserByIdentity, getUserByVerificationToken, getUserIdentities, getUserRoleIds, getUserWithRoles, hasVerifiedMfaFactors, linkUserIdentity, listGuests, listRefreshTokensForUser, listUsers, listUsersPaginated, markMagicLinkTokenUsed, markPasswordResetTokenUsed, markRefreshTokenRotated, mergeUserMetadata, pruneRefreshTokens, recordMfaChallengeAttempt, revokeRefreshTokenSession, setEmailVerified, setPendingEmailChange, setTokensValidAfter, setUserDisabled, setUserRoles, setVerificationToken, unlinkUserIdentity, updateMfaFactorSecret, updatePassword, updateUser, useRecoveryCode, verifyMfaChallenge, verifyMfaFactor }
 interface CreateUserData { createdAt, displayName, email, emailVerified, id, isAnonymous, metadata, passwordHash, photoUrl }
 interface DdlBootstrapper { ensureObject, isReadable, step }

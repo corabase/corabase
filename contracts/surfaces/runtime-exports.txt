@@ -177,6 +177,8 @@ isSerialType
 isSoftDeleteRestore
 isTimeOfDayType
 isVectorType
+joinCompositeId
+joinDataPath
 joinTransformPath
 JUNCTION_TABLES_SQL
 junctionPolicyTable
@@ -271,6 +273,8 @@ serializeOrderBy
 softDeleteColumn
 sortCollectionsBySlug
 sortTablesBySlug
+splitCompositeId
+splitDataPath
 sqlRows
 sqlToPolicy
 stampModifier
@@ -303,6 +307,7 @@ toPascalCase
 topLevelIncludeNames
 toSafeIdentifier
 toTableAccessor
+toVectorSearchParams
 unknownAggregateField
 unknownFilterField
 UnknownFilterOperatorError
