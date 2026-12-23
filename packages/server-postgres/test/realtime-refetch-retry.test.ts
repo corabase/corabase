@@ -235,6 +235,20 @@ describe("a first read that failed", () => {
     });
 });
 
+describe("a count that is refused for good", () => {
+    it("is reported, and not asked again", async () => {
+        const ws = connect("a");
+        await subscribe("a", "n", { countOnly: true, limit: 1 });
+        await flush();
+        count.mockRejectedValue(noTable());
+        await write("after");
+        count.mockClear();
+        await jest.advanceTimersByTimeAsync(5 * 60_000);
+        expect(count).not.toHaveBeenCalled();
+        expect(heard(ws)).toEqual(["total 1", "error 42P01"]);
+    });
+});
+
 describe("an in-process listener", () => {
     const listen = (seen: unknown[], errors: unknown[], onRows: (rows: unknown) => void = () => undefined) =>
         service.startDataDriverSubscription("drv", {

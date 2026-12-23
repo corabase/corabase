@@ -2036,6 +2036,43 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     }
 
     /**
+     * End a subscription that reads a column `authContext` may not read, and
+     * say so.
+     *
+     * Everything the subscribe frame was judged on, judged again: a list's
+     * filter, sort, projection and `include`, and a row's `include`. An
+     * `include` that filters or sorts its target on a field the roles may not
+     * read still answers that predicate in every frame — which related rows
+     * come back is the answer.
+     */
+    private async endIfUnreadable(
+        clientId: string, subscription: Subscription, authContext: SubscriptionAuthContext | undefined
+    ): Promise<boolean> {
+        const request = subscription.type === "collection" ? subscription.collectionRequest : undefined;
+        const judged = request
+            ? {
+                // Stored from the subscription's own request, which carried it as one.
+                filter: request.filter as FilterValues<string>,
+                logical: request.logical,
+                orderBy: request.orderBy,
+                fields: request.fields,
+                include: request.include
+            }
+            : subscription.type === "single" ? { include: subscription.include } : undefined;
+        const served = judged && this.registry.tableAt(subscription.path);
+        if (!served) return false;
+        try {
+            assertReadRequestReadable(judged, served, { roles: authContext?.roles ?? ["anon"] }, this.registry);
+            return false;
+        } catch (e) {
+            if (!(e instanceof ApiError)) throw e;
+            await this.handleUnsubscribe(clientId, subscription.subscriptionId);
+            this.sendError(clientId, e.message, subscription.subscriptionId, e.code);
+            return true;
+        }
+    }
+
+    /**
      * Re-judge everything a socket holds open as the identity it has now.
      *
      * A socket re-authenticates on every session refresh, and when a role is
@@ -2068,37 +2105,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         for (const key of [...(this.subscriptionsByClient.get(clientId) ?? [])]) {
             const subscription = this._subscriptions.get(key);
             if (!subscription) continue;
-            const subscriptionId = subscription.subscriptionId;
-
-            // Everything the subscribe frame was judged on, judged again: a
-            // list's filter, sort, projection and `include`, and a row's
-            // `include`. An `include` that filters or sorts its target on a
-            // field the new roles may not read still answers that predicate
-            // in every frame — which related rows come back is the answer.
-            const request = subscription.type === "collection" ? subscription.collectionRequest : undefined;
-            const judged = request
-                ? {
-                    // Stored from the subscription's own request, which carried it as one.
-                    filter: request.filter as FilterValues<string>,
-                    logical: request.logical,
-                    orderBy: request.orderBy,
-                    fields: request.fields,
-                    include: request.include
-                }
-                : subscription.type === "single" ? { include: subscription.include } : undefined;
-            if (judged) {
-                const served = this.registry.tableAt(subscription.path);
-                try {
-                    if (served) {
-                        assertReadRequestReadable(judged, served, { roles: authContext.roles ?? ["anon"] }, this.registry);
-                    }
-                } catch (e) {
-                    if (!(e instanceof ApiError)) throw e;
-                    await this.handleUnsubscribe(clientId, subscriptionId);
-                    this.sendError(clientId, e.message, subscriptionId, e.code);
-                    continue;
-                }
-            }
+            if (await this.endIfUnreadable(clientId, subscription, authContext)) continue;
 
             // The same principal — a token refresh, which the SDK sends about
             // hourly — reads the same rows: the subscription stays as it is,
@@ -2615,6 +2622,9 @@ roles: ["anon"] };
                 // collection, and a frame with no `meta` is one the client can fall
                 // back on. Reporting `rows.length` would claim a page read at
                 // offset 10 held two rows.
+                // To a count subscription it is the whole answer, and one that
+                // would only be refused again is an error, not a gap.
+                if (collectionRequest.countOnly && isFinalRefetchFailure(error)) throw error;
                 logger.warn(`[RealtimeService] Could not count '${notifyPath}' for a subscription frame`, { error });
                 return { limit, offset, hasMore: false, partial: true };
             }
@@ -4450,6 +4460,21 @@ lastSeen: Date.now() });
      * change capture is off: the maps are built when it starts.
      */
     refreshTableMaps(): void {
+        // A column the apply made private is one a subscription may no longer
+        // filter or sort by. Its next read would be refused, but when that
+        // came would tell of a row that matches. (An in-process listener is
+        // trusted code: its next read tells it.)
+        for (const [clientId, keys] of this.subscriptionsByClient) {
+            if (!this.clients.has(clientId)) continue;
+            for (const key of [...keys]) {
+                const subscription = this._subscriptions.get(key);
+                if (!subscription) continue;
+                this.endIfUnreadable(clientId, subscription, subscription.authContext).catch((error) => {
+                    // Its path is gone with the edit: its next read is refused.
+                    this.debugLog(`Could not check subscription ${subscription.subscriptionId} against the edited schema`, error);
+                });
+            }
+        }
         // A list's pre-filter read its table's columns and hooks, which the
         // apply may have changed: compiled again, against the new tables.
         for (const group of this.groups.values()) {
