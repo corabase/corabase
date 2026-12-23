@@ -320,13 +320,14 @@ function isPlainValues(value: unknown): value is Record<string, unknown> {
  * row in hand, and only a definite yes counts: raw SQL, a rule on a column, a
  * table whose policies are not Corabase's, and a `beforeQuery` hook, which can
  * narrow any read, all leave the caller with the history of the row they can
- * see.
+ * see. The descriptor tells of a hook the table declares; `hooked` says that
+ * one the descriptor does not know of runs.
  */
-function readsEveryRow(c: Context<HonoEnv>, table: TableDescriptor): boolean {
+function readsEveryRow(c: Context<HonoEnv>, table: TableDescriptor, hooked: boolean): boolean {
     const user = c.get("user");
     if (!user || typeof user !== "object" || !hasAdminRole(user.roles)) return false;
     if (user.uid === SERVICE_IDENTITY.uid && !c.get("scopes")) return true;
-    if (table.hooks?.beforeQuery) return false;
+    if (hooked || table.hooks?.beforeQuery) return false;
     const caller = { uid: user.uid, roles: [...user.roles ?? []], isAnonymous: "isAnonymous" in user && user.isAnonymous === true, row: null };
     const admits = (rule: SecurityRule): boolean => {
         const { usingExpr } = securityRuleToConditions(rule, { table: table.table });
@@ -411,6 +412,13 @@ export function createHistoryRoutes(params: {
      * auth table is. See `api/rest/auth-table-writes.ts`.
      */
     authAdapter?: AuthAdapter;
+    /**
+     * Whether a `beforeQuery` hook the table's descriptor does not tell of
+     * runs on its reads: a global one, or one attached after boot. Asked per
+     * request. Under such a hook an administrator is served the history of the
+     * row stored now, not that of earlier rows under its key.
+     */
+    hasBeforeQuery?: (slug: string) => boolean;
 }): Hono<HonoEnv> {
     const { historyService, authAdapter } = params;
 
@@ -508,7 +516,7 @@ export function createHistoryRoutes(params: {
             }
         }
 
-        if (readsEveryRow(c, served.table)) return { row, id, life: undefined, scoped };
+        if (readsEveryRow(c, served.table, params.hasBeforeQuery?.(slug) ?? false)) return { row, id, life: undefined, scoped };
         const softDeleteField = served.table.softDelete?.field;
         if (softDeleteField === undefined) return { row, id, life: { inTrash: false }, scoped };
         // A caller who is not served the column learns it from the read that

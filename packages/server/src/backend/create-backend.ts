@@ -3262,7 +3262,10 @@ async function buildCorabaseBackend(
                 historyService: historyConfigResult.historyService,
                 tables: () => ({ descriptors: tableRegistry.list() }),
                 driver: defaultDriver,
-                authAdapter
+                authAdapter,
+                // The descriptors stay as compiled: neither the global hooks
+                // nor those of `setTableHooks` show in them.
+                hasBeforeQuery: slug => Boolean(config.hooks?.beforeQuery || tableRegistry.table(slug)?.hooks?.beforeQuery)
             });
             dataRouter.route("/", historyRoutes);
         }
