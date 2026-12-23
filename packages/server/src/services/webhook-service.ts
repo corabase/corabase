@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from "crypto";
 import type { TableDescriptor } from "@corabase/types";
-import { CORABASE_INTERNAL_SCHEMAS, CORABASE_INTERNAL_TABLES, isCorabaseInternalTable } from "@corabase/common";
+import { CORABASE_INTERNAL_SCHEMAS, isCorabaseInternalTable } from "@corabase/common";
 import { extractDbError, isDatabaseUnreachable } from "../api/errors";
 import { BlockedUrlError } from "./outbound-url-guard";
 import { createOutboundPost, type OutboundPost, type OutboundResponse } from "./outbound-post";
@@ -36,6 +36,24 @@ export interface WebhookConfig {
 }
 
 /**
+ * What built-in auth puts beside an auth table that has a schema of its own.
+ * Every other table of Corabase's is in `cora`, so a `jobs` there is the
+ * project's. The driver creates them; its `other-applications-tables-pglite.test.ts`
+ * holds this list to what it creates.
+ */
+export const AUTH_TABLES_BESIDE_ACCOUNTS: readonly string[] = [
+    "user_identities",
+    "refresh_tokens",
+    "password_reset_tokens",
+    "magic_link_tokens",
+    "mfa_factors",
+    "mfa_challenges",
+    "recovery_codes",
+    "app_config",
+    "schema_meta"
+];
+
+/**
  * Whether a table is one of Corabase's own, which a webhook on `*` leaves out:
  * the accounts, wherever the project's auth table keeps them, and Corabase's
  * bookkeeping (sessions, keys, jobs).
@@ -53,9 +71,8 @@ export function isCorabaseOwnTable(
     return table.auth !== undefined
         || CORABASE_INTERNAL_SCHEMAS.includes(table.schema)
         || isCorabaseInternalTable(table.table, table.schema)
-        // In `public` these names (`jobs`, `branches`) are the project's:
-        // Corabase puts none of its own there.
-        || (table.schema !== "public" && table.schema === authTable?.schema && CORABASE_INTERNAL_TABLES.includes(table.table));
+        // In `public` these names are the project's: Corabase puts none of its own there.
+        || (table.schema !== "public" && table.schema === authTable?.schema && AUTH_TABLES_BESIDE_ACCOUNTS.includes(table.table));
 }
 
 /**

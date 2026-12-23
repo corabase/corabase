@@ -161,6 +161,8 @@ events: ["INSERT"] })]);
             expect(isCorabaseOwnTable(at("public", "jobs"), inPublic)).toBe(false);
             expect(isCorabaseOwnTable(at("shop", "jobs"), inApp)).toBe(false);
             expect(isCorabaseOwnTable(at("app", "orders"), inApp)).toBe(false);
+            // Beside the auth table too: only auth's own tables are ever put there.
+            for (const table of ["jobs", "branches", "api_keys"]) expect(isCorabaseOwnTable(at("app", table), inApp)).toBe(false);
             expect(isCorabaseOwnTable(at("public", "users"), undefined)).toBe(false);
         });
 

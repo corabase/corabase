@@ -15,6 +15,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { compileTables } from "@corabase/common";
 import { col, defineAuthTable } from "@corabase/types";
 import { logger } from "@corabase/server";
+import { AUTH_TABLES_BESIDE_ACCOUNTS } from "../../server/src/services/webhook-service";
 import { ensureAuthTablesExist } from "../src/auth/ensure-tables";
 import { AUTH_SCHEMA_TABLES } from "../src/auth/schema-version";
 import { preflightDatabase } from "../src/security/database-preflight";
@@ -93,6 +94,8 @@ describe("the auth tables beside an auth table with a schema of its own", () => 
     it("are the ones that count as Corabase's there", async () => {
         const created = await run("SELECT relname AS name FROM pg_class WHERE relnamespace = 'crm'::regnamespace AND relkind = 'r' AND relname NOT IN ('members', 'jobs') ORDER BY 1");
         expect(created.map(({ name }) => name)).toEqual([...AUTH_SCHEMA_TABLES].sort());
+        // What a webhook on every table leaves out there.
+        expect([...AUTH_TABLES_BESIDE_ACCOUNTS].sort()).toEqual([...AUTH_SCHEMA_TABLES].sort());
     });
 
     it("are refused and failed when a caller can read them, with SQL that closes them, and a `jobs` there is not", async () => {
