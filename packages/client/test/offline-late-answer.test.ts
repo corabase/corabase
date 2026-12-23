@@ -207,6 +207,29 @@ describe("an answer that something newer overtook", () => {
         expect(row?.title).toBe(kind.startsWith("delete") ? undefined : kind === "create" ? "before" : "mine");
     });
 
+    it("of another tab's save does not bring back what this tab has deleted since", async () => {
+        const disconnect = connectTabs();
+        try {
+            const store = new MemoryOfflineStore();
+            const [first, second] = [tab({ store, crossTab: true }), tab({ store, crossTab: true })];
+            let latest: LiveResult<Row> | undefined;
+            first.posts.observe(realtime, (result) => { latest = result; }, undefined, { realtime: false });
+            await Promise.all([second.posts.find(realtime), jest.advanceTimersByTimeAsync(50)]);
+            server.state.travel = (op) => [0, op === "updateMany" ? LATE : 0];
+            void second.posts.updateMany([{ id: "1", data: { title: "mine" } }]);
+            await jest.advanceTimersByTimeAsync(50);
+            // The list is read again after the delete, and the server has no time for it.
+            let failures = 1;
+            server.state.fault = (op) => op === "find" && failures-- > 0 ? new CorabaseApiError("Busy", { status: 503 }) : undefined;
+            void first.posts.delete("1");
+            // In steps: what the last timer sets off is not waited for.
+            for (let i = 0; i < 40; i++) await jest.advanceTimersByTimeAsync(500);
+            expect(titles(latest)).toEqual([]);
+        } finally {
+            disconnect();
+        }
+    });
+
     it("is asked for again, so what else had changed by then is not missed", async () => {
         const { posts } = tab();
         let latest: LiveResult<Row> | undefined;

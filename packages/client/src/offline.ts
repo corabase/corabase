@@ -5506,7 +5506,7 @@ data: u.data as AnyRow })),
         for (const [key, { row, rev }] of next) {
             const held = state.rows.get(key);
             if (held?.rev === rev) continue;
-            if (held && this.isInDoubt(state, key, { frame: "another tab" }) && contradicts(held.row, row)) inDoubt = true;
+            if (this.isInDoubt(state, key, { frame: "another tab" }) && (held ? contradicts(held.row, row) : state.absent.has(key))) inDoubt = true;
             this.noteRow(state, key, { asOf, time });
             if (!this.hasPending(slug, key)) changed.set(key, row);
         }
