@@ -3482,9 +3482,10 @@ data: u.data as AnyRow })),
         if (this.disposed) return;
         if (this.connectivity.isOnline()) await Promise.all(this.readsOwed().map(({ observer }) => observer.refresh()));
         else if (this.connectivity.failures === failures) {
-            this.connectivity.allowAttempt();
             // One is enough to find out whether it is worth asking for the rest.
             for (const { slug, key, observer } of this.readsOwed()) {
+                // For this read alone: with none to make, a queued write's wait stands.
+                this.connectivity.allowAttempt();
                 if (!this.connectivity.shouldAttempt()) break;
                 await observer.refresh();
                 if (this.connectivity.failures !== failures) break;

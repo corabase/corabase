@@ -88,12 +88,13 @@ describe("a queued write while the client is online", () => {
         await offline.api.sync();
         const before = world.writes().length;
 
+        // 1 s, doubling: five, or four when the waits come out long.
         for (let i = 0; i < 60; i++) {
             await posts.find();
             await jest.advanceTimersByTimeAsync(1_000);
         }
 
-        expect(world.writes().length - before).toBeLessThan(8);
+        expect(world.writes().length - before).toBeLessThan(6);
     });
 
     it("is sent when it reached the queue just after the drain that made it wait had ended", async () => {
