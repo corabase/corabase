@@ -12,6 +12,7 @@ import { RowViewBinding } from "./EntityViewBinding";
 import type { AdminCollection, AdminRowSelection } from "@corabase/cms-types";
 import { resolveEntitySelection } from "../selection/resolve_selection";
 import { mapWithConcurrency } from "../util/map_with_concurrency";
+import { errorReason } from "../util/error_reason";
 
 /**
  * Deletes in flight at once.
@@ -115,7 +116,7 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
         snackbarController.open({
             type: "error",
             title: t("error_deleting"),
-            message: e?.message
+            message: errorReason(e)
         });
 
         console.error("Error deleting entity");
@@ -236,7 +237,7 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
             ? t("delete_rows_failed", {
                 failed: failures.length.toLocaleString(),
                 total: entities.length.toLocaleString(),
-                reason: failures[0]?.message ?? ""
+                reason: errorReason(failures[0])
             })
             : undefined;
         if (deleted === entities.length && entities.length > 0) {
