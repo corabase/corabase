@@ -406,21 +406,28 @@ function membershipGrantSql(connectionRole: string, role: string = CORABASE_USER
 }
 
 /**
- * The grant on `cora` for an administrator to run: what the project keeps
- * there, and none of Corabase's own tables. `ON ALL TABLES` gave every caller
- * the refresh tokens and webhook secrets until the next boot took them back.
+ * The grant on one schema for an administrator to run: what the project keeps
+ * there. Not the stored rows of a materialized view, and in `cora` none of
+ * Corabase's own tables; what an earlier `ON ALL TABLES` gave away of those is
+ * taken back.
  */
-const grantFrameworkSchemaSql = (role: string): string => `
+const grantSchemaTablesSql = (schema: string, role: string): string => `
 DO $cora_tables$
 DECLARE
-    each text;
+    each record;
 BEGIN
     FOR each IN
-        SELECT format('%I.%I', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = ${sqlLiteral(CORABASE_SCHEMA)} AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-          AND NOT (${isWithheldTable("c", "n")} AND NOT c.relrowsecurity)
+        SELECT format('%I.%I', n.nspname, c.relname) AS name,
+               ${isViewRows("c")}${schema === CORABASE_SCHEMA ? `
+               OR (${isWithheldTable("c", "n")} AND NOT c.relrowsecurity)` : ""} AS closed
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = ${sqlLiteral(schema)} AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
     LOOP
-        EXECUTE 'GRANT ${USER_TABLE_PRIVILEGES} ON ' || each || ' TO ${role}';
+        IF each.closed THEN
+            EXECUTE 'REVOKE ALL ON ' || each.name || ' FROM ${role}';
+        ELSE
+            EXECUTE 'GRANT ${USER_TABLE_PRIVILEGES} ON ' || each.name || ' TO ${role}';
+        END IF;
     END LOOP;
 END
 $cora_tables$;`.trim();
@@ -447,7 +454,7 @@ export function appRoleSetupInstructions(
     // connection makes those itself once it may switch.
     const grants = mode !== "schema" ? "" : schemas.map((s) =>
         `GRANT USAGE ON SCHEMA ${quoteIdent(s)} TO ${role};\n` +
-        `${s === CORABASE_SCHEMA ? grantFrameworkSchemaSql(role) : `GRANT ${USER_TABLE_PRIVILEGES} ON ALL TABLES IN SCHEMA ${quoteIdent(s)} TO ${role};`}\n` +
+        `${grantSchemaTablesSql(s, role)}\n` +
         `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ${quoteIdent(s)} TO ${role};`
     ).join("\n");
     return (
@@ -884,6 +891,10 @@ const isWithheldTable = (c: string, n: string, declared: readonly ManagedTable[]
         `(SELECT * FROM unnest(${textArray(projects.map((t) => t.schema))}, ${textArray(projects.map((t) => t.table))})))`;
 };
 
+/** The stored rows of a materialized view the project declares, which only their owner reads (`view-names.ts`). */
+const isViewRows = (c: string): string =>
+    `(${c}.relkind = 'm' AND COALESCE(obj_description(${c}.oid, 'pg_class'), '') LIKE '${VIEW_ROWS_COMMENT_PREFIX}%')`;
+
 /**
  * The framework's internal tables in `schemas` that the request role can
  * reach — `schema.table`, sorted — when nothing is left to take it back off.
@@ -1055,8 +1066,6 @@ async function readSchemaGrants(
         `${grantor ? ` AND a.grantor IN (${grantor}, ${CURRENT_ROLE_OID})` : ""} AND a.privilege_type IN (${privileges.map(sqlLiteral).join(", ")}))`;
     const DML = ["SELECT", "INSERT", "UPDATE", "DELETE"];
     const SEQ = ["USAGE", "SELECT"];
-    const viewRows = (alias: string): string =>
-        `(${alias}.relkind = 'm' AND COALESCE(obj_description(${alias}.oid, 'pg_class'), '') LIKE '${VIEW_ROWS_COMMENT_PREFIX}%')`;
     const rows = await run(`
         SELECT n.nspname AS schema,
                -- Settled as well when this connection cannot grant it: a schema
@@ -1071,7 +1080,7 @@ async function readSchemaGrants(
                      AND ${mayGrant("table", "c.oid", "c.relowner", DML)}
                      ${onlyManagedTables}
                      ${notUnprotected}
-                     AND NOT ${viewRows("c")}
+                     AND NOT ${isViewRows("c")}
                      AND ${held("c.relacl", DML, "c.relowner")} < ${DML.length}
                    ORDER BY 1
                ) AS tables,
@@ -1103,7 +1112,7 @@ async function readSchemaGrants(
                ) AS internal_granted,
                ARRAY(
                    SELECT c.relname::text FROM pg_class c
-                   WHERE c.relnamespace = n.oid AND ${viewRows("c")}
+                   WHERE c.relnamespace = n.oid AND ${isViewRows("c")}
                      AND EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = ${target})
                    ORDER BY 1
                ) AS view_rows_granted

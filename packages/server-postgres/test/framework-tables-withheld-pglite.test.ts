@@ -97,6 +97,22 @@ describe("framework tables an older release left open", () => {
         expect(own).toEqual({ view: true, own: true });
     });
 
+    it("stay closed in that SQL together with the stored rows of a materialized view, in any schema", async () => {
+        const { run, pg } = await openedDatabase();
+        // Open, as the schema-wide grant an administrator ran before left them.
+        await pg.exec(["public", "cora"].map(schema => `
+            CREATE MATERIALIZED VIEW ${schema}."sales_rebase_rows" AS SELECT 1 AS id;
+            COMMENT ON MATERIALIZED VIEW ${schema}."sales_rebase_rows" IS 'rebase:view-rows:abc';
+            CREATE MATERIALIZED VIEW ${schema}.by_hand AS SELECT 1 AS id;
+            GRANT SELECT ON ${schema}."sales_rebase_rows" TO cora_user;`).join(""));
+        const instructions = appRoleSetupInstructions("postgres", ["public", "cora"]);
+        await pg.exec(instructions.slice(instructions.indexOf("\n\n")));
+
+        const readable = await run("SELECT c.oid::regclass::text AS name FROM pg_class c WHERE c.relkind = 'm' AND has_table_privilege('cora_user', c.oid, 'SELECT') ORDER BY 1");
+        expect(readable.map(row => row.name)).toEqual(["by_hand", "cora.by_hand"]);
+        expect(await heldInCora(run)).toEqual([]);
+    });
+
     it("are what a boot that provisions nothing refuses on", async () => {
         const { run } = await openedDatabase();
         const exposed = await findExposedInternalTables(run, ["public", "cora"]);
