@@ -191,6 +191,18 @@ function isWriteOutcomeUnknown(error: unknown): boolean {
 }
 
 /**
+ * `504 WRITE_OUTCOME_UNKNOWN` with the key to send the write again under, which
+ * the caller may not know: its SDK may have made it. Any other error as it is.
+ */
+function namingKey(error: unknown, idempotencyKey: string): unknown {
+    const declared = declaredErrorAnswer(error);
+    if (declared?.code !== "WRITE_OUTCOME_UNKNOWN") return error;
+    const named = new ApiError(declared.status, declared.code, declared.message, { idempotencyKey });
+    named.cause = error instanceof Error ? error.cause : undefined;
+    return named;
+}
+
+/**
  * A nested path — `authors/1/posts`, `authors/1/posts/2/comments` — resolved
  * to what it addresses.
  */
@@ -1131,7 +1143,8 @@ export class RestApiGenerator {
             // the write failed, unless its own transaction settles that.
             if (recording || !isWriteOutcomeUnknown(error)) await store.release(idempotencyKey, uid, lease);
             if (lostItsClaim(error)) throw idempotencyKeyInProgress(idempotencyKey);
-            throw error;
+            // Only here is the key known to make a second sending safe.
+            throw recording ? namingKey(error, idempotencyKey) : error;
         }
 
         if (!answered) {

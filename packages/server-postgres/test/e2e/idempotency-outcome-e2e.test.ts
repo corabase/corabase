@@ -207,6 +207,13 @@ describe("a write under an Idempotency-Key whose answer is lost", () => {
                 done: async () => expect(await rowsTitled(title)).toHaveLength(0)
             };
         }],
+        ["a bulk delete", async title => {
+            const { json } = await send("POST", "/items", undefined, row(title));
+            return {
+                method: "POST", path: "/items/bulk/delete", body: { ids: [json.id] },
+                done: async () => expect(await rowsTitled(title)).toHaveLength(0)
+            };
+        }],
         ["a delete", async title => {
             const { json } = await send("POST", "/items", undefined, row(title));
             return {
@@ -224,7 +231,9 @@ describe("a write under an Idempotency-Key whose answer is lost", () => {
         expect(first.status).toBeLessThan(300);
 
         relay.loseAnswerTo(COMMIT);
-        expect(await send(method, path, title, body)).toMatchObject({ status: 504, json: { error: { code: "WRITE_OUTCOME_UNKNOWN" } } });
+        expect(await send(method, path, title, body)).toMatchObject({
+            status: 504, json: { error: { code: "WRITE_OUTCOME_UNKNOWN", details: { idempotencyKey: title } } }
+        });
         await done();
         const retried = await send(method, path, title, body);
         expect(retried.status).toBe(first.status);

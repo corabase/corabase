@@ -443,7 +443,7 @@ export const DATABASE_UNAVAILABLE_MESSAGE =
 /** What a caller is told when the connection was lost with a write under way that may have been stored. */
 const WRITE_OUTCOME_UNKNOWN_MESSAGE =
     "The connection to the database was lost while this write was being committed, so it is not known whether " +
-    "it was stored. If it was sent with an `Idempotency-Key`, send it again with the same key: it is done once. " +
+    "it was stored. If `details` has an `idempotencyKey`, send it again with that key: it is done once. " +
     "Otherwise check before sending it again.";
 
 /** A statement that stores nothing by itself: a read, or one that opens a transaction. */

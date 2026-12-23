@@ -59,7 +59,7 @@ export function writeOutcomeUnknown(cause: unknown): ApiError {
         504,
         "WRITE_OUTCOME_UNKNOWN",
         "The connection to the database was lost while this write was being committed, so it is not known whether " +
-        "it was stored. If it was sent with an `Idempotency-Key`, send it again with the same key: it is done once. " +
+        "it was stored. If `details` has an `idempotencyKey`, send it again with that key: it is done once. " +
         "Otherwise check before sending it again."
     );
     error.cause = cause;
