@@ -47,6 +47,10 @@ const loggedCollection: LegacyCollectionConfig = {
 /** SQL of the application's own, set once there is a database. */
 let runSql: (title: string) => Promise<unknown>;
 
+/** As an application reads it: the database's code, on the error or on what it wraps. */
+const sqlStateOf = (error: unknown): unknown =>
+    error instanceof Error ? ("code" in error ? error.code : sqlStateOf(error.cause)) : undefined;
+
 /** Writes a note from the hook its title names, through the data API or with SQL of its own. */
 const hookedCollection: LegacyCollectionConfig = {
     name: "Hooked",
@@ -63,6 +67,13 @@ const hookedCollection: LegacyCollectionConfig = {
             const [hook, state] = String(values.title).split(" ");
             if (hook === "after") await context.data.notes.create({ title: state });
             if (hook === "sql") await runSql(state);
+            // Its own answer to a transaction undone for another's sake.
+            if (hook === "retry") {
+                await context.data.notes.create({ title: state }).catch(async (error: unknown) => {
+                    if (sqlStateOf(error) !== state) throw error;
+                    await context.data.notes.create({ title: `again after ${state}` });
+                });
+            }
         }
     }
 };
@@ -154,7 +165,9 @@ describe("a database that is up and cannot take the write", () => {
     it.each([
         ["out of disk", "53100", "DATABASE_DISK_FULL"],
         ["a lock not given up in time", "55P03", "DATABASE_LOCK_TIMEOUT"],
-        ["a statement stopped for running too long", "57014", "DATABASE_STATEMENT_TIMEOUT"]
+        ["a statement stopped for running too long", "57014", "DATABASE_STATEMENT_TIMEOUT"],
+        ["a deadlock", "40P01", "DATABASE_DEADLOCK"],
+        ["a transaction that cannot be put in order with another", "40001", "DATABASE_SERIALIZATION_FAILURE"]
     ])("%s: a 503 with a code of its own, and nothing of the database's text", async (_name, sqlState, code) => {
         const answer = await send("POST", "/api/data/notes", { title: sqlState });
         expect(answer).toMatchObject({ status: 503, code, retry: true });
@@ -162,14 +175,45 @@ describe("a database that is up and cannot take the write", () => {
     });
 
     it.each(["before", "after", "sql"])("a write a hook makes (%s) and the database cannot take answers the same, not as the hook's refusal", async (hook) => {
-        const states = [["57014", 503, "DATABASE_STATEMENT_TIMEOUT"], ["57P01", 503, "DATABASE_UNAVAILABLE"], ["40P01", 500, undefined]] as const;
+        const states = [["57014", 503, "DATABASE_STATEMENT_TIMEOUT"], ["57P01", 503, "DATABASE_UNAVAILABLE"], ["40P01", 503, "DATABASE_DEADLOCK"]] as const;
         for (const [sqlState, status, code] of states) {
             const answer = await send("POST", "/api/data/hooked", { title: `${hook} ${sqlState}` });
-            expect(answer).toMatchObject({ status, ...(code && { code }) });
+            expect(answer).toMatchObject({ status, code });
             expect(answer.code).not.toBe("CALLBACK_REJECTED");
             expect(answer.message).not.toMatch(/base\/1\/2|insert into|params/i);
         }
         expect((await admin.query("SELECT 1 FROM hooked")).rowCount).toBe(0);
+    });
+
+    it.each(["40P01", "40001"])("a hook that tries again by itself still reads %s", async (sqlState) => {
+        expect((await send("POST", "/api/data/hooked", { title: `retry ${sqlState}` })).status).toBe(201);
+        expect((await admin.query("SELECT 1 FROM notes WHERE title = $1", [`again after ${sqlState}`])).rowCount).toBe(1);
+        await admin.query("DELETE FROM hooked");
+    });
+
+    it("a real deadlock: the batch is undone whole, and good when it is sent again under the same key", async () => {
+        const { rows } = await admin.query<{ id: string }>("INSERT INTO notes (title) VALUES ('first'), ('second') RETURNING id");
+        const [first, second] = rows.map(row => row.id);
+        const batch = {
+            operations: [
+                { op: "update", table: "notes", id: second, values: { title: "second, by the request" } },
+                { op: "update", table: "notes", id: first, values: { title: "first, by the request" } }
+            ]
+        };
+        const headers = { Authorization: `Bearer ${SERVICE_KEY}`, "Idempotency-Key": "deadlocked" };
+        const titles = async () => (await admin.query<{ title: string }>("SELECT title FROM notes WHERE id = ANY($1::uuid[]) ORDER BY title", [rows.map(row => row.id)])).rows.map(row => row.title);
+
+        await admin.query("BEGIN");
+        await admin.query("UPDATE notes SET title = 'first, by another' WHERE id = $1", [first]);
+        const answer = send("POST", "/api/data/_batch", batch, headers);
+        await expect.poll(async () => (await admin.query("SELECT 1 FROM pg_locks WHERE NOT granted")).rowCount).toBeGreaterThan(0);
+        await admin.query("UPDATE notes SET title = 'second, by another' WHERE id = $1", [second]);
+        await admin.query("COMMIT");
+
+        expect(await answer).toMatchObject({ status: 503, code: "DATABASE_DEADLOCK", retry: true });
+        expect(await titles()).toEqual(["first, by another", "second, by another"]);
+        expect((await send("POST", "/api/data/_batch", batch, headers)).status).toBe(200);
+        expect(await titles()).toEqual(["first, by the request", "second, by the request"]);
     });
 
     it("/health says the disk was full for a while after a write was refused for it", async () => {

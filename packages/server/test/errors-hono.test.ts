@@ -308,6 +308,20 @@ describe("Error Handler (Hono)", () => {
             expect(body.error.message).toMatch(/^The database accepts no writes/);
         });
 
+        // Postgres undid the whole transaction so that another could go on.
+        it.each([
+            ["40P01", "deadlock detected", "DATABASE_DEADLOCK"],
+            ["40001", "could not serialize access due to concurrent update", "DATABASE_SERIALIZATION_FAILURE"]
+        ])("asks for a transaction the database undid for another's sake to be sent again (%s)", async (sqlState, message, code) => {
+            const app = createDbApp(nestedDbError({ code: sqlState, message, detail: "Process 1 waits for ShareLock" }));
+            const res = await app.request("/boom", { method: "POST" });
+            expect(res.status).toBe(503);
+            expect(res.headers.get("Retry-After")).toBe("1");
+            const body: ErrorBody = await res.json();
+            expect(body.error.code).toBe(code);
+            expect(body.error.message).not.toMatch(/Failed query|ShareLock/);
+        });
+
         it("goes by what the driver noted of the transaction before the method (25006)", async () => {
             const noted = (access: string) => {
                 const refused = Object.assign(new Error("cannot execute INSERT in a read-only transaction"), { code: "25006" });

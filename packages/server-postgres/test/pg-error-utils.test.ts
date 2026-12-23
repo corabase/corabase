@@ -245,7 +245,9 @@ describe("pg-error-utils", () => {
             ["25006", "DATABASE_READ_ONLY"],
             ["53100", "DATABASE_DISK_FULL"],
             ["55P03", "DATABASE_LOCK_TIMEOUT"],
-            ["57014", "DATABASE_STATEMENT_TIMEOUT"]
+            ["57014", "DATABASE_STATEMENT_TIMEOUT"],
+            ["40P01", "DATABASE_DEADLOCK"],
+            ["40001", "DATABASE_SERIALIZATION_FAILURE"]
         ])("says %s as %s, without the database's text", (sqlState, code) => {
             const cause = Object.assign(new Error("could not extend file \"base/1/2\""), { code: sqlState });
             const answer = sanitizeErrorForClient(Object.assign(new Error("Failed query: insert"), { query: "insert", cause }), "clients");

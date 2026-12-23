@@ -171,6 +171,12 @@ export function databaseStateRefusal(error: unknown): ApiError | undefined {
             return new ApiError(503, "DATABASE_STATEMENT_TIMEOUT",
                 "The database stopped this request's statement before it finished, because it ran for too long or was cancelled. " +
                 "Nothing was stored. Retry shortly; if it keeps happening, ask for less at a time.");
+        case "40P01":
+            return new ApiError(503, "DATABASE_DEADLOCK",
+                "The database undid this request's transaction, because it and another were each waiting for the other. Send it again.");
+        case "40001":
+            return new ApiError(503, "DATABASE_SERIALIZATION_FAILURE",
+                "The database undid this request's transaction, because another changed the same data at the same time. Send it again.");
         default:
             return undefined;
     }

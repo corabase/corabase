@@ -198,6 +198,18 @@ const DATABASE_STATES: ReadonlyMap<string, DatabaseState> = new Map([
             "Nothing was stored. Retry shortly; if it keeps happening, ask for less at a time.",
         advice: "`statement_timeout` ended it, or somebody cancelled it. If one query does this every time, it needs an index or a smaller page.",
         retryAfter: 5
+    }],
+    ["40P01", {
+        code: "DATABASE_DEADLOCK",
+        message: "The database undid this request's transaction, because it and another were each waiting for the other. Send it again.",
+        advice: "Two transactions locked the same rows in opposite order; the database's own log names both statements.",
+        retryAfter: 1
+    }],
+    ["40001", {
+        code: "DATABASE_SERIALIZATION_FAILURE",
+        message: "The database undid this request's transaction, because another changed the same data at the same time. Send it again.",
+        advice: "Expected now and then under `repeatable read` and `serializable`: the transaction has to be run again.",
+        retryAfter: 1
     }]
 ]);
 
