@@ -4,7 +4,7 @@ import type { RowCustomViewParams, AdminCollection } from "@corabase/cms-types";
 import type { FormContext } from "../types/fields";
 import type { PluginFormActionProps } from "@corabase/cms-types";
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EntityStatus } from "@corabase/types";
+import { RowStatus } from "@corabase/types";
 import { Property, AdminRow } from "@corabase/cms-types";
 import { PluginProviderStack, useSlotComponent, CollectionScopeProvider, getAdminRowChildViews } from "@corabase/app";
 
@@ -63,11 +63,16 @@ import {
     ENTITY_VIEW_TAB_LABEL_CLASS,
     tabOfSelectedView
 } from "../util/view_constants";
+import { readRenamedProps, withOldNames, type OrOldNames, type GivenSlotProps } from "@corabase/cms-types";
+import { ROW_ID, RECORD_ADDRESS } from "../util/old_names";
+import { renderBuilder } from "../util/render_builder";
 
 export type BarActionsParams = {
     values: object,
-    status: EntityStatus,
+    status: RowStatus,
     path: string,
+    rowId?: string | number;
+    /** @deprecated Use `rowId` instead. */
     entityId?: string | number;
     /** Always false here — this view reads a record, it does not edit one. */
     dirty: boolean;
@@ -75,6 +80,8 @@ export type BarActionsParams = {
 
 export type OnTabChangeParams<M extends Record<string, unknown>> = {
     path: string;
+    rowId?: string | number;
+    /** @deprecated Use `rowId` instead. */
     entityId?: string | number;
     selectedTab?: string;
     collection: AdminCollection<M>;
@@ -83,10 +90,14 @@ export type OnTabChangeParams<M extends Record<string, unknown>> = {
 export interface DetailViewBindingProps<M extends Record<string, unknown> = Record<string, unknown>> {
     path: string;
     collection: AdminCollection<M>;
-    entityId: string | number;
+    rowId: string | number;
+    /** @deprecated Use `rowId` instead. */
+    entityId?: string | number;
     selectedTab?: string;
     parentCollectionSlugs: string[];
-    parentEntityIds: string[];
+    parentRowIds: string[];
+    /** @deprecated Use `parentRowIds` instead. */
+    parentEntityIds?: string[];
     onTabChange?: (props: OnTabChangeParams<M>) => void;
     onEditClick?: () => void;
     /**
@@ -111,10 +122,11 @@ export interface DetailViewBindingProps<M extends Record<string, unknown> = Reco
     onShowList?: () => void;
 }
 
-export function DetailViewBinding<M extends Record<string, unknown>>({
-    entityId,
-    ...props
-}: DetailViewBindingProps<M>) {
+export function DetailViewBinding<M extends Record<string, unknown>>(given: OrOldNames<DetailViewBindingProps<M>, typeof RECORD_ADDRESS>) {
+    const {
+        rowId: entityId,
+        ...props
+    } = readRenamedProps<DetailViewBindingProps<M>>("DetailViewBinding", given, RECORD_ADDRESS);
 
     const { t } = useTranslation();
 
@@ -146,7 +158,7 @@ export function DetailViewBinding<M extends Record<string, unknown>>({
     const content = (
         <DetailViewBindingInner<M>
             {...props}
-            entityId={entityId}
+            rowId={entityId}
             entity={entity}
             dataLoading={dataLoading}
         />
@@ -161,11 +173,11 @@ export function DetailViewBinding<M extends Record<string, unknown>>({
 
 function DetailViewBindingInner<M extends Record<string, unknown>>({
     path,
-    entityId,
+    rowId: entityId,
     selectedTab: selectedTabProp,
     collection,
     parentCollectionSlugs,
-    parentEntityIds,
+    parentRowIds,
     onTabChange,
     onEditClick,
     onCloseRequest,
@@ -285,10 +297,10 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
     });
 
     // Plugin slots
-    const formActionTopProps: PluginFormActionProps = useMemo(() => ({
+    const formActionTopProps: GivenSlotProps<"form.actions.top"> = useMemo(() => ({
         id: entityId,
         parentCollectionSlugs,
-        parentEntityIds,
+        parentRowIds,
         path,
         status: "existing",
         collection: collection!,
@@ -296,7 +308,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
         formContext: readOnlyFormContext as FormContext<Record<string, unknown>> | undefined,
         openRowMode: layout,
         disabled: true
-    }), [entityId, parentCollectionSlugs, parentEntityIds, path, collection, context, readOnlyFormContext, layout]);
+    }), [entityId, parentCollectionSlugs, parentRowIds, path, collection, context, readOnlyFormContext, layout]);
     const pluginActionsTop = useSlot("form.actions.top", formActionTopProps);
 
     // The record's own actions, as on the edit view: a read-only record is
@@ -358,15 +370,15 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
                 role="tabpanel">
                 <ErrorBoundary>
                     <Suspense fallback={<CircularProgressCenter />}>
-                        {readOnlyFormContext && <Builder
-                            collection={collection}
-                            parentCollectionSlugs={parentCollectionSlugs}
-                            parentEntityIds={parentEntityIds}
-                            row={usedRow}
-                            id={usedEntity ? String(usedEntity.id) : undefined}
-                            modifiedValues={usedEntity?.values}
-                            formContext={readOnlyFormContext as FormContext<Record<string, unknown>>}
-                        />}
+                        {readOnlyFormContext && renderBuilder(Builder, {
+                            collection,
+                            parentCollectionSlugs,
+                            parentRowIds,
+                            row: usedRow,
+                            id: usedEntity ? String(usedEntity.id) : undefined,
+                            modifiedValues: usedEntity?.values,
+                            formContext: readOnlyFormContext as FormContext<Record<string, unknown>>
+                        })}
                     </Suspense>
                 </ErrorBoundary>
             </div>;
@@ -393,7 +405,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
                         ? <ResolvedCollectionView
                             path={newFullPath}
                             parentCollectionSlugs={[...parentCollectionSlugs, collection.slug]}
-                            parentEntityIds={[...parentEntityIds, String(usedEntity?.id)]}
+                            parentRowIds={[...parentRowIds, String(usedEntity?.id)]}
                             updateUrl={false}
                             {...subcollection}
                             openRowMode={layout} />
@@ -415,12 +427,12 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
     const onSideTabClick = useCallback((value: string) => {
         userHasChangedTab.current = true;
         setSelectedTab(value);
-        onTabChange?.({
+        onTabChange?.(withOldNames("onTabChange", {
             path,
-            entityId,
+            rowId: entityId,
             selectedTab: value === MAIN_TAB_VALUE ? undefined : value,
             collection
-        });
+        }, ROW_ID));
     }, [onTabChange, path, entityId, collection]);
 
     // The record's body, drawn where `RowDetail` draws it.
@@ -432,7 +444,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
             formContext={readOnlyFormContext}
             openRowMode={layout}
             parentCollectionSlugs={parentCollectionSlugs}
-            parentEntityIds={parentEntityIds}
+            parentRowIds={parentRowIds}
         />
         : null;
 
@@ -589,13 +601,13 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
             trailing={<>
                 {pluginActionsTop}
                 {fullScreenButton}
-                {barActions?.({
+                {barActions?.(withOldNames("barActions", {
                     path,
-                    entityId,
+                    rowId: entityId,
                     values: usedEntity?.values ?? {},
                     status: "existing",
                     dirty: false
-                })}
+                }, ROW_ID))}
             </>}
         />
 

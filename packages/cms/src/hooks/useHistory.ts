@@ -2,14 +2,16 @@ import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { hasRowId } from "../util/identity";
 import { useApiBase, useApiConfig, useRlsSimulation } from "@corabase/app";
 import { simulationHeaders } from "@corabase/types";
-import type { EntityHistoryEntry } from "@corabase/types";
+import type { RowHistoryEntry } from "@corabase/types";
+import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
+import { ROW_ID } from "../util/old_names";
 
 /**
  * What the history REST endpoint returns. The fourth declaration of this shape
  * — the two drivers had one each and disagreed on `updated_at` — now an alias
  * of the one in `@corabase/types`.
  */
-export type HistoryEntryData = EntityHistoryEntry;
+export type HistoryEntryData = RowHistoryEntry;
 
 export interface UseRowHistoryResult {
     entries: HistoryEntryData[];
@@ -21,18 +23,11 @@ export interface UseRowHistoryResult {
     revert: (historyId: string) => Promise<Record<string, unknown>>;
 }
 
-/**
- * Hook to fetch entity history from the backend REST API.
- * Replaces the old subcollection-based approach with a proper API call.
- *
- * While access is simulated ("Simulate access") every request carries the
- * simulation, as the data views' `client.simulate()` does: the history is read
- * as the simulated identity, and the server refuses a revert as the simulated
- * write it would be.
- */
-export function useHistory(params: {
+interface UseHistoryParams {
     slug: string;
-    entityId: string | number | undefined;
+    rowId: string | number | undefined;
+    /** @deprecated Use `rowId` instead. */
+    entityId?: string | number;
     enabled?: boolean;
     pageSize?: number;
     /**
@@ -42,8 +37,20 @@ export function useHistory(params: {
      * so the revision you just created never appears.
      */
     refreshToken?: number;
-}): UseRowHistoryResult {
-    const { slug, entityId, enabled = true, pageSize = 10, refreshToken } = params;
+}
+
+/**
+ * Hook to fetch entity history from the backend REST API.
+ * Replaces the old subcollection-based approach with a proper API call.
+ *
+ * While access is simulated ("Simulate access") every request carries the
+ * simulation, as the data views' `client.simulate()` does: the history is read
+ * as the simulated identity, and the server refuses a revert as the simulated
+ * write it would be.
+ */
+export function useHistory(params: OrOldNames<UseHistoryParams, typeof ROW_ID>): UseRowHistoryResult {
+    const { slug, rowId: entityId, enabled = true, pageSize = 10, refreshToken } =
+        readRenamedProps<UseHistoryParams>("useHistory", params, ROW_ID);
     const apiConfig = useApiConfig();
     const apiBase = useApiBase();
     const { simulation } = useRlsSimulation();

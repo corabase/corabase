@@ -156,10 +156,10 @@ function renderRecord(
                             <EditViewBinding
                                 path="mailboxes"
                                 collection={collection}
-                                entityId={entityId}
+                                rowId={entityId}
                                 selectedTab={selectedTab}
                                 parentCollectionSlugs={[]}
-                                parentEntityIds={[]}
+                                parentRowIds={[]}
                             />
                         </CollectionRegistryContext.Provider>
                     </UrlContext.Provider>
@@ -182,9 +182,9 @@ function renderDetail(collection: AdminCollection) {
                             <DetailViewBinding
                                 path="mailboxes"
                                 collection={collection}
-                                entityId={"m1"}
+                                rowId={"m1"}
                                 parentCollectionSlugs={[]}
-                                parentEntityIds={[]}
+                                parentRowIds={[]}
                             />
                         </CollectionRegistryContext.Provider>
                     </UrlContext.Provider>
@@ -261,7 +261,7 @@ describe("a formView Builder on the edit screen", () => {
 
         await waitFor(() => expect(received.length).toBeGreaterThan(0));
         expect(latest().parentCollectionSlugs).toEqual([]);
-        expect(latest().parentEntityIds).toEqual([]);
+        expect(latest().parentRowIds).toEqual([]);
         expect(latest().row?.name).toBe("Sales");
     });
 

@@ -73,10 +73,10 @@ function renderRecord(entityId: string | undefined, locale = "en", copy = false)
                     <EditViewBinding
                         path="posts"
                         collection={collection}
-                        entityId={entityId}
+                        rowId={entityId}
                         copy={copy}
                         parentCollectionSlugs={[]}
-                        parentEntityIds={[]}
+                        parentRowIds={[]}
                     />
                 </UrlContext.Provider>
             </MemoryRouter>

@@ -15,6 +15,8 @@ import { getValueInPath } from "@corabase/utils";
 import { getRowTitlePropertyKeyForRow, isUserSelectProperty, resolveTitleToString } from "../util/previews";
 import { getUserLabel, useResolvedUser } from "./useResolvedUsers";
 import { rowOfAdminRow } from "@corabase/app";
+import { readRenamedProps } from "@corabase/cms-types";
+import { ROW } from "../util/old_names";
 
 /**
  * What fills one display role for one record.
@@ -70,6 +72,8 @@ export interface UseRowDisplayParams<M extends Record<string, unknown>> {
      * how it reaches anything the record does not carry — so a computed value is
      * only available once there is an entity to compute it from.
      */
+    row?: AdminRow<M>;
+    /** @deprecated Use `row` instead. */
     entity?: AdminRow<M>;
     /**
      * Values to read a declared path from when they are newer than the entity:
@@ -104,7 +108,7 @@ export function useEntityDisplay<T = unknown, M extends Record<string, unknown> 
     role: RowDisplayRole,
     {
         collection,
-        entity,
+        row: entity,
         values: valuesProp,
         enabled = true
     }: UseRowDisplayParams<M>
@@ -248,7 +252,7 @@ export function useEntityDisplayValues<M extends Record<string, unknown>>(
 export function useRowTitle<M extends Record<string, unknown>>(
     params: UseRowDisplayParams<M>
 ): ResolvedDisplayValue<string> {
-    return useEntityDisplay<string, M>("title", params);
+    return useEntityDisplay<string, M>("title", readRenamedProps<UseRowDisplayParams<M>>("useRowTitle", params, ROW));
 }
 
 /** Re-exported so a caller can iterate roles without reaching into types. */

@@ -112,20 +112,20 @@ function renderRecord(layout: "split" | "side_panel", props: { onCloseRequest?: 
         ? <EditViewBinding
             path="posts"
             collection={collection}
-            entityId="7"
+            rowId="7"
             layout={layout}
             parentCollectionSlugs={[]}
-            parentEntityIds={[]}
+            parentRowIds={[]}
             {...props}/>
         // The read-only view had no record actions at all: a collection opened
         // on its detail view could run them only from the edit form.
         : <DetailViewBinding
             path="posts"
             collection={collection}
-            entityId="7"
+            rowId="7"
             layout={layout}
             parentCollectionSlugs={[]}
-            parentEntityIds={[]}
+            parentRowIds={[]}
             onCloseRequest={props.onCloseRequest}/>;
     return render(
         <CorabaseI18nProvider locale="en">

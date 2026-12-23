@@ -22,7 +22,7 @@ jest.mock("../../src/hooks/useSidePanel", () => ({
     useSidePanel: () => ({ open: sidePanelOpen, close: jest.fn(), replace: jest.fn() })
 }));
 jest.mock("../../src/hooks/useEntityDisplay", () => ({
-    useRowTitle: ({ entity }: { entity: AdminRow<{ name: string }> }) => ({ value: entity.values.name, loading: false })
+    useRowTitle: ({ row: entity }: { row: AdminRow<{ name: string }> }) => ({ value: entity.values.name, loading: false })
 }));
 jest.mock("../../src/hooks/navigation/contexts/CollectionRegistryContext", () => ({
     useCollectionRegistryController: () => ({ getCollection: () => undefined })

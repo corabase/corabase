@@ -17,7 +17,7 @@ import {
 import {
     AIIcon
 } from "@corabase/app";
-import { EntityStatus } from "@corabase/types";
+import { RowStatus } from "@corabase/types";
 import { PluginFormActionProps, isPropertyBuilder, stripCollectionPath, Properties, Property } from "@corabase/cms-types";
 import { useDataEnhancementController } from "./DataEnhancementControllerProvider";
 import { AutofillReviewDialog } from "./AutofillReviewDialog";
@@ -275,7 +275,7 @@ function getPromptsForExistingEntities(properties: Properties): SamplePrompt[] {
     }));
 }
 
-const createLocalStorageKey = (path: string, status: EntityStatus) => {
+const createLocalStorageKey = (path: string, status: RowStatus) => {
     const statusString = status === "new" ? "new" : "existing";
     return `data_enhancement::${statusString}::${stripCollectionPath(path)}`;
 };

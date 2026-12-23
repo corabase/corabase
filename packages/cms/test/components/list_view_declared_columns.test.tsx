@@ -137,7 +137,7 @@ function List({ collection }: { collection: AdminCollection }) {
         selectionController={selectionController}
         selectionEnabled={true}
         path={"games"}
-        highlightedEntities={[]}/>;
+        highlightedRows={[]}/>;
 }
 
 async function renderList(collection: AdminCollection) {

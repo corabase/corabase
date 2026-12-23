@@ -80,7 +80,7 @@ function renderCell(property: Property, value: unknown) {
                 property={property}
                 height={48}
                 width={360}
-                entity={entity}
+                row={entity}
                 path={"trips"}
                 disabled={false}/>
         </SelectableTableContext.Provider>

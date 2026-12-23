@@ -10,7 +10,7 @@ const RENAMED = { parentEntityIds: "parentRowIds" } as const;
 
 const handed = (): Handed => {
     const props = { parentRowIds: ["1"], path: "a" };
-    return withOldNames("collection.widgets", props, RENAMED) as Handed;
+    return withOldNames("collection.widgets", props, RENAMED);
 };
 const MESSAGE = "[Corabase] Deprecated: `parentEntityIds` of `collection.widgets` is deprecated; use `parentRowIds` instead.";
 
@@ -66,14 +66,15 @@ describe("an object handed to an app, one of whose members was renamed", () => {
         expect(renderToString(jsx(Old, handed()))).toBe("<i>1</i>");
         expect(warn.mock.calls).toEqual([[MESSAGE]]);
         expect(renderToString(jsx(Wrapper, handed()))).toBe("<i>1</i>");
-        const Memo = memo((props: Handed) => createElement("i", null, props.parentRowIds.join()));
+        const New = (props: Handed) => createElement("i", null, props.parentRowIds.join());
+        const Memo = memo(New);
         expect(renderToString(jsx(Memo, handed()))).toBe("<i>1</i>");
         expect(warn).toHaveBeenCalledTimes(1);
     });
 
     it("has no old name where it has no new one", () => {
-        const props = { path: "a" };
-        expect(withOldNames<{ path: string; parentRowIds?: string[] }>("x", props, RENAMED)).toBe(props);
+        const props: { path: string; parentRowIds?: string[] } = { path: "a" };
+        expect(withOldNames("x", props, RENAMED)).toBe(props);
     });
 });
 

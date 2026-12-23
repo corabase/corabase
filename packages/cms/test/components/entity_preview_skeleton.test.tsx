@@ -21,7 +21,7 @@ jest.mock("../../src/hooks/useSidePanel", () => ({
     useSidePanel: () => ({ open: jest.fn(), close: jest.fn(), replace: jest.fn() })
 }));
 jest.mock("../../src/hooks/useEntityDisplay", () => ({
-    useRowTitle: ({ entity }: { entity: AdminRow<{ fullName: string }> }) => ({
+    useRowTitle: ({ row: entity }: { row: AdminRow<{ fullName: string }> }) => ({
         value: entity.values.fullName,
         source: { key: "fullName", value: entity.values.fullName },
         loading: false

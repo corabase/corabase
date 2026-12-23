@@ -237,8 +237,8 @@ interface LoginViewProps { additionalComponent, allowSkipLogin, appleClientId, a
 interface McpConnectButtonProps { align, className, compact, portalContainer, side }
 interface ModeController { mode, setMode }
 interface NavigationViewCollectionInternal { collection, id, path, slug, type }
-interface NavigationViewRowCustomInternal { entityId, path, slug, type, view }
-interface NavigationViewRowInternal { entityId, parentCollection, path, slug, type }
+interface NavigationViewRowCustomInternal { entityId, path, rowId, slug, type, view }
+interface NavigationViewRowInternal { entityId, parentCollection, path, rowId, slug, type }
 interface OnCellValueChangeParams { data, onValueUpdated, propertyKey, setError, value }
 interface PendingMfaSignIn { factors, mfaToken }
 interface PluginGenericProps { context }
@@ -283,7 +283,7 @@ type CorabaseAuthController
 type CorabaseStorageSource
 type DataCollectionTableController { onValueChange, select, selectedCell, selectionStore, setPopupCell, size }
 type DataPathResolver
-type DataTableControllerProps { collection, enabled, entitiesDisplayedFirst, fixedFilter, lastDeleteTimestamp, path, scrollRestoration, updateUrl }
+type DataTableControllerProps { collection, enabled, entitiesDisplayedFirst, fixedFilter, lastDeleteTimestamp, path, rowsDisplayedFirst, scrollRestoration, updateUrl }
 type EmailLinkAction
 type IconViewProps { group, icon, name, singularName, slug }
 type NavigationViewInternal
@@ -469,21 +469,21 @@ interface ArrayProperty { access, admin, callbacks, columnName, columnType, cond
 interface AuthControllerExtended { appleLogin, authError, authLoading, authProviderError, capabilities, changeEmail, changePassword, confirmEmailChange, emailPasswordLogin, extra, forgotPassword, getAuthToken, googleLogin, heldScopes, initialLoading, loginSkipped, magicLinkLogin, oauthLogin, platformSignIn, register, resetPassword, setExtra, setUser, setUserRoles, signOut, skipLogin, startMfaChallenge, storageEnabled, updateProfile, user, verifyEmail, verifyMfaChallenge }
 interface BreadcrumbEntry { id, title, url }
 interface BreadcrumbsController { breadcrumbs, set }
-interface CollectionActionsProps { collection, collectionEntitiesCount, context, openNewDocument, parentCollectionSlugs, parentEntityIds, path, relativePath, selectionController, tableController }
-interface CollectionCustomViewParams { canCreate, collection, deletedIds, emptyComponent, highlightedIds, onNewClick, onRowClick, parentCollectionSlugs, parentEntityIds, path, selectionController, selectionEnabled, size, tableController, viewMode }
-interface CollectionEmptyStateProps { canCreate, collection, isFiltered, isSearching, onNewClick, parentCollectionSlugs, parentEntityIds, path, searchString }
+interface CollectionActionsProps { collection, collectionEntitiesCount, context, openNewDocument, parentCollectionSlugs, parentEntityIds, parentRowIds, path, relativePath, rowCount, selectionController, tableController }
+interface CollectionCustomViewParams { canCreate, collection, deletedIds, emptyComponent, highlightedIds, onNewClick, onRowClick, parentCollectionSlugs, parentEntityIds, parentRowIds, path, selectionController, selectionEnabled, size, tableController, viewMode }
+interface CollectionEmptyStateProps { canCreate, collection, isFiltered, isSearching, onNewClick, parentCollectionSlugs, parentEntityIds, parentRowIds, path, searchString }
 interface CollectionSlotKeys { dateKey, imageKey, relationKeys, statusKey, subtitleKey, tagsKey, titleKey, titleKeyCandidates }
 interface CollectionsProviderProps { children, externalCollections, tableCustomizations, tables }
 interface CollectionTableToolbarProps { actions, actionsStart, compact, initialSearchText, loading, onTextSearch, title, viewModeToggle }
-interface CollectionWidgetsSlotProps { collection, parentCollectionSlugs, parentEntityIds, path }
+interface CollectionWidgetsSlotProps { collection, parentCollectionSlugs, parentEntityIds, parentRowIds, path }
 interface CorabasePlugin { fieldBuilder, hooks, key, lifecycle, loading, providers, slots, views }
 interface CustomizableTable { config, name }
 interface DatePreviewFormatOptions { dateFnsLocale, dateTimeFormat, locale, mode, timezone }
 interface DatePreviewSlot { formatted, property, propertyKey, role, value }
-interface DetailViewBindingProps { barActions, barActionsStart, collection, entityId, layout, onCloseRequest, onEditClick, onShowList, onTabChange, parentCollectionSlugs, parentEntityIds, path, selectedTab }
+interface DetailViewBindingProps { barActions, barActionsStart, collection, entityId, layout, onCloseRequest, onEditClick, onShowList, onTabChange, parentCollectionSlugs, parentEntityIds, parentRowIds, path, rowId, selectedTab }
 interface DrawerNavigationGroupProps { collapsed, drawerOpen, entries, group, headerActions, hideHeader, icon, onItemClick, onToggleCollapsed }
 interface DrawerProps { children, className, footerActions, logo, logoDark, logoDestination, style, title }
-interface EditViewBindingProps { barActions, barActionsStart, collection, copy, databaseId, defaultValues, entityId, formProps, layout, navigateBack, onCloseRequest, onSaved, onShowList, onTabChange, onValuesModified, parentCollectionSlugs, parentEntityIds, path, selectedTab }
+interface EditViewBindingProps { barActions, barActionsStart, collection, copy, databaseId, defaultValues, entityId, formProps, layout, navigateBack, onCloseRequest, onSaved, onShowList, onTabChange, onValuesModified, parentCollectionSlugs, parentEntityIds, parentRowIds, path, rowId, selectedTab }
 interface FieldPreviewProps { compact, customProps, fill, height, interactive, property, propertyKey, size, textOnly, value, width }
 interface FieldProps { autoFocus, context, customProps, disabled, error, hideLabel, includeDescription, isSubmitting, minimalistView, onPropertyChange, partOfArray, partOfBlock, property, propertyKey, setFieldValue, setValue, showError, size, touched, underlyingValueHasChanged, value }
 interface FilterFieldBindingProps { hidden, isArray, operators, property, propertyKey, setHidden, setValue, title, value }
@@ -498,23 +498,23 @@ interface NumberProperty { access, admin, callbacks, columnName, columnType, con
 interface PreviewSlot { property, propertyKey, role, value }
 interface PropertiesToColumnsParams { AdditionalHeaderWidget, dateFormatting, engine, fixedFilter, inlineEditing, properties, sortable }
 interface PropertyPreviewProps { compact, customProps, fill, height, hideLabel, interactive, property, propertyKey, size, textOnly, value, width }
-interface PropertyTableCellProps { align, columnIndex, customFieldValidator, disabled, enablePopupIcon, entity, frozen, height, isDraggable, isDragging, path, property, propertyKey, readonly, sortableAttributes, sortableNodeRef, sortableStyle, value, width }
+interface PropertyTableCellProps { align, columnIndex, customFieldValidator, disabled, enablePopupIcon, entity, frozen, height, isDraggable, isDragging, path, property, propertyKey, readonly, row, sortableAttributes, sortableNodeRef, sortableStyle, value, width }
 interface RelationChipItem { displayName, id }
 interface RelationChipSlot { colorScheme, items, label, property, propertyKey, totalCount }
 interface ResolvedDisplayValue { loading, source, value }
 interface ResolvedNavigationCollection { collection, path, type }
-interface ResolvedNavigationRow { entity, entityId, parentCollection, path, type }
+interface ResolvedNavigationRow { entity, entityId, parentCollection, path, row, rowId, type }
 interface ResolvedSelection { ids, rows }
 interface ResolveSelectionParams { collection, data, maxRows, onProgress, pageSize, selection, signal }
 interface RowAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
 interface RowActionState { disabledReason, enabled }
-interface RowCustomViewParams { collection, formContext, id, modifiedValues, parentCollectionSlugs, parentEntityIds, row }
+interface RowCustomViewParams { collection, formContext, id, modifiedValues, parentCollectionSlugs, parentEntityIds, parentRowIds, row }
 interface RowFieldSlotProps { collection, context, id, path, property, propertyKey }
-interface RowFormActionsProps { collection, disabled, entity, formContext, formex, navigateBack, openRowMode, path, pluginActions, savingError, showDefaultActions, status }
-interface RowPreviewSlots { date, entityId, image, relations, status, subtitle, tags, title }
+interface RowFormActionsProps { collection, disabled, entity, formContext, formex, navigateBack, openRowMode, path, pluginActions, row, savingError, showDefaultActions, status }
+interface RowPreviewSlots { date, entityId, image, relations, rowId, status, subtitle, tags, title }
 interface RowTableCellOpener { focusOnSelect, kind, label, onToggle, open }
 interface RowTableCellProps { actions, align, allowScroll, cellRef, children, disabled, disabledTooltip, error, frozen, fullHeight, hideOverflow, isDraggable, isDragging, onSelect, opener, removePadding, savedTimestamp, selected, showExpandIcon, size, sortableAttributes, sortableNodeRef, sortableStyle, value, width }
-interface RowViewBindingProps { asPage, className, collection, entity, fields, formContext, openRowMode, path }
+interface RowViewBindingProps { asPage, className, collection, entity, fields, formContext, openRowMode, path, row }
 interface SelectionProps { collection, description, fixedFilter, maxSelection, multiselect, onMultipleRowsSelected, onSelectionDone, onSingleRowSelected, path, selectedIds }
 interface SideDialogPanelProps { additional, component, key, onClose, parentUrlPath, urlPath, width }
 interface SideDialogsController { close, open, replace, setSidePanels, sidePanels }
@@ -524,12 +524,12 @@ interface SlotValueProps { fill, size, slot, textOnly }
 interface StringProperty { access, admin, autoValue, callbacks, columnName, columnType, conditions, databaseDefault, defaultValue, description, dynamicProps, email, enum, excludeFromApi, isId, metadata, name, propertyConfig, storage, type, url, userSelect, validation }
 interface TableCustomizationOptions { Actions, additionalFields, alwaysApplyDefaultValues, browserCallbacks, customViews, defaultFilter, defaultRowAction, defaultSelectedView, defaultSize, defaultViewMode, description, disableDefaultActions, display, enabledViews, exportable, fieldOrder, fields, filterPresets, fixedFilter, form, formAutoSave, formView, group, hideFromNavigation, hideFromRowViews, hideIdFromCollection, hideIdFromForm, icon, includeJsonView, inlineEditing, kanban, listFields, localChangesBackup, metadata, name, openRowMode, pagination, previewFields, resetPasswordAction, rowActions, rowViews, selectionController, selectionEnabled, sideDialogWidth, singularName, slots, sort }
 interface TableRowAction { collapsed, disabledReason, icon, includeInForm, isEnabled, key, name, nameKey, onClick, showActionsInListView }
-interface UseRowDisplayParams { collection, enabled, entity, values }
+interface UseRowDisplayParams { collection, enabled, entity, row, values }
 interface UseRowHistoryResult { entries, error, hasMore, isLoading, loadMore, revert, total }
 type AdditionalFieldKey
 type AdminCollection
 type AdminContext
-type AdminRowFormProps { Builder, EntityFormActionsComponent, afterFields, beforeFields, children, className, collection, compact, computedInitialValues, databaseId, disabled, fields, formex, fullIdPath, hasLocalChanges, id, initialDirtyValues, initialStatus, layout, localChangesCacheKey, localChangesData, lockedPropertyKeys, manualApplyLocalChanges, navigateBack, onClearLocalChanges, onFormContextReady, onIdChange, onReset, onRowChange, onSaved, onStatusChange, onSubmit, onValuesChangeDeferred, onValuesModified, openRowMode, parentCollectionSlugs, parentEntityIds, path, pluginActions, row, showDefaultActions, uniqueFieldValidator }
+type AdminRowFormProps { Builder, EntityFormActionsComponent, RowFormActionsComponent, afterFields, beforeFields, children, className, collection, compact, computedInitialValues, databaseId, disabled, fields, formex, fullIdPath, hasLocalChanges, id, initialDirtyValues, initialStatus, layout, localChangesCacheKey, localChangesData, lockedPropertyKeys, manualApplyLocalChanges, navigateBack, onClearLocalChanges, onFormContextReady, onIdChange, onReset, onRowChange, onSaved, onStatusChange, onSubmit, onValuesChangeDeferred, onValuesModified, openRowMode, parentCollectionSlugs, parentEntityIds, parentRowIds, path, pluginActions, row, showDefaultActions, uniqueFieldValidator }
 type AnalyticsEvent
 type AnyCollectionSlotContribution
 type AnyFieldCustomization
@@ -540,7 +540,7 @@ type CollectionAddButtonProps { collection, compact, onClick, path }
 type CollectionCustomView { Builder, icon, key, name, openRowMode, sizeable }
 type CollectionPanelOptions { className, collectionOverrides, fields, highlightedIds, limit, onRowClick, openRowMode, orderBy, renderRowActions, title, toolbar, updateUrl, viewMode, where }
 type CollectionPanelProps
-type CollectionTableBindingProps { AddColumnComponent, AdditionalHeaderWidget, actions, actionsStart, additionalFields, additionalIDHeaderWidget, className, defaultSize, displayedColumnIds, emptyComponent, enablePopupIcon, endAdornment, filterable, fixedFilter, getIdColumnWidth, getPropertyFor, hideToolbar, highlightedEntities, hoverRow, initialScroll, inlineEditing, onColumnResize, onColumnsOrderChange, onEntityClick, onScroll, onSizeChanged, onValueChange, openRowMode, properties, selectionController, sortable, style, tableController, tableRowActionsBuilder, title, uniqueFieldValidator, viewModeToggle }
+type CollectionTableBindingProps { AddColumnComponent, AdditionalHeaderWidget, actions, actionsStart, additionalFields, additionalIDHeaderWidget, className, defaultSize, displayedColumnIds, emptyComponent, enablePopupIcon, endAdornment, filterable, fixedFilter, getIdColumnWidth, getPropertyFor, hideToolbar, highlightedEntities, highlightedRows, hoverRow, initialScroll, inlineEditing, onColumnResize, onColumnsOrderChange, onEntityClick, onRowClick, onScroll, onSizeChanged, onValueChange, openRowMode, properties, selectionController, sortable, style, tableController, tableRowActionsBuilder, title, uniqueFieldValidator, viewModeToggle }
 type CollectionToolbarProps { end, start }
 type CollectionViewBindingProps
 type CorabaseContext
@@ -570,7 +570,7 @@ type RowFormOptions { children, className, collectionOverrides, compact, default
 type RowFormProps
 type RowPanelCollection { collection, path }
 type RowPreviewLayout
-type SelectableTableProps { AddColumnComponent, cellRenderer, columns, emptyComponent, endAdornment, extraData, filterable, fixedFilter, highlightedRow, hoverRow, initialScroll, inlineEditing, onColumnResize, onColumnsOrderChange, onEntityClick, onScroll, onValueChange, size, sortable, tableController, tableRowActionsBuilder }
+type SelectableTableProps { AddColumnComponent, cellRenderer, columns, emptyComponent, endAdornment, extraData, filterable, fixedFilter, highlightedRow, hoverRow, initialScroll, inlineEditing, onColumnResize, onColumnsOrderChange, onEntityClick, onRowClick, onScroll, onValueChange, size, sortable, tableController, tableRowActionsBuilder }
 type SideDialogController { blocked, close, pendingClose, setBlocked, setBlockedNavigationMessage, setPendingClose, width }
 type SlotComponentProps
 type SlotName
@@ -1141,7 +1141,7 @@ type InputLabelProps
 type InputType
 type KanbanViewProps { AddColumnComponent, ItemComponent, allowColumnReorder, assignColumn, className, columnColors, columnLabels, columnLoadingState, columns, data, onAddItemToColumn, onColumnReorder, onItemsReorder, onLoadMoreColumn }
 type ListViewColumnDef { align, isTitle, key, label, renderCell, width }
-type ListViewProps { data, dataLoading, dataLoadingError, emptyComponent, header, highlightedIds, initialScroll, itemCount, noMoreToLoad, onItemClick, onRowsRendered, onScroll, onSelectionChange, pageSize, paginationEnabled, renderRow, selectedEntityId, selectedIds, selectionEnabled, setItemCount, size }
+type ListViewProps { data, dataLoading, dataLoadingError, emptyComponent, header, highlightedIds, initialScroll, itemCount, noMoreToLoad, onItemClick, onRowsRendered, onScroll, onSelectionChange, pageSize, paginationEnabled, renderRow, selectedEntityId, selectedIds, selectedRowId, selectionEnabled, setItemCount, size }
 type LoadingButtonProps
 type LucideIcon
 type LucideIconByNameProps { className, fallback, name, size }

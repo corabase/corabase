@@ -43,7 +43,7 @@ jest.mock("@corabase/ui", () => ({
 }));
 
 jest.mock("../../src/components/EntityPreviewBinding", () => ({
-    RowPreviewBinding: ({ entity }: { entity: { values: { name: string } } }) =>
+    RowPreviewBinding: ({ row: entity }: { row: { values: { name: string } } }) =>
         <div data-testid="card">{entity.values.name}</div>,
     EntityPreviewContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>
 }));

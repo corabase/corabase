@@ -17,6 +17,8 @@ import {
     Typography
 } from "@corabase/ui";
 import { FormexController } from "@corabase/forms";
+import { readRenamedProps } from "@corabase/cms-types";
+import { ROW } from "../util/old_names";
 
 /**
  * The form's own action bar.
@@ -28,20 +30,21 @@ import { FormexController } from "@corabase/forms";
  * it passes `showDefaultActions={false}`, and this renders only what the bar
  * cannot host: the saving error, plugin actions, and collection form actions.
  */
-export function EntityFormActions({
-    path,
-    collection,
-    entity,
-    savingError,
-    formex,
-    disabled,
-    status,
-    pluginActions,
-    openRowMode,
-    navigateBack,
-    formContext,
-    showDefaultActions = true
-}: RowFormActionsProps) {
+export function EntityFormActions(given: RowFormActionsProps) {
+    const {
+        path,
+        collection,
+        row: entity,
+        savingError,
+        formex,
+        disabled,
+        status,
+        pluginActions,
+        openRowMode,
+        navigateBack,
+        formContext,
+        showDefaultActions = true
+    } = readRenamedProps<RowFormActionsProps>("form.action-bar", given, ROW);
     const { t } = useTranslation();
 
     return buildBottomActions({

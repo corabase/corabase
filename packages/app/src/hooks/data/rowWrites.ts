@@ -1,4 +1,4 @@
-import type { EntityStatus, CorabaseSdkData, SDKTableClient, WriteOptions } from "@corabase/types";
+import type { RowStatus, CorabaseSdkData, SDKTableClient, WriteOptions } from "@corabase/types";
 import { CorabaseApiError } from "@corabase/types";
 import type { AdminCollection, CorabaseContext } from "@corabase/cms-types";
 import { buildCompositeId } from "@corabase/common";
@@ -112,7 +112,7 @@ export function createRowWriter(
         return runs ? collection : undefined;
     };
 
-    const send = (slug: string, status: EntityStatus, values: Row, id: string | number | undefined, options: WriteOptions | undefined): Promise<Row> => {
+    const send = (slug: string, status: RowStatus, values: Row, id: string | number | undefined, options: WriteOptions | undefined): Promise<Row> => {
         const accessor = data.table(slug);
         // Options only where given: a write without them is the call it always was.
         return signalWrite(changes, slug, () => status === "existing" && id !== undefined
@@ -120,7 +120,7 @@ export function createRowWriter(
             : options ? accessor.create(values, id, options) : accessor.create(values, id));
     };
 
-    const save = async (slug: string, status: EntityStatus, values: Row, id: string | number | undefined, options: WriteOptions | undefined): Promise<Row> => {
+    const save = async (slug: string, status: RowStatus, values: Row, id: string | number | undefined, options: WriteOptions | undefined): Promise<Row> => {
         if (depth > MAX_WRITE_DEPTH) throw recursionError(slug, "save");
         const collection = callbacksOf(slug, "save");
         if (!collection) return send(slug, status, values, id, options);

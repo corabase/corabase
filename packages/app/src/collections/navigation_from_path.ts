@@ -4,6 +4,9 @@ import { getCollectionPathsCombinations, removeInitialAndTrailingSlashes } from 
 import { splitDataPath } from "@corabase/common";
 import { getSubcollections } from "@corabase/cms-types";
 import type { AdminCollection } from "@corabase/cms-types";
+import { withOldNames } from "@corabase/cms-types";
+
+const ROW_ID = { entityId: "rowId" } as const;
 
 export type NavigationViewInternal<M extends Record<string, unknown> = Record<string, unknown>> =
     | NavigationViewRowInternal<M>
@@ -12,6 +15,8 @@ export type NavigationViewInternal<M extends Record<string, unknown> = Record<st
 
 export interface NavigationViewRowInternal<M extends Record<string, unknown>> {
     type: "entity";
+    rowId: string | number;
+    /** @deprecated Use `rowId` instead. */
     entityId: string | number;
     slug: string;
     path: string;
@@ -30,6 +35,8 @@ export interface NavigationViewRowCustomInternal<M extends Record<string, unknow
     type: "custom_view";
     slug: string;
     path: string;
+    rowId: string | number;
+    /** @deprecated Use `rowId` instead. */
     entityId: string | number;
     view: RowCustomView<M>;
 }
@@ -72,13 +79,13 @@ export function getNavigationEntriesFromPath(props: {
             if (nextSegments.length > 0) {
                 const [entityId] = splitDataPath(nextSegments[0]);
                 const path = collectionPath + "/" + nextSegments[0];
-                result.push({
+                result.push(withOldNames("getNavigationEntriesFromPath", {
                     type: "entity",
-                    entityId,
+                    rowId: entityId,
                     slug: collectionPath,
                     path,
                     parentCollection: collection
-                });
+                }, ROW_ID));
                 if (nextSegments.length > 1) {
                     const newPath = nextSegments.slice(1).join("/");
                     if (!collection) {
@@ -91,13 +98,13 @@ export function getNavigationEntriesFromPath(props: {
                         .find((entry) => entry.key === newPath);
                     const subcollections = getSubcollections(collection);
                     if (customView) {
-                        result.push({
+                        result.push(withOldNames("getNavigationEntriesFromPath", {
                             type: "custom_view",
                             slug: collectionPath,
-                            entityId: entityId,
+                            rowId: entityId,
                             path: path + "/" + customView.key,
                             view: customView
-                        });
+                        }, ROW_ID));
                     } else if (subcollections) {
                         result.push(...getNavigationEntriesFromPath({
                             path: newPath,

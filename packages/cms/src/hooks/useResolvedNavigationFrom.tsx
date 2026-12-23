@@ -5,6 +5,8 @@ import { CorabaseContext, AdminRow } from "@corabase/cms-types";
 import { useEffect, useState, useMemo } from "react";
 import { getNavigationEntriesFromPath } from "@corabase/app";
 import { useAdminContext } from "./useAdminContext";
+import { withOldNames } from "@corabase/cms-types";
+import { ROW, ROW_ID } from "../util/old_names";
 
 /**
  * @see resolveNavigationFrom
@@ -21,7 +23,11 @@ export type ResolvedNavigationEntry<M extends Record<string, unknown>> =
  */
 export interface ResolvedNavigationRow<M extends Record<string, unknown>> {
     type: "entity";
+    row: AdminRow<M>;
+    /** @deprecated Use `row` instead. */
     entity: AdminRow<M>;
+    rowId: string | number;
+    /** @deprecated Use `rowId` instead. */
     entityId: string | number;
     path: string;
     parentCollection: AdminCollection<M>;
@@ -103,12 +109,13 @@ export function resolveNavigationFrom<M extends Record<string, unknown>, USER ex
                 // Entity view-model the navigation entry expects. The address is
                 // the one we just fetched by — reading it back off the row would
                 // find nothing, since a row is only its columns.
-                return data.table(entry.slug).findById(entry.entityId)
+                return data.table(entry.slug).findById(entry.rowId)
                     .then((row) => {
                         if (!row) return undefined;
-                        const entity = { id: entry.entityId, path: entry.slug, values: row };
-                        return { ...entry,
-entity };
+                        return withOldNames("resolveNavigationFrom", {
+                            ...entry,
+                            row: { id: entry.rowId, path: entry.slug, values: row }
+                        }, { ...ROW, ...ROW_ID });
                     });
             } else if (entry.type === "custom_view") {
                 return Promise.resolve(entry);

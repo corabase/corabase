@@ -85,7 +85,7 @@ async function openMapping(columns: number, properties: number) {
         path={"items"}
         relativePath={"items"}
         parentCollectionSlugs={[]}
-        parentEntityIds={[]}
+        parentRowIds={[]}
         selectionController={fakeRowSelectionController()}
         tableController={fakeRowTableController()}
         context={fakeCorabaseContext()}

@@ -123,7 +123,7 @@ export function CollectionToolbar({ start, end }: CollectionToolbarProps) {
         collection,
         path,
         parentCollectionSlugs,
-        parentEntityIds,
+        parentRowIds,
         tableController,
         usedSelectionController,
         resolvedCollection,
@@ -159,13 +159,13 @@ export function CollectionToolbar({ start, end }: CollectionToolbarProps) {
             initialSearchText={tableController.searchString}
             viewModeToggle={<CollectionViewModeToggle/>}
             actionsStart={<CollectionViewStartActions
-                parentCollectionSlugs={parentCollectionSlugs ?? EMPTY_ARRAY} parentEntityIds={parentEntityIds ?? EMPTY_ARRAY}
+                parentCollectionSlugs={parentCollectionSlugs ?? EMPTY_ARRAY} parentRowIds={parentRowIds ?? EMPTY_ARRAY}
                 collection={collection}
                 tableController={tableController}
                 path={path}
                 relativePath={getCollectionDataPath(collection)}
                 selectionController={usedSelectionController}
-                collectionEntitiesCount={docsCount ?? undefined}
+                rowCount={docsCount ?? undefined}
                 resolvedProperties={resolvedCollection.properties}
                 viewMode={viewMode}
                 selectionEnabled={activeSelectionEnabled}
@@ -175,7 +175,7 @@ export function CollectionToolbar({ start, end }: CollectionToolbarProps) {
                 compact={isCompact}/>}
             actions={
                 <ResolvedCollectionActions
-                    parentCollectionSlugs={parentCollectionSlugs ?? EMPTY_ARRAY} parentEntityIds={parentEntityIds ?? EMPTY_ARRAY}
+                    parentCollectionSlugs={parentCollectionSlugs ?? EMPTY_ARRAY} parentRowIds={parentRowIds ?? EMPTY_ARRAY}
                     collection={collection}
                     tableController={tableController}
                     onMultipleDeleteClick={onMultipleDeleteClick}
@@ -187,7 +187,7 @@ export function CollectionToolbar({ start, end }: CollectionToolbarProps) {
                     relativePath={getCollectionDataPath(collection)}
                     selectionController={usedSelectionController}
                     selectionEnabled={activeSelectionEnabled}
-                    collectionEntitiesCount={docsCount ?? undefined}
+                    rowCount={docsCount ?? undefined}
                     compact={isCompact}
                 >
                     {pluginToolbarWidgets}

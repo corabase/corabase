@@ -1,6 +1,6 @@
 import { jest } from "@jest/globals";
 import { resolveCollections } from "../../src/hooks/navigation/useNavigationResolution";
-import type { EntityStatus } from "@corabase/types";
+import type { RowStatus } from "@corabase/types";
 import type { AfterSaveProps } from "@corabase/cms-types";
 import { resolveAdminCollection, type AdminCollection, type AuthCapabilities, type AuthController } from "@corabase/cms-types";
 import { fakeAuthController, fakeDialogsController, fakeCorabaseContext, fakeSdkData, fakeUser } from "../helpers/fakes";
@@ -124,7 +124,7 @@ describe("creation-result dialog injection", () => {
     /** What the panel hands `afterSave` once a user row is saved. */
     const afterSaveProps = (
         collection: AdminCollection,
-        status: EntityStatus,
+        status: RowStatus,
         values: Record<string, unknown>,
         rest: Partial<AfterSaveProps> = {}
     ): AfterSaveProps => ({
@@ -165,7 +165,7 @@ describe("creation-result dialog injection", () => {
     it("does nothing on an update, or when the response carries no credentials", async () => {
         const resolved = await resolveOne();
         const { dialogs, open } = fakeDialogsController();
-        const props = (status: EntityStatus, values: Record<string, unknown>) =>
+        const props = (status: RowStatus, values: Record<string, unknown>) =>
             afterSaveProps(resolved, status, values, { context: fakeCorabaseContext({ dialogsController: dialogs }) });
 
         await resolved.browserCallbacks!.afterSave!(props("existing", { temporaryPassword: "hunter2" }));

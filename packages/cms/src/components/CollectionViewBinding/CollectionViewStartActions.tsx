@@ -2,7 +2,7 @@ import type { Properties } from "@corabase/cms-types";
 
 import React, { useCallback } from "react";
 import { useAuthController, useTranslation, useSlot } from "@corabase/app";
-import { CollectionActionsProps, AdminTableController, AdminSelectionController, SelectionQuery, AdminCollection, ViewMode } from "@corabase/cms-types";
+import { type GivenSlotProps, AdminTableController, AdminSelectionController, SelectionQuery, AdminCollection, ViewMode } from "@corabase/cms-types";
 import { ErrorBoundary, iconSize } from "@corabase/ui";
 import { IconButton, Skeleton, Tooltip, XIcon } from "@corabase/ui";
 import { ClearFilterSortButton } from "../ClearFilterSortButton";
@@ -23,10 +23,10 @@ export type CollectionViewStartActionsProps<M extends Record<string, unknown>> =
     collection: AdminCollection<M>;
     path: string;
     relativePath: string;
-    parentCollectionSlugs: string[], parentEntityIds: string[];
+    parentCollectionSlugs: string[], parentRowIds: string[];
     selectionController: AdminSelectionController<M>;
     tableController: AdminTableController<M>;
-    collectionEntitiesCount?: number;
+    rowCount?: number;
     /**
      * Number of records the current filters and search resolve to, rendered at
      * the end of this group.
@@ -55,11 +55,11 @@ export type CollectionViewStartActionsProps<M extends Record<string, unknown>> =
 export function CollectionViewStartActions<M extends Record<string, unknown>>({
     collection,
     relativePath,
-    parentCollectionSlugs, parentEntityIds,
+    parentCollectionSlugs, parentRowIds,
     path,
     selectionController,
     tableController,
-    collectionEntitiesCount,
+    rowCount,
     entitiesCount,
     resolvedProperties,
     viewMode,
@@ -80,16 +80,16 @@ export function CollectionViewStartActions<M extends Record<string, unknown>>({
     // What an app's actions are handed: the rows, not the admin's records.
     const rowSelectionController = selectionControllerOf(selectionController, collection, path);
     const rowTableController = tableControllerOf(tableController, collection);
-    const actionProps: CollectionActionsProps<M> = {
+    const actionProps: GivenSlotProps<"collection.actions.start"> = {
         path,
         relativePath,
         parentCollectionSlugs,
-        parentEntityIds,
+        parentRowIds,
         collection,
         selectionController: rowSelectionController,
         context,
         tableController: rowTableController,
-        collectionEntitiesCount,
+        rowCount,
         openNewDocument
     };
 
@@ -196,7 +196,7 @@ export function CollectionViewStartActions<M extends Record<string, unknown>>({
                 loadedRows={rowTableController.rows}
                 collection={collection}
                 query={selectionQuery}
-                collectionEntitiesCount={collectionEntitiesCount}
+                rowCount={rowCount}
                 collectionName={collection.name}/>
         </div>
     ) : null;

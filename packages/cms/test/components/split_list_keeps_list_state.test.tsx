@@ -73,7 +73,7 @@ function renderSplit() {
             collection={{ slug: "products", name: "Products", properties: {} }}
             tableController={tableController}
             path="products"
-            selectedEntityId="5">
+            selectedRowId="5">
             <div/>
         </SplitListView>
     );

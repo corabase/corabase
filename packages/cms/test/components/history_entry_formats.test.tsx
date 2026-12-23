@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { render } from "@testing-library/react";
-import type { EntityHistoryEntry as HistoryEntry } from "@corabase/types";
+import type { RowHistoryEntry as HistoryEntry } from "@corabase/types";
 import type { AdminCollection } from "@corabase/cms-types";
 
 /**

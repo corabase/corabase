@@ -1,6 +1,9 @@
 import type { AdminCollection, SlotContribution, TableController, Property } from "@corabase/cms-types";
 import React from "react";
+import { jsx } from "react/jsx-runtime";
 import { ErrorBoundary } from "@corabase/ui";
+import { withOldNames } from "@corabase/cms-types";
+import { PARENT_ROW_IDS } from "../../util/old_names";
 
 export const EMPTY_ARRAY: never[] = [];
 
@@ -27,7 +30,7 @@ export type HeaderActionsScope = {
     collection: AdminCollection,
     tableController: TableController,
     parentCollectionSlugs: string[],
-    parentEntityIds: string[]
+    parentRowIds: string[]
 };
 export const PluginHeaderActionsContext = React.createContext<HeaderActionsScope | null>(null);
 
@@ -59,11 +62,11 @@ export function PluginHeaderActions({
         collection: scope.collection,
         tableController: scope.tableController,
         parentCollectionSlugs: scope.parentCollectionSlugs,
-        parentEntityIds: scope.parentEntityIds
+        parentRowIds: scope.parentRowIds
     };
     return <>{scope.contributions.map((s, i) => (
         <ErrorBoundary key={`header_action_${propertyKey}_${i}`}>
-            <s.Component {...headerSlotProps} {...(s.props ?? {})}/>
+            {jsx(s.Component, withOldNames("collection.header.action", { ...headerSlotProps, ...s.props }, PARENT_ROW_IDS))}
         </ErrorBoundary>
     ))}</>;
 }

@@ -50,7 +50,7 @@ describe("useHistory", () => {
         const { result, rerender } = renderHook(
             ({ refreshToken }: { refreshToken: number }) => useHistory({
                 slug: "products",
-                entityId: "p1",
+                rowId: "p1",
                 refreshToken
             }),
             { initialProps: { refreshToken: 0 } }
@@ -72,7 +72,7 @@ describe("useHistory", () => {
         const { result, rerender } = renderHook(
             ({ refreshToken }: { refreshToken: number }) => useHistory({
                 slug: "products",
-                entityId: "p1",
+                rowId: "p1",
                 refreshToken
             }),
             { initialProps: { refreshToken: 0 } }
@@ -92,7 +92,7 @@ describe("useHistory", () => {
         const { result, rerender } = renderHook(
             ({ refreshToken }: { refreshToken: number }) => useHistory({
                 slug: "products",
-                entityId: "p1",
+                rowId: "p1",
                 refreshToken
             }),
             { initialProps: { refreshToken: 0 } }
@@ -131,7 +131,7 @@ describe("useHistory — loading more", () => {
     });
 
     it("reaches every revision, one page at a time", async () => {
-        const { result } = renderHook(() => useHistory({ slug: "posts", entityId: "1", pageSize: 10 }));
+        const { result } = renderHook(() => useHistory({ slug: "posts", rowId: "1", pageSize: 10 }));
         await waitFor(() => expect(result.current.entries).toHaveLength(10));
 
         act(() => result.current.loadMore());
@@ -169,7 +169,7 @@ describe("useHistory — while access is simulated", () => {
 
     it("sends the simulation with every history request", async () => {
         simulationState.simulation = { role: "customer", userId: "u42" };
-        const { result } = renderHook(() => useHistory({ slug: "posts", entityId: "p1" }));
+        const { result } = renderHook(() => useHistory({ slug: "posts", rowId: "p1" }));
         await waitFor(() => expect(result.current.entries).toHaveLength(1));
 
         expect(headersOf(fetchMock.mock.calls[0])).toEqual(expect.objectContaining({
@@ -185,7 +185,7 @@ describe("useHistory — while access is simulated", () => {
     });
 
     it("sends none when nothing is simulated", async () => {
-        const { result } = renderHook(() => useHistory({ slug: "posts", entityId: "p1" }));
+        const { result } = renderHook(() => useHistory({ slug: "posts", rowId: "p1" }));
         await waitFor(() => expect(result.current.entries).toHaveLength(1));
 
         expect(Object.keys(headersOf(fetchMock.mock.calls[0])).filter(h => h.includes("-simulate-"))).toEqual([]);
@@ -199,11 +199,11 @@ describe("useHistory — while access is simulated", () => {
             signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
         }));
         const { result, rerender } = renderHook(
-            ({ entityId }: { entityId: string }) => useHistory({ slug: "products", entityId }),
-            { initialProps: { entityId: "p1" } }
+            ({ rowId }: { rowId: string }) => useHistory({ slug: "products", rowId }),
+            { initialProps: { rowId: "p1" } }
         );
         await waitFor(() => expect(answers).toHaveLength(1));
-        rerender({ entityId: "p2" });
+        rerender({ rowId: "p2" });
         await waitFor(() => expect(answers).toHaveLength(2));
         expect(result.current.isLoading).toBe(true);
         await act(async () => answers[1](await respondWith([{ id: "x" }])));

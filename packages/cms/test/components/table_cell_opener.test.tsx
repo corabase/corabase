@@ -105,7 +105,7 @@ function renderCell(property: Property, value: unknown) {
                 property={property}
                 height={48}
                 width={200}
-                entity={entity}
+                row={entity}
                 path={"posts"}
                 disabled={false}/>
         </SelectableTableContext.Provider>

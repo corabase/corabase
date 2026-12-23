@@ -1,7 +1,7 @@
 
 import type { PropertyConfig, AdminCollection } from "@corabase/cms-types";
 import { splitDataPath } from "@corabase/common";
-import type { EntityStatus } from "@corabase/types";
+import type { RowStatus } from "@corabase/types";
 import type { AuthController, CollectionRegistryController, CollectionConfig, AdminRow, RowValues } from "@corabase/cms-types";
 import { deepEqual as equal } from "fast-equals";
 import { getIn, setIn } from "@corabase/forms";
@@ -270,7 +270,7 @@ export function getEditHandoffValues<M extends Record<string, unknown>>({
     touched,
     storedValues
 }: {
-    status: EntityStatus;
+    status: RowStatus;
     /** Whether `values` differ from what is stored. */
     dirty: boolean;
     values: Partial<M>;

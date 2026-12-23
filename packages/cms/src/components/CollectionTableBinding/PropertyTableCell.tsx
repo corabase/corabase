@@ -22,6 +22,8 @@ import { getRowHeight, useTranslation } from "@corabase/app";
 import { isDisabled, isReadOnly } from "@corabase/app";
 import { RowTableCellOpener } from "./internal/EntityTableCell";
 import { TableCellOpenerKind } from "./internal/TableCellOpener";
+import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
+import { ROW } from "../../util/old_names";
 
 export interface PropertyTableCellProps<T> {
     propertyKey: string;
@@ -33,7 +35,9 @@ export interface PropertyTableCellProps<T> {
     property: Property;
     height: number;
     width: number;
-    entity: AdminRow<any>;
+    row: AdminRow<any>;
+    /** @deprecated Use `row` instead. */
+    entity?: AdminRow<any>;
     path: string;
     disabled: boolean;
     enablePopupIcon?: boolean;
@@ -87,27 +91,28 @@ function getColumnSchema(property: Property, propertyKey: string, t: (key: strin
     return schema;
 }
 
-export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
-    function PropertyTableCell<T, M extends Record<string, any>>({
-        propertyKey,
-        customFieldValidator,
-        value,
-        property,
-        align,
-        width,
-        height,
-        path,
-        entity,
-        readonly,
-        disabled: disabledProp,
-        enablePopupIcon = true,
-        sortableNodeRef,
-        sortableStyle,
-        sortableAttributes,
-        isDragging,
-        isDraggable,
-        frozen
-    }: PropertyTableCellProps<T>) {
+export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<any>, typeof ROW>>(
+    function PropertyTableCell<T, M extends Record<string, any>>(given: OrOldNames<PropertyTableCellProps<T>, typeof ROW>) {
+        const {
+            propertyKey,
+            customFieldValidator,
+            value,
+            property,
+            align,
+            width,
+            height,
+            path,
+            row: entity,
+            readonly,
+            disabled: disabledProp,
+            enablePopupIcon = true,
+            sortableNodeRef,
+            sortableStyle,
+            sortableAttributes,
+            isDragging,
+            isDraggable,
+            frozen
+        } = readRenamedProps<PropertyTableCellProps<T>>("PropertyTableCell", given, ROW);
 
         const {
             onValueChange,
@@ -481,7 +486,9 @@ export const PropertyTableCell = React.memo<PropertyTableCellProps<any>>(
 // Every prop is compared. Leaving `readonly`, `disabled` and `enablePopupIcon`
 // out meant switching inline editing off, or a permission changing, did not
 // reach a cell already drawn until its row changed.
-function areEqual(prevProps: PropertyTableCellProps<any>, nextProps: PropertyTableCellProps<any>) {
+function areEqual(prevGiven: OrOldNames<PropertyTableCellProps<any>, typeof ROW>, nextGiven: OrOldNames<PropertyTableCellProps<any>, typeof ROW>) {
+    const prevProps = readRenamedProps<PropertyTableCellProps<any>>("PropertyTableCell", prevGiven, ROW);
+    const nextProps = readRenamedProps<PropertyTableCellProps<any>>("PropertyTableCell", nextGiven, ROW);
     return prevProps.height === nextProps.height &&
         prevProps.propertyKey === nextProps.propertyKey &&
         prevProps.columnIndex === nextProps.columnIndex &&
@@ -494,9 +501,9 @@ function areEqual(prevProps: PropertyTableCellProps<any>, nextProps: PropertyTab
         prevProps.path === nextProps.path &&
         equal(prevProps.property, nextProps.property) &&
         equal(prevProps.value, nextProps.value) &&
-        prevProps.entity.id === nextProps.entity.id &&
-        prevProps.entity.path === nextProps.entity.path &&
-        (prevProps.entity === nextProps.entity || equal(prevProps.entity.values, nextProps.entity.values)) &&
+        prevProps.row.id === nextProps.row.id &&
+        prevProps.row.path === nextProps.row.path &&
+        (prevProps.row === nextProps.row || equal(prevProps.row.values, nextProps.row.values)) &&
         prevProps.isDragging === nextProps.isDragging &&
         prevProps.isDraggable === nextProps.isDraggable &&
         prevProps.frozen === nextProps.frozen &&

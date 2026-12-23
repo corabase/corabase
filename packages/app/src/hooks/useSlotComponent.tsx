@@ -1,7 +1,8 @@
 import React, { useContext, useMemo } from "react";
-import type { AnySlotContribution, PartSlotName, SlotRegistry } from "@corabase/cms-types";
+import type { AnySlotContribution, GivenSlotProps, PartSlotName, SlotRegistry } from "@corabase/cms-types";
 import { CustomizationControllerContext } from "../contexts/CustomizationControllerContext";
 import { useCollectionScope } from "../contexts/CollectionScopeContext";
+import { renderContribution } from "./slot_old_names";
 
 const NO_CONTRIBUTIONS: readonly AnySlotContribution[] = [];
 
@@ -44,15 +45,17 @@ const NO_CONTRIBUTIONS: readonly AnySlotContribution[] = [];
 export function useSlotComponent<K extends PartSlotName>(
     slot: K,
     Default: React.ComponentType<SlotRegistry[K]>
-): React.ComponentType<SlotRegistry[K]> {
+): React.ComponentType<GivenSlotProps<K>> {
     const resolvedSlots = useContext(CustomizationControllerContext)?.resolvedSlots ?? NO_CONTRIBUTIONS;
     const collectionSlots = useCollectionScope()?.slots ?? NO_CONTRIBUTIONS;
 
     return useMemo(() => {
         const contributions = [...contributionsTo(slot, resolvedSlots), ...contributionsTo(slot, collectionSlots)];
-        return contributions.reduce<React.ComponentType<SlotRegistry[K]>>(
+        return contributions.reduce<React.ComponentType<GivenSlotProps<K>>>(
             (Base, contribution) => applyContribution(slot, contribution, Base),
-            Default
+            // It is typed by the slot's props, which hold a name a prop had
+            // before; the part itself reads the one it has now.
+            Default as React.ComponentType<GivenSlotProps<K>>
         );
     }, [resolvedSlots, collectionSlots, slot, Default]);
 }
@@ -68,8 +71,8 @@ function contributionsTo(slot: PartSlotName, contributions: readonly AnySlotCont
 function applyContribution<K extends PartSlotName>(
     slot: K,
     contribution: AnySlotContribution,
-    Base: React.ComponentType<SlotRegistry[K]>
-): React.ComponentType<SlotRegistry[K]> {
+    Base: React.ComponentType<GivenSlotProps<K>>
+): React.ComponentType<GivenSlotProps<K>> {
     // `filter` cannot narrow a discriminated union through a callback, so
     // `contribution.Component` is still "some slot's component" here, and for
     // a generic `K` the checker cannot relate the part's props to JSX's own
@@ -79,7 +82,7 @@ function applyContribution<K extends PartSlotName>(
     // included, where it is declared.
     const Contributed = contribution.Component as React.ComponentType<Record<string, unknown>>;
     const extra = contribution.props;
-    const Applied = (props: SlotRegistry[K]) => <Contributed {...props} {...extra} OriginalComponent={Base}/>;
+    const Applied = (props: GivenSlotProps<K>) => renderContribution(slot, Contributed, { ...props, ...extra, OriginalComponent: Base });
     Applied.displayName = `Slot(${slot})`;
     return Applied;
 }

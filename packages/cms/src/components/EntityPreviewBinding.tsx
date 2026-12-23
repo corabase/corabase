@@ -34,6 +34,10 @@ import { useSidePanel } from "../hooks/useSidePanel";
 import { RowPreviewLayout, NestedRowPreviewBoundary } from "./EntityPreviewNesting";
 import { isEmptyPreviewValue } from "../preview/util";
 import type { AdminCollection, Property } from "@corabase/cms-types";
+import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
+
+/** The names its props had before. */
+const ROW = { entity: "row" } as const;
 
 export type RowPreviewBindingProps = {
     size?: PreviewSize,
@@ -42,7 +46,9 @@ export type RowPreviewBindingProps = {
     hover?: boolean;
     previewKeys?: string[],
     disabled?: boolean,
-    entity: AdminRow<any>,
+    row: AdminRow<any>,
+    /** @deprecated Use `row` instead. */
+    entity?: AdminRow<any>,
     includeId?: boolean,
     includeTitle?: boolean,
     includeRowLink?: boolean,
@@ -100,7 +106,7 @@ export function EntityPreviewBindingData({
     // tolerates a missing collection for exactly this reason.
     const title = useRowTitle({
         collection,
-        entity
+        row: entity
     });
 
     // What the card says under the title: see `usePreviewCardKeys`.
@@ -490,7 +496,7 @@ export function EntityPreviewBindingWithId({
     entityId,
     path,
     ...props
-}: Omit<RowPreviewBindingProps, "entity"> & {
+}: Omit<RowPreviewBindingProps, "row"> & {
     entityId: string | number;
     path: string;
     databaseId?: string;
@@ -564,21 +570,22 @@ export function EntityPreviewBindingWithId({
  * This view is used to display a preview of a entity.
  * It is used by default in reference fields and whenever a reference is displayed.
  */
-export function RowPreviewBinding({
-    actions,
-    disabled,
-    hover,
-    collection,
-    previewKeys,
-    onClick,
-    size = "medium",
-    includeId = true,
-    includeTitle = true,
-    includeRowLink = true,
-    includeImage = true,
-    onSidePanelClick,
-    entity
-}: RowPreviewBindingProps) {
+export function RowPreviewBinding(given: OrOldNames<RowPreviewBindingProps, typeof ROW>) {
+    const {
+        actions,
+        disabled,
+        hover,
+        collection,
+        previewKeys,
+        onClick,
+        size = "medium",
+        includeId = true,
+        includeTitle = true,
+        includeRowLink = true,
+        includeImage = true,
+        onSidePanelClick,
+        row: entity
+    } = readRenamedProps<RowPreviewBindingProps>("RowPreviewBinding", given, ROW);
 
     return (
         <EntityPreviewContainer

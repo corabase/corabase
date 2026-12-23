@@ -1,5 +1,5 @@
 
-import { EntityStatus } from "@corabase/types";
+import { RowStatus } from "@corabase/types";
 import { writeWithSaveCallbacks } from "./writeCallbacks";
 import { copyRow, fromWireRow, toWireRow } from "../../util/wire_row";
 import { CorabaseContext, AdminCollection, AdminRow, RowValues, CorabaseData } from "@corabase/cms-types";
@@ -13,7 +13,7 @@ export type SaveRowWithCallbacksProps<M extends Record<string, unknown>> = {
     entityId?: string | number;
     previousValues?: Partial<RowValues<M>>;
     collection?: AdminCollection<M>;
-    status: EntityStatus;
+    status: RowStatus;
     /**
      * The version the edit was made against — the edited entity's
      * {@link AdminRow.etag}. An update is then refused with `412

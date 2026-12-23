@@ -178,8 +178,17 @@ export type SlotComponentProps<K extends SlotName> = K extends PartSlotName
          * contribution applied before this one. Render it to keep it; leave it
          * out to replace it.
          */
-        OriginalComponent: React.ComponentType<SlotRegistry[K]>;
+        OriginalComponent: React.ComponentType<GivenSlotProps<K>>;
     }
+    : SlotRegistry[K];
+
+/**
+ * What draws a slot gives it: the slot's props, without having to fill in a
+ * name a prop had before. A contribution is handed both.
+ * @group Plugins
+ */
+export type GivenSlotProps<K extends SlotName> = SlotRegistry[K] extends { parentEntityIds: string[] }
+    ? Omit<SlotRegistry[K], "parentEntityIds"> & Partial<Pick<SlotRegistry[K], "parentEntityIds">>
     : SlotRegistry[K];
 
 /**
@@ -262,6 +271,8 @@ export interface CollectionToolbarProps {
     path: string;
     collection: AdminCollection;
     parentCollectionSlugs: string[];
+    parentRowIds: string[];
+    /** @deprecated Use `parentRowIds` instead. */
     parentEntityIds: string[];
     tableController: TableController;
     selectionController: SelectionController;
@@ -275,6 +286,8 @@ export interface CollectionEmptyStateProps {
     path: string;
     collection: AdminCollection;
     parentCollectionSlugs: string[];
+    parentRowIds: string[];
+    /** @deprecated Use `parentRowIds` instead. */
     parentEntityIds: string[];
     /** The user may create a row here, and no search or filter narrows the view. */
     canCreate: boolean;
@@ -304,6 +317,8 @@ export interface CollectionHeaderActionProps {
     propertyKey: string;
     path: string;
     parentCollectionSlugs: string[];
+    parentRowIds: string[];
+    /** @deprecated Use `parentRowIds` instead. */
     parentEntityIds: string[];
     /** Whether the pointer is over the header, or the keyboard on one of its controls. */
     onHover: boolean;
@@ -318,6 +333,8 @@ export interface CollectionHeaderActionProps {
 export interface CollectionAddColumnProps {
     path: string;
     parentCollectionSlugs: string[];
+    parentRowIds: string[];
+    /** @deprecated Use `parentRowIds` instead. */
     parentEntityIds: string[];
     collection: AdminCollection;
     tableController: TableController;
@@ -331,6 +348,8 @@ export interface CollectionErrorProps {
     path: string;
     collection: AdminCollection;
     parentCollectionSlugs?: string[];
+    parentRowIds?: string[];
+    /** @deprecated Use `parentRowIds` instead. */
     parentEntityIds?: string[];
     error: Error;
 }
@@ -343,6 +362,8 @@ export interface KanbanSetupProps {
     collection: AdminCollection;
     fullPath: string;
     parentCollectionSlugs: string[];
+    parentRowIds: string[];
+    /** @deprecated Use `parentRowIds` instead. */
     parentEntityIds: string[];
 }
 
@@ -354,6 +375,8 @@ export interface KanbanAddColumnProps {
     collection: AdminCollection;
     fullPath: string;
     parentCollectionSlugs: string[];
+    parentRowIds: string[];
+    /** @deprecated Use `parentRowIds` instead. */
     parentEntityIds: string[];
     columnProperty: string;
 }
@@ -446,6 +469,8 @@ export interface CollectionWidgetsSlotProps {
     path: string;
     collection: AdminCollection;
     parentCollectionSlugs: string[];
+    parentRowIds: string[];
+    /** @deprecated Use `parentRowIds` instead. */
     parentEntityIds: string[];
 }
 

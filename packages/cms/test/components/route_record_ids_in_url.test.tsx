@@ -43,7 +43,7 @@ const mockRegistry = fakeCollectionRegistry([mockProducts], {
 const mockBlocker: { shouldBlock?: (args: BlockerArgs) => boolean } = {};
 
 type RecordViewProps = {
-    entityId?: string | number,
+    rowId?: string | number,
     selectedTab?: string,
     onTabChange?: (params: { selectedTab?: string }) => void,
     onSaved?: (params: { id?: string | number, selectedTab?: string }) => void,
@@ -69,10 +69,10 @@ jest.mock("@corabase/app", () => {
     });
 });
 jest.mock("../../src/components/lazy_record_views", () => ({
-    LazyCollectionViewBinding: (props: { selectedEntityId?: string | number, selectedTab?: string }) =>
-        <div data-testid="collection-view">{`selected ${props.selectedEntityId} tab ${props.selectedTab ?? "-"}`}</div>,
+    LazyCollectionViewBinding: (props: { selectedRowId?: string | number, selectedTab?: string }) =>
+        <div data-testid="collection-view">{`selected ${props.selectedRowId} tab ${props.selectedTab ?? "-"}`}</div>,
     LazyEditViewBinding: (props: RecordViewProps) => <div>
-        <div data-testid="full-screen-record">{`record ${props.entityId} tab ${props.selectedTab ?? "-"}`}</div>
+        <div data-testid="full-screen-record">{`record ${props.rowId} tab ${props.selectedTab ?? "-"}`}</div>
         <button onClick={() => props.onTabChange?.({ selectedTab: "__json" })}>json tab</button>
         <button onClick={() => props.onSaved?.({ id: "new id#1" })}>save</button>
         <button onClick={() => props.onValuesModified?.(true)}>modify</button>

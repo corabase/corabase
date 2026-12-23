@@ -45,7 +45,7 @@ jest.mock("@corabase/app", () => {
             if (!wrapped.has(Default)) {
                 wrapped.set(Default, function CountedCard(props: Record<string, unknown>) {
                     mockCounts.cardRenders++;
-                    mockCounts.renderedIds.push(String((props.entity as AdminRow).id));
+                    mockCounts.renderedIds.push(String((props.row as AdminRow).id));
                     return ReactActual.createElement(Default, props);
                 });
             }
@@ -78,7 +78,7 @@ const row = (i: number): AdminRow => ({
     values: { name: `Product ${i}`, description: `A product called ${i}`, status: i % 2 ? "a" : "b", price: i }
 });
 
-function Grid({ data, loading, onEntityClick }: { data: AdminRow[]; loading: boolean; onEntityClick?: (e: AdminRow) => void }) {
+function Grid({ data, loading, onRowClick }: { data: AdminRow[]; loading: boolean; onRowClick?: (e: AdminRow) => void }) {
     const selectionController = useEntitySelectionController();
     const tableController = React.useMemo(() => ({
         data,
@@ -92,8 +92,8 @@ function Grid({ data, loading, onEntityClick }: { data: AdminRow[]; loading: boo
     return <CollectionCardViewBinding collection={collection}
         tableController={tableController}
         selectionController={selectionController}
-        onEntityClick={onEntityClick}
-        highlightedEntities={[]}/>;
+        onRowClick={onRowClick}
+        highlightedRows={[]}/>;
 }
 
 function resetCounts() {
@@ -159,7 +159,7 @@ describe("the card grid draws again only the cards that changed", () => {
         const clicked: string[] = [];
         let view!: ReturnType<typeof render>;
         await act(async () => {
-            view = render(<Grid data={rows} loading={false} onEntityClick={(e) => clicked.push(String(e.id))}/>);
+            view = render(<Grid data={rows} loading={false} onRowClick={(e) => clicked.push(String(e.id))}/>);
         });
         const checkboxes = () => Array.from(view.container.querySelectorAll<HTMLElement>("[role=\"checkbox\"]"));
 

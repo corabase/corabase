@@ -82,7 +82,7 @@ function renderCell(stored: string,
                 property={property}
                 height={40}
                 width={200}
-                entity={{ id: "1", path: "pages", values: { slug: value } }}
+                row={{ id: "1", path: "pages", values: { slug: value } }}
                 path={"pages"}
                 disabled={false}/>
         </SelectableTableContext.Provider>

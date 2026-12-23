@@ -101,7 +101,7 @@ function renderCell(onValueChange: (params: OnCellValueChangeParams<unknown, Adm
                 property={property}
                 height={40}
                 width={200}
-                entity={{ ...entity, values: { slug: value } }}
+                row={{ ...entity, values: { slug: value } }}
                 path={"pages"}
                 disabled={false}/>
         </SelectableTableContext.Provider>

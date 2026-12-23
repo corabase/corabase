@@ -126,7 +126,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
         return collectionRegistryController.getParentCollectionSlugs(path);
     }, [collectionRegistryController, path]);
 
-    const parentEntityIds = useMemo(() => {
+    const parentRowIds = useMemo(() => {
         return collectionRegistryController.getParentEntityIds(path);
     }, [collectionRegistryController, path]);
 
@@ -265,9 +265,9 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                         path={path}
                         layout={collection?.openRowMode === "dialog" ? "dialog" : "side_panel"}
                         collection={collection as AdminCollection}
-                        entityId={entityId!}
+                        rowId={entityId!}
                         parentCollectionSlugs={parentCollectionSlugs}
-                        parentEntityIds={parentEntityIds}
+                        parentRowIds={parentRowIds}
                         onEditClick={openEditView}
                         barActionsStart={barActionsStart}
                         barActions={() => windowControls(
@@ -284,7 +284,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                             </IconButton>
                         )}
                         onTabChange={({
-                            entityId: tabEntityId,
+                            rowId: tabEntityId,
                             selectedTab,
                             collection: paramCollection
                         }) => {
@@ -304,10 +304,10 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                     />
                     : <EditViewBinding
                         {...props}
-                        entityId={entityId}
+                        rowId={entityId}
                         layout={collection?.openRowMode === "dialog" ? "dialog" : "side_panel"}
                         collection={collection as AdminCollection}
-                        parentCollectionSlugs={parentCollectionSlugs} parentEntityIds={parentEntityIds}
+                        parentCollectionSlugs={parentCollectionSlugs} parentRowIds={parentRowIds}
                         onValuesModified={onValuesModified}
                         onSaved={onSaved}
                         navigateBack={closeEditView}
@@ -339,7 +339,7 @@ export function SidePanelBinding(props: SidePanelBindingProps) {
                             </IconButton>
                         )}
                         onTabChange={({
-                            entityId: tabEntityId,
+                            rowId: tabEntityId,
                             selectedTab,
                             collection: paramCollection
                         }) => {

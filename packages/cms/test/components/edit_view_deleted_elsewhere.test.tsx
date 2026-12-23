@@ -99,10 +99,10 @@ function recordView() {
                     <EditViewBinding
                         path="posts"
                         collection={collection}
-                        entityId={"42"}
+                        rowId={"42"}
                         layout={"full_screen"}
                         parentCollectionSlugs={[]}
-                        parentEntityIds={[]}
+                        parentRowIds={[]}
                     />
                 </UrlContext.Provider>
             </MemoryRouter>

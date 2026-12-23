@@ -4,7 +4,7 @@ import type { RowCustomViewParams, FormViewConfig, AdminCollection } from "@cora
 import type { FormContext } from "../types/fields";
 import type { PluginFormActionProps } from "@corabase/cms-types";
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EntityStatus } from "@corabase/types";
+import { RowStatus } from "@corabase/types";
 import { AdminRow } from "@corabase/cms-types";
 import { PluginProviderStack, useSlotComponent, CollectionScopeProvider, getAdminRowChildViews } from "@corabase/app";
 
@@ -74,12 +74,17 @@ import {
     ENTITY_VIEW_TAB_LABEL_CLASS,
     tabOfSelectedView
 } from "../util/view_constants";
+import { readRenamedProps, withOldNames, type OrOldNames, type GivenSlotProps } from "@corabase/cms-types";
+import { PARENT_ROW_IDS, ROW_ID, RECORD_ADDRESS } from "../util/old_names";
+import { renderBuilder } from "../util/render_builder";
 export { MAIN_TAB_VALUE, JSON_TAB_VALUE, HISTORY_TAB_VALUE };
 
 export type BarActionsParams = {
     values: object,
-    status: EntityStatus,
+    status: RowStatus,
     path: string,
+    rowId?: string | number;
+    /** @deprecated Use `rowId` instead. */
     entityId?: string | number;
     /** Whether `values` differ from what is stored. */
     dirty: boolean;
@@ -98,6 +103,8 @@ export type BarActionsParams = {
 
 export type OnTabChangeParams<M extends Record<string, unknown>> = {
     path: string;
+    rowId?: string | number;
+    /** @deprecated Use `rowId` instead. */
     entityId?: string | number;
     selectedTab?: string;
     collection: AdminCollection<M>;
@@ -110,11 +117,16 @@ export interface EditViewBindingProps<M extends Record<string, unknown> = Record
      */
     path: string;
     collection: AdminCollection<M>;
+    rowId?: string | number;
+    /** @deprecated Use `rowId` instead. */
     entityId?: string | number;
     databaseId?: string;
     copy?: boolean;
     selectedTab?: string;
-    parentCollectionSlugs: string[], parentEntityIds: string[];
+    parentCollectionSlugs: string[];
+    parentRowIds: string[];
+    /** @deprecated Use `parentRowIds` instead. */
+    parentEntityIds?: string[];
     onValuesModified?: (modified: boolean, values: M) => void;
     onSaved?: (params: OnSavedParams) => void;
     onTabChange?: (props: OnTabChangeParams<M>) => void;
@@ -155,10 +167,11 @@ export interface EditViewBindingProps<M extends Record<string, unknown> = Record
  * This is the default view that is used as the content of a side panel when
  * a record is opened.
  */
-export function EditViewBinding<M extends Record<string, unknown>>({
-    entityId,
-    ...props
-}: EditViewBindingProps<M>) {
+export function EditViewBinding<M extends Record<string, unknown>>(given: OrOldNames<EditViewBindingProps<M>, typeof PARENT_ROW_IDS>) {
+    const {
+        rowId: entityId,
+        ...props
+    } = readRenamedProps<EditViewBindingProps<M>>("EditViewBinding", given, RECORD_ADDRESS);
 
     const {
         entity,
@@ -214,7 +227,7 @@ export function EditViewBinding<M extends Record<string, unknown>>({
     const urlController = useUrlController();
 
     const initialStatus = props.copy ? "copy" : (hasRowId(entityId) ? "existing" : "new");
-    const [status, setStatus] = useState<EntityStatus>(initialStatus);
+    const [status, setStatus] = useState<RowStatus>(initialStatus);
 
     // The record as it was last delivered while this view had it open. A live
     // read that stops delivering it — someone deleted it — is not a record
@@ -291,7 +304,7 @@ export function EditViewBinding<M extends Record<string, unknown>>({
 
     const content = (
         <EditViewBindingInner<M> {...props}
-            entityId={entityId}
+            rowId={entityId}
             entity={shownEntity}
             deletedElsewhere={deletedElsewhere}
             readError={readFailedWhileOpen ? dataLoadingError : undefined}
@@ -312,10 +325,10 @@ export function EditViewBinding<M extends Record<string, unknown>>({
 
 export function EditViewBindingInner<M extends Record<string, unknown>>({
     path,
-    entityId,
+    rowId: entityId,
     selectedTab: selectedTabProp,
     collection,
-    parentCollectionSlugs, parentEntityIds,
+    parentCollectionSlugs, parentRowIds,
     onValuesModified,
     onSaved,
     onTabChange,
@@ -338,8 +351,8 @@ export function EditViewBindingInner<M extends Record<string, unknown>>({
     entity?: AdminRow<M>,
     initialDirtyValues?: Partial<M>, // dirty cached entity in memory
     dataLoading: boolean,
-    status: EntityStatus,
-    setStatus: (status: EntityStatus) => void,
+    status: RowStatus,
+    setStatus: (status: RowStatus) => void,
     canEdit?: boolean,
     /**
      * The record was deleted by someone else while this form had it open. The
@@ -379,10 +392,10 @@ export function EditViewBindingInner<M extends Record<string, unknown>>({
     const customizationController = useCustomizationController();
     const plugins = customizationController.plugins;
 
-    const formActionTopProps: PluginFormActionProps = useMemo(() => ({
+    const formActionTopProps: GivenSlotProps<"form.actions.top"> = useMemo(() => ({
         id: entityId,
         parentCollectionSlugs,
-parentEntityIds,
+parentRowIds,
         path: path,
         status,
         collection: collection!,
@@ -390,7 +403,7 @@ parentEntityIds,
         formContext: formContext as FormContext<Record<string, unknown>> | undefined,
         openRowMode: layout,
         disabled: false
-    }), [entityId, parentCollectionSlugs, parentEntityIds, path, status, collection, context, formContext, layout]);
+    }), [entityId, parentCollectionSlugs, parentRowIds, path, status, collection, context, formContext, layout]);
     const pluginActionsTop = useSlot("form.actions.top", formActionTopProps);
 
     const defaultSelectedView = useMemo(() => resolveDefaultSelectedView(
@@ -552,14 +565,15 @@ parentEntityIds,
                 role="tabpanel">
                 <ErrorBoundary>
                     <Suspense fallback={<CircularProgressCenter />}>
-                        {usedFormContext && <Builder
-                            collection={collection}
-                            parentCollectionSlugs={parentCollectionSlugs} parentEntityIds={parentEntityIds}
-                            row={usedRow}
-                            id={usedEntity ? String(usedEntity.id) : undefined}
-                            modifiedValues={usedFormContext?.formex?.values ?? usedEntity?.values}
-                            formContext={usedFormContext as FormContext<Record<string, unknown>>}
-                        />}
+                        {usedFormContext && renderBuilder(Builder, {
+                            collection,
+                            parentCollectionSlugs,
+                            parentRowIds,
+                            row: usedRow,
+                            id: usedEntity ? String(usedEntity.id) : undefined,
+                            modifiedValues: usedFormContext?.formex?.values ?? usedEntity?.values,
+                            formContext: usedFormContext as FormContext<Record<string, unknown>>
+                        })}
                     </Suspense>
                 </ErrorBoundary>
             </div>;
@@ -721,7 +735,7 @@ parentEntityIds,
                         ? <ResolvedCollectionView
                             path={newFullPath}
                             parentCollectionSlugs={[...parentCollectionSlugs, collection.slug]}
-                            parentEntityIds={[...parentEntityIds, String(usedEntity?.id)]}
+                            parentRowIds={[...parentRowIds, String(usedEntity?.id)]}
                             updateUrl={false}
                             {...subcollection}
                             openRowMode={layout} />
@@ -740,12 +754,12 @@ parentEntityIds,
         userHasChangedTab.current = true;
         setSelectedTab(value);
         if (status === "existing") {
-            onTabChange?.({
+            onTabChange?.(withOldNames("onTabChange", {
                 path: path,
-                entityId,
+                rowId: entityId,
                 selectedTab: value === MAIN_TAB_VALUE ? undefined : value,
                 collection
-            });
+            }, ROW_ID));
         }
     }, [status, onTabChange, path, entityId, collection]);
 
@@ -798,21 +812,22 @@ parentEntityIds,
                 <div className={"w-full max-w-3xl @7xl/form:max-w-4xl 2xl:max-w-4xl flex flex-col pt-6 pb-16 px-5 sm:px-8"}>
                     <ErrorBoundary>
                         <Suspense fallback={<CircularProgressCenter />}>
-                            <FormViewBuilder
-                                collection={collection}
-                                parentCollectionSlugs={parentCollectionSlugs} parentEntityIds={parentEntityIds}
-                                row={usedRow}
-                                id={usedEntity ? String(usedEntity.id) : undefined}
-                                modifiedValues={usedEntity?.values}
-                                formContext={readOnlyFormContext}
-                            />
+                            {renderBuilder(FormViewBuilder, {
+                                collection,
+                                parentCollectionSlugs,
+                                parentRowIds,
+                                row: usedRow,
+                                id: usedEntity ? String(usedEntity.id) : undefined,
+                                modifiedValues: usedEntity?.values,
+                                formContext: readOnlyFormContext
+                            })}
                         </Suspense>
                     </ErrorBoundary>
                 </div>
             </div>
             : <RowViewBinding
                 className={cls((canEdit || !mainViewVisible || selectedSecondaryForm) ? "hidden" : "")}
-                entity={entity}
+                row={entity}
                 path={path}
                 collection={collection}
                 asPage
@@ -835,7 +850,7 @@ parentEntityIds,
             showDefaultActions={false}
             initialStatus={status}
             className={cls((!mainViewVisible || !canEdit) && !selectedSecondaryForm ? "hidden" : "", formProps?.className)}
-            EntityFormActionsComponent={ResolvedFormActions as React.FC<typeof ResolvedFormActions extends React.ComponentType<infer P> ? P : never>}
+            RowFormActionsComponent={ResolvedFormActions as React.FC<typeof ResolvedFormActions extends React.ComponentType<infer P> ? P : never>}
             disabled={!canEdit}
             navigateBack={navigateBack}
             {...formProps}
@@ -886,7 +901,7 @@ parentEntityIds,
             }}
             Builder={FormBuilder}
             parentCollectionSlugs={parentCollectionSlugs}
-            parentEntityIds={parentEntityIds}
+            parentRowIds={parentRowIds}
         >
             {readError &&
                 <Alert color={"warning"} size={"small"} outerClassName={"w-full mb-4"}>
@@ -1063,14 +1078,14 @@ parentEntityIds,
             trailing={<>
                 {pluginActionsTop}
                 {fullScreenButton}
-                {barActions?.({
+                {barActions?.(withOldNames("barActions", {
                     path,
-                    entityId,
+                    rowId: entityId,
                     values: formContext?.values ?? usedEntity?.values ?? {},
                     status,
                     dirty: Boolean(formContext?.formex?.dirty),
                     carryEdit
-                })}
+                }, ROW_ID))}
             </>}
         />
 

@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import type { EntityStatus } from "@corabase/types";
+import type { RowStatus } from "@corabase/types";
 import type { FormexController } from "@corabase/forms";
 import { useSafeSnackbarController } from "../collection_editor/useSafeSnackbarController";
 import { useTranslation } from "@corabase/app";
@@ -23,7 +23,7 @@ export function useUndoableDiscard() {
 
     return useCallback((
         formex: FormexController<any>,
-        status: EntityStatus,
+        status: RowStatus,
         values?: unknown
     ) => {
         formex.resetForm(values !== undefined

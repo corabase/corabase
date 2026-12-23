@@ -138,10 +138,10 @@ const renderEdit = (collection: AdminCollection, selectedTab?: string) => render
     <EditViewBinding
         path="orders"
         collection={collection}
-        entityId={"o1"}
+        rowId={"o1"}
         selectedTab={selectedTab}
         parentCollectionSlugs={[]}
-        parentEntityIds={[]}
+        parentRowIds={[]}
     />
 );
 
@@ -149,10 +149,10 @@ const renderDetail = (collection: AdminCollection, selectedTab?: string) => rend
     <DetailViewBinding
         path="orders"
         collection={collection}
-        entityId={"o1"}
+        rowId={"o1"}
         selectedTab={selectedTab}
         parentCollectionSlugs={[]}
-        parentEntityIds={[]}
+        parentRowIds={[]}
     />
 );
 

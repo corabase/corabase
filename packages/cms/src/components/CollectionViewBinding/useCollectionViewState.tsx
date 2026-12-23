@@ -69,6 +69,8 @@ import { InitialSearchContext } from "./InitialSearch";
 import { columnsForFields, restrictCollectionToFields, savedColumnOrder } from "./fields";
 import type { EntityActionsScope } from "./CollectionEntityActions";
 import { adminRowOfRow, adminSelectionControllerOf, rowOfAdminRow, selectionControllerOf, tableControllerOf } from "@corabase/app";
+import { withOldNames } from "@corabase/cms-types";
+import { PARENT_ROW_IDS } from "../../util/old_names";
 
 /** The collections already warned about a foreign `admin.selectionController`: the warning is said once, not on every render. */
 const warnedForeignSelection = new Set<string>();
@@ -86,12 +88,12 @@ const warnedForeignSelection = new Set<string>();
 export function useCollectionViewState<M extends Record<string, unknown>>({
     path: pathProp,
     parentCollectionSlugs,
-    parentEntityIds,
+    parentRowIds,
     // Not state: the composition draws them.
     isSubCollection: _isSubCollection,
     className: _className,
     updateUrl,
-    selectedEntityId: selectedEntityIdProp,
+    selectedRowId: selectedEntityIdProp,
     selectedTab,
     collectionOverrides,
     highlightedIds,
@@ -416,7 +418,7 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
         tableController.setPopupCell?.(undefined);
     }, [tableController.setPopupCell]);
 
-    const onEntityClick = useCallback((clickedEntity: AdminRow<M>) => {
+    const onRowClick = useCallback((clickedEntity: AdminRow<M>) => {
         const collection = collectionRef.current;
         setHighlightedId(clickedEntity.id);
         // The caller's handler takes the row instead of the view opening it.
@@ -561,7 +563,7 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
     const pluginAddColumnComponents = useSlot("collection.add-column", {
         path,
         parentCollectionSlugs: parentCollectionSlugs ?? EMPTY_ARRAY,
-        parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
+        parentRowIds: parentRowIds ?? EMPTY_ARRAY,
         collection,
         tableController: rowTableController
     });
@@ -569,7 +571,7 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
     const pluginToolbarWidgets = useSlot("collection.toolbar", {
         path,
         parentCollectionSlugs: parentCollectionSlugs ?? EMPTY_ARRAY,
-        parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
+        parentRowIds: parentRowIds ?? EMPTY_ARRAY,
         collection: collection,
         tableController: rowTableController,
         selectionController: rowSelectionController
@@ -578,7 +580,7 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
     const pluginWidgets = useSlot("collection.widgets", {
         path,
         parentCollectionSlugs: parentCollectionSlugs ?? EMPTY_ARRAY,
-parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
+parentRowIds: parentRowIds ?? EMPTY_ARRAY,
         collection
     });
 
@@ -720,7 +722,7 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
 
     const getPropertyFor = useCallback(({
         propertyKey,
-        entity
+        row: entity
     }: GetPropertyForProps<M>) => {
         let property: Property | undefined = getPropertyInPath(collection.properties, propertyKey);
 
@@ -852,10 +854,10 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
         ? {
             ...editRowAction,
             onClick: ({ row, id, path: rowPath }) => {
-                if (row && id !== undefined) onEntityClick(adminRowOfRow(row, id, rowPath ?? path, collection) as AdminRow<M>);
+                if (row && id !== undefined) onRowClick(adminRowOfRow(row, id, rowPath ?? path, collection) as AdminRow<M>);
             }
         }
-        : editRowAction, [onRowClickProp, onEntityClick, path, collection]);
+        : editRowAction, [onRowClickProp, onRowClick, path, collection]);
 
     const getActionsForEntity = useCallback(({
         entity,
@@ -898,12 +900,12 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
         .filter(Boolean) as RowAction<M>[], [collection.rowActions, customizationController.rowActions]);
 
     const tableRowActionsBuilder = useCallback(({
-        entity,
+        row: entity,
         size,
         width,
         frozen
     }: {
-        entity: AdminRow<any>,
+        row: AdminRow<any>,
         size: CollectionSize,
         width: number,
         frozen?: boolean
@@ -918,7 +920,7 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
 
         return (
             <CollectionRowActions
-                entity={entity}
+                row={entity}
                 width={width}
                 frozen={frozen}
                 isSelected={isSelected}
@@ -965,7 +967,7 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
     // The caller's selection, where it gives one, among the rows held.
     const shownIds = highlightedIds ?? (highlightedId === undefined ? EMPTY_ARRAY : [highlightedId]);
     const shownKey = shownIds.map(String).join("\u0000");
-    const highlightedEntities = useMemo(() => {
+    const highlightedRows = useMemo(() => {
         if (shownIds.length === 0) return EMPTY_ARRAY;
         const wanted = new Set(shownIds.map(String));
         const found = tableController.data.filter(entity => wanted.has(String(entity.id)));
@@ -1018,9 +1020,9 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
             collection: collection as AdminCollection,
             tableController: rowTableController as TableController,
             parentCollectionSlugs: parentCollectionSlugs ?? EMPTY_ARRAY,
-            parentEntityIds: parentEntityIds ?? EMPTY_ARRAY
+            parentRowIds: parentRowIds ?? EMPTY_ARRAY
         }
-        : null, [headerActionContributions, path, collection, rowTableController, parentCollectionSlugs, parentEntityIds]);
+        : null, [headerActionContributions, path, collection, rowTableController, parentCollectionSlugs, parentRowIds]);
 
     // One component type for the life of the view: the plugins' controls
     // reach it through context. A function declared here was a new
@@ -1044,13 +1046,13 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
             customizationController.plugins
                 .filter(plugin => plugin.hooks?.onColumnsReorder)
                 .forEach(plugin => {
-                    plugin.hooks!.onColumnsReorder!({
+                    plugin.hooks!.onColumnsReorder!(withOldNames("onColumnsReorder", {
                         fullPath: path,
                         parentCollectionSlugs: parentCollectionSlugs ?? EMPTY_ARRAY,
-                        parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
+                        parentRowIds: parentRowIds ?? EMPTY_ARRAY,
                         collection,
                         newPropertiesOrder
-                    });
+                    }, PARENT_ROW_IDS));
                 });
         }
 
@@ -1058,7 +1060,7 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
         if (userConfigPersistence) {
             onCollectionModifiedForUser(path, { fieldOrder: [...newPropertiesOrder] });
         }
-    }, [collection, additionalFields, setLocalPropertiesOrder, customizationController, path, parentCollectionSlugs, parentEntityIds, userConfigPersistence, onCollectionModifiedForUser]);
+    }, [collection, additionalFields, setLocalPropertiesOrder, customizationController, path, parentCollectionSlugs, parentRowIds, userConfigPersistence, onCollectionModifiedForUser]);
 
     // Popover open state managed at parent level to prevent closing when view changes
     const [viewModePopoverOpen, setViewModePopoverOpen] = useState(false);
@@ -1069,7 +1071,7 @@ parentEntityIds: parentEntityIds ?? EMPTY_ARRAY,
         path,
         collection,
         parentCollectionSlugs,
-parentEntityIds,
+parentRowIds,
         error: tableController.dataLoadingError as Error
     });
     const pluginErrorView = tableController.dataLoadingError && pluginErrorViews.length > 0
@@ -1093,7 +1095,7 @@ parentEntityIds,
         path={path}
         collection={collection}
         parentCollectionSlugs={parentCollectionSlugs ?? EMPTY_ARRAY}
-        parentEntityIds={parentEntityIds ?? EMPTY_ARRAY}
+        parentRowIds={parentRowIds ?? EMPTY_ARRAY}
         canCreate={canCreateEntities && !isFiltered}
         onNewClick={onNewClick}
         isSearching={isSearching}
@@ -1106,8 +1108,8 @@ parentEntityIds,
         containerRef,
         path,
         parentCollectionSlugs,
-        parentEntityIds,
-        selectedEntityId: selectedEntityIdProp,
+        parentRowIds,
+        selectedRowId: selectedEntityIdProp,
         selectedTab,
         collection,
         collectionRef,
@@ -1142,7 +1144,7 @@ parentEntityIds,
         tableKey,
         popupCell,
         onPopupClose,
-        onEntityClick,
+        onRowClick,
         onNewClick,
         openNewDocument,
         linkedTargetSlug,
@@ -1171,7 +1173,7 @@ parentEntityIds,
         getIdColumnWidth,
         customEntityActions,
         tableRowActionsBuilder,
-        highlightedEntities,
+        highlightedRows,
         idHeaderWidget,
         liveSelectionQuery,
         headerActionsScope,

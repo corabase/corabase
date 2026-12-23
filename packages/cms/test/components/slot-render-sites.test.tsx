@@ -121,7 +121,7 @@ describe("`row.actions` renders per row", () => {
     function renderRow(props: Record<string, unknown> = {}) {
         return render(
             <CollectionRowActions
-                entity={entity}
+                row={entity}
                 collection={collection}
                 path={"posts"}
                 width={140}

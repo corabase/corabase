@@ -43,9 +43,9 @@ jest.mock("@corabase/app", () => {
     });
 });
 jest.mock("../../src/components/lazy_record_views", () => ({
-    LazyCollectionViewBinding: (props: { selectedEntityId?: string | number }) =>
-        <div data-testid="collection-view">{props.selectedEntityId !== undefined ? `selected ${props.selectedEntityId}` : "no selection"}</div>,
-    LazyEditViewBinding: (props: { entityId?: string | number }) => <div data-testid="full-screen-record">{`record ${props.entityId}`}</div>,
+    LazyCollectionViewBinding: (props: { selectedRowId?: string | number }) =>
+        <div data-testid="collection-view">{props.selectedRowId !== undefined ? `selected ${props.selectedRowId}` : "no selection"}</div>,
+    LazyEditViewBinding: (props: { rowId?: string | number }) => <div data-testid="full-screen-record">{`record ${props.rowId}`}</div>,
     LazyDetailViewBinding: () => <div data-testid="detail-view"/>
 }));
 jest.mock("../../src/hooks/navigation/contexts/CollectionRegistryContext", () => ({

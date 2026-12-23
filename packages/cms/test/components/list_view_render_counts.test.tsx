@@ -97,7 +97,7 @@ function List({ data, tick }: { data: AdminRow[]; tick: number }) {
             selectionController={selectionController}
             getActionsForEntity={getActionsForEntity}
             path={"products"}
-            highlightedEntities={[]}/>
+            highlightedRows={[]}/>
     </div>;
 }
 

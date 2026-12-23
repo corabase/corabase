@@ -318,7 +318,7 @@ describe("a collection keyed by an integer", () => {
         const highlighted = { id: 5, path: "orders", values: { id: 5, title: "Five" } };
         render(<CustomViewHost Builder={Probe} collection={orders} path="orders"
             tableController={{ data: [highlighted], dataLoading: false, noMoreToLoad: true }}
-            highlightedEntities={[highlighted]}
+            highlightedRows={[highlighted]}
             deletedEntities={[deleted]}/>);
         expect(latest().highlightedIds).toEqual(["5"]);
         expect(latest().deletedIds).toEqual(["7"]);

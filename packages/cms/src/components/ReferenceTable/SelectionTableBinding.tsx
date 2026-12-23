@@ -221,7 +221,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
 
     const dataClient = useData();
 
-    const [entitiesDisplayedFirst, setEntitiesDisplayedFirst] = useState<AdminRow<any>[]>([]);
+    const [rowsDisplayedFirst, setEntitiesDisplayedFirst] = useState<AdminRow<any>[]>([]);
 
     // Explicitly `<M>`: the hook defaults to `Record<string, unknown>`, and the
     // controller is handed to a table typed `AdminSelectionController<M>`. `AdminRow<M>`
@@ -339,7 +339,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
         }
     };
 
-    const onEntityClick = useCallback((entity: AdminRow<any>) => {
+    const onRowClick = useCallback((entity: AdminRow<any>) => {
         if (!multiselect && onSingleEntitySelected) {
             analyticsController.onAnalyticsEvent?.("reference_selected_single", {
                 path,
@@ -386,20 +386,20 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
             updateUrl: false,
             onSaved: ({ row, id }) => {
                 const entity = adminRowOfRow(row, id, path, collection);
-                setEntitiesDisplayedFirst([entity, ...entitiesDisplayedFirst]);
-                onEntityClick(entity);
+                setEntitiesDisplayedFirst([entity, ...rowsDisplayedFirst]);
+                onRowClick(entity);
             },
             closeOnSave: true
         });
     };
 
     const tableRowActionsBuilder = ({
-        entity,
+        row: entity,
         size,
         width,
         frozen
     }: {
-        entity: AdminRow<any>,
+        row: AdminRow<any>,
         size: CollectionSize,
         width: number,
         frozen?: boolean
@@ -408,7 +408,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
         return <CollectionRowActions
             width={width}
             frozen={frozen}
-            entity={entity}
+            row={entity}
             size={size}
             isSelected={isSelected}
             selectionEnabled={multiselect}
@@ -431,7 +431,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
     const tableController = useDataTableController<M>({
         path,
         collection,
-        entitiesDisplayedFirst,
+        rowsDisplayedFirst,
         fixedFilter,
         updateUrl: false
     });
@@ -448,11 +448,11 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
         <div className="@container/collection flex flex-col h-full" ref={measureRef}>
 
             <div className="grow">
-                {entitiesDisplayedFirst &&
+                {rowsDisplayedFirst &&
                     <CollectionTableBinding
                         additionalFields={collection.additionalFields}
                         displayedColumnIds={displayedColumnIds}
-                        onEntityClick={onEntityClick}
+                        onRowClick={onRowClick}
                         tableController={tableController}
                         enablePopupIcon={false}
                         tableRowActionsBuilder={tableRowActionsBuilder}

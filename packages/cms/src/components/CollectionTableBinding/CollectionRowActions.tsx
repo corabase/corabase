@@ -23,10 +23,38 @@ import { useAdminContext } from "../../hooks/useAdminContext";
 import { rowActionName, placeEntityActions, resolveRowActionState } from "../../util/entity_actions";
 import { ActionMenuLabel } from "../common/ActionMenuLabel";
 import { rowOfAdminRow, selectionControllerOf } from "@corabase/app";
+import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
+import { ROW } from "../../util/old_names";
+
+type CollectionRowActionsProps = {
+    row: AdminRow<any>,
+    /** @deprecated Use `row` instead. */
+    entity?: AdminRow<any>,
+    collection?: AdminCollection<any>,
+    path?: string,
+    width: number,
+    frozen?: boolean,
+    size: CollectionSize,
+    isSelected?: boolean,
+    selectionEnabled?: boolean,
+    actions?: RowAction[],
+    hideId?: boolean,
+    onCollectionChange?: () => void,
+    selectionController?: AdminSelectionController;
+    highlightRow?: (id: string | number) => void;
+    unhighlightRow?: (id: string | number) => void;
+    openRowMode: "side_panel" | "full_screen" | "split" | "dialog";
+    // Sortable props for dnd-kit integration
+    sortableNodeRef?: (node: HTMLElement | null) => void;
+    sortableStyle?: React.CSSProperties;
+    sortableAttributes?: Record<string, any>;
+    isDragging?: boolean;
+    isDraggable?: boolean;
+};
 
 /**
  *
- * @param entity
+ * @param row
  * @param width
  * @param frozen
  * @param isSelected
@@ -37,51 +65,29 @@ import { rowOfAdminRow, selectionControllerOf } from "@corabase/app";
  *
  * @group Collection components
  */
-export const CollectionRowActions = function CollectionRowActions({
-    entity,
-    collection,
-    path,
-    width,
-    frozen,
-    isSelected,
-    selectionEnabled,
-    size,
-    highlightRow,
-    onCollectionChange,
-    unhighlightRow,
-    actions = [],
-    hideId,
-    selectionController,
-    openRowMode,
-    sortableNodeRef,
-    sortableStyle,
-    sortableAttributes,
-    isDragging,
-    isDraggable
-}:
-    {
-        entity: AdminRow<any>,
-        collection?: AdminCollection<any>,
-        path?: string,
-        width: number,
-        frozen?: boolean,
-        size: CollectionSize,
-        isSelected?: boolean,
-        selectionEnabled?: boolean,
-        actions?: RowAction[],
-        hideId?: boolean,
-        onCollectionChange?: () => void,
-        selectionController?: AdminSelectionController;
-        highlightRow?: (id: string | number) => void;
-        unhighlightRow?: (id: string | number) => void;
-        openRowMode: "side_panel" | "full_screen" | "split" | "dialog";
-        // Sortable props for dnd-kit integration
-        sortableNodeRef?: (node: HTMLElement | null) => void;
-        sortableStyle?: React.CSSProperties;
-        sortableAttributes?: Record<string, any>;
-        isDragging?: boolean;
-        isDraggable?: boolean;
-    }) {
+export const CollectionRowActions = function CollectionRowActions(given: OrOldNames<CollectionRowActionsProps, typeof ROW>) {
+    const {
+        row: entity,
+        collection,
+        path,
+        width,
+        frozen,
+        isSelected,
+        selectionEnabled,
+        size,
+        highlightRow,
+        onCollectionChange,
+        unhighlightRow,
+        actions = [],
+        hideId,
+        selectionController,
+        openRowMode,
+        sortableNodeRef,
+        sortableStyle,
+        sortableAttributes,
+        isDragging,
+        isDraggable
+    } = readRenamedProps<CollectionRowActionsProps>("CollectionRowActions", given, ROW);
 
     const context = useAdminContext();
     const sidePanelCtrl = context.sidePanelController;

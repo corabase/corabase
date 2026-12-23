@@ -26,6 +26,8 @@ import { isFieldShown } from "../form/FormFieldsContext";
 import { useEntityDisplayValues } from "../hooks/useEntityDisplay";
 import { useRailVisible } from "../form/components/useRailVisible";
 import { PropertyPreview } from "../preview";
+import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
+import { ROW } from "../util/old_names";
 
 /** Nothing can be in error in a view that cannot be submitted. */
 const NO_ERRORS: ReadonlySet<string> = new Set<string>();
@@ -72,7 +74,9 @@ export function readOnlyFieldKeys(
  * @group Components
  */
 export interface RowViewBindingProps<M extends Record<string, unknown>> {
-    entity: AdminRow<M>;
+    row: AdminRow<M>;
+    /** @deprecated Use `row` instead. */
+    entity?: AdminRow<M>;
     collection: AdminCollection<M>;
     path: string;
     className?: string;
@@ -124,9 +128,9 @@ export interface RowViewBindingProps<M extends Record<string, unknown>> {
  * one; a value is bare text, so the rows and sections are opened up rather than
  * inheriting spacing sized for inputs.
  */
-export function RowViewBinding<M extends Record<string, unknown>>(
-    {
-        entity,
+export function RowViewBinding<M extends Record<string, unknown>>(given: OrOldNames<RowViewBindingProps<M>, typeof ROW>) {
+    const {
+        row: entity,
         collection,
         path,
         className,
@@ -134,7 +138,7 @@ export function RowViewBinding<M extends Record<string, unknown>>(
         openRowMode = "full_screen",
         formContext,
         fields
-    }: RowViewBindingProps<M>) {
+    } = readRenamedProps<RowViewBindingProps<M>>("RowViewBinding", given, ROW);
     const { t } = useTranslation();
 
     const authController = useAuthController();
@@ -145,7 +149,7 @@ export function RowViewBinding<M extends Record<string, unknown>>(
     // renders have to come *out* of the layout, and the layout is resolved here.
     const display = useEntityDisplayValues<M>({
         collection,
-        entity
+        row: entity
     });
 
     // A view showing some fields shows only those, so no header: it draws

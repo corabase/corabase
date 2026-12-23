@@ -72,7 +72,7 @@ function CorabaseRouteContent() {
 
                 if (entry.type === "entity") {
                     return ({
-                        title: String(entry.entityId),
+                        title: String(entry.rowId),
                         url: urlController.buildUrlCollectionPath(entry.path)
                     });
                 } else if (entry.type === "custom_view") {
@@ -127,7 +127,7 @@ function CorabaseRouteContent() {
         return <ResolvedCollectionView
             key={`collection_view_${collection.slug}`}
             {...collection}
-            parentCollectionSlugs={[]} parentEntityIds={[]}
+            parentCollectionSlugs={[]} parentRowIds={[]}
             path={collection.slug}
             updateUrl={true}
             Actions={toArray(collection.Actions)}/>
@@ -150,7 +150,7 @@ function CorabaseRouteContent() {
             return <ResolvedCollectionView
                 key={`collection_view_${collection.slug}`}
                 {...collection}
-                parentCollectionSlugs={[]} parentEntityIds={[]}
+                parentCollectionSlugs={[]} parentRowIds={[]}
                 path={collection.slug}
                 updateUrl={true}
                 Actions={toArray(collection.Actions)}/>;
@@ -207,10 +207,10 @@ function CorabaseRouteContent() {
             return <ResolvedCollectionView
                 key={`collection_view_${collection.slug}`}
                 {...collection}
-                parentCollectionSlugs={[]} parentEntityIds={[]}
+                parentCollectionSlugs={[]} parentRowIds={[]}
                 path={collection.slug}
                 updateUrl={true}
-                selectedEntityId={lastEntityEntry.entityId}
+                selectedRowId={lastEntityEntry.rowId}
                 selectedTab={selectedTab}
                 Actions={toArray(collection.Actions)}/>;
         }
@@ -277,7 +277,7 @@ function EntityFullScreenRoute({
         (entry) => entry.type === "custom_view" || entry.type === "collection"
     ) as NavigationViewCollectionInternal<any> | NavigationViewRowCustomInternal<any> | undefined;
 
-    const entityId = lastEntityEntry && "entityId" in lastEntityEntry ? lastEntityEntry.entityId : undefined;
+    const entityId = lastEntityEntry && "rowId" in lastEntityEntry ? lastEntityEntry.rowId : undefined;
 
     // The record's own URL, and the URL of the collection that holds it. Built
     // from the data path, so the id in them is percent-encoded once, however
@@ -305,7 +305,7 @@ function EntityFullScreenRoute({
     const [selectedTab, setSelectedTab] = useState<string | undefined>(urlTab);
 
     const parentCollectionSlugs = collectionRegistry.getParentCollectionSlugs(navigationPath);
-    const parentEntityIds = collectionRegistry.getParentEntityIds(navigationPath);
+    const parentRowIds = collectionRegistry.getParentEntityIds(navigationPath);
     useEffect(() => {
         if (urlTab !== selectedTab) {
             setSelectedTab(urlTab);
@@ -402,7 +402,7 @@ function EntityFullScreenRoute({
         return <>
             <DetailViewBinding
                 key={collection.slug + "_view_" + entityId}
-                entityId={entityId}
+                rowId={entityId}
                 collection={collection}
                 layout={"full_screen"}
                 path={collectionPath}
@@ -417,7 +417,7 @@ function EntityFullScreenRoute({
                     navigate(`${recordTabUrl(entityId, params.selectedTab)}${hash}`, { replace: true });
                 }}
                 parentCollectionSlugs={parentCollectionSlugs}
-                parentEntityIds={parentEntityIds}
+                parentRowIds={parentRowIds}
             />
         </>;
     }
@@ -425,7 +425,7 @@ function EntityFullScreenRoute({
     return <>
         <EditViewBinding
             key={collection.slug + "_" + (isNew ? "new" : (isCopy ? entityId + "_copy" : entityId))}
-            entityId={isNew ? undefined : entityId}
+            rowId={isNew ? undefined : entityId}
             collection={collection}
             layout={"full_screen"}
             path={collectionPath}
@@ -451,7 +451,7 @@ function EntityFullScreenRoute({
                 }
                 navigate(`${recordTabUrl(entityId, params.selectedTab)}${hash}`, { replace: true });
             }}
-            parentCollectionSlugs={parentCollectionSlugs} parentEntityIds={parentEntityIds}
+            parentCollectionSlugs={parentCollectionSlugs} parentRowIds={parentRowIds}
         />
 
         <UnsavedChangesDialog

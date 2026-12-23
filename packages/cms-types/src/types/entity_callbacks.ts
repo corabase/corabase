@@ -3,7 +3,7 @@ import type { QueryNarrowing, ReadOperation, ReadQuery } from "@corabase/types";
 import type { RowValues } from "./entities";
 import type { User } from "@corabase/types";
 import type { CorabaseCallContext } from "@corabase/types";
-import type { GeneratedDatabase, EntityStatus } from "@corabase/types";
+import type { GeneratedDatabase, RowStatus } from "@corabase/types";
 
 /**
  * Lifecycle callbacks for entity CRUD operations.
@@ -277,7 +277,7 @@ export interface AfterSaveProps<M extends Record<string, unknown> = Record<strin
     /**
      * New or existing entity
      */
-    status: EntityStatus;
+    status: RowStatus;
 
     /**
      * Context of the app status

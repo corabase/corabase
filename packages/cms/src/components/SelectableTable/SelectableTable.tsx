@@ -11,6 +11,8 @@ import { isKeyHandled, useOutsideAlerter } from "@corabase/ui";
 import { SelectableTableContext } from "./SelectableTableContext";
 import { getRowHeight } from "@corabase/app";
 import { FilterFieldBinding } from "./filters/FilterFieldBinding";
+import { readRenamedProps } from "@corabase/cms-types";
+import { CLICKED } from "../../util/old_names";
 
 export type SelectableTableProps<M extends Record<string, unknown>> = {
 
@@ -29,6 +31,8 @@ export type SelectableTableProps<M extends Record<string, unknown>> = {
      * @param size
      */
     tableRowActionsBuilder?: (params: {
+        row: AdminRow<M>,
+        /** @deprecated Use `row` instead. */
         entity: AdminRow<M>,
         size: CollectionSize,
         width: number,
@@ -38,6 +42,8 @@ export type SelectableTableProps<M extends Record<string, unknown>> = {
     /**
      * Callback when anywhere on the table is clicked
      */
+    onRowClick?(entity: AdminRow<M>): void;
+    /** @deprecated Use `onRowClick` instead. */
     onEntityClick?(entity: AdminRow<M>): void;
 
     /**
@@ -125,10 +131,11 @@ export type SelectableTableProps<M extends Record<string, unknown>> = {
  * @group Components
  */
 export const SelectableTable = function SelectableTable<M extends Record<string, unknown>>
-    ({
+    (given: SelectableTableProps<M>) {
+    const {
         onValueChange,
         cellRenderer,
-        onEntityClick,
+        onRowClick,
         onColumnResize,
         hoverRow = true,
         size = "m",
@@ -163,7 +170,7 @@ export const SelectableTable = function SelectableTable<M extends Record<string,
         AddColumnComponent,
         onColumnsOrderChange,
         extraData
-    }: SelectableTableProps<M>) {
+    } = readRenamedProps<SelectableTableProps<M>>("SelectableTable", given, CLICKED);
 
     const ref = useRef<HTMLDivElement>(null);
 
@@ -183,11 +190,11 @@ export const SelectableTable = function SelectableTable<M extends Record<string,
         setItemCount?.(pageSize);
     }, [pageSize]);
 
-    const onRowClick = useCallback(({ rowData }: OnRowClickParams<AdminRow<M>>) => {
+    const onTableRowClick = useCallback(({ rowData }: OnRowClickParams<AdminRow<M>>) => {
         if (inlineEditing)
             return;
-        return onEntityClick && onEntityClick(rowData);
-    }, [onEntityClick, inlineEditing]);
+        return onRowClick && onRowClick(rowData);
+    }, [onRowClick, inlineEditing]);
 
     const select = useCallback((cell?: SelectedCellProps<M>) => {
         setLocalSelectedCell(cell);
@@ -289,7 +296,7 @@ export const SelectableTable = function SelectableTable<M extends Record<string,
                     onRowsRendered={onRowsRendered}
                     columns={columns}
                     cellRenderer={cellRenderer}
-                    onRowClick={inlineEditing ? undefined : (onEntityClick ? onRowClick : undefined)}
+                    onRowClick={inlineEditing ? undefined : (onRowClick ? onTableRowClick : undefined)}
                     onEndReached={loadNextPage}
                     onResetPagination={resetPagination}
                     error={dataLoadingError}

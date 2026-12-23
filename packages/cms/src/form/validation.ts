@@ -6,6 +6,8 @@ import { DEFAULT_ONE_OF_TYPE, DEFAULT_ONE_OF_VALUE, isPropertyBuilder, enumToObj
 import { normalizeText } from "@corabase/common";
 import { getValueInPath, hydrateRegExp, isPlainObject, prettifyIdentifier } from "@corabase/utils";
 import { inEnglish, type Translate } from "../util/in_english";
+import { withOldNames } from "@corabase/cms-types";
+import { ROW_ID } from "../util/old_names";
 
 /** Whether an authored relation yields many rows. Derived from its kind. */
 /**
@@ -49,6 +51,8 @@ export type CustomFieldValidator = (props: {
     name: string,
     value: unknown,
     property: Property,
+    rowId?: string | number,
+    /** @deprecated Use `rowId` instead. */
     entityId?: string | number,
     parentProperty?: MapProperty | ArrayProperty,
 }) => Promise<boolean>;
@@ -99,7 +103,7 @@ export async function uniqueValueErrors({
         const value = values[name];
         if (value === undefined || value === null || value === "") return;
         if (storedValues && isDeepEqual(value, storedValues[name])) return;
-        const unique = await validator({ name, value, property, entityId });
+        const unique = await validator(withOldNames("uniqueFieldValidator", { name, value, property, rowId: entityId }, ROW_ID));
         if (!unique) found[name] = t("validation_unique", { field: fieldLabel(property, t, name) });
     }));
     return found;

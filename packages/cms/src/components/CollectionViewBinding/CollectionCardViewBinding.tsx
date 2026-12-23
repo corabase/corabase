@@ -10,13 +10,19 @@ import {
     CardView
 } from "@corabase/ui";
 import { useSlotComponent } from "@corabase/app";
+import { readRenamedProps } from "@corabase/cms-types";
+import { CLICKED_AND_HIGHLIGHTED } from "../../util/old_names";
 
 export type CollectionCardViewBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     collection: AdminCollection<M>;
     tableController: AdminTableController<M>;
+    onRowClick?: (entity: AdminRow<M>) => void;
+    /** @deprecated Use `onRowClick` instead. */
     onEntityClick?: (entity: AdminRow<M>) => void;
     selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
+    highlightedRows?: AdminRow<M>[];
+    /** @deprecated Use `highlightedRows` instead. */
     highlightedEntities?: AdminRow<M>[];
     emptyComponent?: React.ReactNode;
     onScroll?: (props: {
@@ -42,19 +48,20 @@ export type CollectionCardViewBindingProps<M extends Record<string, unknown> = R
  * Card grid view for displaying entities with infinite scroll.
  * Alternative to the CollectionTableBinding for visual browsing.
  */
-export function CollectionCardViewBinding<M extends Record<string, unknown> = Record<string, unknown>>({
-    collection,
-    tableController,
-    onEntityClick,
-    selectionController,
-    selectionEnabled = true,
-    highlightedEntities,
-    emptyComponent,
-    onScroll,
-    initialScroll,
-    size = "m",
-    renderActions
-}: CollectionCardViewBindingProps<M>) {
+export function CollectionCardViewBinding<M extends Record<string, unknown> = Record<string, unknown>>(given: CollectionCardViewBindingProps<M>) {
+    const {
+        collection,
+        tableController,
+        onRowClick,
+        selectionController,
+        selectionEnabled = true,
+        highlightedRows,
+        emptyComponent,
+        onScroll,
+        initialScroll,
+        size = "m",
+        renderActions
+    } = readRenamedProps<CollectionCardViewBindingProps<M>>("CollectionCardViewBinding", given, CLICKED_AND_HIGHLIGHTED);
 
     const ResolvedEntityCard = useSlotComponent("collection.card", RowCardBinding) as typeof RowCardBinding;
 
@@ -62,8 +69,7 @@ export function CollectionCardViewBinding<M extends Record<string, unknown> = Re
     // grid draws every loaded card, and drew every one again on each update:
     // the 41st page of 50 cards cost 4,050 card renders.
     const MemoisedCard = useMemo(
-        // `React.memo` erases the card's generic `M`; the memoised card takes the same props.
-        () => React.memo(ResolvedEntityCard, areCardPropsEqual) as typeof RowCardBinding,
+        () => React.memo<RowCardBindingProps<M>>(ResolvedEntityCard, areCardPropsEqual),
         [ResolvedEntityCard]);
 
     const {
@@ -84,16 +90,16 @@ export function CollectionCardViewBinding<M extends Record<string, unknown> = Re
     useEffect(() => () => onRowsRendered?.(undefined), [onRowsRendered]);
 
     const handleEntityClick = useCallback((entity: AdminRow<M>) => {
-        onEntityClick?.(entity);
-    }, [onEntityClick]);
+        onRowClick?.(entity);
+    }, [onRowClick]);
 
     // The handlers every card gets are the same two functions for the life of
     // the grid, reading what they need when they are called. One per card per
     // render — what `CardView` hands `renderCard` — would draw every card on
     // every update. The selection controller is a new object with each
     // selection, so it is read through the ref as well.
-    const latest = useRef({ onEntityClick, selectionController, selectionEnabled });
-    latest.current = { onEntityClick, selectionController, selectionEnabled };
+    const latest = useRef({ onRowClick, selectionController, selectionEnabled });
+    latest.current = { onRowClick, selectionController, selectionEnabled };
 
     const handleSelectionChange = useCallback((entity: AdminRow<M>, selected: boolean) => {
         latest.current.selectionController?.toggleEntitySelection(entity, selected);
@@ -105,13 +111,13 @@ export function CollectionCardViewBinding<M extends Record<string, unknown> = Re
      * that does not handle the modifier itself.
      */
     const handleCardClick = useCallback((entity: AdminRow<M>, event?: React.MouseEvent) => {
-        const { onEntityClick, selectionController, selectionEnabled } = latest.current;
+        const { onRowClick, selectionController, selectionEnabled } = latest.current;
         if (event && (event.metaKey || event.ctrlKey) && selectionEnabled) {
             event.preventDefault();
             selectionController?.toggleEntitySelection(entity, !selectionController.isEntitySelected(entity));
             return;
         }
-        onEntityClick?.(entity);
+        onRowClick?.(entity);
     }, []);
 
     // Built from the rows on screen rather than from a list of the selected:
@@ -121,7 +127,7 @@ export function CollectionCardViewBinding<M extends Record<string, unknown> = Re
         () => new Set<string | number>(data.filter(e => selectionController?.isEntitySelected(e)).map(e => e.id)),
         [data, selectionController]
     );
-    const highlightedIds = useMemo(() => new Set(highlightedEntities?.map(e => e.id)), [highlightedEntities]);
+    const highlightedIds = useMemo(() => new Set(highlightedRows?.map(e => e.id)), [highlightedRows]);
 
     const handleRowSelectionChange = useCallback((entity: AdminRow<M>, selected: boolean) => {
         handleSelectionChange(entity, selected);
@@ -150,7 +156,7 @@ export function CollectionCardViewBinding<M extends Record<string, unknown> = Re
             renderCard={useCallback((entity, { selected, highlighted }) => (
                 <MemoisedCard
                     key={`${entity.path}_${entity.id}`}
-                    entity={entity}
+                    row={entity}
                     collection={collection}
                     searchString={tableController.searchString}
                     onClick={handleCardClick}
@@ -177,12 +183,12 @@ function areCardPropsEqual<M extends Record<string, unknown>>(
 ): boolean {
     const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof RowCardBindingProps<M>>;
     for (const key of keys) {
-        if (key === "entity") continue;
+        if (key === "row") continue;
         if (a[key] !== b[key]) return false;
     }
-    return a.entity === b.entity || (
-        a.entity.id === b.entity.id &&
-        a.entity.path === b.entity.path &&
-        equal(a.entity.values, b.entity.values)
+    return a.row === b.row || (
+        a.row.id === b.row.id &&
+        a.row.path === b.row.path &&
+        equal(a.row.values, b.row.values)
     );
 }

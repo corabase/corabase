@@ -36,7 +36,7 @@ export function useReviewPlugin(config: ReviewConfig): CorabasePlugin {
             Component: (props: CollectionActionsProps) => {
                 // A collection reached through a parent is a slice of it; the
                 // queue is the whole collection's.
-                if (props.parentEntityIds.length > 0) return null;
+                if (props.parentRowIds.length > 0) return null;
                 const slug = props.collection.slug;
                 if (!config.collections[slug]) return null;
                 return <ReviewQueueButton config={config} slug={slug} name={props.collection.name}/>;

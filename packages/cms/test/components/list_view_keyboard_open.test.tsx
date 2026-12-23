@@ -43,7 +43,7 @@ import { useEntitySelectionController } from "../../src/components/CollectionVie
 const collection: AdminCollection = { slug: "products", name: "Products", properties: { name: { type: "string", name: "Name" } } };
 const rows: AdminRow[] = [0, 1, 2].map((i) => ({ id: `id_${i}`, path: "products", values: { name: `Product ${i}` } }));
 
-function List({ onEntityClick }: { onEntityClick: (entity: AdminRow) => void }) {
+function List({ onRowClick }: { onRowClick: (entity: AdminRow) => void }) {
     const selectionController = useEntitySelectionController();
     const tableController = React.useMemo(() => ({
         data: rows, dataLoading: false, noMoreToLoad: true, itemCount: rows.length,
@@ -52,20 +52,20 @@ function List({ onEntityClick }: { onEntityClick: (entity: AdminRow) => void }) 
     return <CollectionListViewBinding collection={collection}
         tableController={tableController}
         selectionController={selectionController}
-        onEntityClick={onEntityClick}
+        onRowClick={onRowClick}
         selectionEnabled={true}
         path={"products"}
-        highlightedEntities={[]}/>;
+        highlightedRows={[]}/>;
 }
 
 async function renderList() {
-    const onEntityClick = jest.fn<(entity: AdminRow) => void>();
+    const onRowClick = jest.fn<(entity: AdminRow) => void>();
     await act(async () => {
-        render(<List onEntityClick={onEntityClick}/>);
+        render(<List onRowClick={onRowClick}/>);
     });
     const row = (await screen.findByText("Product 1")).closest<HTMLElement>("[data-list-row]");
     if (!row) throw new Error("no list row around the record's title");
-    return { row, onEntityClick };
+    return { row, onRowClick };
 }
 
 describe("a list-view row from the keyboard", () => {
@@ -77,20 +77,20 @@ describe("a list-view row from the keyboard", () => {
     });
 
     it("opens the record on Enter and on Space", async () => {
-        const { row, onEntityClick } = await renderList();
+        const { row, onRowClick } = await renderList();
         fireEvent.keyDown(row, { key: "Enter" });
-        expect(onEntityClick).toHaveBeenCalledTimes(1);
-        expect(onEntityClick.mock.calls[0][0].id).toBe("id_1");
+        expect(onRowClick).toHaveBeenCalledTimes(1);
+        expect(onRowClick.mock.calls[0][0].id).toBe("id_1");
         fireEvent.keyDown(row, { key: " " });
-        expect(onEntityClick).toHaveBeenCalledTimes(2);
+        expect(onRowClick).toHaveBeenCalledTimes(2);
     });
 
     it("leaves Enter and Space on the row's own controls to them", async () => {
-        const { row, onEntityClick } = await renderList();
+        const { row, onRowClick } = await renderList();
         const checkbox = row.querySelector<HTMLElement>("button, [role=checkbox]");
         if (!checkbox) throw new Error("the row has no selection checkbox");
         fireEvent.keyDown(checkbox, { key: " " });
         fireEvent.keyDown(checkbox, { key: "Enter" });
-        expect(onEntityClick).not.toHaveBeenCalled();
+        expect(onRowClick).not.toHaveBeenCalled();
     });
 });

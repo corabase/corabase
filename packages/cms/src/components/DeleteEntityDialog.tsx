@@ -305,7 +305,7 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
                 </div>}
                 {singleEntity && <div className={"p-4"}>
                     <RowViewBinding
-                        entity={singleEntity}
+                        row={singleEntity}
                         collection={collection}
                         path={path}/>
                 </div>}

@@ -7,7 +7,7 @@ import {
 } from "@corabase/app";
 import { getPropertiesWithPropertiesOrder, getPropertyInPath } from "../../util";
 import { User } from "@corabase/types";
-import { CollectionActionsProps, AdminCollection, Properties, Property } from "@corabase/cms-types";
+import { AdminCollection, Properties, Property, readRenamedProps, type OrOldNames } from "@corabase/cms-types";
 import { fieldKindName, getFieldConfig } from "../../components/field_configs";
 import { PropertyConfigBadge } from "../../components/PropertyConfigBadge";
 import { useEntitySelectionController } from "../../components/CollectionViewBinding/useSelectionController";
@@ -39,17 +39,23 @@ import { ImportFileUpload } from "../components/ImportFileUpload";
 import { ImportSaveInProgress } from "../components/ImportSaveInProgress";
 import { ImportConversionProblems } from "../components/ImportConversionProblems";
 import { ImportConfig } from "../types";
+import type { GivenActionProps } from "../../components/CollectionViewBinding/builtin_action_props";
+import { COLLECTION_ACTIONS, PARENT_ROW_IDS } from "../../util/old_names";
 
 type ImportState = "initial" | "mapping" | "preview" | "import_data_saving";
 
-export function ImportCollectionAction<M extends Record<string, unknown>, USER extends User>({
-    collection,
-    path,
-    onAnalyticsEvent
-}: CollectionActionsProps<M, USER> & {
+type ImportCollectionActionProps<M extends Record<string, unknown>, USER extends User> = GivenActionProps<M, USER> & {
     onAnalyticsEvent?: (event: string, params?: any) => void;
-}
+};
+
+export function ImportCollectionAction<M extends Record<string, unknown>, USER extends User>(
+    given: OrOldNames<ImportCollectionActionProps<M, USER>, typeof PARENT_ROW_IDS>
 ) {
+    const {
+        collection,
+        path,
+        onAnalyticsEvent
+    } = readRenamedProps<ImportCollectionActionProps<M, USER>>("ImportCollectionAction", given, COLLECTION_ACTIONS);
     const { t } = useTranslation();
 
     const snackbarController = useSnackbarController();

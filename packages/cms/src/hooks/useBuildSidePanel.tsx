@@ -233,7 +233,7 @@ export function buildSidePanelsFromUrl(path: string, collections: AdminCollectio
         if (navigationEntry.type === "entity") {
             sidePanel = {
                 path: navigationEntry.slug,
-                id: navigationEntry.entityId,
+                id: navigationEntry.rowId,
                 copy: false,
                 collection: navigationEntry.parentCollection,
                 width: navigationEntry.parentCollection?.sideDialogWidth

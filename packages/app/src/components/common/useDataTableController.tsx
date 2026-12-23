@@ -17,6 +17,7 @@ import { FilterValues, OrderBySpec, OrderByTuple, User, WhereFilterOp } from "@c
 import { normalizeOrderBy, serializeOrderBy } from "@corabase/common";
 import { AdminTableController, CorabaseContext, SelectedCellProps, AdminCollection, RowReference, RowRelation, AdminRow } from "@corabase/cms-types";
 import { ScrollRestorationController } from "./useScrollRestoration";
+import { readRenamedProps } from "@corabase/cms-types";
 
 export const DEFAULT_PAGE_SIZE = 50;
 
@@ -43,6 +44,8 @@ export type DataTableControllerProps<M extends Record<string, any> = any> = {
      * List of entities that will be displayed on top, no matter the ordering.
      * This is used for reference fields selection
      */
+    rowsDisplayedFirst?: AdminRow<M>[];
+    /** @deprecated Use `rowsDisplayedFirst` instead. */
     entitiesDisplayedFirst?: AdminRow<M>[];
 
     lastDeleteTimestamp?: number;
@@ -80,23 +83,23 @@ export type DataTableControllerProps<M extends Record<string, any> = any> = {
  * @param path
  * @param collection
  * @param scrollRestoration
- * @param entitiesDisplayedFirst
+ * @param rowsDisplayedFirst
  * @param lastDeleteTimestamp
  * @param fixedFilterFromProps
  * @param updateUrl
  */
-export function useDataTableController<M extends Record<string, any> = any, USER extends User = User>(
-    {
+export function useDataTableController<M extends Record<string, any> = any, USER extends User = User>(given: DataTableControllerProps<M>): AdminTableController<M> {
+
+    const {
         path,
         collection,
         scrollRestoration,
-        entitiesDisplayedFirst,
+        rowsDisplayedFirst,
         lastDeleteTimestamp,
         fixedFilter: fixedFilterFromProps,
         updateUrl,
         enabled = true
-    }: DataTableControllerProps<M>)
-    : AdminTableController<M> {
+    } = readRenamedProps<DataTableControllerProps<M>>("useDataTableController", given, { entitiesDisplayedFirst: "rowsDisplayedFirst" });
 
     const {
         defaultFilter,
@@ -396,8 +399,8 @@ export function useDataTableController<M extends Record<string, any> = any, USER
     // The rows the view says it draws, kept for a window opened after it said
     // so (the view's effects run before this hook's).
     const rangeRef = React.useRef<{ start: number; end: number } | undefined>(undefined);
-    // Rows `entitiesDisplayedFirst` puts in front of the window's.
-    const displayedFirstCount = entitiesDisplayedFirst?.length ?? 0;
+    // Rows `rowsDisplayedFirst` puts in front of the window's.
+    const displayedFirstCount = rowsDisplayedFirst?.length ?? 0;
     const displayedFirstCountRef = React.useRef(displayedFirstCount);
     displayedFirstCountRef.current = displayedFirstCount;
 
@@ -485,7 +488,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
                 // once — and a table scrolled to 100,000 rows kept every one of
                 // them alive after it closed. Opening a record from a list is a
                 // click, and the click puts that one row there
-                // (`CollectionViewBinding`'s `onEntityClick`).
+                // (`CollectionViewBinding`'s `onRowClick`).
                 if (state.rows) {
                     setRawData(state.rows);
                     setSparseData(state.sparse);
@@ -515,7 +518,7 @@ export function useDataTableController<M extends Record<string, any> = any, USER
 
     const orderedData = useDataOrder({
         data: rawData,
-        entitiesDisplayedFirst
+        rowsDisplayedFirst
     });
 
     // hack to fix Firestore listeners firing with incomplete data

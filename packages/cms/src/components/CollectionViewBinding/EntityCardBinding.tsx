@@ -19,11 +19,17 @@ import { useCollectionSlotKeys, useRowSlots, useImagePlace } from "./usePreviewS
 import { Highlighted } from "./SearchHighlight";
 import { useSearchExplanation, MatchExplanation, fieldLabel } from "./SearchExplanation";
 import { SlotValue, TagChips } from "./SlotValue";
+import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
+
+/** The names its props had before. */
+const ROW = { entity: "row" } as const;
 
 export type RowCardBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     /** The active search, so a card can mark the hit and say where it was. */
     searchString?: string;
-    entity: AdminRow<M>;
+    row: AdminRow<M>;
+    /** @deprecated Use `row` instead. */
+    entity?: AdminRow<M>;
     collection: AdminCollection<M>;
     /**
      * The card was clicked.
@@ -56,18 +62,19 @@ export type RowCardBindingProps<M extends Record<string, unknown> = Record<strin
  * Card component for displaying a entity in a grid view.
  * Shows thumbnail, title, and preview properties via the shared slot system.
  */
-export function RowCardBinding<M extends Record<string, unknown> = Record<string, unknown>>({
-    entity,
-    collection,
-    onClick,
-    selected,
-    highlighted,
-    onSelectionChange,
-    selectionEnabled,
-    size = "m",
-    searchString,
-    renderActions
-}: RowCardBindingProps<M>) {
+export function RowCardBinding<M extends Record<string, unknown> = Record<string, unknown>>(given: OrOldNames<RowCardBindingProps<M>, typeof ROW>) {
+    const {
+        row: entity,
+        collection,
+        onClick,
+        selected,
+        highlighted,
+        onSelectionChange,
+        selectionEnabled,
+        size = "m",
+        searchString,
+        renderActions
+    } = readRenamedProps<RowCardBindingProps<M>>("RowCardBinding", given, ROW);
     const { t } = useTranslation();
     const authController = useAuthController();
     const analyticsController = useAnalyticsController();

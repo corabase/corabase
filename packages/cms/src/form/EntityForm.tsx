@@ -1,7 +1,7 @@
 
 import type { FormContext } from "../types/fields";
 import React, { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { EntityStatus } from "@corabase/types";
+import { RowStatus } from "@corabase/types";
 import type { AdminRowFormProps } from "../types/components/EntityFormProps";
 import { deepEqual as equal } from "fast-equals";
 
@@ -46,6 +46,10 @@ import {
     withoutUnsetNulls,
     zodToFormErrors
 } from "./form_utils";
+import { readRenamedProps, withOldNames } from "@corabase/cms-types";
+import { ROW, ROW_FORM } from "../util/old_names";
+import { renderBuilder } from "../util/render_builder";
+import { jsx } from "react/jsx-runtime";
 
 type CollectionProperty = NonNullable<AdminCollection["properties"][string]>;
 
@@ -58,51 +62,52 @@ type CollectionProperty = NonNullable<AdminCollection["properties"][string]>;
  *
  * @group Components
  */
-export function AdminRowForm<M extends Record<string, unknown>>({
-    path,
-    id: entityIdProp,
-    collection,
-    onValuesModified,
-    onIdChange,
-    onSaved,
-    row: rowProp,
-    initialDirtyValues,
-    onFormContextReady,
-    initialStatus,
-    className,
-    onStatusChange,
-    onRowChange,
-    openRowMode = "full_screen",
-    formex: formexProp,
-    disabled: disabledProp,
-    Builder,
-    parentCollectionSlugs,
-    parentEntityIds,
-    EntityFormActionsComponent = EntityFormActions,
-    showDefaultActions = true,
-    navigateBack: navigateBackProp,
-    children,
-    fields: fieldsProp,
-    layout: customLayout,
-    compact = false,
-    // Headless callback props
-    onSubmit: onSubmitProp,
-    onValuesChangeDeferred: onValuesChangeDeferredProp,
-    onReset: onResetProp,
-    uniqueFieldValidator: uniqueFieldValidatorProp,
-    lockedPropertyKeys,
-    // Slots
-    beforeFields,
-    afterFields,
-    pluginActions: pluginActionsProp,
-    // Local changes (managed externally)
-    computedInitialValues,
-    hasLocalChanges: hasLocalChangesProp,
-    localChangesData,
-    manualApplyLocalChanges,
-    localChangesCacheKey,
-    onClearLocalChanges
-}: AdminRowFormProps<M>) {
+export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowFormProps<M>) {
+    const {
+        path,
+        id: entityIdProp,
+        collection,
+        onValuesModified,
+        onIdChange,
+        onSaved,
+        row: rowProp,
+        initialDirtyValues,
+        onFormContextReady,
+        initialStatus,
+        className,
+        onStatusChange,
+        onRowChange,
+        openRowMode = "full_screen",
+        formex: formexProp,
+        disabled: disabledProp,
+        Builder,
+        parentCollectionSlugs,
+        parentRowIds,
+        RowFormActionsComponent = EntityFormActions,
+        showDefaultActions = true,
+        navigateBack: navigateBackProp,
+        children,
+        fields: fieldsProp,
+        layout: customLayout,
+        compact = false,
+        // Headless callback props
+        onSubmit: onSubmitProp,
+        onValuesChangeDeferred: onValuesChangeDeferredProp,
+        onReset: onResetProp,
+        uniqueFieldValidator: uniqueFieldValidatorProp,
+        lockedPropertyKeys,
+        // Slots
+        beforeFields,
+        afterFields,
+        pluginActions: pluginActionsProp,
+        // Local changes (managed externally)
+        computedInitialValues,
+        hasLocalChanges: hasLocalChangesProp,
+        localChangesData,
+        manualApplyLocalChanges,
+        localChangesCacheKey,
+        onClearLocalChanges
+    } = readRenamedProps<AdminRowFormProps<M>>("AdminRowForm", given, ROW_FORM);
 
     const navigateBack = useCallback(() => {
         if (navigateBackProp) {
@@ -111,7 +116,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
     }, [navigateBackProp]);
 
     const authController = useAuthController();
-    const [status, setStatus] = useState<EntityStatus>(initialStatus);
+    const [status, setStatus] = useState<RowStatus>(initialStatus);
 
     // The record the row stands for: the admin's own, where the row came from
     // it — its relations' loaded targets, its dates and its version kept.
@@ -129,7 +134,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
     const [savedEntity, setSavedEntity] = useState<AdminRow<M> | undefined>(undefined);
     const entity = entityProp ?? (status === "existing" ? savedEntity : undefined);
 
-    const updateStatus = (status: EntityStatus) => {
+    const updateStatus = (status: RowStatus) => {
         setStatus(status);
         onStatusChange?.(status);
     };
@@ -460,7 +465,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
      * `reportAs`: the status the form had when the user pressed Save, for a
      * Save that waited for an autosave in flight (see `save`).
      */
-    const afterSave = (updatedEntity: AdminRow<M>, { auto = false, reportAs }: { auto?: boolean, reportAs?: EntityStatus } = {}) => {
+    const afterSave = (updatedEntity: AdminRow<M>, { auto = false, reportAs }: { auto?: boolean, reportAs?: RowStatus } = {}) => {
         setSavedEntity(updatedEntity);
         setSaveFailed(false);
         onResetProp?.();
@@ -472,7 +477,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
         if (!auto) reportSaved(updatedEntity, reportAs ?? status);
     };
 
-    const reportSaved = (savedEntity: AdminRow<M>, savedStatus: EntityStatus) => {
+    const reportSaved = (savedEntity: AdminRow<M>, savedStatus: RowStatus) => {
         onSaved?.({
             row: rowOfAdminRow(savedEntity, collection),
             id: String(savedEntity.id),
@@ -513,7 +518,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
      */
     const save = async (
         values: RowValues<M>,
-        { auto = false, reportAs }: { auto?: boolean, reportAs?: EntityStatus } = {}
+        { auto = false, reportAs }: { auto?: boolean, reportAs?: RowStatus } = {}
     ): Promise<AdminRow<M> | void> => {
         const write = autoSaveWrite.current;
         if (!auto && write) {
@@ -583,7 +588,7 @@ export function AdminRowForm<M extends Record<string, unknown>>({
     /** A Save that waited for an autosave in flight, run on the render after it landed. */
     const [saveAfterAutoSave, setSaveAfterAutoSave] = useState<{
         values: RowValues<M>,
-        reportAs: EntityStatus,
+        reportAs: RowStatus,
         resolve: (saved: AdminRow<M> | void) => void,
         reject: (error: unknown) => void
     } | undefined>(undefined);
@@ -1010,15 +1015,15 @@ export function AdminRowForm<M extends Record<string, unknown>>({
             // one, loading it suspends the nearest boundary above the record
             // view — which takes the identity bar down with the form.
             return <Suspense fallback={<CircularProgressCenter/>}>
-                <Builder
-                    collection={collection}
-                    parentCollectionSlugs={parentCollectionSlugs}
-                    parentEntityIds={parentEntityIds}
-                    row={row}
-                    id={entity ? String(entity.id) : undefined}
-                    modifiedValues={formex.values}
-                    formContext={formContext}
-                />
+                {renderBuilder(Builder, {
+                    collection,
+                    parentCollectionSlugs,
+                    parentRowIds,
+                    row,
+                    id: entity ? String(entity.id) : undefined,
+                    modifiedValues: formex.values,
+                    formContext
+                })}
             </Suspense>;
         }
 
@@ -1150,22 +1155,21 @@ export function AdminRowForm<M extends Record<string, unknown>>({
         throw Error("INTERNAL: Collection and path must be defined in form context");
     }
 
-    const EntityFormActionsRender = EntityFormActionsComponent as React.FC<RowFormActionsProps>;
-
-    const dialogActions = <EntityFormActionsRender
-        collection={collection}
-        path={path}
-        entity={entity}
-        savingError={savingError}
-        formex={formex as FormexController<Record<string, unknown>>}
-        disabled={actionsDisabled}
-        status={status}
-        pluginActions={pluginActionsProp ?? []}
-        openRowMode={openRowMode}
-        showDefaultActions={showDefaultActions}
-        navigateBack={navigateBack}
-        formContext={formContext as FormContext<Record<string, unknown>>}
-    />;
+    const formActionsProps: RowFormActionsProps = {
+        collection,
+        path,
+        row: entity,
+        savingError,
+        formex: formex as FormexController<Record<string, unknown>>,
+        disabled: actionsDisabled,
+        status,
+        pluginActions: pluginActionsProp ?? [],
+        openRowMode,
+        showDefaultActions,
+        navigateBack,
+        formContext: formContext as FormContext<Record<string, unknown>>
+    };
+    const dialogActions = jsx(RowFormActionsComponent, withOldNames("RowFormActionsComponent", formActionsProps, ROW));
 
     return (
         <Formex value={formex}>

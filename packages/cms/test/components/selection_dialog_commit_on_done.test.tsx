@@ -42,11 +42,11 @@ const rows: AdminRow<Tag>[] = [
 // The table is not under test: it renders one button per row, wired to the
 // row click the real table makes, and the `actions` slot Clear lives in.
 jest.mock("../../src/components/CollectionTableBinding", () => ({
-    CollectionTableBinding: ({ actions, onEntityClick }: {
+    CollectionTableBinding: ({ actions, onRowClick }: {
         actions?: React.ReactNode,
-        onEntityClick?: (entity: AdminRow<Tag>) => void
+        onRowClick?: (entity: AdminRow<Tag>) => void
     }) => <div>
-        {rows.map(row => <button key={row.id} onClick={() => onEntityClick?.(row)}>{`row ${row.values.name}`}</button>)}
+        {rows.map(row => <button key={row.id} onClick={() => onRowClick?.(row)}>{`row ${row.values.name}`}</button>)}
         {actions}
     </div>,
     CollectionRowActions: () => null

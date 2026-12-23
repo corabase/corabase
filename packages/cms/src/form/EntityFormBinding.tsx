@@ -2,7 +2,7 @@
 import type { PluginFormActionProps, AdminCollection } from "@corabase/cms-types";
 import { hasRowId } from "../util/identity";
 import React, { useCallback, useMemo, useState } from "react";
-import { EntityStatus } from "@corabase/types";
+import { RowStatus } from "@corabase/types";
 import { AnalyticsEvent, AdminRow, RowValues } from "@corabase/cms-types";
 import type { AdminRowFormProps, OnSavedParams } from "../types/components/EntityFormProps";
 import type { RowFormActionsProps } from "../types/components/EntityFormActionsProps";
@@ -40,6 +40,10 @@ import {
     getUnappliedLocalChanges,
     overlayEdit
 } from "./form_utils";
+import { readRenamedProps, type GivenSlotProps } from "@corabase/cms-types";
+
+/** The names its props had before. */
+const ROW_FORM = { parentEntityIds: "parentRowIds", EntityFormActionsComponent: "RowFormActionsComponent" } as const;
 
 /**
  * Props for the admin-connected RowFormBinding wrapper.
@@ -81,21 +85,22 @@ export type RowFormBindingProps<M extends Record<string, unknown>> = Omit<AdminR
  *
  * @group Components
  */
-export function RowFormBinding<M extends Record<string, unknown>>({
-    path,
-    id: entityIdProp,
-    collection,
-    row,
-    initialStatus,
-    onSaved,
-    onValuesModified,
-    onRowChange,
-    onStatusChange,
-    openRowMode = "full_screen",
-    navigateBack: navigateBackProp,
-    initialDirtyValues,
-    ...restProps
-}: RowFormBindingProps<M>) {
+export function RowFormBinding<M extends Record<string, unknown>>(given: RowFormBindingProps<M>) {
+    const {
+        path,
+        id: entityIdProp,
+        collection,
+        row,
+        initialStatus,
+        onSaved,
+        onValuesModified,
+        onRowChange,
+        onStatusChange,
+        openRowMode = "full_screen",
+        navigateBack: navigateBackProp,
+        initialDirtyValues,
+        ...restProps
+    } = readRenamedProps<RowFormBindingProps<M>>("RowFormBinding", given, ROW_FORM);
 
     const { t } = useTranslation();
     const sidePanelController = useSidePanel();
@@ -107,7 +112,7 @@ export function RowFormBinding<M extends Record<string, unknown>>({
     const context = useAdminContext();
     const analyticsController = useAnalyticsController();
 
-    const [status, setStatus] = useState<EntityStatus>(initialStatus);
+    const [status, setStatus] = useState<RowStatus>(initialStatus);
     // The record the row stands for: the admin's own, where the row came from
     // it — its version kept, so a save is refused over a newer one.
     const entity = useMemo(() => row
@@ -331,13 +336,13 @@ export function RowFormBinding<M extends Record<string, unknown>>({
 
     // --- Plugin slots ---
     const parentCollectionSlugs = collectionRegistryController.getParentCollectionSlugs(path);
-    const parentEntityIds = collectionRegistryController.getParentEntityIds(path);
+    const parentRowIds = collectionRegistryController.getParentEntityIds(path);
 
     // Build a minimal formContext for plugin slot props — the full one is built inside AdminRowForm
-    const formActionProps: PluginFormActionProps = useMemo(() => ({
+    const formActionProps: GivenSlotProps<"form.before"> = useMemo(() => ({
         id: entityId,
         parentCollectionSlugs,
-        parentEntityIds,
+        parentRowIds,
         path,
         status,
         collection: collection as AdminCollection,
@@ -349,7 +354,7 @@ export function RowFormBinding<M extends Record<string, unknown>>({
         formContext: undefined,
         openRowMode,
         disabled: false
-    }), [entityId, parentCollectionSlugs, parentEntityIds, path, status, collection, context, openRowMode]);
+    }), [entityId, parentCollectionSlugs, parentRowIds, path, status, collection, context, openRowMode]);
 
     // `form.actions` is rendered by the entity view's identity bar, which has
     // the real formContext and does not cost a footer. Rendering it here too
@@ -402,7 +407,7 @@ export function RowFormBinding<M extends Record<string, unknown>>({
  */
 function newRecordIdValues(
     collection: AdminCollection,
-    status: EntityStatus,
+    status: RowStatus,
     entityId: string | number | undefined
 ): Record<string, unknown> {
     if (status !== "new" || entityId === undefined) return {};

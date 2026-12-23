@@ -44,10 +44,10 @@ import { getResolvedPropertyInPath } from "../../util/property_utils";
 export type CollectionListViewBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     collection: AdminCollection<M>;
     tableController: AdminTableController<M>;
-    onEntityClick?: (entity: AdminRow<M>) => void;
+    onRowClick?: (entity: AdminRow<M>) => void;
     selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
-    highlightedEntities?: AdminRow<M>[];
+    highlightedRows?: AdminRow<M>[];
     emptyComponent?: React.ReactNode;
 
     /**
@@ -63,7 +63,7 @@ export type CollectionListViewBindingProps<M extends Record<string, unknown> = R
      * ID of the currently selected/active entity. When set, the matching
      * row is visually highlighted with a primary accent.
      */
-    selectedEntityId?: string | number;
+    selectedRowId?: string | number;
 
     /**
      * Callback to get entity actions for a given entity.
@@ -335,14 +335,14 @@ function compactValueSummary(value: unknown, property: Property): string | null 
 export function CollectionListViewBinding<M extends Record<string, unknown> = Record<string, unknown>>({
     collection,
     tableController,
-    onEntityClick,
+    onRowClick,
     selectionController,
     selectionEnabled = true,
-    highlightedEntities,
+    highlightedRows,
     emptyComponent,
 
     size = "m",
-    selectedEntityId,
+    selectedRowId,
     getActionsForEntity,
     path,
     openRowMode
@@ -735,7 +735,7 @@ customEntityActions });
      * Needs a thumbnail to ride on: at `xs` there is none, so the checkbox keeps
      * its cell.
      */
-    const combineSelection = openRowMode === "split" && selectedEntityId !== undefined && showImage;
+    const combineSelection = openRowMode === "split" && selectedRowId !== undefined && showImage;
 
     /**
      * How much room the action buttons take, reserved identically in the header
@@ -792,8 +792,8 @@ customEntityActions });
             path: entity.path,
             entityId: entity.id
         });
-        onEntityClick?.(entity);
-    }, [onEntityClick, analyticsController]);
+        onRowClick?.(entity);
+    }, [onRowClick, analyticsController]);
 
     // The same function for the life of the list: the selection controller is
     // a new object with every selection, and a handler that followed it drew
@@ -809,8 +809,8 @@ customEntityActions });
     }, [selectionController]);
 
     const isEntityHighlighted = useCallback((entity: AdminRow<M>) => {
-        return highlightedEntities?.some(e => e.id === entity.id && e.path === entity.path) ?? false;
-    }, [highlightedEntities]);
+        return highlightedRows?.some(e => e.id === entity.id && e.path === entity.path) ?? false;
+    }, [highlightedRows]);
 
 
     const rowClasses = getRowClasses(size);
@@ -822,7 +822,7 @@ customEntityActions });
         () => new Set<string | number>(data.filter(e => selectionController?.isEntitySelected(e)).map(e => e.id)),
         [data, selectionController]
     );
-    const highlightedIds = useMemo(() => new Set(highlightedEntities?.map(e => e.id)), [highlightedEntities]);
+    const highlightedIds = useMemo(() => new Set(highlightedRows?.map(e => e.id)), [highlightedRows]);
 
     const handleRowSelectionChange = useCallback((entity: AdminRow<M>, selected: boolean) => {
         handleSelectionChange(entity, selected);
@@ -924,7 +924,7 @@ position });
                 onScroll={onScroll}
                 initialScroll={initialScroll}
                 size={size}
-                selectedEntityId={selectedEntityId}
+                selectedRowId={selectedRowId}
                 header={header}
                 renderRow={useCallback(({ item: entity, style, className, selected, highlighted, isLast, onClick, onSelectionChange }) => {
                     const listViewActions = listViewActionsFor(entity);
@@ -950,7 +950,7 @@ position });
                                 showImage={showImage}
                                 size={size}
                                 isLast={isLast}
-                                isActive={selectedEntityId !== undefined && entity.id === selectedEntityId}
+                                isActive={selectedRowId !== undefined && entity.id === selectedRowId}
                                 listViewActions={listViewActions}
                                 actionsWidth={actionsWidth}
                                 context={context}
@@ -963,7 +963,7 @@ position });
                             />
                         </div>
                     );
-                }, [resolvedCollection, selectionEnabled, combineSelection, visibleColumns, slotKeys, rowClasses, showImage, size, selectedEntityId, listViewActionsFor, actionsWidth, context, path, selectionController, openRowMode, handleRowSelectionChange, handleEntityClick, searchString])}
+                }, [resolvedCollection, selectionEnabled, combineSelection, visibleColumns, slotKeys, rowClasses, showImage, size, selectedRowId, listViewActionsFor, actionsWidth, context, path, selectionController, openRowMode, handleRowSelectionChange, handleEntityClick, searchString])}
             />
         </div>
     );

@@ -51,6 +51,9 @@ export type OrOldNames<T, R extends RenamedMembers<T>> =
         & { [Old in keyof R]: T[R[Old]] }
         & { [New in R[keyof R]]?: undefined });
 
+/** `T`, and each member in `R` under its old name as well. */
+export type WithOldNames<T, R extends RenamedMembers<T>> = T & { [Old in keyof R]: T[R[Old]] };
+
 /** `owner` names what has the member — a component, a hook, a slot — in the warning. */
 function warnRenamed(owner: string, old: string, now: string): void {
     warnDeprecated(`${owner}.${old}`, `\`${old}\` of \`${owner}\` is deprecated; use \`${now}\` instead.`);
@@ -101,9 +104,14 @@ export function readRenamedProps<T extends object>(owner: string, given: object,
  * Hand the object over whole: `jsx(Component, withOldNames(…))`, from
  * `react/jsx-runtime`.
  */
-export function withOldNames<T extends object>(owner: string, target: T, renamed: RenamedMembers<T>): T {
+export function withOldNames<T extends object, const R extends RenamedMembers<T>>(
+    owner: string,
+    target: T,
+    renamed: R
+): WithOldNames<T, R> {
     const olds = Object.entries(renamed).filter(([, now]) => now in target);
-    if (olds.length === 0) return target;
+    // An optional member that is not there has no old name either: its type says it may be missing.
+    if (olds.length === 0) return target as WithOldNames<T, R>;
     const members = { ...target };
     for (const [old, now] of olds) Reflect.set(members, old, Reflect.get(members, now));
     const nowOf = new Map<string | symbol, string>(olds);
@@ -124,5 +132,5 @@ export function withOldNames<T extends object>(owner: string, target: T, renamed
             if (now !== undefined && !enumerated.delete(key)) warnRenamed(owner, String(key), now);
             return Reflect.get(object, key);
         }
-    });
+    }) as WithOldNames<T, R>;
 }

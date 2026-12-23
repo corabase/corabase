@@ -51,6 +51,8 @@ export type UniqueFieldValidator = (props: {
     name: string,
     value: unknown,
     property: Property,
+    rowId?: string | number,
+    /** @deprecated Use `rowId` instead. */
     entityId?: string | number
 }) => Promise<boolean>;
 

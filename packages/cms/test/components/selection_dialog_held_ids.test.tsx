@@ -38,13 +38,13 @@ jest.mock("../../src/components/SideDialogs", () => {
 // The table is not under test: per row, the click on it and the tick of its
 // checkbox, as the real table and its row actions make them.
 jest.mock("../../src/components/CollectionTableBinding", () => ({
-    CollectionTableBinding: ({ actions, onEntityClick, selectionController }: {
+    CollectionTableBinding: ({ actions, onRowClick, selectionController }: {
         actions?: React.ReactNode,
-        onEntityClick?: (entity: AdminRow<Tag>) => void,
+        onRowClick?: (entity: AdminRow<Tag>) => void,
         selectionController: AdminSelectionController<Tag>
     }) => <div>
         {rows.map(row => <React.Fragment key={row.id}>
-            <button onClick={() => onEntityClick?.(row)}>{`row ${row.values.name}`}</button>
+            <button onClick={() => onRowClick?.(row)}>{`row ${row.values.name}`}</button>
             <input type="checkbox" aria-label={`check ${row.values.name}`}
                 checked={selectionController.isEntitySelected(row)}
                 onChange={event => selectionController.toggleEntitySelection(row, event.target.checked)}/>

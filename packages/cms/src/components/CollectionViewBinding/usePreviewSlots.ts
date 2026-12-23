@@ -10,6 +10,8 @@ import { formatCollectionDate, type FormatCollectionDateOptions } from "../../ut
 import type { AuthController, Property, RelationProperty, RowRelation, AdminRow } from "@corabase/cms-types";
 import { ChipColorScheme, CHIP_COLORS, CHIP_SEED_KEYS, useUiLabels } from "@corabase/ui";
 import { useEntityDisplay } from "../../hooks/useEntityDisplay";
+import { withOldNames } from "@corabase/cms-types";
+import { ROW_ID } from "../../util/old_names";
 
 /** Whether an authored relation yields many rows. Derived from its kind. */
 export function relationCardinality(relation: { kind?: string; cardinality?: string } | undefined): "one" | "many" | undefined {
@@ -120,6 +122,8 @@ export interface RowPreviewSlots {
      */
     tags: PreviewSlot | undefined;
     /** Entity ID (always available) */
+    rowId: string | number;
+    /** @deprecated Use `rowId` instead. */
     entityId: string | number;
 }
 
@@ -537,7 +541,7 @@ value: val };
         }
     }
 
-    return {
+    return withOldNames("useRowSlots", {
         image,
         title,
         subtitle,
@@ -545,8 +549,8 @@ value: val };
         status,
         date,
         tags,
-        entityId: entity.id
-    };
+        rowId: entity.id
+    }, ROW_ID);
 }
 
 // ── Relation display name resolution ─────────────────────────────────
@@ -680,8 +684,7 @@ export function useRowSlots(
         [entity, collection, slotKeys, relativeTimeLabels]
     );
 
-    const params = { collection,
-entity };
+    const params = { collection, row: entity };
     const title = useEntityDisplay<string>("title", params);
     const subtitle = useEntityDisplay<string>("subtitle", params);
     const image = useEntityDisplay<string>("image", params);

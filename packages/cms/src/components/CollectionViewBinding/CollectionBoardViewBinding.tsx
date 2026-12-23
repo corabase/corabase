@@ -42,17 +42,19 @@ import { useBoardDataController } from "./useBoardDataController";
 import { isValidOrderKey, ORDER_KEY_DIGITS, useKanbanDragAndDrop } from "./hooks/useKanbanDragAndDrop";
 import { useSidePanel } from "../../hooks/useSidePanel";
 import { generateNKeysBetween } from "fractional-indexing";
+import { withOldNames } from "@corabase/cms-types";
+import { PARENT_ROW_IDS } from "../../util/old_names";
 
 export type CollectionBoardViewBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     collection: AdminCollection<M>;
     tableController: AdminTableController<M>;
     fullPath: string;
-    parentCollectionSlugs?: string[], parentEntityIds?: string[];
+    parentCollectionSlugs?: string[], parentRowIds?: string[];
     columnProperty: string;
-    onEntityClick?: (entity: AdminRow<M>) => void;
+    onRowClick?: (entity: AdminRow<M>) => void;
     selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
-    highlightedEntities?: AdminRow<M>[];
+    highlightedRows?: AdminRow<M>[];
     emptyComponent?: React.ReactNode;
     /** Called when entities are deleted - used for optimistic count updates */
     deletedEntities?: AdminRow<M>[];
@@ -74,12 +76,12 @@ export function CollectionBoardViewBinding<M extends Record<string, unknown> = R
     tableController,
     fullPath,
     parentCollectionSlugs = [],
-    parentEntityIds = [],
+    parentRowIds = [],
     columnProperty,
-    onEntityClick,
+    onRowClick,
     selectionController,
     selectionEnabled = true,
-    highlightedEntities,
+    highlightedRows,
     emptyComponent,
     deletedEntities,
     cardCollection,
@@ -252,16 +254,16 @@ export function CollectionBoardViewBinding<M extends Record<string, unknown> = R
         plugins
             .filter(plugin => plugin.hooks?.onKanbanColumnsReorder)
             .forEach(plugin => {
-                plugin.hooks!.onKanbanColumnsReorder!({
+                plugin.hooks!.onKanbanColumnsReorder!(withOldNames("onKanbanColumnsReorder", {
                     fullPath,
                     parentCollectionSlugs,
-parentEntityIds,
+                    parentRowIds,
                     collection,
                     kanbanColumnProperty: columnProperty,
                     newColumnsOrder: newColumns
-                });
+                }, PARENT_ROW_IDS));
             });
-    }, [plugins, fullPath, parentCollectionSlugs, parentEntityIds, collection, columnProperty, analyticsController]);
+    }, [plugins, fullPath, parentCollectionSlugs, parentRowIds, collection, columnProperty, analyticsController]);
 
     // Collection-level count queries to detect missing order property
     // Just TWO counts: total and ordered (for the entire collection, not per column)
@@ -476,8 +478,8 @@ parentEntityIds,
     }, [orderProperty, fullPath, collection, dataClient, context, boardDataController, analyticsController, snackbarController, t]);
 
     const handleEntityClick = useCallback((entity: AdminRow<M>) => {
-        onEntityClick?.(entity);
-    }, [onEntityClick]);
+        onRowClick?.(entity);
+    }, [onRowClick]);
 
     const handleSelectionChange = useCallback((entity: AdminRow<M>, selected: boolean) => {
         selectionController?.toggleEntitySelection(entity, selected);
@@ -535,7 +537,7 @@ parentEntityIds,
         collection,
         fullPath,
         parentCollectionSlugs,
-        parentEntityIds
+        parentRowIds
     });
 
     // Get AddKanbanColumnComponent from plugin slots
@@ -543,7 +545,7 @@ parentEntityIds,
         collection,
         fullPath,
         parentCollectionSlugs,
-parentEntityIds,
+parentRowIds,
         columnProperty
     });
 

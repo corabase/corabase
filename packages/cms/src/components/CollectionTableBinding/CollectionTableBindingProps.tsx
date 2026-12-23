@@ -23,6 +23,8 @@ export type CollectionTableBindingProps<M extends Record<string, unknown>,
         /**
          * List of entities that will be displayed as selected;
          */
+        highlightedRows?: AdminRow<M>[];
+        /** @deprecated Use `highlightedRows` instead. */
         highlightedEntities?: AdminRow<M>[];
 
         /**
@@ -49,6 +51,8 @@ export type CollectionTableBindingProps<M extends Record<string, unknown>,
          * @param size
          */
         tableRowActionsBuilder?: (params: {
+            row: AdminRow<M>,
+            /** @deprecated Use `row` instead. */
             entity: AdminRow<M>,
             size: CollectionSize,
             width: number,
@@ -58,6 +62,8 @@ export type CollectionTableBindingProps<M extends Record<string, unknown>,
         /**
          * Callback when anywhere on the table is clicked
          */
+        onRowClick?(entity: AdminRow<M>): void;
+        /** @deprecated Use `onRowClick` instead. */
         onEntityClick?(entity: AdminRow<M>): void;
 
         /**
@@ -166,6 +172,8 @@ export type CollectionTableBindingProps<M extends Record<string, unknown>,
 
 export type GetPropertyForProps<M extends Record<string, unknown>> = {
     propertyKey: string,
+    row: AdminRow<M>,
+    /** @deprecated Use `row` instead. */
     entity: AdminRow<M>
 };
 

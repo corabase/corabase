@@ -43,7 +43,7 @@ export function EntityHistoryView<M extends Record<string, unknown>>({
         revert
     } = useHistory({
         slug,
-        entityId,
+        rowId: entityId,
         enabled: hasRowId(entityId),
         pageSize: 10,
         refreshToken

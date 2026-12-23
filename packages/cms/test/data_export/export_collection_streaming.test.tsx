@@ -92,10 +92,10 @@ async function exportAs(format: "CSV" | "JSON"): Promise<string> {
             path="items"
             relativePath="items"
             parentCollectionSlugs={[]}
-            parentEntityIds={[]}
+            parentRowIds={[]}
             context={fakeCorabaseContext()}
             openNewDocument={() => undefined}
-            collectionEntitiesCount={6}
+            rowCount={6}
             tableController={fakeTableController()}
             selectionController={fakeSelectionController()}/>
     </CorabaseI18nProvider>);

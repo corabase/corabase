@@ -90,6 +90,8 @@ export interface CollectionCustomViewParams<M extends Record<string, unknown> = 
 
     /** Parent path segments, when this is a subcollection. */
     parentCollectionSlugs?: string[];
+    parentRowIds?: string[];
+    /** @deprecated Use `parentRowIds` instead. */
     parentEntityIds?: string[];
 
     /**

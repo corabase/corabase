@@ -1,5 +1,5 @@
 import type { AdminCollection, AdminRow } from "@corabase/cms-types";
-import type { EntityStatus } from "@corabase/types";
+import type { RowStatus } from "@corabase/types";
 import { useRowTitle } from "./useEntityDisplay";
 import { useTranslation } from "@corabase/app";
 
@@ -9,7 +9,7 @@ export interface UseEntityDisplayTitleParams<M extends Record<string, unknown>> 
     entity?: AdminRow<M>;
     /** Live form values, when they are ahead of the entity. */
     values?: Record<string, unknown>;
-    status: EntityStatus;
+    status: RowStatus;
 }
 
 /**
@@ -41,7 +41,7 @@ export function useEntityDisplayTitle<M extends Record<string, unknown>>({
 
     const { value: title } = useRowTitle<M>({
         collection,
-        entity,
+        row: entity,
         values,
         enabled: !isNew
     });

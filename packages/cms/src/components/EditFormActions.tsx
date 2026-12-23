@@ -23,6 +23,10 @@ import { usePermissions } from "@corabase/app";
 import { getIcon } from "@corabase/app";
 import { useAdminContext } from "../hooks/useAdminContext";
 import { useChildViewSource } from "../hooks/useChildViewSource";
+import { readRenamedProps } from "@corabase/cms-types";
+
+/** The names its props had before. */
+const ROW = { entity: "row" } as const;
 
 /**
  * The entity form's footer.
@@ -35,20 +39,21 @@ import { useChildViewSource } from "../hooks/useChildViewSource";
  * record actions (copy, delete, custom), plugin actions, the saving error, and
  * the side-panel-only "save and close".
  */
-export function EditFormActions({
-    collection,
-    path,
-    entity,
-    savingError,
-    formex,
-    disabled,
-    status,
-    pluginActions,
-    openRowMode,
-    showDefaultActions = true,
-    navigateBack,
-    formContext
-}: RowFormActionsProps) {
+export function EditFormActions(given: RowFormActionsProps) {
+    const {
+        collection,
+        path,
+        row: entity,
+        savingError,
+        formex,
+        disabled,
+        status,
+        pluginActions,
+        openRowMode,
+        showDefaultActions = true,
+        navigateBack,
+        formContext
+    } = readRenamedProps<RowFormActionsProps>("form.action-bar", given, ROW);
 
     const { canCreate, canDelete } = usePermissions();
     const context = useAdminContext();
