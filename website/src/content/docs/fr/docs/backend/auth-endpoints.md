@@ -1,5 +1,5 @@
 ---
-sourceHash: 70dcf052d1ac93f4
+sourceHash: 8f2043a560b72a98
 title: Points de terminaison d'authentification et jetons
 sidebar_label: Points de terminaison d'authentification
 description: Les routes d'authentification montées par le backend Corabase, la structure de leurs réponses, l'authentification multifacteur, le contexte de base de données vu par une stratégie, JWKS et clés de service.
@@ -19,7 +19,7 @@ Tous les points de terminaison d'authentification sont montés sous `/api/auth/`
 | `POST` | `/api/auth/<provider>` | Connexion OAuth (ex. : `/api/auth/google`, `/api/auth/linkedin`) |
 | `POST` | `/api/auth/link/<provider>` | Lier un fournisseur OAuth au compte authentifié. Demande le `linkProof` de `/start` ou, sur un compte sans mot de passe, une connexion datant de moins de 10 minutes ; un invité n'a besoin d'aucun des deux. Pour un invité, il s'agit d'une inscription : cela nécessite `allowRegistration`, utilise l'adresse du fournisseur lorsque celui-ci la valide, et répond avec une session pour le compte qu'est devenu l'invité |
 | `POST` | `/api/auth/link/<provider>/start` | `{ password? }` : vérifie qui demande avant une liaison, et répond `{ linkProof, expiresAt }`. La preuve vaut 10 minutes, pour ce compte, cette session et ce fournisseur. `403 REAUTHENTICATION_REQUIRED` indique dans `details.needs` ce qui manque |
-| `POST` | `/api/auth/logout` | Révoquer le jeton de rafraîchissement |
+| `POST` | `/api/auth/logout` | Mettre fin à la session : révoque le jeton de rafraîchissement. Le SDK envoie aussi le jeton d'accès, pour que la session se termine même si un autre onglet l'a renouvelée entre-temps |
 | `POST` | `/api/auth/forgot-password` | Envoyer l'e-mail de réinitialisation du mot de passe |
 | `POST` | `/api/auth/reset-password` | Réinitialiser le mot de passe avec un jeton |
 | `POST` | `/api/auth/find-user` | Résoudre un e-mail en un profil public minimal (optionnel — `AUTH_ALLOW_USER_LOOKUP`) |
@@ -261,6 +261,10 @@ lien ouvre l'écran propre au CMS, que l'on soit connecté ou non. Un autre fron
 Lorsque [`cookieAuth`](/docs/backend/authentication/#refresh-tokens-in-an-httponly-cookie) est activé (comportement par défaut), le jeton
 de rafraîchissement transite dans un cookie `httpOnly` et `tokens.refreshToken` est une chaîne
 vide dans le corps de réponse. Le jeton d'accès n'est pas affecté.
+
+En mode cookie, le SDK retient une connexion jusqu'à cinq secondes tant qu'un rafraîchissement
+est en route. Si celui-ci dure plus longtemps, ou si celui d'un autre onglet est en route dans un
+navigateur sans Web Locks, son cookie peut encore remplacer celui de la nouvelle connexion.
 
 ### Authentification multifacteur (TOTP)
 

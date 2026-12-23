@@ -1,5 +1,5 @@
 ---
-sourceHash: 26a8424f67be7aa1
+sourceHash: 6202372072729665
 title: Cronologia entità
 sidebar_label: Cronologia entità
 description: "Traccia ogni modifica apportata alle tue entità con un audit trail completo: chi ha modificato cosa, quando e l'entità completa prima e dopo."
@@ -174,6 +174,17 @@ non possiede più vengono omesse. Chiunque sia autorizzato a leggere la riga ade
 la cronologia, e `updated_by` viene mantenuto. Un hook che genera un'eccezione su un vecchio snapshot
 fa fallire la richiesta anziché fornirla non mascherata, e la cronologia di una riga eliminata
 in modo permanente (hard delete) risponde con 404 ("No row with id '…' in table '…'").
+
+Ciò che si vede è la cronologia della riga memorizzata ora. Quando una riga viene eliminata in modo
+permanente e ne viene creata un'altra con la stessa chiave, i suoi lettori vedono le voci da allora
+in poi, e un ripristino a una voce precedente risponde 404. Un soft delete e un ripristino non
+iniziano una nuova cronologia; eliminare definitivamente la riga sì. Un'eliminazione che Corabase non
+ha registrato (SQL, una cascata) si nota solo al successivo `create` registrato: una riga eliminata e
+creata di nuovo via SQL mostra ancora le voci precedenti.
+
+La chiave di servizio ottiene ogni voce conservata sotto la chiave. Lo stesso vale per un
+amministratore a cui le regole della tabella lasciano leggere ogni riga, a meno che sulla tabella non
+giri un hook `beforeQuery` o le sue policy nel database non differiscano da quelle dichiarate.
 
 Il driver Postgres implementa questo comportamento; un driver personalizzato serve la cronologia implementando
 `DataDriver.serveStoredRows(path, rows)`, e in sua assenza le route della cronologia

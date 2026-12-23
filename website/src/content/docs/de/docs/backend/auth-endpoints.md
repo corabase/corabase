@@ -1,5 +1,5 @@
 ---
-sourceHash: 70dcf052d1ac93f4
+sourceHash: 8f2043a560b72a98
 title: Auth-Endpunkte und Tokens
 sidebar_label: Auth-Endpunkte
 description: Die Authentifizierungs-Routen, die das Corabase-Backend bereitstellt, ihre Antwortformate, Multi-Faktor-Authentifizierung, der Datenbankkontext für Policies, JWKS und Service-Keys.
@@ -19,7 +19,7 @@ Alle Auth-Endpunkte werden unter `/api/auth/` bereitgestellt:
 | `POST` | `/api/auth/<provider>` | OAuth-Anmeldung (z. B. `/api/auth/google`, `/api/auth/linkedin`) |
 | `POST` | `/api/auth/link/<provider>` | Verknüpft einen OAuth-Anbieter mit dem authentifizierten Konto. Erfordert den `linkProof` von `/start` oder, bei einem Konto ohne Passwort, eine Anmeldung innerhalb der letzten 10 Minuten; ein Gast braucht beides nicht. Bei einem Gast entspricht dies einer Registrierung: Es erfordert `allowRegistration`, übernimmt die Adresse des Anbieters, wenn dieser sie bestätigt, und antwortet mit einer Session für das Konto, zu dem der Gast wurde |
 | `POST` | `/api/auth/link/<provider>/start` | `{ password? }`: prüft vor einer Verknüpfung, wer fragt, und antwortet mit `{ linkProof, expiresAt }`. Der Nachweis gilt 10 Minuten, für dieses Konto, diese Session und diesen Anbieter. `403 REAUTHENTICATION_REQUIRED` nennt in `details.needs`, was fehlt |
-| `POST` | `/api/auth/logout` | Refresh-Token widerrufen |
+| `POST` | `/api/auth/logout` | Beendet die Sitzung: widerruft das Refresh-Token. Das SDK sendet das Access-Token mit, damit die Sitzung auch dann endet, wenn ein anderer Tab sie inzwischen erneuert hat |
 | `POST` | `/api/auth/forgot-password` | E-Mail zum Zurücksetzen des Passworts senden |
 | `POST` | `/api/auth/reset-password` | Passwort mit Token zurücksetzen |
 | `POST` | `/api/auth/find-user` | Eine E-Mail in ein minimales öffentliches Profil auflösen (Opt-in — `AUTH_ALLOW_USER_LOOKUP`) |
@@ -260,6 +260,10 @@ unter `/confirm-email-change` bereit, die die Route mit dem Token des Links aufr
 Wenn [`cookieAuth`](/docs/backend/authentication/#refresh-tokens-in-an-httponly-cookie) aktiviert ist (Standard), wird das Refresh-Token
 als `httpOnly`-Cookie übertragen und `tokens.refreshToken` ist ein leerer
 String im Body. Das Access-Token bleibt davon unberührt.
+
+Im Cookie-Modus hält das SDK eine Anmeldung bis zu fünf Sekunden zurück, solange eine
+Aktualisierung unterwegs ist. Dauert die Aktualisierung länger, oder ist in einem Browser ohne
+Web Locks die eines anderen Tabs unterwegs, kann ihr Cookie weiterhin das der neuen Anmeldung ersetzen.
 
 ### Multi-Faktor-Authentifizierung (TOTP)
 

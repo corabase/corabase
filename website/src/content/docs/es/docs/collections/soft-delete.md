@@ -1,5 +1,5 @@
 ---
-sourceHash: 09ec9acaee45686e
+sourceHash: ef00d9d301d328f7
 title: Soft delete
 sidebar_label: Soft delete
 description: "softDelete en una tabla convierte la eliminación en una marca de tiempo, oculta las filas marcadas de cada lectura y las restaura con una actualización ordinaria."
@@ -68,7 +68,8 @@ curl -X PATCH /api/data/invoices/7 -d '{"deletedAt": null}'
 ```
 
 Esa actualización es la única que alcanza a una fila marcada. Cualquier otra edición sobre ella responde
-con `404`, al igual que la fila responde a cada lectura por defecto; restáurala primero.
+con `404`, al igual que la fila responde a cada lectura por defecto; restáurala primero. De dos borrados de una fila al mismo tiempo, uno se
+realiza y el otro es un `404`. Una actualización que llega después del borrado también es un `404`.
 
 La operación inversa no es una actualización. Intentar establecer el campo con un valor es rechazado con `400`
 `FIELD_NOT_WRITABLE` — elimina la fila en su lugar — para que el permiso `delete`,

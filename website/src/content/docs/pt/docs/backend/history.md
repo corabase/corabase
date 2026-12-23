@@ -1,5 +1,5 @@
 ---
-sourceHash: 26a8424f67be7aa1
+sourceHash: 6202372072729665
 title: Histórico de Entidades
 sidebar_label: Histórico de Entidades
 description: Rastreie cada alteração em suas entidades com uma trilha de auditoria completa — quem alterou o quê, quando e a entidade completa antes/depois.
@@ -174,6 +174,17 @@ possui mais são ocultadas. Qualquer pessoa autorizada a ler a linha agora pode 
 `updated_by` é mantido. Um hook que lança um erro em um snapshot antigo falha a requisição
 em vez de servi-la sem máscara, e o histórico de uma linha excluída permanentemente (hard-deleted) responde
 404 ("No row with id '…' in table '…'").
+
+O que se vê é o histórico da linha armazenada agora. Quando uma linha é excluída permanentemente e
+outra é criada com a mesma chave, seus leitores veem as entradas desde então, e reverter para uma
+mais antiga responde 404. Uma exclusão lógica e uma restauração não começam um histórico novo;
+expurgar a linha, sim. Uma exclusão que o Corabase não registrou (SQL, uma cascata) só aparece no
+próximo `create` registrado: uma linha excluída e criada de novo por SQL ainda mostra as entradas
+anteriores.
+
+A chave de serviço recebe todas as entradas guardadas sob a chave. O mesmo vale para um administrador
+que as regras da tabela deixam ler todas as linhas, a menos que um hook `beforeQuery` rode na tabela
+ou que as políticas dela no banco de dados sejam diferentes das declaradas.
 
 O driver do Postgres faz isso; um driver personalizado serve o histórico implementando
 `DataDriver.serveStoredRows(path, rows)`, e sem isso as rotas de histórico

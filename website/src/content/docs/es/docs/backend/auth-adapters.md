@@ -1,5 +1,5 @@
 ---
-sourceHash: 4e71c8aa2c83d4d8
+sourceHash: 607840d97d742be7
 title: Adaptadores de autenticación personalizados
 sidebar_label: Adaptadores de autenticación personalizados
 description: Reemplaza la autenticación integrada de Corabase con Clerk, Firebase Auth o tu propio proveedor de identidad implementando el contrato AuthAdapter.
@@ -77,6 +77,8 @@ export interface AuthAdapter {
 ### El adaptador decide quién realiza la llamada en todas partes
 
 `verifyRequest` es el único lugar donde el backend pregunta quién envió una solicitud. Las rutas de datos y funciones lo consultan, al igual que `GET /api/schema/tables`, el documento OpenAPI en `/api/docs` y cada superficie de administración bajo `/api/admin` (preferencias de interfaz de usuario, edición de esquemas en vivo, el editor de esquemas, cron, registros, copias de seguridad y demás). Una clave de API (`rk_`) o un token de plataforma (`rpt_`) siguen siendo resueltos por Corabase antes de consultar al adaptador. Una credencial que el adaptador no reconoce genera un `401`, nunca se interpreta como nadie; una solicitud sin credencial se considera nadie, ante lo cual el endpoint de esquema y el documento responden `401` (a menos que esté `schemaTables.public`) y las superficies de administración siempre responden `401`. Los roles que devuelve el adaptador determinan cómo se describe a quien realiza la llamada y si una superficie de administración lo admite (`403` cuando carece de su alcance). Un adaptador que lanza una excepción equivale al rechazo de quien realiza la llamada, nunca a un `500`. Consulta [Schema](/docs/backend/endpoints/#schema).
+
+`service` está reservado: una petición solo actúa como tal si presenta la clave pasada como `serviceKey`, en `Authorization: Bearer <key>`. Corabase reconoce esa clave antes de llamar a tu adaptador y da a la petición el rol `admin`. Cualquier otro solicitante al que tu adaptador llame `service` se rechaza. Un adaptador puede responder `anonymous`, `anon` o `default`, pero ninguna cuenta almacenada puede tener esos ids.
 
 Antes de la versión 0.31, el endpoint de esquema, el documento y las superficies de administración solo verificaban el JWT del framework, por lo que un backend con su propio adaptador respondía con `500` y su panel de administración no se cargaba.
 

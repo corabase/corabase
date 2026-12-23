@@ -1,5 +1,5 @@
 ---
-sourceHash: 70dcf052d1ac93f4
+sourceHash: 8f2043a560b72a98
 title: Endpoints de autenticación y tokens
 sidebar_label: Endpoints de autenticación
 description: Las rutas de autenticación que monta el backend de Corabase, las estructuras de sus respuestas, autenticación multifactor, el contexto de base de datos que ve una política, JWKS y claves de servicio.
@@ -19,7 +19,7 @@ Todos los endpoints de autenticación están montados en `/api/auth/`:
 | `POST` | `/api/auth/<provider>` | Inicio de sesión OAuth (por ej., `/api/auth/google`, `/api/auth/linkedin`) |
 | `POST` | `/api/auth/link/<provider>` | Vincular un proveedor OAuth a la cuenta autenticada. Requiere el `linkProof` de `/start` o, en una cuenta sin contraseña, un inicio de sesión en los últimos 10 minutos; un invitado no necesita ninguno. En un invitado esto cuenta como registro: requiere `allowRegistration`, toma la dirección del proveedor cuando este la avala y responde con una sesión para la cuenta en la que se convirtió el invitado |
 | `POST` | `/api/auth/link/<provider>/start` | `{ password? }`: comprueba quién lo pide antes de vincular y responde `{ linkProof, expiresAt }`. La prueba vale 10 minutos, para esta cuenta, sesión y proveedor. `403 REAUTHENTICATION_REQUIRED` indica en `details.needs` lo que falta |
-| `POST` | `/api/auth/logout` | Revocar el token de actualización |
+| `POST` | `/api/auth/logout` | Terminar la sesión: revoca el token de actualización. El SDK envía también el token de acceso, para que la sesión termine aunque otra pestaña la haya renovado entretanto |
 | `POST` | `/api/auth/forgot-password` | Enviar correo para restablecer la contraseña |
 | `POST` | `/api/auth/reset-password` | Restablecer contraseña con token |
 | `POST` | `/api/auth/find-user` | Resolver un correo a un perfil público mínimo (opcional — `AUTH_ALLOW_USER_LOOKUP`) |
@@ -262,6 +262,10 @@ en `/confirm-email-change` que invoca la ruta con el token del enlace.
 Con [`cookieAuth`](/docs/backend/authentication/#refresh-tokens-in-an-httponly-cookie) activado (por defecto), el token
 de actualización viaja como una cookie `httpOnly` y `tokens.refreshToken` es una cadena
 vacía en el cuerpo. El token de acceso no se ve afectado.
+
+En modo cookie, el SDK retiene un inicio de sesión hasta cinco segundos mientras hay una
+actualización en camino. Si la actualización tarda más, o si es la de otra pestaña en un navegador
+sin Web Locks, su cookie todavía puede reemplazar a la del nuevo inicio de sesión.
 
 ### Autenticación multifactor (TOTP)
 

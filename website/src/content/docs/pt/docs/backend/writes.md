@@ -1,5 +1,5 @@
 ---
-sourceHash: 2f5c70c6eaaf8c67
+sourceHash: ab79dff713624761
 title: Escrita via REST
 sidebar_label: Escrita via REST
 description: Chaves de idempotência, escritas condicionais com ETag e If-Match, operações de campo, upserts em chave natural, return=minimal e lotes entre tabelas.
@@ -31,6 +31,11 @@ objeto (`{ "author": { "id": 5 } }`) resulta em `400 VALIDATION_INVALID_VALUE`
 ("'posts.author' links one 'authors' row: write that row's key …"), e o mesmo ocorre para um
 vetor escrito como `{ "value": [...] }`. Em processo, `corabase.data` também aceita um
 `Date` e um `Buffer` / `Uint8Array`.
+
+Envie apenas os campos que você altera. O JSON não consegue transportar todos os valores que uma
+coluna pode conter: `NaN` e infinito, um decimal com mais de uns 17 dígitos, os microssegundos de um
+timestamp e um `null` JSON armazenado dentro de uma coluna JSON. Uma linha lida e escrita de volta por
+inteiro os perde, também em campos que ninguém editou.
 
 Escrever uma relação `hasMany` ou `hasOne` a partir do pai (`{ "replies": [1, 2] }`
 em uma thread) define a chave estrangeira nas linhas filhas, portanto, está sujeita às
@@ -73,18 +78,28 @@ exclusão lógica anterior é uma requisição diferente, não uma reprodução.
 parâmetros não importa.
 
 Respeitado em `POST`, `PATCH`, `DELETE`, em todas as três rotas `/bulk` e em `/_batch`.
-Quando nenhuma resposta chegou, envie a mesma chave de novo: a escrita é feita uma única vez.
-Depois de um `504 WRITE_OUTCOME_UNKNOWN`, envie-a de novo com a chave de
+Quando nenhuma resposta chegou, envie a mesma chave de novo: a escrita é feita uma única vez,
+com o que os hooks dela escreveram por meio de `context.data`. Depois de um `504 WRITE_OUTCOME_UNKNOWN`, envie-a de novo com a chave de
 `details.idempotencyKey`, que está lá também quando foi o SDK que a criou para você. Se ela não
 estiver lá, verifique se a escrita foi armazenada antes de enviá-la de novo: nenhuma chave foi
 enviada, ou ela não foi guardada, como acontece com um chamador que não fez login e com uma escrita
 que cria usuários. (Uma tabela em
 [outro banco de dados](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
 tem uma lacuna.)
+
+O que um hook escreve por meio de uma transação própria (`db.transaction`, não `context.data`) fica
+fora dessa promessa. Quando o resultado dela não é conhecido, o `504` não cita nenhuma chave, e enviar
+a requisição de novo, também com a mesma chave, executa o hook outra vez. O
+[cliente offline](/docs/sdk/offline/) a envia de novo, então faça com que um hook assim possa rodar
+duas vezes sem problemas.
+
 As chaves duram 24 horas e têm escopo restrito ao chamador autenticado; uma
 requisição não autenticada não possui um principal ao qual associar o escopo, portanto o cabeçalho é
-ignorado nesse caso. Um backend que não consiga armazenar chaves ignora o cabeçalho em vez de
-recusar a escrita.
+ignorado nesse caso. Quando o banco de dados não consegue dizer se uma chave foi usada, a
+escrita é recusada com um `503`: envie-a de novo com a mesma chave. Se um banco de dados nunca guardou
+uma chave para este servidor, e se recusa a guardar, o cabeçalho é ignorado; o log diz isso uma vez.
+Uma chave de até 255 caracteres sempre cabe. Uma mais longa do que o banco de dados consegue guardar é
+recusada com `IDEMPOTENCY_KEY_TOO_LONG` (400), e nada é escrito.
 
 `DELETE` é o caso que vale a pena ler duas vezes. Reexecutada sem uma chave, a segunda
 tentativa descobre que a linha sumiu e responde `404` — o que um cliente que está tentando novamente interpreta como
@@ -221,6 +236,9 @@ CONFLICT specification* de dentro de uma transação que já realizou trabalho.
 
 Especificar um destino sem `upsert: true` em uma escrita bulk também resulta em `400`:
 ignorá-lo silenciosamente transformaria uma importação reexecutável em uma importação que gera duplicatas.
+
+Em uma tabela com histórico ou hooks de salvamento, um trigger `BEFORE INSERT` seu pode rodar duas
+vezes em um upsert de uma linha que já existe.
 
 `?onConflict=` é recusado em uma criação aninhada (`INVALID_CONFLICT_TARGET`). A
 linha correspondente poderia residir sob outro registro pai, e o upsert a moveria

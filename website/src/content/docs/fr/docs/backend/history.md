@@ -1,5 +1,5 @@
 ---
-sourceHash: 26a8424f67be7aa1
+sourceHash: 6202372072729665
 title: Historique des entités
 sidebar_label: Historique des entités
 description: Suivez chaque modification apportée à vos entités avec une piste d'audit complète — qui a modifié quoi, quand, ainsi que l'entité complète avant/après.
@@ -173,6 +173,17 @@ que la table ne possède plus sont retenues. Quiconque peut lire la ligne actuel
 et `updated_by` est conservé. Un hook qui lève une exception sur un ancien instantané fait échouer la requête
 plutôt que de la servir non masquée, et l'historique d'une ligne définitivement supprimée renvoie
 une erreur 404 (« No row with id '…' in table '…' »).
+
+Ce qu'il voit est l'historique de la ligne stockée maintenant. Quand une ligne est supprimée
+définitivement et qu'une autre est créée sous la même clé, ses lecteurs voient les entrées depuis ce
+moment, et un retour à une entrée plus ancienne répond 404. Une suppression logique et une
+restauration ne commencent pas un nouvel historique ; purger la ligne, si. Une suppression que
+Corabase n'a pas enregistrée (SQL, une cascade) n'apparaît qu'au prochain `create` enregistré : une
+ligne supprimée puis recréée par SQL montre encore les entrées antérieures.
+
+La clé de service obtient toutes les entrées conservées sous la clé. Il en va de même pour un
+administrateur à qui les règles de la table laissent lire toutes les lignes, sauf si un hook
+`beforeQuery` s'exécute sur la table ou si ses politiques dans la base diffèrent de celles déclarées.
 
 Le pilote Postgres gère cela ; un pilote personnalisé dessert l'historique en implémentant
 `DataDriver.serveStoredRows(path, rows)`, et sans cela les routes d'historique renvoient un code 501.

@@ -1,5 +1,5 @@
 ---
-sourceHash: 26a8424f67be7aa1
+sourceHash: 6202372072729665
 title: Entity-Historie
 sidebar_label: Entity-Historie
 description: Verfolgen Sie jede Änderung an Ihren Entitäten mit einem vollständigen Audit-Trail – wer was wann geändert hat, sowie die vollständige Vorher-/Nachher-Entität.
@@ -139,6 +139,10 @@ Gibt eine Liste von Historieeinträgen für eine bestimmte Entität zurück, sor
 ### Einträge werden wie Lesevorgänge ausgeliefert
 
 Historieeinträge werden genauso ausgeliefert wie die Zeile selbst: zuerst Feldzugriff, dann `afterRead` (global, Tabelle, Spalte), innerhalb der schreibgeschützten Transaktion des Aufrufers. Eine Spalte, die durch einen Hook oder ein `.transform({ afterRead })` maskiert wird, ist in `values` und `previous_values` maskiert; eine Spalte, die die Rollen des Aufrufers nicht lesen dürfen, wird vorenthalten und aus `changed_fields` weggelassen; Schlüssel von Spalten, die die Tabelle nicht mehr besitzt, werden vorenthalten. Wer die Zeile jetzt lesen darf, kann auch deren Historie einsehen, und `updated_by` bleibt erhalten. Ein Hook, der bei einem alten Snapshot einen Fehler wirft, schlägt für die gesamte Anfrage fehl, anstatt sie unmaskiert auszuliefern, und die Historie einer endgültig gelöschten (hard-deleted) Zeile antwortet mit 404 ("No row with id '…' in table '…'").
+
+Zu sehen ist die Historie der Zeile, die jetzt gespeichert ist. Wird eine Zeile endgültig gelöscht und eine andere unter demselben Schlüssel angelegt, sehen ihre Leser die Einträge seither, und ein Zurücksetzen auf einen älteren antwortet mit 404. Ein Soft Delete und eine Wiederherstellung beginnen keine neue Historie; das endgültige Löschen der Zeile schon. Eine Löschung, die Corabase nicht aufgezeichnet hat (SQL, eine Kaskade), zeigt sich erst beim nächsten aufgezeichneten `create`: Eine per SQL gelöschte und neu angelegte Zeile zeigt weiterhin die früheren Einträge.
+
+Der Service-Key erhält jeden Eintrag, der unter dem Schlüssel aufbewahrt wird. Ebenso ein Administrator, den die Regeln der Tabelle jede Zeile lesen lassen, es sei denn, auf der Tabelle läuft ein `beforeQuery`-Hook oder ihre Policies in der Datenbank weichen von den deklarierten ab.
 
 Der Postgres-Treiber unterstützt dies; ein benutzerdefinierter Treiber liefert die Historie durch Implementierung von `DataDriver.serveStoredRows(path, rows)` aus, und ohne dies antworten die Historien-Routen mit 501. Vor 0.31 wurden Einträge so ausgeliefert, wie sie gespeichert waren.
 

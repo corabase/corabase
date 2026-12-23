@@ -1,5 +1,5 @@
 ---
-sourceHash: 2f5c70c6eaaf8c67
+sourceHash: ab79dff713624761
 title: Schreiben über REST
 sidebar_label: Schreiben über REST
 description: Idempotenz-Schlüssel, bedingte Schreibvorgänge mit ETag und If-Match, Feldoperationen, Upserts auf einem natürlichen Schlüssel, return=minimal und tabellenübergreifende Batches.
@@ -31,6 +31,12 @@ Objekt geschrieben wird (`{ "author": { "id": 5 } }`), führt zu einem `400 VALI
 („'posts.author' links one 'authors' row: write that row's key …“), ebenso wie ein
 Vektor, der als `{ "value": [...] }` geschrieben wird. Im Prozess akzeptiert `corabase.data` auch ein
 `Date` und einen `Buffer` / `Uint8Array`.
+
+Senden Sie nur die Felder, die Sie ändern. JSON kann nicht jeden Wert übertragen, den eine
+Spalte aufnehmen kann: `NaN` und Unendlich, eine Dezimalzahl mit mehr als etwa 17 Stellen, die
+Mikrosekunden eines Zeitstempels und ein in einer JSON-Spalte gespeichertes JSON-`null`. Eine
+Zeile, die gelesen und als Ganzes zurückgeschrieben wird, verliert sie, auch in Feldern, die
+niemand bearbeitet hat.
 
 Das Schreiben einer `hasMany`- oder `hasOne`-Relation vom übergeordneten Element aus (`{ "replies": [1, 2] }`
 auf einem Thread) setzt den Fremdschlüssel auf den untergeordneten Zeilen und unterliegt daher den
@@ -73,17 +79,29 @@ früheren Soft-Deletes ist eine andere Anfrage, keine Wiederholung. Die Reihenfo
 der Parameter spielt keine Rolle.
 
 Wird bei `POST`, `PATCH`, `DELETE`, allen drei `/bulk`-Routen und `/_batch` berücksichtigt.
-Kam keine Antwort, senden Sie denselben Schlüssel erneut: Der Schreibvorgang wird genau einmal ausgeführt. Nach
+Kam keine Antwort, senden Sie denselben Schlüssel erneut: Der Schreibvorgang wird genau einmal ausgeführt, mit dem, was
+seine Hooks über `context.data` geschrieben haben. Nach
 `504 WRITE_OUTCOME_UNKNOWN` senden Sie ihn mit dem Schlüssel in `details.idempotencyKey` erneut, der dort auch dann
 steht, wenn das SDK ihn für Sie erzeugt hat. Steht dort keiner, sehen Sie nach, ob der Schreibvorgang gespeichert wurde,
 bevor Sie ihn erneut senden: Es wurde kein Schlüssel gesendet, oder er wurde nicht aufbewahrt, wie bei einem nicht
 angemeldeten Aufrufer und bei einem Schreibvorgang, der Benutzer anlegt. (Bei einer Tabelle in
 [einer anderen Datenbank](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
 gibt es eine Lücke.)
+
+Was ein Hook über eine eigene Transaktion schreibt (`db.transaction`, nicht `context.data`), fällt
+nicht unter diese Zusage. Ist ihr Ausgang nicht bekannt, nennt der `504` keinen Schlüssel, und die
+Anfrage erneut zu senden, auch unter demselben Schlüssel, führt den Hook noch einmal aus. Der
+[Offline-Client](/docs/sdk/offline/) sendet sie erneut, also muss ein solcher Hook gefahrlos
+zweimal laufen können.
+
 Schlüssel sind 24 Stunden gültig und an den angemeldeten Aufrufer gebunden; eine
 nicht authentifizierte Anfrage hat keinen Principal, auf den sie bezogen werden könnte, daher wird der Header dort
-ignoriert. Ein Backend, das keine Schlüssel speichern kann, ignoriert den Header, anstatt
-den Schreibvorgang zu verweigern.
+ignoriert. Kann die Datenbank nicht sagen, ob ein Schlüssel verwendet wurde, wird der
+Schreibvorgang mit einem `503` abgelehnt: Senden Sie ihn mit demselben Schlüssel erneut. Bei einer
+Datenbank, die für diesen Server noch nie einen Schlüssel aufbewahrt hat und es verweigert, wird
+der Header ignoriert; das Log sagt es einmal. Ein Schlüssel von bis zu 255 Zeichen passt immer.
+Einer, der länger ist, als die Datenbank aufbewahren kann, wird mit `IDEMPOTENCY_KEY_TOO_LONG` (400)
+abgelehnt, und es wird nichts geschrieben.
 
 `DELETE` ist der Fall, den man zweimal lesen sollte. Ohne Schlüssel wiederholt, findet der zweite
 Versuch die Zeile nicht mehr vor und antwortet mit `404` – was ein wiederholender Client als
@@ -218,6 +236,9 @@ mit *there is no unique or exclusion constraint matching the ON CONFLICT specifi
 
 Die Angabe eines Ziels ohne `upsert: true` bei einem Bulk-Schreibvorgang führt ebenfalls zu einem `400`:
 Ein stillschweigendes Ignorieren würde einen wiederholbaren Import in einen duplizierenden verwandeln.
+
+Auf einer Tabelle mit Historie oder Save-Hooks kann ein eigener `BEFORE INSERT`-Trigger bei einem
+Upsert einer bereits vorhandenen Zeile zweimal laufen.
 
 `?onConflict=` wird bei einer verschachtelten Erstellung abgelehnt (`INVALID_CONFLICT_TARGET`). Die
 Zeile, auf die es zutrifft, könnte unter einem anderen übergeordneten Element liegen, und der Upsert würde sie

@@ -1,5 +1,5 @@
 ---
-sourceHash: 70dcf052d1ac93f4
+sourceHash: 8f2043a560b72a98
 title: Endpoint di autenticazione e token
 sidebar_label: Endpoint di autenticazione
 description: Le route di autenticazione montate dal backend Corabase, la struttura delle loro risposte, l'autenticazione a più fattori, il contesto del database visualizzato da una policy, JWKS e chiavi di servizio.
@@ -19,7 +19,7 @@ Tutti gli endpoint di autenticazione sono montati su `/api/auth/`:
 | `POST` | `/api/auth/<provider>` | Accesso OAuth (es. `/api/auth/google`, `/api/auth/linkedin`) |
 | `POST` | `/api/auth/link/<provider>` | Collega un provider OAuth all'account autenticato. Richiede il `linkProof` di `/start` o, su un account senza password, un accesso negli ultimi 10 minuti; un ospite non ha bisogno di nessuno dei due. Per un guest si tratta di registrazione: richiede `allowRegistration`, acquisisce l'indirizzo del provider quando quest'ultimo lo convalida e risponde con una sessione per l'account in cui il guest si è trasformato |
 | `POST` | `/api/auth/link/<provider>/start` | `{ password? }`: verifica chi lo chiede prima di un collegamento e risponde `{ linkProof, expiresAt }`. La prova vale 10 minuti, per questo account, questa sessione e questo provider. `403 REAUTHENTICATION_REQUIRED` indica in `details.needs` cosa manca |
-| `POST` | `/api/auth/logout` | Revoca il refresh token |
+| `POST` | `/api/auth/logout` | Termina la sessione: revoca il refresh token. L'SDK invia anche l'access token, così la sessione termina anche quando un'altra scheda l'ha rinnovata nel frattempo |
 | `POST` | `/api/auth/forgot-password` | Invia l'email per il ripristino della password |
 | `POST` | `/api/auth/reset-password` | Reimposta la password con il token |
 | `POST` | `/api/auth/find-user` | Risolvi un'email in un profilo pubblico minimale (opt-in — `AUTH_ALLOW_USER_LOOKUP`) |
@@ -270,6 +270,10 @@ token del link.
 Con [`cookieAuth`](/docs/backend/authentication/#refresh-tokens-in-an-httponly-cookie) attivo
 (impostazione predefinita), il refresh token viaggia come cookie `httpOnly` e
 `tokens.refreshToken` è una stringa vuota nel corpo della risposta. L'access token non subisce variazioni.
+
+In modalità cookie, l'SDK trattiene un accesso fino a cinque secondi mentre un refresh è in
+corso. Se il refresh dura di più, o se è quello di un'altra scheda in un browser senza Web Locks,
+il suo cookie può ancora sostituire quello del nuovo accesso.
 
 ### Autenticazione a più fattori (TOTP)
 

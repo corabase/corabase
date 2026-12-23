@@ -1,5 +1,5 @@
 ---
-sourceHash: 09ec9acaee45686e
+sourceHash: ef00d9d301d328f7
 title: Soft delete
 sidebar_label: Soft delete
 description: "softDelete su una tabella trasforma l'eliminazione in un timestamp, nasconde le righe contrassegnate da ogni lettura e le ripristina con un normale aggiornamento."
@@ -50,7 +50,7 @@ Un **ripristino** è un normale aggiornamento che reimposta il campo su `null`. 
 curl -X PATCH /api/data/invoices/7 -d '{"deletedAt": null}'
 ```
 
-Questo aggiornamento è l'unico che può raggiungere una riga contrassegnata. Qualsiasi altra modifica a essa restituisce `404`, così come fa la riga per ogni lettura predefinita; occorre prima ripristinarla.
+Questo aggiornamento è l'unico che può raggiungere una riga contrassegnata. Qualsiasi altra modifica a essa restituisce `404`, così come fa la riga per ogni lettura predefinita; occorre prima ripristinarla. Di due eliminazioni simultanee di una riga, una riesce e l'altra è un `404`. Anche un aggiornamento che arriva dopo l'eliminazione è un `404`.
 
 Il contrario non è un aggiornamento. L'impostazione del campo su un valore viene rifiutata con `400` `FIELD_NOT_WRITABLE` — elimina invece la riga — in modo che il permesso di `delete`, `beforeDelete` e `afterDelete` le si applichino sempre. Un upsert può creare una riga già contrassegnata, ma non ne contrassegna mai una già memorizzata.
 

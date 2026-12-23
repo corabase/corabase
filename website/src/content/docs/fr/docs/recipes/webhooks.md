@@ -1,5 +1,5 @@
 ---
-sourceHash: aa83de12a77ac10f
+sourceHash: 2f554fb52399a973
 title: "Recette : Intégration de webhooks"
 sidebar_label: Webhooks
 description: Utilisez les hooks de table pour envoyer des webhooks à des services externes lorsque les données changent, sans maintenir la transaction d'écriture ouverte.
@@ -160,7 +160,7 @@ export function isSignedByCorabase(rawBody: string, header: string | null, secre
 
 ### Webhooks créés dans Studio
 
-La vue **Webhooks** de Studio fait les mêmes livraisons sans code. Un webhook y nomme une table, ou « All tables » (`*`), c'est-à-dire toutes vos tables. Les utilisateurs, les sessions, les clés d'API et les autres tables de Corabase ne sont envoyés qu'à un webhook qui les nomme. Deux choses à savoir avant de choisir « All tables » :
+La vue **Webhooks** de Studio fait les mêmes livraisons sans code. Un webhook y nomme une table, ou « All tables » (`*`), c'est-à-dire toutes vos tables, y compris celles que vous déclarez dans `cora`. Les utilisateurs, les sessions, les clés d'API et les autres tables de Corabase ne sont envoyés qu'à un webhook qui les nomme. Deux choses à savoir avant de choisir « All tables » :
 
 - Si le récepteur réécrit dans votre API, chaque livraison provoque la suivante. Nommez plutôt les tables dont il doit être informé.
 - Chaque écriture lit d'abord la ligne stockée, pour remplir `old_record`.

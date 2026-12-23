@@ -1,5 +1,5 @@
 ---
-sourceHash: 26a8424f67be7aa1
+sourceHash: 6202372072729665
 title: Historial de entidades
 sidebar_label: Historial de entidades
 description: Rastrea cada cambio en tus entidades con un registro de auditoría completo — quién cambió qué, cuándo y la entidad completa antes y después.
@@ -174,6 +174,17 @@ tiene se retienen. Quienquiera que pueda leer la fila ahora puede ver su histori
 `updated_by` se mantiene. Un hook que lance una excepción en una instantánea antigua falla la
 solicitud en lugar de servirla sin enmascarar, y el historial de una fila eliminada de forma permanente (hard delete) responde
 404 ("No row with id '…' in table '…'").
+
+Lo que ven es el historial de la fila almacenada ahora. Cuando una fila se elimina de forma
+permanente y se crea otra con la misma clave, sus lectores ven las entradas desde entonces, y
+revertir a una anterior responde 404. Un borrado lógico y una restauración no empiezan un historial
+nuevo; purgar la fila sí. Un borrado que Corabase no registró (SQL, una cascada) solo se nota en el
+siguiente `create` registrado: una fila eliminada y creada de nuevo por SQL sigue mostrando las
+entradas anteriores.
+
+La clave de servicio obtiene todas las entradas guardadas bajo la clave. También un administrador al
+que las reglas de la tabla dejan leer todas las filas, salvo que se ejecute un hook `beforeQuery` en
+la tabla o que sus políticas en la base de datos difieran de las declaradas.
 
 El controlador de Postgres hace esto; un controlador personalizado sirve el historial implementando
 `DataDriver.serveStoredRows(path, rows)`, y sin él las rutas de historial

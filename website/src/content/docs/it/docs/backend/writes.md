@@ -1,5 +1,5 @@
 ---
-sourceHash: 2f5c70c6eaaf8c67
+sourceHash: ab79dff713624761
 title: Scrittura tramite REST
 sidebar_label: Scrittura tramite REST
 description: Chiavi di idempotenza, scritture condizionali con ETag e If-Match, operazioni sui campi, upsert su chiave naturale, return=minimal e batch cross-tabella.
@@ -31,6 +31,11 @@ oggetto (`{ "author": { "id": 5 } }`) genera un `400 VALIDATION_INVALID_VALUE`
 ("'posts.author' links one 'authors' row: write that row's key …"), così come un
 vettore scritto come `{ "value": [...] }`. Nel processo, `corabase.data` accetta anche un
 `Date` e un `Buffer` / `Uint8Array`.
+
+Invia solo i campi che modifichi. JSON non può trasportare ogni valore che una colonna può
+contenere: `NaN` e infinito, un decimale con più di circa 17 cifre, i microsecondi di un timestamp e
+un `null` JSON memorizzato dentro una colonna JSON. Una riga letta e riscritta per intero li perde,
+anche nei campi che nessuno ha modificato.
 
 La scrittura di una relazione `hasMany` o `hasOne` dal genitore (`{ "replies": [1, 2] }`
 su un thread) imposta la foreign key sulle righe figlie, quindi è soggetta alle
@@ -74,17 +79,27 @@ parametri non ha importanza.
 
 Supportata su `POST`, `PATCH`, `DELETE`, su tutte e tre le rotte `/bulk` e su `/_batch`.
 Quando non è arrivata alcuna risposta, invia di nuovo la stessa chiave: la scrittura viene
-eseguita una sola volta. Dopo `504 WRITE_OUTCOME_UNKNOWN`, inviala di nuovo con la chiave in
+eseguita una sola volta, con ciò che i suoi hook hanno scritto tramite `context.data`. Dopo `504 WRITE_OUTCOME_UNKNOWN`, inviala di nuovo con la chiave in
 `details.idempotencyKey`, che è lì anche quando l'ha creata l'SDK per te. Se non c'è, controlla se
 la scrittura è stata salvata prima di inviarla di nuovo: non è stata inviata nessuna chiave, oppure
 non è stata conservata, come per un chiamante che non ha effettuato l'accesso e per una scrittura
 che crea utenti. (Una tabella in
 [un altro database](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
 ha una lacuna.)
+
+Ciò che un hook scrive con una transazione propria (`db.transaction`, non `context.data`) resta fuori
+da questa promessa. Quando il suo esito non è noto, il `504` non indica alcuna chiave, e inviare di
+nuovo la richiesta, anche con la stessa chiave, esegue l'hook un'altra volta. Il
+[client offline](/docs/sdk/offline/) la invia di nuovo, quindi fai in modo che un hook simile possa
+essere eseguito due volte senza problemi.
+
 Le chiavi durano 24 ore e sono limitate all'ambito (scoped) del chiamante autenticato; un'istanza
 non autenticata non ha un'identità (principal) a cui associarla, quindi l'header viene
-ignorato. Un backend che non può memorizzare le chiavi ignora l'header invece di
-rifiutare la scrittura.
+ignorato. Quando il database non può dire se una chiave è stata usata, la scrittura
+viene rifiutata con un `503`: inviala di nuovo con la stessa chiave. Se un database non ha mai
+conservato una chiave per questo server, e si rifiuta di farlo, l'header viene ignorato; il log lo
+dice una volta. Una chiave fino a 255 caratteri ci sta sempre. Una più lunga di quanto il database
+possa conservare viene rifiutata con `IDEMPOTENCY_KEY_TOO_LONG` (400), e non viene scritto nulla.
 
 `DELETE` è il caso che merita particolare attenzione. Ripetuto senza una chiave, il secondo
 tentativo rileva che la riga non c'è più e risponde `404` — che un client in fase di retry interpreta come
@@ -221,6 +236,9 @@ CONFLICT specification* dall'interno di una transazione che ha già svolto lavor
 
 Specificare un target senza `upsert: true` su una scrittura bulk genera a sua volta un `400`: ignorarlo
 silenziosamente trasformerebbe un'importazione rieseguibile in un'importazione che duplica i dati.
+
+Su una tabella con cronologia o hook di salvataggio, un tuo trigger `BEFORE INSERT` può essere
+eseguito due volte per un upsert di una riga che esiste già.
 
 `?onConflict=` viene rifiutato su una creazione annidata (`INVALID_CONFLICT_TARGET`). La
 riga corrispondente potrebbe trovarsi sotto un altro genitore, e l'upsert la sposterebbe
