@@ -86,21 +86,21 @@ que saíram com um substituto de formato diferente:
 | `rebaseBackendGuard` (`@corabase/app/vitePlugin`) | `corabaseBackendGuard` |
 | `createRebaseClient`, `RebaseClient` | `createCorabaseClient`, `CorabaseClient` |
 | `initializeRebaseBackend`, `createRebaseBackend` | `initializeCorabaseBackend`, `createCorabaseBackend` |
-| `rebase` (the server singleton), `backend.rebase`, `ctx.rebase`, `CronJobContext.rebase` | `corabase` |
+| `rebase` (o singleton do servidor), `backend.rebase`, `ctx.rebase`, `CronJobContext.rebase` | `corabase` |
 | `RebasePlugin`, `RebaseContext` (`@corabase/cms-types`) | `CorabasePlugin`, `CorabaseContext` |
 | `REBASE_SCHEMA`, `REBASE_USER_ROLE` | `CORABASE_SCHEMA`, `CORABASE_USER_ROLE` |
 | `loadFunctionsFromDirectory`, `loadFunctionsWithDiagnostics` | `loadFunctions(dir, { onSkip })` |
-| `loadCronJobsFromDirectory`, `loadCronJobsWithDiagnostics` | `loadCrons` with `declareCrons` |
-| `bucket({ prefix })` | a bucket of its own per source (`S3_BUCKET__<KEY>`, `GCS_BUCKET__<KEY>`, `STORAGE_PATH__<KEY>`), or the folder in the property's `storagePath` |
-| `mountRoutes` on a driver or bootstrapper | a route factory the app mounts |
+| `loadCronJobsFromDirectory`, `loadCronJobsWithDiagnostics` | `loadCrons` com `declareCrons` |
+| `bucket({ prefix })` | um bucket próprio para cada fonte (`S3_BUCKET__<KEY>`, `GCS_BUCKET__<KEY>`, `STORAGE_PATH__<KEY>`), ou a pasta no `storagePath` da propriedade |
+| `mountRoutes` em um driver ou bootstrapper | uma route factory que o aplicativo monta |
 | `client.ws.setAuthTokenGetter()` | `client.setAuthTokenGetter()` |
-| `hooks.modifyCollectionAsync`, `lifecycle.onCollectionChange` on a plugin | `hooks.modifyCollection`; subscribe from `lifecycle.onMount` |
-| `useBuildEffectiveRoleController` | nothing: `<Corabase>` builds it; read it with `useEffectiveRoleController` |
-| `EntityFormPanel` and its `entityId`, `onSaved`'s `entity` | `RowForm` with `id`, `onSaved`'s `row` and `id` |
+| `hooks.modifyCollectionAsync`, `lifecycle.onCollectionChange` em um plugin | `hooks.modifyCollection`; inscreva-se a partir de `lifecycle.onMount` |
+| `useBuildEffectiveRoleController` | nada: o `<Corabase>` o constrói; leia-o com `useEffectiveRoleController` |
+| `EntityFormPanel` e o seu `entityId`, o `entity` de `onSaved` | `RowForm` com `id`, `row` e `id` de `onSaved` |
 | `<CollectionPanel path="…">`, `<CollectionPanel sort>` | `collection`, `orderBy` |
-| `entityId` on side panel props, `dynamicProps` builder props and `UploadedFileContext`; the side panel's `onUpdate` | `id`; `onSaved` |
-| `CollectionView` and its types (`@corabase/ui`), `useCollectionDataController`, `createStaticDataController`, `mapPropertyToConfig`, `mapPropertiesToConfigs` (`@corabase/cms`) | `CollectionPanel` from `@corabase/cms` |
-| `InsightsProvider`, `useInsightsEngine`, `InsightWidget`, `InsightsRow`, `InsightsScorecardView` and the rest of `@corabase/plugin-insights`' engine | `useInsightData`, drawn with `KpiTile`, `KpiGrid` or `KpiReadout` from `@corabase/ui` |
+| `entityId` nas props do painel lateral, nas props dos builders de `dynamicProps` e em `UploadedFileContext`; o `onUpdate` do painel lateral | `id`; `onSaved` |
+| `CollectionView` e os seus tipos (`@corabase/ui`), `useCollectionDataController`, `createStaticDataController`, `mapPropertyToConfig`, `mapPropertiesToConfigs` (`@corabase/cms`) | `CollectionPanel` de `@corabase/cms` |
+| `InsightsProvider`, `useInsightsEngine`, `InsightWidget`, `InsightsRow`, `InsightsScorecardView` e o restante do motor de `@corabase/plugin-insights` | `useInsightData`, desenhado com `KpiTile`, `KpiGrid` ou `KpiReadout` de `@corabase/ui` |
 | `rebaseEdits` (`@corabase/forms`) | `replayEdits` |
 | `excludesRebaseSchema` (`@corabase/server-postgres`) | `excludesCorabaseSchema` |
 | `rewriteRebaseRlsFunctions`, `usesRebaseRlsFunctions` (`@corabase/types`) | `rewriteLegacySchemaRlsFunctions`, `usesLegacySchemaRlsFunctions` |

@@ -89,7 +89,7 @@ API che se ne sono andate con un sostituto di forma diversa:
 | `RebasePlugin`, `RebaseContext` (`@corabase/cms-types`) | `CorabasePlugin`, `CorabaseContext` |
 | `REBASE_SCHEMA`, `REBASE_USER_ROLE` | `CORABASE_SCHEMA`, `CORABASE_USER_ROLE` |
 | `loadFunctionsFromDirectory`, `loadFunctionsWithDiagnostics` | `loadFunctions(dir, { onSkip })` |
-| `loadCronJobsFromDirectory`, `loadCronJobsWithDiagnostics` | `loadCrons` with `declareCrons` |
+| `loadCronJobsFromDirectory`, `loadCronJobsWithDiagnostics` | `loadCrons` con `declareCrons` |
 | `bucket({ prefix })` | un bucket proprio per ogni sorgente (`S3_BUCKET__<KEY>`, `GCS_BUCKET__<KEY>`, `STORAGE_PATH__<KEY>`), oppure la cartella nello `storagePath` della proprietà |
 | `mountRoutes` su un driver o bootstrapper | una route factory che l'app monta |
 | `client.ws.setAuthTokenGetter()` | `client.setAuthTokenGetter()` |
