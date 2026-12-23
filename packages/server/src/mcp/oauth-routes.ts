@@ -480,7 +480,7 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
 
         // The code is dated from before the session is checked: a sign-out
         // everywhere that lands after the check then still voids it.
-        const askedAt = Date.now();
+        const askedAt = (await store.now()).getTime();
 
         // Who is consenting is decided HERE, by the same checks `/api/data`
         // makes, and never by a form field naming a user.

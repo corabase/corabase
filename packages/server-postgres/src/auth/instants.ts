@@ -10,7 +10,8 @@
  * - read with {@link readInstant}, never `new Date(text)`, which takes a text
  *   without an offset for the Node process's own zone;
  * - write an ISO string as a bare parameter, never `NOW()` or a `Date`, which
- *   put the session's or the process's wall clock in such a column;
+ *   put the session's or the process's wall clock in such a column, and the
+ *   database's own now with {@link nowFor};
  * - compare it with another time in SQL through {@link instantOf}, and with now
  *   through {@link isPast} and {@link isAhead}: `expires_at > NOW()` reads a
  *   `timestamp` in the session's zone.
@@ -56,6 +57,26 @@ export function instantFor<T>(column: AnyPgColumn | undefined, value: T): T | st
 /** A column's time as a `timestamptz` in SQL: a `timestamp` taken as UTC, whatever the session's zone. */
 export function instantOf(time: SQL | AnyPgColumn): SQL {
     return sql`to_timestamp(EXTRACT(EPOCH FROM ${time}))`;
+}
+
+/**
+ * The database's now, to the millisecond, as `column` takes it. For a time that
+ * is compared with one another server wrote: their clocks differ, the
+ * database's is one.
+ *
+ * The column is asked for its type, since what drizzle calls it is not always
+ * what the database has. A `timestamp` is assigned a `timestamptz` in the
+ * session's zone, so that is the zone its UTC reading is put in.
+ */
+export function nowFor(column: AnyPgColumn): SQL {
+    const now = sql`date_trunc('milliseconds', clock_timestamp())`;
+    return sql`(CASE WHEN pg_typeof((SELECT ${column} FROM ${column.table} WHERE FALSE)) = 'timestamp'::regtype
+        THEN (${now} AT TIME ZONE 'UTC')::timestamptz ELSE ${now} END)`;
+}
+
+/** SQL for how many milliseconds ago a time was, on the database's clock. */
+export function millisecondsSince(time: SQL | AnyPgColumn): SQL<number | null> {
+    return sql<number | null>`(EXTRACT(EPOCH FROM clock_timestamp() - ${instantOf(time)}) * 1000)::float8`;
 }
 
 /** SQL for "this time has passed", on the database's clock. */

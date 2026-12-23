@@ -345,7 +345,7 @@ export function mountDeviceLoginRoutes(deps: {
 
         // Dated before the session is asked about once more, so that whatever
         // ends it from then on is later than the approval, which it voids.
-        const at = new Date();
+        const at = await store.now();
         const verdict = await judgeAccessToken(authRepo, c.get("user") as AccessTokenPayload);
         if (!verdict.live) throw accessTokenRefusalError(verdict.refusal);
 

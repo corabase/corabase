@@ -63,6 +63,7 @@ export function memoryStore(): OAuthStore {
             return unused.length;
         },
 
+        now: async () => new Date(),
         async saveAuthorizationCode(code, record, expiresAt) {
             codes.set(code, { record, expiresAt: expiresAt.getTime(), consumed: false });
         },

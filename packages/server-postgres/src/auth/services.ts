@@ -30,7 +30,7 @@ import { authUsersColumnDefinition } from "../schema/auth-users-columns";
 import { undeclaredColumnsOf } from "../schema/undeclared-columns";
 import { escapeLikePattern } from "../utils/drizzle-conditions";
 import { extractPgError } from "../utils/pg-error-utils";
-import { instantFor, instantOf, isAhead, isPast, readInstant, readOptionalInstant } from "./instants";
+import { instantFor, instantOf, isAhead, isPast, millisecondsSince, nowFor, readInstant, readOptionalInstant } from "./instants";
 
 export interface AuthSchemaTables {
     users: CorabasePgTable;
@@ -838,8 +838,11 @@ export class UserService implements UserRepository {
         const revokedClause = getColumnKey(tokens, "revoked")
             ? sql`AND rt.revoked IS NOT TRUE`
             : sql``;
-        const endedClause = hasWatermark && getColumnKey(tokens, "sessionStartedAt", "session_started_at")
-            ? sql`AND (u.tokens_valid_after IS NULL OR rt.session_started_at IS NULL OR rt.session_started_at >= u.tokens_valid_after)`
+        const startedAt = getColumnKey(tokens, "sessionStartedAt", "session_started_at")
+            ? sql`COALESCE(rt.session_started_at, rt.created_at)`
+            : sql`rt.created_at`;
+        const endedClause = hasWatermark
+            ? sql`AND (u.tokens_valid_after IS NULL OR ${instantOf(startedAt)} >= ${instantOf(sql`u.tokens_valid_after`)})`
             : sql``;
         const sessionActive = canAskSession
             ? sql`EXISTS (
@@ -1100,7 +1103,10 @@ export class RefreshTokenService {
             ipAddress: safeIpAddress
         };
         if (session && this.has("sessionId")) values.sessionId = session.id;
-        if (session && this.has("sessionStartedAt")) values.sessionStartedAt = instantFor(this.col("sessionStartedAt"), session.startedAt);
+        if (session && this.has("sessionStartedAt")) {
+            const column = this.col("sessionStartedAt");
+            values.sessionStartedAt = session.startsNow ? nowFor(column) : instantFor(column, session.startedAt);
+        }
         // Written on every token of the session, including the ones rotation
         // mints, because refresh reads the level off whichever row was
         // presented. A table without the column degrades to `aal1` on read,
@@ -1174,6 +1180,7 @@ export class RefreshTokenService {
         if (row.ipAddress !== undefined) info.ipAddress = row.ipAddress as string | null;
         if (row.sessionId !== undefined && row.sessionId !== null) info.sessionId = String(row.sessionId);
         if (row.rotatedAt !== undefined) info.rotatedAt = row.rotatedAt === null ? null : readInstant(row.rotatedAt);
+        if (typeof row.rotatedForMs === "number") info.rotatedForMs = row.rotatedForMs;
         if (row.revoked !== undefined) info.revoked = Boolean(row.revoked);
         if (row.sessionStartedAt !== undefined && row.sessionStartedAt !== null) {
             info.sessionStartedAt = readInstant(row.sessionStartedAt);
@@ -1192,7 +1199,10 @@ export class RefreshTokenService {
 
     async findByHash(tokenHash: string): Promise<RefreshTokenInfo | null> {
         const [token] = await this.db
-            .select(this.selection())
+            .select({
+                ...this.selection(),
+                ...(this.has("rotatedAt") ? { rotatedForMs: millisecondsSince(this.col("rotatedAt")) } : {})
+            })
             .from(this.refreshTokensTable)
             .where(eq(this.refreshTokensTable.tokenHash, tokenHash));
 
@@ -1214,7 +1224,7 @@ export class RefreshTokenService {
         }
         await this.db
             .update(this.refreshTokensTable)
-            .set({ rotatedAt: instantFor(this.col("rotatedAt"), new Date()) })
+            .set({ rotatedAt: nowFor(this.col("rotatedAt")) })
             .where(eq(this.refreshTokensTable.tokenHash, tokenHash));
     }
 
@@ -1241,7 +1251,7 @@ export class RefreshTokenService {
             if (this.has("revoked")) {
                 await tx
                     .update(this.refreshTokensTable)
-                    .set({ revoked: true, ...(this.has("rotatedAt") ? { rotatedAt: instantFor(this.col("rotatedAt"), new Date()) } : {}) })
+                    .set({ revoked: true, ...(this.has("rotatedAt") ? { rotatedAt: nowFor(this.col("rotatedAt")) } : {}) })
                     .where(inSession);
                 return;
             }
@@ -1271,7 +1281,7 @@ export class RefreshTokenService {
                 OR (
                     ${sessionCol} = ${sessionId}
                     AND ${rotatedCol} IS NOT NULL
-                    AND ${rotatedCol} < ${supersededBefore.toISOString()}
+                    AND ${millisecondsSince(rotatedCol)} > ${Date.now() - supersededBefore.getTime()}
                 )
             )
         `);
@@ -1287,11 +1297,11 @@ export class RefreshTokenService {
         return readOptionalInstant(value);
     }
 
-    async setTokensValidAfter(uid: string, at: Date): Promise<void> {
+    async setTokensValidAfter(uid: string, at: Date, isNow?: boolean): Promise<void> {
         if (!this.usersTable || !(this.usersTable as Record<string, unknown>).tokensValidAfter) return;
         await this.db
             .update(this.usersTable)
-            .set({ tokensValidAfter: instantFor(this.usersTable.tokensValidAfter, at) })
+            .set({ tokensValidAfter: isNow ? nowFor(this.usersTable.tokensValidAfter) : instantFor(this.usersTable.tokensValidAfter, at) })
             .where(eq(this.usersTable.id, uid));
     }
 
@@ -1574,8 +1584,8 @@ export class PostgresTokenRepository implements TokenRepository {
         return this.refreshTokenService.getTokensValidAfter(uid);
     }
 
-    async setTokensValidAfter(uid: string, at: Date): Promise<void> {
-        await this.refreshTokenService.setTokensValidAfter(uid, at);
+    async setTokensValidAfter(uid: string, at: Date, isNow?: boolean): Promise<void> {
+        await this.refreshTokenService.setTokensValidAfter(uid, at, isNow);
     }
 
     async findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenInfo | null> {
@@ -1810,8 +1820,8 @@ export class PostgresAuthRepository implements AuthRepository {
         return this.tokenRepository.getTokensValidAfter(uid);
     }
 
-    async setTokensValidAfter(uid: string, at: Date): Promise<void> {
-        await this.tokenRepository.setTokensValidAfter(uid, at);
+    async setTokensValidAfter(uid: string, at: Date, isNow?: boolean): Promise<void> {
+        await this.tokenRepository.setTokensValidAfter(uid, at, isNow);
     }
 
     async findRefreshTokenByHash(tokenHash: string): Promise<RefreshTokenInfo | null> {

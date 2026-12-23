@@ -161,6 +161,11 @@ async function readAccessVerdict(
         // Only an explicit `false`: a token minted before `sid` existed, or a
         // store that cannot group sessions, is judged by the watermark alone.
         if (payload.sid && state.sessionActive === false) return { live: false, refusal: "session-revoked" };
+        // The store has compared the session's start with the mark, both on its
+        // own clock. The token's date is from the clock of whichever server
+        // signed it: one running behind would sign tokens that a sign-out
+        // before them had already ended.
+        if (payload.sid && state.sessionActive === true) return { live: true, roles, ...(email ? { email } : {}) };
     } else {
         if (typeof authRepo.getUserWithRoles === "function") {
             const account = await authRepo.getUserWithRoles(payload.uid);
@@ -260,7 +265,7 @@ export async function revokeAllSessions(
 ): Promise<void> {
     await authRepo.deleteAllMagicLinkTokensForUser?.(uid);
     try {
-        await authRepo.setTokensValidAfter?.(uid, new Date());
+        await authRepo.setTokensValidAfter?.(uid, new Date(), true);
     } catch (error) {
         logger.warn("[Auth] Could not write the token revocation watermark; access tokens issued before now stay valid until they expire", {
             uid,

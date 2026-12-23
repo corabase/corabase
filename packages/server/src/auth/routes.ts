@@ -3,7 +3,7 @@ import { normalizeEmail } from "@corabase/common";
 import { ApiError, errorHandler, isDatabaseUnreachable } from "../api/errors";
 import { randomBytes, randomUUID } from "crypto";
 import { generateSecureToken, hashToken } from "./admin-user-ops";
-import type { AuthRepository, OAuthProvider, OAuthProviderProfile, CreateUserData, UserData } from "./interfaces";
+import type { AuthRepository, OAuthProvider, OAuthProviderProfile, CreateUserData, RefreshTokenInfo, UserData } from "./interfaces";
 import { generateRefreshToken, hashRefreshToken, processJwtService, type AccessTokenPayload, type JwtService } from "./jwt";
 import { extractBearerToken } from "./bearer-token";
 import type { AuthHooks } from "./auth-hooks";
@@ -452,6 +452,12 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         };
     }
 
+    /** How long ago a refresh token was superseded, or null when it was not. */
+    function supersededForMs(token: RefreshTokenInfo): number | null {
+        if (!token.rotatedAt) return null;
+        return token.rotatedForMs ?? Date.now() - new Date(token.rotatedAt).getTime();
+    }
+
     /**
      * Apply the `transformAuthResponse` hook if provided.
      *
@@ -761,7 +767,7 @@ aal };
             jwt.getRefreshTokenExpiry(),
             userAgent,
             ipAddress,
-            { id: sessionId, startedAt: new Date(), aal, method: options.method }
+            { id: sessionId, startedAt: new Date(), startsNow: true, aal, method: options.method }
         );
         // After the row is stored, not before: whatever ends the account's
         // sessions from here on finds it.
@@ -1879,7 +1885,7 @@ message: "Verification email sent" });
         const { token: refreshToken, redirect } = await presentedRefreshToken(c, parsed, config.cookieAuth, async token => {
             const row = await authRepo.findRefreshTokenByHash(await hashRefreshToken(token));
             if (!row) return null;
-            const superseded = row.rotatedAt ? Date.now() - new Date(row.rotatedAt).getTime() > reuseWindowMs : false;
+            const superseded = (supersededForMs(row) ?? 0) > reuseWindowMs;
             return { sessionId: row.sessionId, issuedAt: row.createdAt, usable: !row.revoked && row.expiresAt > new Date() && !superseded };
         });
         // 307: the browser sends the same request again, with the cookies it
@@ -1948,8 +1954,8 @@ message: "Verification email sent" });
         // client that never received the answer — a response lost to a deploy,
         // a suspended laptop, two tabs booting together. Inside the reuse window
         // it earns a fresh token of the same session rather than a 401.
-        const supersededAt = storedToken.rotatedAt ? new Date(storedToken.rotatedAt) : null;
-        if (supersededAt && Date.now() - supersededAt.getTime() > reuseWindowMs) {
+        const supersededFor = supersededForMs(storedToken);
+        if (supersededFor !== null && supersededFor > reuseWindowMs) {
             // A token replayed long after it was superseded is either a
             // straggler — a client that lost an answer and slept — or a copy
             // someone else is using. Which risk to take is the deployment's
@@ -1970,7 +1976,7 @@ message: "Verification email sent" });
                 eventType: "auth.refresh.reuse",
                 uid: storedToken.uid,
                 sessionId: storedToken.sessionId,
-                supersededSecondsAgo: Math.round((Date.now() - supersededAt.getTime()) / 1000),
+                supersededSecondsAgo: Math.round(supersededFor / 1000),
                 userAgent: c.req.header("user-agent") || "unknown",
                 sessionRevoked: revoke
             });
@@ -2062,7 +2068,7 @@ aal: sessionAal };
             method: sessionMethod
         };
 
-        if (!supersededAt) {
+        if (supersededFor === null) {
             if (authRepo.markRefreshTokenRotated) {
                 await authRepo.markRefreshTokenRotated(tokenHash);
             } else {
@@ -2079,7 +2085,7 @@ aal: sessionAal };
         // (see `RefreshTokenSession.rotatedFrom`). Not asked when the presented
         // row was deleted above for want of `markRefreshTokenRotated`: there is
         // no row left to hold the write to.
-        const presentedKept = Boolean(supersededAt) || typeof authRepo.markRefreshTokenRotated === "function";
+        const presentedKept = supersededFor !== null || typeof authRepo.markRefreshTokenRotated === "function";
         const minted = await authRepo.createRefreshToken(
             storedToken.uid,
             await hashRefreshToken(newRefreshToken),

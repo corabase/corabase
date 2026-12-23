@@ -319,8 +319,8 @@ interface QueueHandle { engine, enqueue, handler, key, kind, label, options, toS
 interface QueueOptions { engine, label, maxAttempts, transport }
 interface QueuedWebhookDelivery { deliveryId, event, payload, webhookId }
 interface RealtimeProvider { counts, destroy, health, notifyUpdate, onServerReady, setScopeRunner, stopListening, subscribeToCollection, subscribeToOne, unsubscribe }
-interface RefreshTokenInfo { aal, createdAt, expiresAt, id, ipAddress, method, revoked, rotatedAt, sessionId, sessionStartedAt, tokenHash, uid, userAgent }
-interface RefreshTokenSession { aal, id, method, rotatedFrom, startedAt }
+interface RefreshTokenInfo { aal, createdAt, expiresAt, id, ipAddress, method, revoked, rotatedAt, rotatedForMs, sessionId, sessionStartedAt, tokenHash, uid, userAgent }
+interface RefreshTokenSession { aal, id, method, rotatedFrom, startedAt, startsNow }
 interface RelationReadRequest { include, logical, orderBy, where }
 interface ResolveContext { defaultBasePath, production }
 interface ResolveStorageOptions { production }
@@ -2067,8 +2067,8 @@ interface PaginatedUsersResult { limit, offset, total, users }
 interface ParsedFieldOp { operand, operator }
 interface PasswordResetTokenInfo { expiresAt, uid }
 interface PendingEmailChange { email, sentAt }
-interface RefreshTokenInfo { aal, createdAt, expiresAt, id, ipAddress, method, revoked, rotatedAt, sessionId, sessionStartedAt, tokenHash, uid, userAgent }
-interface RefreshTokenSession { aal, id, method, rotatedFrom, startedAt }
+interface RefreshTokenInfo { aal, createdAt, expiresAt, id, ipAddress, method, revoked, rotatedAt, rotatedForMs, sessionId, sessionStartedAt, tokenHash, uid, userAgent }
+interface RefreshTokenSession { aal, id, method, rotatedFrom, startedAt, startsNow }
 interface ServedTable { table }
 interface StorageController { deleteObject, getMetadata, getObject, getObjectStream, getSignedUrl, getType, knownBuckets, listObjects, maxFileSize, putObject, putObjectStream, statObject, storageLocation }
 interface TokenRepository { createMagicLinkToken, createPasswordResetToken, createRefreshToken, deleteAllMagicLinkTokensForUser, deleteAllPasswordResetTokensForUser, deleteAllRefreshTokensForUser, deleteExpiredTokens, deleteRefreshToken, deleteRefreshTokenById, findRefreshTokenByHash, findValidMagicLinkToken, findValidPasswordResetToken, getAccountAccessState, getTokensValidAfter, listRefreshTokensForUser, markMagicLinkTokenUsed, markPasswordResetTokenUsed, markRefreshTokenRotated, pruneRefreshTokens, revokeRefreshTokenSession, setTokensValidAfter }

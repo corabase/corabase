@@ -84,9 +84,14 @@ export interface DeviceLoginStore {
     /**
      * Approve or deny a pending, unexpired sign-in. False when it is not
      * pending any more — decided already, or expired — or does not exist. An
-     * approval is dated `at`, now by default.
+     * approval is dated `at`, now by default, on the clock of {@link now}.
      */
     decide(userCode: string, decision: { approve: true; uid: string; aal: "aal1" | "aal2"; at?: Date } | { approve: false; uid: string }): Promise<boolean>;
+    /**
+     * The database's clock. An approval is compared with the account's
+     * revocation watermark, which any server may have asked for.
+     */
+    now(): Promise<Date>;
     /** Record a poll and report what it found. Null for a device code nobody issued. */
     poll(deviceCode: string): Promise<DeviceLoginPoll | null>;
     /** Lengthen the interval a too-eager poller is held to. */
@@ -222,7 +227,7 @@ export function createDeviceLoginStore(
         async decide(userCode, decision) {
             const rows = await exec(
                 `UPDATE ${TABLE}
-                    SET status = $2, uid = $3, aal = $4, decided_at = $5
+                    SET status = $2, uid = $3, aal = $4, decided_at = COALESCE($5::timestamptz, now())
                   WHERE user_code = $1 AND status = 'pending' AND expires_at > now()
                   RETURNING user_code`,
                 [
@@ -230,13 +235,15 @@ export function createDeviceLoginStore(
                     decision.approve ? "approved" : "denied",
                     decision.uid,
                     decision.approve ? decision.aal : null,
-                    // The application's clock, not the database's: the token
-                    // route compares this with the revocation watermark, which
-                    // the application writes.
-                    ((decision.approve && decision.at) || new Date()).toISOString()
+                    decision.approve && decision.at ? decision.at.toISOString() : null
                 ]
             );
             return rows.length > 0;
+        },
+
+        async now() {
+            const [row] = await exec("SELECT now() AS now");
+            return toDate(row.now);
         },
 
         async poll(deviceCode) {

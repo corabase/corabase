@@ -45,11 +45,10 @@ export function memoryDeviceStore() {
             row.status = decision.approve ? "approved" : "denied";
             row.uid = decision.uid;
             row.aal = decision.approve ? decision.aal : null;
-            // The application's clock, as the SQL store records it: what it
-            // is compared with, the revocation watermark, is written by it.
             row.decidedAt = (decision.approve && decision.at) || new Date(Date.now());
             return true;
         },
+        now: async () => new Date(Date.now()),
         async poll(deviceCode): Promise<DeviceLoginPoll | null> {
             const row = rows.get(hash(deviceCode));
             if (!row) return null;

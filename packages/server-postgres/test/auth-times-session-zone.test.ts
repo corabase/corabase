@@ -227,6 +227,16 @@ code: "TOKEN_ALREADY_USED" });
 code: "SESSION_REVOKED" });
         });
 
+        it("dates a sign-out and a session by the database's now", async () => {
+            const long = new Date(0);
+            await repo.setTokensValidAfter(uid, long, true);
+            await repo.createRefreshToken(uid, `${uid}-now`, new Date(Date.now() + HOUR), "", "", { id: randomUUID(), startedAt: long, startsNow: true });
+            const [row] = await repo.listRefreshTokensForUser(uid);
+            for (const at of [await repo.getTokensValidAfter(uid), row.sessionStartedAt]) {
+                expect(Math.abs(Date.now() - (at?.getTime() ?? 0))).toBeLessThan(MINUTE);
+            }
+        });
+
         it("keeps a session that began after the sign-out", async () => {
             const at = new Date(Date.now() - 10 * MINUTE);
             await repo.setTokensValidAfter(uid, at);

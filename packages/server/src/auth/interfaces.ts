@@ -171,6 +171,12 @@ export interface RefreshTokenInfo {
      * stays usable to mint a sibling for a short window after this instant.
      */
     rotatedAt?: Date | null;
+    /**
+     * How long ago that was, in milliseconds, on the store's own clock.
+     * Without it the server subtracts `rotatedAt`, which another server may
+     * have written, from its own.
+     */
+    rotatedForMs?: number | null;
     /** Hard kill (logout, remote session revoke). Never usable again. */
     revoked?: boolean;
     /** When the sign-in happened; carried across rotations, unlike createdAt. */
@@ -206,6 +212,10 @@ export interface AccountAccessState {
      * Whether the session asked about has a refresh token that is not
      * revoked. `undefined` when no session was asked about, or the store
      * cannot tell (a refresh-token table without session grouping).
+     *
+     * `true` says too that the session began no earlier than
+     * `tokensValidAfter`. It settles the question: the token's own date, from
+     * the clock of the server that signed it, is then not compared.
      */
     sessionActive?: boolean;
     /** The account is switched off (`UserData.disabled`). */
@@ -221,6 +231,12 @@ export interface AccountAccessState {
 export interface RefreshTokenSession {
     id: string;
     startedAt: Date;
+    /**
+     * The session begins with this write, and `startedAt` is this server's now.
+     * A store with a clock of its own dates it by that one: the date is
+     * compared with a revocation mark another server may have asked for.
+     */
+    startsNow?: boolean;
     /**
      * How this session was established: `aal2` only where a second factor was
      * actually presented.
@@ -623,8 +639,11 @@ export interface TokenRepository {
     /**
      * Void every session that began before `at`. Set alongside deleting the
      * user's tokens so a rotation racing the delete cannot survive it.
+     *
+     * `isNow` says that `at` is this server's now, which a store with a clock
+     * of its own replaces with that one ({@link RefreshTokenSession.startsNow}).
      */
-    setTokensValidAfter?(uid: string, at: Date): Promise<void>;
+    setTokensValidAfter?(uid: string, at: Date, isNow?: boolean): Promise<void>;
 
     /**
      * Everything an access token is judged against, in one read — or `null`

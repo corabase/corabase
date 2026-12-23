@@ -132,6 +132,13 @@ export interface OAuthStore {
      */
     reclaimUnusedClients(registeredBefore: Date): Promise<number>;
 
+    /**
+     * The database's clock, for a code's expiry: what dates the code is
+     * compared with the user's revocation watermark, which any server may have
+     * asked for.
+     */
+    now(): Promise<Date>;
+
     saveAuthorizationCode(code: string, record: AuthorizationCodeRecord, expiresAt: Date): Promise<void>;
     /**
      * Exchange a code, once. Returns null if it is unknown, expired, or has
@@ -494,6 +501,11 @@ export function createOAuthStore(
                 [registeredBefore.toISOString()]
             );
             return rows.length;
+        },
+
+        async now() {
+            const [row] = await exec("SELECT now() AS now");
+            return toDate(row.now);
         },
 
         async saveAuthorizationCode(code, record, expiresAt) {

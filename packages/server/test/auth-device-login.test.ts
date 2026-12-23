@@ -198,6 +198,8 @@ describe("device sign-in", () => {
     it("still hands out an approval made after the account signed out everywhere", async () => {
         const { start, poll, signIn, request, advance } = await setup();
         expect((await request("DELETE", "/sessions", undefined, await signIn())).status).toBe(200);
+        // An approval in the sign-out's own millisecond counts as before it.
+        await new Promise(resolve => setTimeout(resolve, 2));
         const { deviceCode, userCode } = await start();
         expect((await request("POST", "/device/approve", { userCode }, await signIn())).status).toBe(200);
 
