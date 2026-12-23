@@ -114,6 +114,28 @@ test("a save that comes back late does not replace what was typed since", () => 
     expect(saved).toEqual([1, 1.5]);
 });
 
+test("an earlier save that comes back after a later one replaces nothing", () => {
+    const saved: (number | null)[] = [];
+    const cell = (value: number) => <VirtualTableNumberInput value={value} focused disabled={false} updateValue={(next) => saved.push(next)}/>;
+    const { rerender } = render(cell(2));
+    clear();
+    for (const digit of ["1", "3", "5"]) {
+        type(digit);
+        pause();
+    }
+    type("7");
+    rerender(cell(1));
+    expect(input().value).toBe("1357");
+    rerender(cell(13));
+    expect(input().value).toBe("1357");
+    pause();
+    expect(saved).toEqual([1, 13, 135, 1357]);
+    // The first value again, typed over what was saved last: an edit.
+    fireEvent.change(input(), { target: { value: "13" } });
+    pause();
+    expect(saved).toEqual([1, 13, 135, 1357, 13]);
+});
+
 test("leaving the cell saves what is typed and shows the number", () => {
     const saved: (number | null)[] = [];
     const { rerender } = render(<Cell initial={2} saved={saved}/>);

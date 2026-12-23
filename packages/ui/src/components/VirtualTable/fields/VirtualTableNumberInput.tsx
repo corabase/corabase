@@ -30,7 +30,18 @@ export function VirtualTableNumberInput(props: {
     const [internalValue, setInternalValue] = useState<string | null>(propStringValue);
     const prevValue = useRef<number | string | null>(value);
 
+    /** What was reported and has not come back as `value` yet, oldest first. */
+    const reported = useRef<(number | string | null)[]>([]);
+
     useEffect(() => {
+        // One of the numbers reported from here: more may have been typed by
+        // the time it is saved and comes back, and it stays.
+        const own = reported.current.indexOf(propValue);
+        if (own !== -1) {
+            reported.current = reported.current.slice(own + 1);
+            return;
+        }
+        reported.current = [];
         // The text is left alone while it reads as the value: `1.` saves 1, and
         // writing `1` back over it turned the 5 typed next into 15.
         if (prevValue.current !== value && parseText(internalValue) !== propValue)
@@ -39,14 +50,17 @@ export function VirtualTableNumberInput(props: {
     }, [value]);
 
     const doUpdate = React.useCallback(() => {
+        // `propValue` may still be on its way to what was reported last.
+        const known = reported.current.length > 0 ? reported.current[reported.current.length - 1] : propValue;
         // The text decides whether anything was edited. A numeric or a double
         // past 2^53 comes here rounded, and its text read back as digits is not
         // the number again: one click on the cell stored the rounded value.
-        if ((internalValue ?? "") === propStringValue) return;
+        if ((internalValue ?? "") === (known?.toString() ?? "")) return;
         const typed = parseText(internalValue);
-        if (Number.isNaN(typed) || typed === propValue) return;
+        if (Number.isNaN(typed) || typed === known) return;
         // The value coming back is this one: more may have been typed by then.
         prevValue.current = typed;
+        reported.current.push(typed);
         if (typeof typed === "string") updateValue(Number(typed), typed);
         else updateValue(typed);
     }, [internalValue, value, updateValue]);

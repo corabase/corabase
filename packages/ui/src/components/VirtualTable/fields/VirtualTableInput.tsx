@@ -18,19 +18,31 @@ export function VirtualTableInput(props: {
     const [internalValue, setInternalValue] = useState<typeof value>(value);
     const focusedState = useRef<boolean>(false);
 
+    /** What was reported and has not come back as `value` yet, oldest first. */
+    const reported = useRef<string[]>([]);
+
     useEffect(() => {
+        // One of the texts reported from here: more may have been typed by the
+        // time it is saved and comes back, and it stays.
+        const own = reported.current.indexOf(value ?? "");
+        if (own !== -1) {
+            reported.current = reported.current.slice(own + 1);
+            return;
+        }
+        reported.current = [];
         if (prevValue.current !== value && value !== internalValue)
             setInternalValue(value);
         prevValue.current = value;
     }, [value]);
 
     const doUpdate = React.useCallback(() => {
-        const emptyInitialValue = !value;
-        if (emptyInitialValue && !internalValue) return;
-        if (internalValue !== value && internalValue !== prevValue.current) {
-            prevValue.current = internalValue;
-            updateValue(internalValue);
-        }
+        const text = internalValue ?? "";
+        // `value` may still be on its way to what was reported last.
+        const known = reported.current.length > 0 ? reported.current[reported.current.length - 1] : value ?? "";
+        if (text === known) return;
+        prevValue.current = internalValue;
+        reported.current.push(text);
+        updateValue(internalValue);
     }, [internalValue, updateValue, value]);
 
     useDebouncedCallback(internalValue, doUpdate, !focused, 400);

@@ -1,0 +1,282 @@
+/**
+ * @jest-environment jsdom
+ */
+import React from "react";
+import { describe, expect, it, jest } from "@jest/globals";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { DateProperty, NumberProperty, SelectedCellProps, StringProperty, AdminRow } from "@corabase/cms-types";
+import type { DataCollectionTableController, OnCellValueChangeParams } from "@corabase/app";
+
+/**
+ * What is typed in a cell survives the answers to what was typed before it.
+ *
+ * A cell saves when the typing pauses, and the row comes back with what it
+ * saved. When that took about a second the next words had been typed, and saved
+ * too: the cell took the older text for a change of the record and put it back.
+ *
+ * A change that is somebody else's does not go unsaid: the edit stays, as it
+ * does in the record's form, and the cell says the value was updated elsewhere.
+ */
+
+jest.mock("@corabase/app", () => {
+    const overrides: Record<string, unknown> = {
+        useCorabaseContext: () => ({}),
+        useAuthController: () => ({ user: null }),
+        useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, locale: undefined }),
+        useData: () => ({ table: () => ({}) }),
+        useTranslation: () => ({ t: (key: string) => key })
+    };
+    return new Proxy({}, {
+        get: (_t, key: string | symbol) =>
+            (typeof key === "string" && key in overrides)
+                ? overrides[key]
+                : (jest.requireActual("@corabase/app") as Record<string | symbol, unknown>)[key]
+    });
+});
+jest.mock("../../src/form", () => ({ PropertyFieldBinding: () => null, zodToFormErrors: () => ({}) }));
+
+import { PropertyTableCell } from "../../src/components/CollectionTableBinding/PropertyTableCell";
+import { SelectableTableContext } from "../../src/components/SelectableTable/SelectableTableContext";
+
+const text: StringProperty = { type: "string", name: "Title" };
+const number: NumberProperty = { type: "number", name: "Price" };
+const date: DateProperty = { type: "date", name: "Made", mode: "date" };
+
+/** Lets the timers up to `ms` and the promises they start run. */
+const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+
+beforeEach(() => {
+    jest.useFakeTimers();
+});
+afterEach(async () => {
+    await wait(0);
+    jest.useRealTimers();
+});
+
+function setup(property: StringProperty | NumberProperty | DateProperty, initial: unknown) {
+    let selected: SelectedCellProps | undefined;
+    const listeners = new Set<() => void>();
+    const store = {
+        getEntity: () => selected,
+        subscribe: (listener: () => void) => {
+            listeners.add(listener);
+            return () => { listeners.delete(listener); };
+        },
+        select: (cell?: SelectedCellProps) => {
+            selected = cell;
+            listeners.forEach((listener) => listener());
+        }
+    };
+    const sent: unknown[] = [];
+    const answers: { land: (stored?: unknown) => void; refuse: () => void }[] = [];
+    const controller: DataCollectionTableController<Record<string, unknown>> = {
+        selectionStore: store,
+        select: store.select,
+        size: "m",
+        onValueChange: ({ value, onValueUpdated }: OnCellValueChangeParams<unknown, AdminRow<Record<string, unknown>>>) => {
+            sent.push(value);
+            return new Promise<void>((resolve, reject) => {
+                answers.push({
+                    land: (stored = value) => {
+                        onValueUpdated(stored);
+                        resolve();
+                    },
+                    refuse: () => reject(new Error("refused"))
+                });
+            });
+        }
+    };
+    const cell = (value: unknown) => <SelectableTableContext.Provider value={controller}>
+        <PropertyTableCell propertyKey={"title"}
+            columnIndex={0}
+            align={"left"}
+            value={value}
+            readonly={false}
+            property={property}
+            height={40}
+            width={200}
+            adminRow={{ id: "1", path: "items", values: { title: value } }}
+            path={"items"}
+            disabled={false}/>
+    </SelectableTableContext.Provider>;
+    const view = render(cell(initial));
+    const enter = () => act(() => store.select({
+        propertyKey: "title",
+        entityPath: "items",
+        id: "1",
+        cellRect: new DOMRect(0, 0, 200, 40),
+        width: 200,
+        height: 40
+    }));
+    enter();
+    const editor = () => view.container.querySelector<HTMLInputElement | HTMLTextAreaElement>("textarea, input")!;
+    return {
+        sent,
+        editor,
+        enter,
+        shown: () => view.container.textContent,
+        leave: () => act(() => store.select(undefined)),
+        type: (typed: string) => fireEvent.input(editor(), { target: { value: editor().value + typed } }),
+        set: (typed: string) => fireEvent.input(editor(), { target: { value: typed } }),
+        /** The row, read again. */
+        row: (value: unknown) => view.rerender(cell(value)),
+        land: (index: number, stored?: unknown) => act(async () => { answers[index].land(stored); }),
+        refuse: (index: number) => act(async () => { answers[index].refuse(); }),
+        notice: () => screen.queryByRole("status")?.textContent
+    };
+}
+
+describe("a table cell whose saves answer late", () => {
+
+    it("keeps the words typed since", async () => {
+        const cell = setup(text, "");
+        cell.type("one ");
+        await wait(450);
+        cell.type("two ");
+        await wait(450);
+        cell.type("three");
+        await cell.land(0);
+        cell.row("one ");
+        expect(cell.editor().value).toBe("one two three");
+        await cell.land(1);
+        cell.row("one two ");
+        expect(cell.editor().value).toBe("one two three");
+        expect(cell.notice()).toBeUndefined();
+        await wait(450);
+        expect(cell.sent).toEqual(["one ", "one two ", "one two three"]);
+        cell.leave();
+        expect(cell.shown()).toBe("one two three");
+    });
+
+    it("keeps the digits typed since", async () => {
+        const cell = setup(number, 1);
+        cell.type("2");
+        await wait(450);
+        cell.type("3");
+        await wait(450);
+        cell.type("4");
+        await cell.land(0);
+        cell.row(12);
+        expect(cell.editor().value).toBe("1234");
+        await wait(450);
+        expect(cell.sent).toEqual([12, 123, 1234]);
+    });
+
+    it("keeps the date typed since", async () => {
+        const cell = setup(date, new Date(2024, 4, 5));
+        fireEvent.focus(cell.editor());
+        cell.set("2024-05-06");
+        await wait(450);
+        cell.set("2024-05-07");
+        await wait(450);
+        cell.set("2024-05-08");
+        await cell.land(0);
+        cell.row(new Date(2024, 4, 6));
+        expect(cell.editor().value).toBe("2024-05-08");
+        await wait(450);
+        expect(cell.sent).toEqual([6, 7, 8].map(day => new Date(2024, 4, day)));
+    });
+
+    it("saves at once what was typed when it is left", async () => {
+        const cell = setup(text, "a");
+        cell.type("b");
+        cell.leave();
+        await wait(0);
+        expect(cell.sent).toEqual(["ab"]);
+        await wait(450);
+        expect(cell.sent).toEqual(["ab"]);
+        expect(cell.shown()).toBe("ab");
+    });
+});
+
+describe("a value somebody else changes", () => {
+
+    it("shows in a cell nobody is typing in", async () => {
+        const cell = setup(text, "a");
+        cell.row("theirs");
+        expect(cell.editor().value).toBe("theirs");
+        expect(cell.notice()).toBeUndefined();
+        cell.leave();
+        await wait(450);
+        expect(cell.shown()).toBe("theirs");
+        expect(cell.sent).toEqual([]);
+    });
+
+    it("does not replace what is being typed, and is said until the cell is left", async () => {
+        const cell = setup(text, "a");
+        cell.type("b");
+        cell.row("theirs");
+        expect(cell.editor().value).toBe("ab");
+        expect(cell.notice()).toBe("value_updated_elsewhere");
+        await wait(450);
+        expect(cell.sent).toEqual(["ab"]);
+        await cell.land(0);
+        cell.row("ab");
+        expect(cell.notice()).toBe("value_updated_elsewhere");
+        cell.leave();
+        expect(cell.notice()).toBeUndefined();
+        expect(cell.shown()).toBe("ab");
+    });
+
+    it("shows once the cell is left when what was typed was taken back", async () => {
+        const cell = setup(text, "a");
+        cell.type("b");
+        cell.row("theirs");
+        cell.set("a");
+        await wait(450);
+        cell.leave();
+        await wait(450);
+        expect(cell.sent).toEqual([]);
+        expect(cell.shown()).toBe("theirs");
+        expect(cell.notice()).toBeUndefined();
+    });
+
+    it("shows when it came after the cell's own save", async () => {
+        const cell = setup(text, "a");
+        cell.type("b");
+        await wait(450);
+        cell.leave();
+        cell.row("theirs");
+        await cell.land(0);
+        expect(cell.shown()).toBe("theirs");
+    });
+});
+
+describe("a value the server changes as it stores it", () => {
+
+    it("is not somebody else's, and shows once the cell is left", async () => {
+        const cell = setup(text, "a");
+        cell.type(" b ");
+        await wait(450);
+        cell.row("A B");
+        await cell.land(0, "A B");
+        expect(cell.notice()).toBeUndefined();
+        expect(cell.editor().value).toBe("a b ");
+        cell.leave();
+        expect(cell.shown()).toBe("A B");
+    });
+
+    it("shows when it is what the row had", async () => {
+        const cell = setup(text, "a");
+        cell.type(" ");
+        await wait(450);
+        await cell.land(0, "a");
+        cell.leave();
+        await wait(0);
+        expect(cell.shown()).toBe("a");
+    });
+});
+
+it("a value the server refused can be sent again", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const cell = setup(text, "a");
+    cell.type("b");
+    await wait(450);
+    await cell.refuse(0);
+    cell.type("c");
+    await wait(450);
+    cell.set("ab");
+    await wait(450);
+    expect(cell.sent).toEqual(["ab", "abc", "ab"]);
+    log.mockRestore();
+});

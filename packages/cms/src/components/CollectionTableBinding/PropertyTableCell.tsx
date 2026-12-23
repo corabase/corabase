@@ -17,6 +17,8 @@ import { applyValueTransforms, CustomFieldValidator, mapPropertyToZod } from "..
 import { RowTableCell } from "./internal/EntityTableCell";
 import { EntityTableCellActions } from "./internal/EntityTableCellActions";
 
+import { useCellValue } from "./internal/useCellValue";
+
 import { useSelectableTableController } from "../SelectableTable/SelectableTableContext";
 import { getRowHeight, useTranslation } from "@corabase/app";
 import { isDisabled, isReadOnly } from "@corabase/app";
@@ -128,9 +130,6 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
         const activeSelectionStore = selectionStore || dummySelectionStore;
         const selected = useCellSelected(activeSelectionStore, propertyKey, entity.path, entity.id);
 
-        const [internalValue, setInternalValue] = useState<any | null>(value);
-        const internalValueRef = useRef(value);
-
         const [error, setError] = useState<Error | undefined>();
         const [validationError, setValidationError] = useState<Error | undefined>();
         const [savedTimestamp, setSavedTimestamp] = useState<number>(0);
@@ -154,18 +153,16 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
             () => getColumnSchema(property, propertyKey, t, i18n?.language, customFieldValidator),
             [property, propertyKey, t, i18n?.language, customFieldValidator]);
 
-        useEffect(
-            () => {
-                if (!equal(value, internalValueRef.current)) {
-                    setValidationError(undefined);
-                    setEdited(false);
-                    setInternalValue(value);
-                    internalValueRef.current = value;
-                    onValueUpdated();
-                }
-            },
-            [onValueUpdated, value]
-        );
+        const onFollow = useCallback(() => {
+            setValidationError(undefined);
+            setEdited(false);
+            onValueUpdated();
+        }, [onValueUpdated]);
+        const { internalValue, updatedElsewhere, isCurrent, onTyping, edit, startWrite } = useCellValue({
+            value,
+            selected,
+            onFollow
+        });
 
         // What a save writes: the value with the string transforms the
         // property declares (`trim`, `lowercase`, `uppercase`) applied, as the
@@ -173,44 +170,34 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
         const toWrittenValue = useCallback((typed: unknown): unknown =>
             applyValueTransforms({ value: typed }, { value: property }).value, [property]);
 
-        // The editor keeps what was typed while the cell is edited — trimming
-        // under the cursor would eat the space before the next word — and the
-        // cell shows what was written once it is left.
-        const [transformedWrite, setTransformedWrite] = useState<{ value: unknown }>();
-        useEffect(() => {
-            if (selected || !transformedWrite) return;
-            if (equal(toWrittenValue(internalValue), transformedWrite.value))
-                setInternalValue(transformedWrite.value);
-            setTransformedWrite(undefined);
-        }, [selected, transformedWrite, internalValue, toWrittenValue]);
-
-        const saveValues = async (value: unknown) => {
-            const writtenValue = toWrittenValue(value);
-            if (equal(writtenValue, internalValueRef.current))
+        const saveValues = async (typed: unknown) => {
+            const written = toWrittenValue(typed);
+            if (isCurrent(typed) || isCurrent(written)) return;
+            const write = startWrite(typed, written);
+            const result = await validation.safeParseAsync(typed);
+            if (!result.success) {
+                write.failed();
+                setValidationError(result.error);
                 return;
-            const result = await validation.safeParseAsync(value);
-            if (result.success) {
-                    setValidationError(undefined);
-                    internalValueRef.current = writtenValue as T;
-                    if (!equal(writtenValue, value))
-                        setTransformedWrite({ value: writtenValue });
-                    if (onValueChange) {
-                        try {
-                            onValueChange({
-                                value: writtenValue,
-                                propertyKey,
-                                setError,
-                                onValueUpdated,
-                                data: entity
-                            });
-                        } catch (e: unknown) {
-                            console.error("onValueChange error", e);
-                            setError(e instanceof Error ? e : new Error(String(e)));
-                        }
-
-                    }
-            } else {
-                    setValidationError(result.error);
+            }
+            setValidationError(undefined);
+            let stored: unknown;
+            try {
+                await onValueChange?.({
+                    value: written,
+                    propertyKey,
+                    setError,
+                    onValueUpdated: (saved) => {
+                        stored = saved;
+                        onValueUpdated();
+                    },
+                    data: entity
+                });
+                write.landed(stored);
+            } catch (e: unknown) {
+                write.failed();
+                console.error("onValueChange error", e);
+                setError(e instanceof Error ? e : new Error(String(e)));
             }
         };
 
@@ -236,17 +223,11 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
         // Saves the row at once, so only an edit may call it. The table shows
         // what is stored: a disabled property's `clearOnDisabled` belongs to
         // the form, whose values are written only when the user saves.
-        const updateValue = (newValue: unknown | null) => {
-
-            let updatedValue: unknown;
-            if (newValue === undefined) {
-                updatedValue = null;
-            } else {
-                updatedValue = newValue;
-            }
+        const updateValue = (newValue: unknown) => {
+            const typed = newValue === undefined ? null : newValue;
             setEdited(true);
-            setInternalValue(updatedValue);
-            saveValues(updatedValue);
+            edit(typed);
+            void saveValues(typed);
         };
 
         const onSelect = useCallback((cellRect: DOMRect | undefined) => {
@@ -362,6 +343,11 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
             }
             : undefined;
 
+        const onInput = (event: React.FormEvent<HTMLDivElement>) => {
+            // Not the search box of a dropdown, which is drawn outside the cell.
+            if (event.target instanceof Node && event.currentTarget.contains(event.target)) onTyping();
+        };
+
         let innerComponent: React.ReactNode | undefined;
         let allowScroll = false;
         let showExpandIcon = false;
@@ -422,6 +408,9 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
                     preview={preview}
                     anchorRef={cellRef}
                 />;
+                // `contents`: a listener, and no box. What is typed is reported
+                // when the typing pauses; the cell has to know before that.
+                innerComponent = <div className="contents" onInput={onInput}>{innerComponent}</div>;
 
                 allowScroll = tableBinding.allowScroll ?? false;
                 includeActions = tableBinding.includeActions ?? true;
@@ -450,6 +439,7 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
                 fullHeight={fullHeight}
                 savedTimestamp={savedTimestamp}
                 error={validationError ?? error}
+                notice={updatedElsewhere ? t("value_updated_elsewhere") : undefined}
                 align={align}
                 allowScroll={allowScroll}
                 showExpandIcon={showExpandIcon}

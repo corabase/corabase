@@ -1,7 +1,14 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { getIn, setIn } from "@corabase/forms";
 import { CorabaseContext, AdminCollection, CorabaseData } from "@corabase/cms-types";
 import { OnCellValueChange, saveRowWithCallbacks, SaveRowWithCallbacksProps, UniqueFieldValidator } from "@corabase/app";
+
+interface ColumnSave {
+    /** The row as this save leaves it. */
+    row: Promise<Record<string, unknown>>;
+    /** It sends the whole column as it was edited: nothing before it is needed. */
+    whole: boolean;
+}
 
 export interface UseCollectionInlineEditorParams<M extends Record<string, unknown>> {
     path: string;
@@ -34,6 +41,9 @@ export function useCollectionInlineEditor<M extends Record<string, unknown>>({
         [path, dataClient]
     );
 
+    /** The last save of each column that has not landed. */
+    const saves = useRef(new Map<string, ColumnSave>());
+
     // Partial update payload builder: the edited column, whole.
     //
     // A cell can address a key *inside* a column — `address.street` for a map
@@ -42,6 +52,11 @@ export function useCollectionInlineEditor<M extends Record<string, unknown>>({
     // `{ address: { street } }` erased every other key of the map, so the edit
     // is applied to the row's current value and the whole top-level value is
     // sent.
+    //
+    // The saves of one column go one after another. Two of them on their way at
+    // once could be stored in the other order, and the later one was built from
+    // the row as it was before the first. One still waiting when a newer one
+    // replaces it is not sent.
     const onValueChange: OnCellValueChange<any, any> = useCallback(({
         value,
         propertyKey,
@@ -52,33 +67,53 @@ export function useCollectionInlineEditor<M extends Record<string, unknown>>({
         if (!entity) return;
 
         const column = propertyKey.split(/[.[]/)[0];
-        const updatedRow = setIn(entity.values ?? {}, propertyKey, value);
-        const updatedValues: Partial<Record<string, unknown>> = { [column]: getIn(updatedRow, column) };
+        const key = JSON.stringify([entity.path ?? path, entity.id, column]);
 
-        const saveProps: SaveRowWithCallbacksProps<Record<string, unknown>> = {
-            path: entity.path ?? path,
-            entityId: entity.id,
-            values: updatedValues,
-            previousValues: entity.values,
-            collection,
-            status: "existing"
+        const save = async (row: Record<string, unknown>): Promise<Record<string, unknown>> => {
+            const columnValue = getIn(setIn(row, propertyKey, value), column);
+            const saveProps: SaveRowWithCallbacksProps<Record<string, unknown>> = {
+                path: entity.path ?? path,
+                entityId: entity.id,
+                values: { [column]: columnValue },
+                previousValues: entity.values,
+                collection,
+                status: "existing"
+            };
+
+            await saveRowWithCallbacks({
+                ...saveProps,
+                collection,
+                data: dataClient,
+                context,
+                afterSave: (saved) => {
+                    setError(undefined);
+                    onValueUpdated(getIn(saved.values, propertyKey));
+                },
+                afterSaveError: (e: Error) => {
+                    console.error("Save failure");
+                    console.error(e);
+                    setError(e);
+                }
+            });
+            return { ...row, [column]: columnValue };
         };
 
-        return saveRowWithCallbacks({
-            ...saveProps,
-            collection,
-            data: dataClient,
-            context,
-            afterSave: () => {
-                setError(undefined);
-                onValueUpdated();
-            },
-            afterSaveError: (e: Error) => {
-                console.error("Save failure");
-                console.error(e);
-                setError(e);
-            }
-        }).then();
+        const stored: Record<string, unknown> = entity.values ?? {};
+        const before = saves.current.get(key);
+        const entry: ColumnSave = {
+            whole: column === propertyKey,
+            // After one that failed, from the row again: what it held is not stored.
+            row: before
+                ? before.row.catch(() => stored).then(row => {
+                    const newest = saves.current.get(key);
+                    return newest !== entry && newest?.whole ? row : save(row);
+                })
+                : save(stored)
+        };
+        saves.current.set(key, entry);
+        return entry.row.then(() => undefined).finally(() => {
+            if (saves.current.get(key) === entry) saves.current.delete(key);
+        });
 
     }, [path, collection, dataClient, context]);
 

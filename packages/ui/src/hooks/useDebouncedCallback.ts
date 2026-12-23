@@ -16,6 +16,14 @@ export function useDebouncedCallback<T>(value: T, callback: () => void, immediat
 
     const handlerRef = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
+    // What is still waiting is done when the component goes, by then with
+    // everything it had. The timer ran after it, on a table cell that had been
+    // left and could have changed since.
+    React.useEffect(() => () => {
+        clearTimeout(handlerRef.current);
+        if (pendingUpdate.current) performUpdate();
+    }, [performUpdate]);
+
     React.useEffect(
         () => {
             if (immediate) {

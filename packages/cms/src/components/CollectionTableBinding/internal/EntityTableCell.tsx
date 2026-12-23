@@ -30,6 +30,8 @@ export interface RowTableCellProps {
     disabled: boolean;
     savedTimestamp?: number;
     error?: Error;
+    /** Something to know about the value that is not an error, said under the cell for as long as it is given. */
+    notice?: string;
     allowScroll?: boolean;
     align: "right" | "left" | "center";
     size: TableSize;
@@ -175,6 +177,7 @@ export const RowTableCell = React.memo<RowTableCellProps>(
         disabledTooltip,
         savedTimestamp,
         error,
+        notice,
         align,
         allowScroll,
         removePadding,
@@ -363,6 +366,15 @@ export const RowTableCell = React.memo<RowTableCellProps>(
                 </div>}
 
                 {actions}
+
+                {/* Beside the content and not around it: a wrapper that comes
+                    and goes would mount the editor again under the cursor. */}
+                {notice && !showError && <Tooltip open={true}
+                    title={notice}
+                    align={"start"}
+                    className={"absolute inset-0 pointer-events-none"}>
+                    <span role={"status"} className={"sr-only"}>{notice}</span>
+                </Tooltip>}
 
                 {/*{disabled && onHover && disabledTooltip &&*/}
                 {/*    <div className="absolute top-1 right-1 text-xs">*/}

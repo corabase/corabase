@@ -36,12 +36,15 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 
 type SaveCall = { values: Record<string, unknown>; previousValues?: Record<string, unknown> };
 const saves: SaveCall[] = [];
+/** When the server answers a save: at once, unless a test holds it back. */
+const mockAnswer: { promise: Promise<void> } = { promise: Promise.resolve() };
 
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
-        saveRowWithCallbacks: async (props: SaveCall & { afterSave?: () => void }) => {
+        saveRowWithCallbacks: async (props: SaveCall & { entityId: string; afterSave?: (saved: AdminRow<Record<string, unknown>>) => void }) => {
             saves.push({ values: props.values, previousValues: props.previousValues });
-            props.afterSave?.();
+            await mockAnswer.promise;
+            props.afterSave?.({ id: props.entityId, path: "customers", values: { ...props.previousValues, ...props.values } });
         },
         useCorabaseContext: () => ({}),
         useAuthController: () => ({ user: null }),
@@ -129,6 +132,57 @@ describe("inline editing a key inside a map", () => {
     it("still sends just the column for a top-level key", async () => {
         await editCell("tags", ["x"]);
         expect(saves[0].values).toEqual({ tags: ["x"] });
+    });
+
+    // Built from the row as it was, the second save put the street back.
+    it("edits of two keys, the second before the first is saved, keep both", async () => {
+        let answer: () => void = () => undefined;
+        mockAnswer.promise = new Promise(resolve => { answer = resolve; });
+        const { result } = renderHook(() => useCollectionInlineEditor<Customer>({
+            path: "customers",
+            collection,
+            dataClient: fakeCorabaseData(),
+            context: fakeCorabaseContext()
+        }));
+        const edit = (propertyKey: string, value: unknown) => result.current.onValueChange({
+            value,
+            propertyKey,
+            onValueUpdated: () => undefined,
+            setError: () => undefined,
+            data: entity
+        });
+        const street = edit("address.street", "New St");
+        const city = edit("address.city", "Munich");
+        expect(saves).toHaveLength(1);
+        answer();
+        await act(async () => { await Promise.all([street, city]); });
+        expect(saves.map(save => save.values)).toEqual([
+            { address: { street: "New St", city: "Berlin" } },
+            { address: { street: "New St", city: "Munich" } }
+        ]);
+        mockAnswer.promise = Promise.resolve();
+    });
+
+    it("sends the newest of the values that waited for the one before", async () => {
+        let answer: () => void = () => undefined;
+        mockAnswer.promise = new Promise(resolve => { answer = resolve; });
+        const { result } = renderHook(() => useCollectionInlineEditor<Customer>({
+            path: "customers",
+            collection,
+            dataClient: fakeCorabaseData(),
+            context: fakeCorabaseContext()
+        }));
+        const written = ["a", "b", "c"].map(tag => result.current.onValueChange({
+            value: [tag],
+            propertyKey: "tags",
+            onValueUpdated: () => undefined,
+            setError: () => undefined,
+            data: entity
+        }));
+        answer();
+        await act(async () => { await Promise.all(written); });
+        expect(saves.map(save => save.values)).toEqual([{ tags: ["a"] }, { tags: ["c"] }]);
+        mockAnswer.promise = Promise.resolve();
     });
 
     it("the popup editor saves the value at the nested key", async () => {
