@@ -6,7 +6,7 @@
  * index, a CHECK constraint, the search and vector columns Corabase applies
  * itself. Atlas reads each one as a line of CSV with `.` for the separator, and
  * each field as a glob; the flag itself is a line of CSV too, separated by
- * commas. So a name is not a pattern as it stands. Measured (1.2.3 and 1.4.4):
+ * commas. So a name is not a pattern as it stands. Measured on 1.4.4:
  *
  *  - a `.` in a name makes one more part, and Atlas refuses the whole command,
  *    `too many parts in pattern` — so every push fails on that database;
@@ -18,7 +18,8 @@
  *    the same silent end; and a `"` where CSV expects none fails the command.
  *
  * So each part is escaped on its own: glob syntax with `\`, and a part holding
- * a `.`, a `"` or a line break is quoted the way CSV quotes. Exact both ways:
+ * a `.`, a `"` or a line break is quoted the way CSV quotes. Exact both ways, on
+ * each of 1.3.3, 1.3.4, 1.3.10, 1.4.0, 1.4.2 and 1.4.4 (30 awkward names):
  * a pattern that also matched a near-namesake (`?` for a `.`) kept Atlas from a
  * table of the project's, and the push said it had finished. The commas are
  * the flag's business: {@link atlasExcludeFlag}.

@@ -101,7 +101,7 @@
     "dist"
   ],
   "peerDependencies": {
-    "@ariga/atlas": "^1.2.3"
+    "@ariga/atlas": "^1.3.4"
   },
   "peerDependenciesMeta": {
     "@ariga/atlas": {
