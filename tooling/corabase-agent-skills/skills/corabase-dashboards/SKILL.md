@@ -117,7 +117,7 @@ so with container variants: `className="col-span-2 @4xl:col-span-3"`, never
 | Where | Place | Notes |
 |---|---|---|
 | Top of the home page | `{ slot: "home.children.start", Component }` | |
-| Above a collection's list | `{ slot: "collection.widgets", Component }` | Shown in list view. The component receives `collection`, `path` and `parentEntityIds`: check `collection.slug`, and return `null` when `parentEntityIds` is not empty — a figure for the whole table above one record's tab reads as that record's. |
+| Above a collection's list | `{ slot: "collection.widgets", Component }` | Shown in list view. The component receives `collection`, `path` and `parentRowIds`: check `collection.slug`, and return `null` when `parentRowIds` is not empty — a figure for the whole table above one record's tab reads as that record's. |
 | On a collection's home card | `{ slot: "home.card.widget", Component }` | Receives `slug`. Use `KpiReadout`. |
 | A page of its own | `<CorabaseCMS views={[{ slug, name, icon, view }]}>` | For a dashboard bigger than a row. |
 
