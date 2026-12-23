@@ -15,6 +15,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import { ApiError } from "../api/errors";
 import type { HonoEnv } from "../api/types";
 import { resolveAuthHooks, type AuthHooks } from "./auth-hooks";
+import { sayWhenToComeBack } from "./imported-hash-check";
 import type { AuthRepository, UserData } from "./interfaces";
 import type { AccessTokenPayload } from "./jwt";
 import { createAuthLimiters, type AuthLimiters, type NamedRateLimiterOptions } from "./rate-limiter";
@@ -193,7 +194,12 @@ export function createAccountProof(opts: {
 
             const password = bodyIsNotOurs ? undefined : await passwordOf(c);
             const judge = async () => {
-                await assertReauthenticated({ authRepo, ops, user, session, password, rule });
+                try {
+                    await assertReauthenticated({ authRepo, ops, user, session, password, rule });
+                } catch (error) {
+                    sayWhenToComeBack(error, c);
+                    throw error;
+                }
                 await next();
             };
             // Counted only when there is a guess to count.

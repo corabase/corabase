@@ -16,6 +16,7 @@
  * @module
  */
 import type { Worker } from "node:worker_threads";
+import type { Context } from "hono";
 import { ApiError } from "../api/errors";
 import { logger } from "../utils/logger";
 
@@ -28,6 +29,9 @@ export const REFUSED_SIGN_IN_MS = 1000;
  * other, and its refusals would come later than another's after all.
  */
 const REFUSALS_AT_ONCE = 2;
+
+/** A refusal is held for this many times what the checks under way took so far. */
+const HOLD_MARGIN = 1.25;
 
 /** No refusal is held longer, however slow a hash this server has met. */
 const LONGEST_HOLD_MS = 10_000;
@@ -134,7 +138,7 @@ async function turnOf(sender: string): Promise<() => void> {
  * from its second check on.
  */
 function holdMs(): number {
-    const checks = REFUSALS_AT_ONCE * 1.25 * Math.max(0, ...slowest.map(({ ms }) => ms));
+    const checks = REFUSALS_AT_ONCE * HOLD_MARGIN * Math.max(0, ...slowest.map(({ ms }) => ms));
     return Math.min(LONGEST_HOLD_MS, Math.max(1, Math.ceil(checks / REFUSED_SIGN_IN_MS)) * REFUSED_SIGN_IN_MS);
 }
 
@@ -157,8 +161,26 @@ function takeSample(): Promise<unknown> {
     return sample;
 }
 
+/** The seconds each refusal of {@link tooMany} names, for its `Retry-After`. */
+const comeBackIn = new WeakMap<Error, number>();
+
+/**
+ * The refusal of a password that could not be checked. It names the time in
+ * which all that wait are, reckoned from {@link holdMs} and not from the
+ * checks themselves: that moves in whole seconds, so it is the same for every
+ * address and does not tell of the last check.
+ */
 function tooMany(): ApiError {
-    return new ApiError(429, "RATE_LIMITED", "Too many authentication attempts, please try again later.");
+    const seconds = Math.ceil(MOST_WAITING * holdMs() / (REFUSALS_AT_ONCE * HOLD_MARGIN) / 1000);
+    const refusal = new ApiError(429, "RATE_LIMITED", `Too many authentication attempts, please try again in ${seconds} seconds.`);
+    comeBackIn.set(refusal, seconds);
+    return refusal;
+}
+
+/** Sets `Retry-After` on the answer to `error` where it is a password that could not be checked. */
+export function sayWhenToComeBack(error: unknown, c: Context): void {
+    const seconds = error instanceof Error ? comeBackIn.get(error) : undefined;
+    if (seconds !== undefined) c.header("Retry-After", String(seconds));
 }
 
 /** What the thread runs. It is handed bcryptjs's path, since its own code is a string and has none to resolve from. */

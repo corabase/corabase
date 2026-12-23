@@ -13,10 +13,14 @@
 import { performance } from "node:perf_hooks";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { hashSync } from "bcryptjs";
+import { Hono } from "hono";
+import { errorHandler } from "../src/api/errors";
+import type { HonoEnv } from "../src/api/types";
 import { REFUSED_SIGN_IN_MS } from "../src/auth/imported-hash-check";
 import { configureJwt } from "../src/auth/jwt";
 import { hashPassword, verifyPassword } from "../src/auth/password";
 import { createAuthLimiters } from "../src/auth/rate-limiter";
+import { createAccountProof } from "../src/auth/reauthentication";
 import { identityWorld } from "./helpers/identity-world";
 
 jest.mock("../src/utils/logger", () => ({
@@ -68,7 +72,7 @@ async function world() {
         });
         const json = await res.json();
         const at = performance.now();
-        return { status: res.status, json, at, ms: at - started };
+        return { status: res.status, json, at, ms: at - started, retryAfter: res.headers.get("Retry-After") };
     };
     return { ...w, login };
 }
@@ -135,13 +139,48 @@ describe("many refused passwords at once", () => {
         ]);
 
         expect([imported.status, imported.json.error.code]).toEqual([429, "RATE_LIMITED"]);
-        for (const other of [nobody, scrypt]) expect([other.status, other.json]).toEqual([imported.status, imported.json]);
+        // The answer says when, and it is when these 50 are done, here too.
+        expect(Number(imported.retryAfter)).toBeGreaterThan(0);
+        expect(imported.json.error.message).toBe(`Too many authentication attempts, please try again in ${imported.retryAfter} seconds.`);
+        for (const other of [nobody, scrypt]) {
+            expect([other.status, other.json, other.retryAfter]).toEqual([imported.status, imported.json, imported.retryAfter]);
+        }
         expect(spread([imported.at, nobody.at, scrypt.at])).toBeLessThan(JITTER_MS);
         expect(right.status).toBe(200);
 
         expect(await Promise.all(waiting)).toEqual(Array<boolean>(50).fill(false));
-        // And it is over with them.
+        // And it is over with them, before the time that was named.
+        expect(performance.now() - imported.at).toBeLessThan(Number(imported.retryAfter) * 1000);
         expect((await login("imported@corp.com")).status).toBe(401);
+    });
+
+    it("are told when to come back where an account is asked for its password again, too", async () => {
+        const { app, store, login } = await world();
+        const { json } = await login("scrypt@corp.com", PASSWORD);
+        for (const user of store.users.values()) if (user.email === "scrypt@corp.com") user.passwordHash = COST_4;
+        const waiting = Array.from({ length: 50 }, () => verifyPassword("Wrong-Passw0rd", COST_4));
+        const res = await app.request("/auth/change-password", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Forwarded-For": someone(), Authorization: `Bearer ${json.tokens.accessToken}` },
+            body: JSON.stringify({ oldPassword: PASSWORD, newPassword: "Another-Passw0rd" })
+        });
+        expect(res.status).toBe(429);
+        expect((await res.json()).error.message).toContain(` in ${res.headers.get("Retry-After")} seconds.`);
+        await Promise.all(waiting);
+    });
+
+    it("are told so by a route outside sign-in that asks for the password, such as the one that makes an API key", async () => {
+        const { repository, store } = await world();
+        const user = [...store.users.values()].find(({ email }) => email === "imported-4@corp.com");
+        const app = new Hono<HonoEnv>();
+        app.onError(errorHandler);
+        app.use("*", async (c, next) => { c.set("user", { uid: user?.id ?? "", roles: [] }); await next(); });
+        app.post("/", createAccountProof({ authRepo: repository }).require({ action: "make a key" }), c => c.text("made"));
+        const waiting = Array.from({ length: 50 }, () => verifyPassword("Wrong-Passw0rd", COST_4));
+        const res = await app.request("/", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) });
+        expect(res.status).toBe(429);
+        expect((await res.json()).error.message).toContain(` in ${res.headers.get("Retry-After")} seconds.`);
+        await Promise.all(waiting);
     });
 });
 

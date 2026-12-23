@@ -9,7 +9,7 @@ import { extractBearerToken } from "./bearer-token";
 import type { AuthHooks } from "./auth-hooks";
 import { resolveAuthHooks } from "./auth-hooks";
 import { hashPassword as builtinHashPassword, isBcryptHash, verifyPassword as builtinVerifyPassword } from "./password";
-import { lastChance } from "./imported-hash-check";
+import { lastChance, sayWhenToComeBack } from "./imported-hash-check";
 import { rateLimitAddress } from "./rate-limit-address";
 import { createRequireAuth } from "./middleware";
 import { assertNotEndedMeanwhile, cancelEmailChange, judgeAccessToken, rehashUserPassword, replaceUserPassword } from "./token-revocation";
@@ -371,7 +371,10 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
     // Attach Corabase error handler to ensure ApiError exceptions are correctly
     // formatted instead of caught by Hono's default error handler.
     // Hono's onError does NOT propagate from parent to child routers.
-    router.onError(errorHandler);
+    router.onError((error, c) => {
+        sayWhenToComeBack(error, c);
+        return errorHandler(error, c);
+    });
     router.use("*", refuseForgedSignIn(config.cookieAuth));
 
     const authRepo = config.authRepo;
