@@ -156,10 +156,16 @@ export function filterRequired(collectionPath: string): ApiError {
     );
 }
 
-/** A column's SQL type as a cast can name it: the serial pseudo-types are their integers. */
+/** Names a cast reads otherwise than a column does: the serial pseudo-types are their integers, and a bare `char` is `char(1)`. */
+const CAST_NAMES: Record<string, string> = { smallserial: "smallint", serial: "integer", bigserial: "bigint", char: "bpchar" };
+
+/**
+ * A column's SQL type as a cast can name it, without its length: a cast to
+ * `varchar(5)` cuts a longer text, where storing it is refused. The column
+ * holds the value to its own length when it is assigned.
+ */
 function castableType(sqlType: string): string {
-    const serial: Record<string, string> = { smallserial: "smallint", serial: "integer", bigserial: "bigint" };
-    return serial[sqlType.toLowerCase()] ?? sqlType;
+    return sqlType.replace(/\s*\([^()]*\)/g, "").replace(/^\w+/, name => CAST_NAMES[name.toLowerCase()] ?? name);
 }
 
 /**
