@@ -28,6 +28,7 @@
  * are rows someone else read. Unit-tested in
  * `generated-column-conflicts.test.ts`.
  */
+import { withoutSpans } from "../utils/sql-lexer";
 import { atlasExcludePattern } from "./atlas-exclude";
 import { extractPlanStatements, fromAlterTable } from "./destructive-sql";
 
@@ -94,7 +95,7 @@ export function parseColumnMutations(planSql: string): ColumnMutation[] {
     // retyped searched column failed every push with no hint, while
     // `db generate`, which parses a clean migration file, got it right.
     for (const raw of extractPlanStatements(planSql)) {
-        const statement = fromAlterTable(raw);
+        const statement = withoutSpans(fromAlterTable(raw), ["string"]);
         const table = TABLE_RE.exec(statement);
         if (!table) continue;
         // With both groups present the first is the schema; with one, the

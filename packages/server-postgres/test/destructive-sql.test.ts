@@ -8,6 +8,8 @@ import {
     COLUMN_TYPES_SQL,
     type ExistingColumnType
 } from "../src/schema/destructive-sql";
+import { columnsGainingSequence } from "../src/schema/sequence-alignment";
+import { parseColumnMutations } from "../src/schema/generated-column-conflicts";
 
 describe("splitSqlStatements", () => {
     it("splits on semicolons and trims", () => {
@@ -344,5 +346,33 @@ describe("renamedColumnHint", () => {
 
     it("says nothing when no column is dropped", () => {
         expect(renamedColumnHint(detectDestructiveStatements('DROP TABLE "visits";'))).toEqual([]);
+    });
+});
+
+describe("words that are not SQL", () => {
+    const kinds = (sql: string) => detectDestructiveStatements(sql).map(({ kind }) => kind);
+
+    it("are not read as a change that destroys data", () => {
+        for (const text of ["please drop table 5 off; thanks", "a; DROP TABLE y;", "line\n    -> DROP TABLE y;", "it''s time to TRUNCATE"]) {
+            expect(kinds(`CREATE TABLE "public"."t" ("id" integer NOT NULL, "a" text NULL DEFAULT '${text}');`)).toEqual([]);
+            expect(kinds(`COMMENT ON COLUMN "public"."t"."a" IS '${text}';`)).toEqual([]);
+        }
+        expect(kinds(`ALTER TYPE "public"."e" ADD VALUE 'drop view';`)).toEqual([]);
+        expect(kinds(`ALTER TABLE "public"."t" ADD COLUMN "drop column" text NULL;`)).toEqual([]);
+        expect(kinds(`ALTER TABLE "public"."t" ADD COLUMN "b" text NULL; -- drop table t`)).toEqual([]);
+        const note = `ALTER TABLE "public"."t" ALTER COLUMN "a" SET DEFAULT 'alter column "id" type text, drop column "id"';`;
+        expect(kinds(note)).toEqual([]);
+        expect(parseColumnMutations(note)).toEqual([]);
+        expect(columnsGainingSequence(note.replace("alter column", "alter column id set default nextval(), alter column"))).toEqual([]);
+    });
+
+    it("do not hide the change beside them, nor one a block or a function runs", () => {
+        expect(kinds(`ALTER TABLE "public"."t" ALTER COLUMN "a" SET DEFAULT 'kept', DROP COLUMN "b";`)).toEqual(["DROP COLUMN"]);
+        expect(kinds(`DROP TABLE "public"."drop";`)).toEqual(["DROP TABLE"]);
+        expect(kinds("DO $$ BEGIN DROP TABLE t; END $$;")).toEqual(["DROP TABLE"]);
+        expect(kinds("DO 'BEGIN DROP TABLE t; END';")).toEqual(["DROP TABLE"]);
+        expect(kinds("SELECT dblink_exec('DROP TABLE t');")).toEqual(["DROP TABLE"]);
+        const hint = renamedColumnHint(detectDestructiveStatements(`ALTER TABLE "public"."t" DROP COLUMN "b", ALTER COLUMN "a" SET DEFAULT 'drop column c';`));
+        expect(hint.filter(line => line.includes("UPDATE"))).toHaveLength(1);
     });
 });

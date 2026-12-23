@@ -194,3 +194,14 @@ export function readSql(text: string, { plainBackslash = false }: { plainBacksla
     }
     return doubt === undefined ? { spans } : { spans, doubt };
 }
+
+/**
+ * `text` with every span of `kinds` left out, for a search of its words that
+ * must not find one inside a literal. Text that cannot be read with certainty
+ * comes back whole.
+ */
+export function withoutSpans(text: string, kinds: readonly SqlSpanKind[]): string {
+    const { spans, doubt } = readSql(text);
+    if (doubt) return text;
+    return spans.map(({ kind, start, end }) => kinds.includes(kind) ? " " : text.slice(start, end)).join("");
+}

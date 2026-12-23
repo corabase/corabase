@@ -9,6 +9,7 @@
  *
  * Side-effect free; `test/sequence-alignment-pglite.test.ts` runs it.
  */
+import { withoutSpans } from "../utils/sql-lexer";
 import { extractPlanStatements, fromAlterTable } from "./destructive-sql";
 
 const IDENT = String.raw`(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)`;
@@ -30,7 +31,7 @@ export interface SequencedColumn {
 /** The columns of existing tables `sql` turns into `identity` or `serial`. */
 export function columnsGainingSequence(sql: string): SequencedColumn[] {
     return extractPlanStatements(sql).flatMap(raw => {
-        const statement = fromAlterTable(raw);
+        const statement = withoutSpans(fromAlterTable(raw), ["string"]);
         const table = ALTER_TABLE_RE.exec(statement)?.[1];
         if (!table) return [];
         return [...statement.matchAll(GAINS_SEQUENCE_RE)].map(match => ({ table, column: unquote(match[1]) }));

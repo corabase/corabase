@@ -30,7 +30,7 @@
  * without Atlas or a database.
  */
 
-import { readSql } from "../utils/sql-lexer";
+import { readSql, withoutSpans } from "../utils/sql-lexer";
 import type { ExistingConstraint } from "./undeclarable-constraints";
 
 /**
@@ -55,6 +55,13 @@ const DESTRUCTIVE_PATTERNS: { label: string; re: RegExp }[] = [
  * widened a column, or any migration of a project with a view.
  */
 const OWN_BLOCK_RE = /^DO \$cora_(?:views|release|restore|finish|sequence)\$/;
+
+/** A statement whose strings are values: a default, a comment, a label. One that can run a string is not here. */
+const STRINGS_ARE_VALUES_RE = /^(?:ALTER|COMMENT|INSERT|CREATE(?!\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b))\b/i;
+
+/** What of `statement` can name an operation: a default that says "drop table 5 off" drops nothing. */
+const wordsOf = (statement: string): string =>
+    withoutSpans(statement, STRINGS_ARE_VALUES_RE.test(statement) ? ["string", "quoted-identifier", "line-comment", "block-comment"] : []);
 
 /**
  * Split a SQL script into individual statements, without its comments. Read
@@ -317,7 +324,8 @@ export function detectDestructiveStatements(
         // everything else it does in the detail: Atlas folds a key change, a
         // retype and a drop into one `ALTER TABLE`, and a reader shown only
         // the first would approve the rest unread.
-        const dropped = DESTRUCTIVE_PATTERNS.find(({ re }) => re.test(statement));
+        const words = wordsOf(statement);
+        const dropped = DESTRUCTIVE_PATTERNS.find(({ re }) => re.test(words));
         const rekeyed = describePrimaryKeyChange(statement);
         const lossy = parseColumnTypeChanges(statement)
             .map(change => ({ change, from: currentTypeOf(change, columnTypes) }))
@@ -668,7 +676,7 @@ export function renamedColumnHint(found: readonly DestructiveStatement[]): strin
     const updates = found.filter(item => item.kind === "DROP COLUMN").flatMap(item => {
         const table = /\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?((?:"(?:[^"]|"")+"|\w+)(?:\.(?:"(?:[^"]|"")+"|\w+))?)/i.exec(item.statement)?.[1];
         if (!table) return [];
-        return Array.from(item.statement.matchAll(/\bDROP\s+COLUMN\s+(?:IF\s+EXISTS\s+)?("(?:[^"]|"")+"|\w+)/gi),
+        return Array.from(withoutSpans(item.statement, ["string"]).matchAll(/\bDROP\s+COLUMN\s+(?:IF\s+EXISTS\s+)?("(?:[^"]|"")+"|\w+)/gi),
             match => `         UPDATE ${table} SET "<new column>" = ${match[1]};`);
     });
     if (updates.length === 0) return [];
