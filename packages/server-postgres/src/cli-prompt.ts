@@ -28,10 +28,18 @@ export async function promptConfirm(question: string): Promise<boolean> {
 }
 
 /**
+ * The same for a question that says "Type 'yes'", before a change that cannot
+ * be undone: only the whole word counts, a "y" does not.
+ */
+export async function promptTypedYes(question: string): Promise<boolean> {
+    return await promptAnswer(question, /^yes$/i) === "yes";
+}
+
+/**
  * The same question for a command that goes on after a no: there Ctrl-C has
  * to be told apart, or it would carry on with what the person meant to stop.
  */
-export async function promptAnswer(question: string): Promise<"yes" | "no" | "interrupted"> {
+export async function promptAnswer(question: string, yes = /^y(es)?$/i): Promise<"yes" | "no" | "interrupted"> {
     if (!process.stdin.isTTY) return "no";
     let interrupted = false;
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -46,7 +54,7 @@ export async function promptAnswer(question: string): Promise<"yes" | "no" | "in
             rl.question(question, resolve);
         });
         if (interrupted) return "interrupted";
-        return /^y(es)?$/i.test(answer.trim()) ? "yes" : "no";
+        return yes.test(answer.trim()) ? "yes" : "no";
     } finally {
         rl.close();
     }

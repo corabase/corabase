@@ -100,7 +100,7 @@ import { CommandStopped, DevDatabaseUnavailable, ScratchDatabase } from "./cli-s
 import { requestAtlasDevDatabase } from "./atlas-dev-database-request";
 import { baselineVersionProblem, describeBaselinePlan, latestRecordedMigration, planBaseline } from "./schema/migrate-baseline";
 import { existingTables, provisionedWithoutHistoryProblem, pushOnMigratedDatabaseNote, tablesCreatedBy } from "./schema/migrate-path-guard";
-import { promptConfirm } from "./cli-prompt";
+import { promptConfirm, promptTypedYes } from "./cli-prompt";
 import { applyDeclaredPolicies, applyPushPlan, dryRunPolicyPlan, policiesBetweenGrants, stampableTables, type PolicyStamping } from "./cli-push";
 import { branchNameIn, branchSourceIn, resolveBranchSwitches, unexpectedBranchArgs } from "./branch-argv";
 import { assertKnownFlags, parseDriverLine, resolveDriverSwitches, schemaDirIn, type RELAYED_FLAGS } from "./cli-flags";
@@ -1548,7 +1548,7 @@ async function dbSchemaCommand(
                 if (decision === "confirm") {
                     // A replica that starts meanwhile does not wait for the answer.
                     await releaseProvisioningLock();
-                    const confirmed = await promptConfirm(
+                    const confirmed = await promptTypedYes(
                         chalk.yellow("  Type 'yes' to apply these destructive changes (this cannot be undone): ")
                     );
                     if (confirmed && databaseUrl && !managedDatabase()) await takeProvisioningLock(databaseUrl, "db push");

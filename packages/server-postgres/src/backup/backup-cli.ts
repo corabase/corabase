@@ -15,7 +15,7 @@ import chalk from "chalk";
 import { out as print, outWarn, outError } from "../cli-output";
 import { closestWord, parseCommandFlags } from "../cli-flags";
 import { redactConnectionPasswords } from "../utils/connection-string";
-import { promptConfirm } from "../cli-prompt";
+import { promptTypedYes } from "../cli-prompt";
 import { checkDatabaseConnectivity } from "../cli-errors";
 import type { StorageController } from "@corabase/server";
 import {
@@ -806,7 +806,7 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
             target: targetDb ?? "the target database",
             yes: args["--yes"] === true,
             interactive: process.stdin.isTTY === true,
-            ask: promptConfirm
+            ask: promptTypedYes
         });
         if (!confirmed) {
             // An exit code, so the `finally` still removes a downloaded dump.

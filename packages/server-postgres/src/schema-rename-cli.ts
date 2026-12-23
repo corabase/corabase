@@ -14,7 +14,7 @@ import chalk from "chalk";
 
 import { parseCommandFlags } from "./cli-flags";
 import { out, outError } from "./cli-output";
-import { promptConfirm } from "./cli-prompt";
+import { promptTypedYes } from "./cli-prompt";
 import { redactConnectionPasswords } from "./utils/connection-string";
 
 /** The flags of `cora db schema-rename`. Named `…FLAGS` so the docs verifier reads them. */
@@ -159,7 +159,7 @@ async function runSchemaRename(line: SchemaRenameLine): Promise<void> {
                 process.exitCode = 1;
                 return;
             }
-            if (!(await promptConfirm(chalk.yellow("  Type 'yes' to move this database back to rebase: ")))) {
+            if (!(await promptTypedYes(chalk.yellow("  Type 'yes' to move this database back to rebase: ")))) {
                 out(chalk.gray("  Aborted. No changes were made."));
                 return;
             }
