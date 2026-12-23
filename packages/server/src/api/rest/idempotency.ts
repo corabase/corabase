@@ -324,19 +324,8 @@ export function createIdempotencyStore(
         return false;
     };
 
-    /**
-     * What a backend that may not create the table does instead: read it, with
-     * every column the statements below name, so a table an older release made
-     * — without `fingerprint` — counts as absent rather than failing each claim.
-     */
-    const probe = async (): Promise<boolean> => {
-        try {
-            await exec(`SELECT key, uid, fingerprint, response, created_at FROM ${TABLE} WHERE false`);
-            return true;
-        } catch (error) {
-            return unavailable(error);
-        }
-    };
+    /** Read the table, with every column the statements below name: one an older release made lacks `fingerprint`. */
+    const probe = () => exec(`SELECT key, uid, fingerprint, response, created_at FROM ${TABLE} WHERE false`);
     /** Said once per process: it is a deployment fact, not a per-request event. */
     const warnAnonymous = (): void => {
         if (warnedAnonymous) return;
@@ -358,6 +347,35 @@ export function createIdempotencyStore(
             }
         }
     };
+    const makeTable = async (): Promise<void> => {
+        for (const statement of [
+            "CREATE SCHEMA IF NOT EXISTS cora",
+            `CREATE TABLE IF NOT EXISTS ${TABLE} (
+                key TEXT NOT NULL,
+                uid TEXT NOT NULL,
+                response JSONB,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (uid, key)
+            )`,
+            // Added separately: a deployment that already has the table from an
+            // earlier version keeps it, and `CREATE TABLE IF NOT EXISTS` would
+            // not add the column to it. A row written before this has no
+            // fingerprint and is never treated as a mismatch.
+            `ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS fingerprint TEXT`
+        ]) if (!await isAlreadyThere(text => exec(text), statement)) await prepare(statement);
+    };
+    /** What a table that works is still owed: the index that prunes it, and no reader but this server. */
+    const finishTable = async (): Promise<void> => {
+        // Not run when it has nothing to do: it would wait for the table's
+        // lock while other instances write to it.
+        const index = `CREATE INDEX IF NOT EXISTS idx_idempotency_created ON ${TABLE}(created_at)`;
+        if (!await isAlreadyThere(text => exec(text), index)) await prepare(index);
+        // Rows here are keyed by uid and hold a previous response body, so a
+        // readable table is one user's writes replayed to another. No RLS (not
+        // a collection), and the driver's schema-wide grant reaches it:
+        // created lazily, long after that grant ran.
+        await prepare(revokeInternalTableSql("cora", "idempotency_keys"));
+    };
     /**
      * Created on first use: most deployments never send a key at all. `false`
      * when there is no table to be had; rejects when the database did not say,
@@ -368,39 +386,27 @@ export function createIdempotencyStore(
         // A failure is retried, but not by every request that arrives in the
         // meantime: the database is the thing that is unwell.
         if (Date.now() < retryEnsureAt) return Promise.resolve(false);
-        const attempt = options.provision === false ? probe() : (async () => {
+        const attempt = (async () => {
             try {
-                await prepare("CREATE SCHEMA IF NOT EXISTS cora");
-                await prepare(`
-                    CREATE TABLE IF NOT EXISTS ${TABLE} (
-                        key TEXT NOT NULL,
-                        uid TEXT NOT NULL,
-                        response JSONB,
-                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                        PRIMARY KEY (uid, key)
-                    )
-                `);
-                // Added separately: a deployment that already has the table
-                // from an earlier version keeps it, and `CREATE TABLE IF NOT
-                // EXISTS` would not add the column to it. A row written before
-                // this has no fingerprint and is never treated as a mismatch.
-                // Neither is run when it has nothing to do: each would wait for
-                // the table's lock while other instances write to it.
-                for (const statement of [
-                    `ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS fingerprint TEXT`,
-                    `CREATE INDEX IF NOT EXISTS idx_idempotency_created ON ${TABLE}(created_at)`
-                ]) if (!await isAlreadyThere(text => exec(text), statement)) await prepare(statement);
-                // Rows here are keyed by uid and hold a previous response body,
-                // so a readable table is one user's writes replayed to another.
-                // No RLS (not a collection), and the driver's schema-wide grant
-                // reaches it — created lazily, long after that grant ran.
-                await prepare(revokeInternalTableSql("cora", "idempotency_keys"));
+                // Used as it is when it is there. This role may be one that
+                // creates nothing, for all that it was asked to provision.
+                const there = await probe().then(() => true, (error: unknown) => {
+                    if (options.provision === false || leavesUnanswered(error)) throw error;
+                    return false;
+                });
+                if (options.provision === false) return true;
+                if (!there) await makeTable();
+                await finishTable().catch((error: unknown) => {
+                    // Whoever made it has done this, or the next boot's sweep does.
+                    if (!there || leavesUnanswered(error)) throw error;
+                    logger.debug(`[idempotency] ${TABLE} is used as it is`, { detail: error instanceof Error ? error.message : String(error) });
+                });
                 return true;
             } catch (error) {
                 return unavailable(error);
             }
         })();
-        // Cleared in a `then` rather than in the `catch` above, which can run
+        // Cleared in a `then` rather than in the attempt above, which can end
         // before the assignment below and would leave the failure memoised —
         // the bug this replaces.
         ready = attempt.then((ok) => {

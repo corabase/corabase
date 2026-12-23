@@ -28,13 +28,16 @@ const UNANSWERED: [name: string, error: Error, code: string][] = [
     ["a failure nobody named", failedQuery(new Error("…")), "DATABASE_UNAVAILABLE"]
 ];
 
-/** A store whose first statement matching `failing` fails as given, `times` over. */
+/** A store whose first statement matching `failing` fails as given, `times` over; one that fails to create has no table yet. */
 function storeFailing(failing: RegExp, error: Error, { provision, times = 1 }: { provision?: boolean; times?: number } = {}) {
     let left = times;
+    let there = !failing.source.startsWith("CREATE");
     const driver = fakeDataDriver({
         admin: {
             executeSql: jest.fn(async (sql: string) => {
                 if (failing.test(sql) && left-- > 0) throw error;
+                if (/^\s*CREATE TABLE/.test(sql)) there = true;
+                if (/WHERE false/.test(sql) && !there) throw pgError("42P01");
                 return /^\s*INSERT/i.test(sql) ? [{ lease: "2026-01-01 00:00:00+00" }] : [];
             })
         }
@@ -56,6 +59,21 @@ const UNKEYED = { status: 200, said: "claimed", keyed: false, retryAfter: false 
 
 beforeEach(() => { for (const level of ["warn", "error"] as const) jest.spyOn(logger, level).mockImplementation(() => undefined); });
 afterEach(() => { jest.restoreAllMocks(); });
+
+describe("a table for keys that is there already", () => {
+    it.each(["42501", "P0001"])("is used by a server whose schema changes are refused with %s", async (code) => {
+        const { claim } = storeFailing(/^\s*(?:CREATE|ALTER|REVOKE|DO)\b/, pgError(code), { times: Infinity });
+        expect(await claim()).toEqual(KEYED);
+        expect(await claim()).toEqual(KEYED);
+    });
+
+    it("is not made again", async () => {
+        const sent: string[] = [];
+        const executeSql = jest.fn(async (sql: string) => { sent.push(sql.trim()); return /^\s*INSERT|pg_class/.test(sql) ? [{ lease: "now" }] : []; });
+        await createIdempotencyStore(fakeDataDriver({ admin: { executeSql } }))!.claim("k", "u", "fp");
+        expect(sent.filter(sql => /^(?:CREATE|ALTER)/.test(sql))).toEqual([]);
+    });
+});
 
 describe("a key the database did not answer about", () => {
     describe.each([

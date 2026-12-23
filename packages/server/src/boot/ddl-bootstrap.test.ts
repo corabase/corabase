@@ -65,7 +65,7 @@ describe("isAlreadyThere", () => {
     });
 
     it.each([
-        "CREATE TABLE IF NOT EXISTS cora.jobs (id TEXT)",
+        "CREATE TABLE cora.jobs (id TEXT)",
         "ALTER TABLE cora.jobs ADD COLUMN IF NOT EXISTS a TEXT, ADD COLUMN IF NOT EXISTS b TEXT",
         "ALTER TABLE cora.jobs DROP COLUMN a",
         "CREATE INDEX idx_a ON cora.jobs(run_at)"
@@ -357,5 +357,26 @@ describe("refuseSchemaChanges — a backend that provisions nothing", () => {
         await ddl.step("Reading", async () => { throw new Error("permission denied for schema cora"); });
 
         expect(errors).toHaveBeenCalledTimes(1);
+    });
+});
+
+/**
+ * `IF NOT EXISTS` asks for the privilege before it looks: a role that may not
+ * create is refused although there is nothing to create.
+ */
+describe("ensureObject — what is there already", () => {
+    it.each([
+        ["a schema", "CREATE SCHEMA IF NOT EXISTS cora"],
+        ["a table", "\n    CREATE TABLE IF NOT EXISTS cora.jobs (\n        id TEXT PRIMARY KEY\n    )\n"],
+        ["a quoted table", "CREATE TABLE IF NOT EXISTS \"cora\".\"jobs\" (id TEXT)"]
+    ])("does not ask to create %s", async (_name, statement) => {
+        const sent: string[] = [];
+        const there = createDdlBootstrapper(async sql => { sent.push(sql); return [{ found: 1 }]; }, "test");
+        await there.ensureObject("it", statement);
+        expect(sent).toEqual([expect.stringContaining("'cora'")]);
+
+        const missing = createDdlBootstrapper(async sql => { sent.push(sql); return []; }, "test");
+        await missing.ensureObject("it", statement);
+        expect(sent.at(-1)).toBe(statement);
     });
 });
