@@ -77,6 +77,7 @@ import {
 import { readRenamedProps, withOldNames, type OrOldNames, type GivenSlotProps } from "@corabase/cms-types";
 import { PARENT_ROW_IDS, ROW_ID, RECORD_ADDRESS } from "../util/old_names";
 import { renderBuilder } from "../util/render_builder";
+import { keepsHistory } from "../util/keeps_history";
 export { MAIN_TAB_VALUE, JSON_TAB_VALUE, HISTORY_TAB_VALUE };
 
 export type BarActionsParams = {
@@ -443,7 +444,7 @@ parentRowIds,
     const customViews = collection.rowViews ?? [];
     const customViewsCount = customViews?.length ?? 0;
     const includeJsonView = collection.includeJsonView === undefined ? true : collection.includeJsonView;
-    const includeHistoryView = Boolean(collection.history);
+    const includeHistoryView = keepsHistory(collection);
     // The inspector holds the developer tools; the tab strip holds destinations.
     // A strip with only the record in it has nothing to choose between, so it
     // does not render at all.

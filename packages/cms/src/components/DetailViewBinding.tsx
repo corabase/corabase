@@ -66,6 +66,7 @@ import {
 import { readRenamedProps, withOldNames, type OrOldNames, type GivenSlotProps } from "@corabase/cms-types";
 import { ROW_ID, RECORD_ADDRESS } from "../util/old_names";
 import { renderBuilder } from "../util/render_builder";
+import { keepsHistory } from "../util/keeps_history";
 
 export type BarActionsParams = {
     values: object,
@@ -246,7 +247,7 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
     const customViews = collection.rowViews ?? [];
     const customViewsCount = customViews?.length ?? 0;
     const includeJsonView = collection.includeJsonView === undefined ? true : collection.includeJsonView;
-    const includeHistoryView = Boolean(collection.history);
+    const includeHistoryView = keepsHistory(collection);
     // Same split as the edit view: the strip is for destinations, the inspector
     // for the developer tools that used to sit in front of them.
     const hasAdditionalViews = customViewsCount > 0 || subcollectionsCount > 0;

@@ -1,5 +1,6 @@
 import type { PluginFormActionProps } from "@corabase/cms-types";
 import { hasRowId } from "../../util/identity";
+import { keepsHistory } from "../../util/keeps_history";
 import React from "react";
 ;
 import { LastEditedByIndicator } from "./LastEditedByIndicator";
@@ -15,7 +16,7 @@ export function LastEditedByFormAction({
     collection
 }: PluginFormActionProps) {
     if (status === "new" || status === "copy" || !hasRowId(id)) return null;
-    if (!collection.history) return null;
+    if (!keepsHistory(collection)) return null;
 
     return <LastEditedByIndicator
         path={path}
