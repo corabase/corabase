@@ -146,7 +146,8 @@ export class CommitVisibility {
             const snapshot = await this.readSnapshot();
             if (snapshot !== undefined) {
                 seen = announced.filter((commit) => snapshotSees(snapshot, commit.xid));
-                foreign = await this.neverBegun(announced.filter((commit) => !seen.includes(commit) && isOverdue(commit)));
+                const visible = new Set(seen);
+                foreign = await this.neverBegun(announced.filter((commit) => isOverdue(commit) && !visible.has(commit)));
             }
         } catch (error) {
             logger.debug("[CDC] Could not look for commits that were not visible yet; trying again", { error });

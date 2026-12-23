@@ -57,7 +57,7 @@ describe("CommitVisibility", () => {
     let commits: CommitVisibility;
 
     beforeEach(() => {
-        jest.useFakeTimers();
+        jest.useFakeTimers({ doNotFake: ["performance"] });
         now = upTo(10);
         next = "1000";
         readSnapshot.mockReset().mockImplementation(async () => now);
@@ -168,6 +168,16 @@ describe("CommitVisibility", () => {
         now = upTo(21);
         await jest.advanceTimersByTimeAsync(10_000);
         expect(announce).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not hold up the process over a great many commits", async () => {
+        now = upTo(100_000);
+        commits.note(Array.from({ length: 200_000 }, (_, xid) => change(xid)));
+        const startedAt = performance.now();
+        await jest.advanceTimersByTimeAsync(1_000);
+        expect(readSnapshot).toHaveBeenCalled();
+        // Comparing each with each takes tens of times as long.
+        expect(performance.now() - startedAt).toBeLessThan(2_000);
     });
 
     it("does not collect commits nobody reads after", async () => {
