@@ -1,5 +1,5 @@
 ---
-sourceHash: 25770d0f9dfceb95
+sourceHash: 7ef626ead7fcd825
 slug: pt/docs/upgrading/0-43-to-1-0-before
 title: Antes de atualizar para a 1.0
 sidebar_label: Antes da 1.0
@@ -51,6 +51,9 @@ Os pontos abaixo ele não pode resolver por você. Passe por eles antes de fazer
   atualização, de propósito: os horários de início das sessões abertas estão errados
   ([como](/docs/upgrading/0-43-to-1-0/#a-database-whose-time-zone-is-not-utc)).
 
+- **Uma conta tem o id `service`, `default`, `anonymous` ou `anon`.** Ela não consegue mais fazer login
+  ([como encontrá-la e movê-la](/docs/upgrading/0-43-to-1-0/#a-user-id-that-is-reserved)).
+
 Se nenhum desses é o seu caso, as pessoas continuam conectadas.
 
 ## O que faz um deploy falhar
@@ -58,6 +61,9 @@ Se nenhum desses é o seu caso, as pessoas continuam conectadas.
 - **`cora db push` ou `cora db migrate` roda com uma role que não é dona das tabelas do
   schema `cora`.** Ele pode aplicar tudo e mesmo assim terminar com o código de saída 1. As últimas
   linhas dele são SQL. Execute-o uma vez como dono, e os próximos deploys passam.
+- **Um login de relatórios ou uma ferramenta de BI lê as tabelas do próprio Corabase em `cora` sem uma
+  permissão própria.** Ele a perde no primeiro push, migrate ou início. Conceda a permissão à role pelo
+  nome ([como](/docs/upgrading/0-43-to-1-0/#a-role-that-reads-corabases-own-tables)).
 - **A CI roda `cora doctor --policies` ou `rls-check --fail-on`.** Os dois encontram mais do que
   antes. Execute-os primeiro na sua branch.
 - **Você tem um `defineView` que não é materializado, no PostgreSQL 14 ou anterior.** Ele precisa
@@ -86,4 +92,6 @@ Se nenhum desses é o seu caso, as pessoas continuam conectadas.
 4. Mude o proxy e os webhooks. Execute `cora db push` se o provisionamento estiver desativado.
 5. Faça primeiro o deploy dos servidores e olhe o `/health`. Depois faça o deploy dos aplicativos
    que usam o SDK.
+   Faça com que o tempo em que as duas versões rodam seja curto, e atualize em seguida os aplicativos
+   em hosts vizinhos.
 6. Se o seu aplicativo funciona offline, peça às pessoas que recarreguem as abas que estavam abertas.

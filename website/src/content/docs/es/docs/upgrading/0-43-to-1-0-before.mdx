@@ -1,5 +1,5 @@
 ---
-sourceHash: 25770d0f9dfceb95
+sourceHash: 7ef626ead7fcd825
 slug: es/docs/upgrading/0-43-to-1-0-before
 title: Antes de actualizar a la 1.0
 sidebar_label: Antes de la 1.0
@@ -51,6 +51,9 @@ Los puntos de abajo no los puede hacer por ti. Repásalos antes de desplegar.
   vez después de actualizar: las horas de inicio de las sesiones abiertas son incorrectas
   ([cómo](/docs/upgrading/0-43-to-1-0/#a-database-whose-time-zone-is-not-utc)).
 
+- **Una cuenta tiene el id `service`, `default`, `anonymous` o `anon`.** Ya no puede iniciar sesión
+  ([cómo encontrarla y moverla](/docs/upgrading/0-43-to-1-0/#a-user-id-that-is-reserved)).
+
 Si ninguno de estos es tu caso, la gente conserva su sesión.
 
 ## Qué hace fallar un despliegue
@@ -58,6 +61,9 @@ Si ninguno de estos es tu caso, la gente conserva su sesión.
 - **`cora db push` o `cora db migrate` se ejecuta con un rol que no es propietario de las tablas del
   esquema `cora`.** Puede aplicarlo todo y aun así terminar con el código de salida 1. Sus últimas
   líneas son SQL. Ejecútalo una vez como propietario, y los despliegues siguientes pasan.
+- **Un usuario de informes o una herramienta de BI lee las tablas propias de Corabase en `cora` sin
+  un permiso propio.** Lo pierde en el primer push, migrate o arranque. Concede el permiso al rol por
+  su nombre ([cómo](/docs/upgrading/0-43-to-1-0/#a-role-that-reads-corabases-own-tables)).
 - **La CI ejecuta `cora doctor --policies` o `rls-check --fail-on`.** Los dos encuentran más que
   antes. Ejecútalos primero en tu rama.
 - **Tienes un `defineView` que no es materializado, en PostgreSQL 14 o anterior.** Necesita
@@ -87,4 +93,6 @@ Si ninguno de estos es tu caso, la gente conserva su sesión.
 4. Cambia el proxy y los webhooks. Ejecuta `cora db push` si el aprovisionamiento está desactivado.
 5. Despliega primero los servidores y mira `/health`. Después despliega las aplicaciones que usan
    el SDK.
+   Haz que el tiempo en el que funcionan ambas versiones sea corto, y actualiza seguidas las
+   aplicaciones de hosts vecinos.
 6. Si tu aplicación funciona offline, pide a la gente que recargue las pestañas que tenía abiertas.

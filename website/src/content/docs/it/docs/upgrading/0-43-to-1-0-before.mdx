@@ -1,5 +1,5 @@
 ---
-sourceHash: 25770d0f9dfceb95
+sourceHash: 7ef626ead7fcd825
 slug: it/docs/upgrading/0-43-to-1-0-before
 title: Prima di passare alla 1.0
 sidebar_label: Prima della 1.0
@@ -51,6 +51,9 @@ I punti qui sotto non può farli al posto tuo. Scorrili prima del deploy.
   volta, di proposito: gli orari di inizio delle sessioni aperte sono sbagliati
   ([come fare](/docs/upgrading/0-43-to-1-0/#a-database-whose-time-zone-is-not-utc)).
 
+- **Un account ha l'id `service`, `default`, `anonymous` o `anon`.** Non può più accedere
+  ([come trovarlo e spostarlo](/docs/upgrading/0-43-to-1-0/#a-user-id-that-is-reserved)).
+
 Se nessuno di questi è il tuo caso, le persone restano connesse.
 
 ## Cosa fa fallire un deploy
@@ -58,6 +61,9 @@ Se nessuno di questi è il tuo caso, le persone restano connesse.
 - **`cora db push` o `cora db migrate` viene eseguito con un ruolo che non è proprietario delle
   tabelle nello schema `cora`.** Può applicare tutto e finire comunque con codice di uscita 1. Le
   sue ultime righe sono SQL. Eseguilo una volta come proprietario, e i deploy successivi passano.
+- **Un login di reportistica o uno strumento di BI legge le tabelle proprie di Corabase in `cora` senza
+  un permesso proprio.** Lo perde al primo push, migrate o avvio. Concedi il permesso al ruolo per nome
+  ([come fare](/docs/upgrading/0-43-to-1-0/#a-role-that-reads-corabases-own-tables)).
 - **La CI esegue `cora doctor --policies` o `rls-check --fail-on`.** Entrambi trovano più cose di
   prima. Eseguili prima sul tuo branch.
 - **Hai una `defineView` non materializzata, su PostgreSQL 14 o precedente.** Richiede
@@ -86,4 +92,6 @@ Se nessuno di questi è il tuo caso, le persone restano connesse.
 3. Provalo su una copia del tuo database, o su una preview.
 4. Modifica il proxy e i webhook. Esegui `cora db push` se il provisioning è disattivato.
 5. Fai prima il deploy dei server, e guarda `/health`. Poi fai il deploy delle app che usano l'SDK.
+   Fai durare poco il periodo in cui girano entrambe le versioni, e aggiorna una dopo l'altra le app
+   su host vicini.
 6. Se la tua app funziona offline, chiedi alle persone di ricaricare le schede che erano aperte.

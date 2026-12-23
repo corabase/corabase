@@ -1,5 +1,5 @@
 ---
-sourceHash: ac6b5daa2e328eb0
+sourceHash: 90519302f1caedf8
 slug: pt/docs/upgrading/0-43-to-1-0
 title: Atualizando da 0.43 para a 1.0
 sidebar_label: 0.43 → 1.0
@@ -23,7 +23,9 @@ escrita que ele envia de novo ainda pode ser feita duas vezes lá.
 
 **Quem é afetado:** uma implantação que define `CORABASE_PROVISION=false` (ou `provision: false`)
 em um banco de dados no qual um `cora db push` da 0.40 à 0.43 já escreveu. Com o provisionamento
-ativado, o servidor corrige isso sozinho ao iniciar.
+ativado, o servidor corrige isso sozinho ao iniciar, onde a role dele pode, e cita o resto no log.
+Também afeta um banco de dados em que PUBLIC, ou uma role que a role das requisições herda, recebeu
+permissão em uma das tabelas do próprio Corabase.
 
 **O que mudou:** aqueles pushes davam aos chamadores autenticados o privilégio, no banco de dados,
 de ler e escrever em algumas das tabelas do próprio Corabase: webhooks com seus segredos, papéis,
@@ -32,8 +34,8 @@ um SQL executado como o chamador podia alcançá-las. Um servidor que não pode 
 iniciar em um banco de dados assim.
 
 **O sintoma que você veria:** a versão nova não sobe. O log dela diz que a
-role das requisições "can read or write framework tables", dá o nome delas e imprime um `REVOKE` para
-cada uma.
+role das requisições "can read or write framework tables", dá o nome delas e imprime o SQL que
+fecha cada uma, com quem deve executá-lo e o que mais ele retira.
 
 **O que fazer:** antes de colocar a versão no ar, execute um push com a CLI nova, com a role dona
 das tabelas:
@@ -42,7 +44,10 @@ das tabelas:
 cora db push
 ```
 
-Se o seu processo de mudanças trabalha com SQL, `cora doctor --database` imprime os `REVOKE`s.
+Se o push terminar com o código de saída 1, ele aplicou tudo, mas não conseguiu fechar uma tabela:
+execute o SQL que ele imprime por último.
+
+Se o seu processo de mudanças trabalha com SQL, `cora doctor --database` imprime esse SQL.
 Ele falha enquanto houver uma tabela aberta, então execute-o de novo para conferir.
 
 Se você alguma vez executou o SQL que `cora db provision --print` ou `cora doctor --database`
@@ -80,7 +85,7 @@ CAPTCHA_ROUTES=register,forgotPassword
 é o padrão, ou cujo evento é `*`.
 
 **O que mudou:** esses webhooks nunca enviavam nada. Agora enviam. "All tables" significa
-as suas próprias tabelas: usuários, sessões, chaves de API e as outras tabelas do Corabase só são
+as suas próprias tabelas, inclusive as que você declara em `cora`: usuários, sessões, chaves de API e as outras tabelas do Corabase só são
 enviadas a um webhook que as nomeia.
 
 **O sintoma que você veria:** requisições chegando a um receptor que sempre esteve em silêncio. Se
@@ -300,6 +305,10 @@ A proteção fica completa quando os refresh tokens da 0.43 tiverem expirado: 30
 atualização, a menos que você defina `JWT_REFRESH_EXPIRES_IN`. Para tê-la de imediato, revogue as
 sessões abertas como na próxima seção.
 
+Faça com que o tempo em que as duas versões rodam seja curto, e atualize em seguida os aplicativos em
+hosts vizinhos: enquanto um servidor 0.43 ainda responde, um host vizinho pode fazer o que podia
+antes.
+
 ### Um banco de dados cujo fuso horário não é UTC
 
 **Quem é afetado:** um banco de dados em que `SHOW timezone` não diz `UTC`.
@@ -348,6 +357,64 @@ ainda estiver armazenado, e resolva com `false` quando não estiver. O `decide` 
 login de dispositivos pode receber `at`, o horário com que datar a aprovação. Os dois funcionam se você
 os ignorar, mas então duas mudanças no mesmo momento podem desfazer uma à outra.
 
+### A chave de serviço do seu próprio adaptador de autenticação
+
+**Quem é afetado:** um `AuthAdapter` ou `createCustomAuthAdapter` que responde com o uid `service`
+para um segredo próprio, ou que recebe esse segredo em outro cabeçalho.
+
+Passe o segredo como `serviceKey` e envie-o como `Authorization: Bearer <key>`. O Corabase o reconhece
+antes de chamar o seu adaptador e dá à requisição a role `admin`, fosse qual fosse a resposta do
+adaptador. Um adaptador que chame qualquer outro de `service` é recusado.
+
+### Um id de usuário reservado
+
+**Quem é afetado:** um banco de dados com uma conta cujo id é `service`, `default`, `anonymous` ou
+`anon`, e um aplicativo cujo `beforeUserCreate` escolhe os ids.
+
+Hooks e políticas confiam em `service` por esse nome, então só a chave de serviço pode agir como tal.
+Uma conta com um desses ids não consegue mais fazer login. Encontre uma com isto (`cora.users` é o
+nome padrão da tabela):
+
+```sql
+SELECT id, email FROM cora.users WHERE id::text IN ('service', 'default', 'anonymous', 'anon');
+```
+
+Crie a conta de novo com outro id, faça as linhas dela apontarem para ele e exclua a antiga. Um
+administrador que ficou de fora pode usar a chave de serviço. Se `beforeUserCreate` escolher um desses
+nomes, a resposta é 400 `INVALID_ID`.
+
+### Uma role que lê as tabelas do próprio Corabase
+
+**Quem é afetado:** um login de relatórios ou uma ferramenta de BI que lê uma tabela do Corabase em
+`cora` sem uma permissão própria, e um banco de dados em que você concedeu à mão colunas de
+`cora.users` a `cora_user`.
+
+O primeiro push, migrate ou início com provisionamento retira o que PUBLIC tinha recebido nessas
+tabelas. Conceda a permissão à role pelo nome antes de atualizar:
+
+```sql
+GRANT SELECT ON cora.jobs TO reporting;
+```
+
+Uma permissão em colunas de `cora.users` para `cora_user`, dada enquanto essa tabela não tem segurança
+em nível de linha, também é retirada. Em vez disso, declare `rls` na tabela de usuários.
+
+### O histórico de uma linha começa com essa linha
+
+**Quem é afetado:** uma tabela com histórico, lida por pessoas que não são administradoras.
+
+Antes elas viam todas as entradas guardadas sob a chave, inclusive as de uma linha excluída antes de
+esta ser criada. Agora veem as entradas desde que a linha armazenada agora foi criada. Nada é
+excluído: a chave de serviço ainda recebe todas, assim como os
+[administradores que podem ler todas as linhas](/docs/backend/history/). Para todos os outros,
+algumas linhas mostram menos do que você talvez espere:
+
+- Uma linha restaurada pela 0.23 ou anterior, ou escrita com um upsert pela 0.22 ou anterior, perde suas entradas mais antigas.
+- Uma linha enviada à lixeira ou restaurada por SQL perde o que veio antes.
+- Depois que você desativa a exclusão lógica, as exclusões lógicas anteriores contam como remoções.
+- Uma entrada que um hook `afterSave` escreveu antes da atualização fica antes da criação da linha
+  dela, e é deixada de fora.
+
 ### Uma tabela que o servidor não serve é `TABLE_NOT_FOUND`
 
 Era `NOT_FOUND`, o código de uma linha ausente, e `400 INVALID_BATCH_BODY` em um `_batch`.
@@ -364,7 +431,16 @@ Tente de novo mais tarde.
 
 Quando a conexão cai durante o commit de uma escrita, a resposta é `504
 WRITE_OUTCOME_UNKNOWN`: a escrita pode ter sido armazenada. Envie-a de novo com a
-chave de `details.idempotencyKey`. Se não houver nenhuma, confira antes. Os códigos estão em [Códigos de erro](/docs/backend/errors/).
+chave de `details.idempotencyKey`. Se não houver nenhuma, confira se ela foi armazenada, e
+envie-a de novo só se não tiver sido. Os códigos estão em [Códigos de erro](/docs/backend/errors/).
+
+Um `db.transaction` seu falha com os mesmos dois erros: `WRITE_OUTCOME_UNKNOWN` quando o `COMMIT` dele
+já tinha saído, `DATABASE_UNAVAILABLE` (503) quando nada foi armazenado. O erro do Drizzle é a
+`cause`, e o do próprio banco de dados é a `cause` desse.
+
+Uma restrição verificada no `COMMIT` responde como qualquer outra. Um código que escreve em uma
+transação sobre `backend.driver` e capturava ali um `23505` bruto agora recebe um `ApiError` com o
+código `PG_23505`.
 
 ### Um `bigint` acima de 2^53 é uma string
 
@@ -446,6 +522,13 @@ desconectados, agora diz o que mudar. Se a regra é sua, troque o SQL puro e fa�
 ```typescript no-verify
 rls: [{ operation: "select", condition: policy.authenticated() }]
 ```
+
+### Um trigger pode rodar duas vezes em um upsert
+
+**Quem é afetado:** uma tabela com histórico ou hooks de salvamento e um trigger `BEFORE INSERT` seu.
+
+Um upsert de uma linha que já existe pode executar o trigger duas vezes, porque o servidor tenta
+primeiro inseri-la. Se o trigger conta algo ou escreve em outro lugar, faça com que ele possa rodar duas vezes sem problemas.
 
 ### Views precisam do PostgreSQL 15
 

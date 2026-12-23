@@ -1,5 +1,5 @@
 ---
-sourceHash: ac6b5daa2e328eb0
+sourceHash: 90519302f1caedf8
 slug: it/docs/upgrading/0-43-to-1-0
 title: Aggiornare dalla 0.43 alla 1.0
 sidebar_label: 0.43 → 1.0
@@ -23,7 +23,9 @@ scrittura che invia di nuovo può ancora essere eseguita due volte.
 
 **Chi riguarda:** un deployment che imposta `CORABASE_PROVISION=false` (o `provision: false`) su
 un database in cui ha scritto un `cora db push` dalla 0.40 alla 0.43. Con il provisioning attivo,
-il server sistema la cosa da solo quando parte.
+il server sistema la cosa da solo quando parte, dove il suo ruolo può, e nomina il resto nel suo
+log. Riguarda anche un database in cui a PUBLIC, o a un ruolo che il ruolo di richiesta eredita, è
+stata concessa una delle tabelle proprie di Corabase.
 
 **Cosa è cambiato:** quei push davano ai chiamanti autenticati il privilegio, nel database, di
 leggere e scrivere alcune delle tabelle proprie di Corabase: i webhook con i loro segreti, i
@@ -32,7 +34,8 @@ mai offerte, ma l'SQL eseguito come chiamante poteva raggiungerle. Un server che
 modificare nulla si rifiuta di partire su un database del genere.
 
 **Il sintomo che vedresti:** la nuova versione non parte. Il suo log dice che il ruolo di
-richiesta "can read or write framework tables", le nomina, e stampa un `REVOKE` per ciascuna.
+richiesta "can read or write framework tables", le nomina, e stampa l'SQL che
+chiude ciascuna, con chi deve eseguirlo e che cos'altro toglie.
 
 **Cosa fare:** prima di distribuire, esegui un push con la nuova CLI, con il ruolo proprietario
 delle tabelle:
@@ -41,8 +44,10 @@ delle tabelle:
 cora db push
 ```
 
-Se il tuo processo di modifica richiede invece dell'SQL, `cora doctor --database` stampa i
-`REVOKE`. Fallisce finché una tabella è ancora aperta, quindi eseguilo di nuovo per controllare.
+Se il push termina con codice di uscita 1, ha applicato tutto ma non è riuscito a chiudere una
+tabella: esegui l'SQL che stampa per ultimo.
+
+Se il tuo processo di modifica richiede invece dell'SQL, `cora doctor --database` stampa quell'SQL. Fallisce finché una tabella è ancora aperta, quindi eseguilo di nuovo per controllare.
 
 Se in passato hai eseguito l'SQL stampato da `cora db provision --print` o da
 `cora doctor --database`, esegui una volta anche `cora db push`, con il provisioning attivo o
@@ -78,7 +83,7 @@ CAPTCHA_ROUTES=register,forgotPassword
 predefinito, o il cui evento è `*`.
 
 **Cosa è cambiato:** questi webhook non hanno mai inviato nulla. Ora lo fanno. "All tables"
-significa le tue tabelle: utenti, sessioni, chiavi API e le altre tabelle di Corabase vengono
+significa le tue tabelle, comprese quelle che dichiari in `cora`: utenti, sessioni, chiavi API e le altre tabelle di Corabase vengono
 inviati solo a un webhook che le nomina.
 
 **Il sintomo che vedresti:** richieste che arrivano a un destinatario rimasto sempre in silenzio.
@@ -300,6 +305,9 @@ La protezione è completa quando i refresh token della 0.43 sono scaduti: 30 gio
 l'aggiornamento, a meno che tu imposti `JWT_REFRESH_EXPIRES_IN`. Per averla subito, revoca le
 sessioni aperte come nella prossima sezione.
 
+Fai durare poco il periodo in cui girano entrambe le versioni, e aggiorna una dopo l'altra le app su
+host vicini: finché risponde ancora un server 0.43, un host vicino può fare ciò che poteva prima.
+
 ### Un database il cui fuso orario non è UTC
 
 **Chi riguarda:** un database in cui `SHOW timezone` non dice `UTC`.
@@ -348,6 +356,64 @@ salvato quello, e risolvi a `false` quando non lo è. Il `decide` di un archivio
 dispositivo può ricevere `at`, l'ora con cui datare l'approvazione. Entrambi funzionano anche se li
 ignori, ma allora due modifiche nello stesso momento possono annullarsi a vicenda.
 
+### La chiave di servizio del tuo adapter di autenticazione
+
+**Chi riguarda:** un `AuthAdapter` o un `createCustomAuthAdapter` che risponde con l'uid `service`
+per un proprio segreto, o che riceve quel segreto in un altro header.
+
+Passa il segreto come `serviceKey` e invialo come `Authorization: Bearer <key>`. Corabase lo riconosce
+prima di chiamare il tuo adapter e assegna alla richiesta il ruolo `admin`, qualunque cosa l'adapter
+avrebbe risposto. Un adapter che chiami `service` chiunque altro viene rifiutato.
+
+### Un id utente riservato
+
+**Chi riguarda:** un database con un account il cui id è `service`, `default`, `anonymous` o `anon`, e
+un'app il cui `beforeUserCreate` sceglie gli id.
+
+Gli hook e le policy si fidano di `service` per quel nome, quindi solo la chiave di servizio può agire
+come tale. Un account con uno di questi id non può più accedere. Trovane uno così (`cora.users` è il
+nome predefinito della tabella):
+
+```sql
+SELECT id, email FROM cora.users WHERE id::text IN ('service', 'default', 'anonymous', 'anon');
+```
+
+Crea di nuovo l'account con un altro id, fai puntare a esso le sue righe ed elimina il vecchio. Un
+amministratore rimasto fuori può usare la chiave di servizio. Se `beforeUserCreate` sceglie uno di
+questi nomi, la risposta è 400 `INVALID_ID`.
+
+### Un ruolo che legge le tabelle proprie di Corabase
+
+**Chi riguarda:** un login di reportistica o uno strumento di BI che legge una tabella di Corabase in
+`cora` senza un permesso proprio, e un database in cui hai concesso a mano a `cora_user` delle colonne
+di `cora.users`.
+
+Il primo push, migrate o avvio con provisioning toglie ciò che era stato concesso a PUBLIC su queste
+tabelle. Concedi il permesso al ruolo per nome prima di aggiornare:
+
+```sql
+GRANT SELECT ON cora.jobs TO reporting;
+```
+
+Viene tolto anche un permesso su colonne di `cora.users` per `cora_user`, dato mentre quella tabella
+non ha la row-level security. Dichiara invece `rls` sulla tabella degli utenti.
+
+### La cronologia di una riga inizia con quella riga
+
+**Chi riguarda:** una tabella con cronologia, letta da persone che non sono amministratori.
+
+Prima vedevano ogni voce conservata sotto la chiave, comprese quelle di una riga eliminata prima che
+fosse creata questa. Ora vedono le voci da quando è stata creata la riga memorizzata ora. Non viene
+eliminato nulla: la chiave di servizio le ottiene ancora tutte, e così gli
+[amministratori che possono leggere ogni riga](/docs/backend/history/). A tutti gli altri, alcune
+righe mostrano meno di quanto potresti aspettarti:
+
+- Una riga ripristinata dalla 0.23 o precedente, o scritta con un upsert dalla 0.22 o precedente, perde le sue voci più vecchie.
+- Una riga messa nel cestino o ripristinata via SQL perde ciò che c'era prima.
+- Dopo che hai disattivato il soft delete, i soft delete precedenti contano come rimozioni.
+- Una voce scritta da un hook `afterSave` prima dell'aggiornamento sta prima della creazione della sua
+  riga, e viene tralasciata.
+
 ### Una tabella che il server non serve è `TABLE_NOT_FOUND`
 
 Era `NOT_FOUND`, il codice di una riga mancante, e `400 INVALID_BATCH_BODY` in un `_batch`.
@@ -364,7 +430,16 @@ un 500. Riprova più tardi.
 
 Quando la connessione si perde durante il commit di una scrittura, la risposta è `504
 WRITE_OUTCOME_UNKNOWN`: la scrittura potrebbe essere stata salvata. Inviala di nuovo con la
-chiave in `details.idempotencyKey`. Se non ce n'è una, prima controlla. I codici sono in [Codici di errore](/docs/backend/errors/).
+chiave in `details.idempotencyKey`. Se non ce n'è una, controlla se è stata salvata, e
+inviala di nuovo solo se non lo è stata. I codici sono in [Codici di errore](/docs/backend/errors/).
+
+Una tua `db.transaction` fallisce con gli stessi due errori: `WRITE_OUTCOME_UNKNOWN` quando il suo
+`COMMIT` era partito, `DATABASE_UNAVAILABLE` (503) quando non è stato salvato nulla. L'errore di
+Drizzle è la `cause`, e quello del database stesso è la `cause` di quello.
+
+Un vincolo controllato al `COMMIT` risponde come qualsiasi altro. Il codice che scrive in una
+transazione su `backend.driver` e lì intercettava un `23505` grezzo riceve ora un `ApiError` con il
+codice `PG_23505`.
 
 ### Un `bigint` oltre 2^53 è una stringa
 
@@ -446,6 +521,13 @@ ora dice cosa cambiare. Se la regola è tua, sostituisci l'SQL grezzo e fai un p
 ```typescript no-verify
 rls: [{ operation: "select", condition: policy.authenticated() }]
 ```
+
+### Un trigger può essere eseguito due volte per un upsert
+
+**Chi riguarda:** una tabella con cronologia o hook di salvataggio e un tuo trigger `BEFORE INSERT`.
+
+Un upsert di una riga che esiste già può eseguire il trigger due volte, perché il server prova prima a
+inserirla. Se conta qualcosa o scrive altrove, fai in modo che possa essere eseguito due volte senza problemi.
 
 ### Le viste richiedono PostgreSQL 15
 

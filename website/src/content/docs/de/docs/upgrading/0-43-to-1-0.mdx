@@ -1,5 +1,5 @@
 ---
-sourceHash: ac6b5daa2e328eb0
+sourceHash: 90519302f1caedf8
 slug: de/docs/upgrading/0-43-to-1-0
 title: Upgrade von 0.43 auf 1.0
 sidebar_label: 0.43 → 1.0
@@ -23,7 +23,8 @@ Schreibvorgang, den es erneut sendet, kann dort noch zweimal ausgeführt werden.
 
 **Wen das betrifft:** ein Deployment, das `CORABASE_PROVISION=false` (oder `provision: false`) setzt,
 auf einer Datenbank, in die ein `cora db push` von 0.40 bis 0.43 geschrieben hat. Mit eingeschaltetem Provisioning bringt der
-Server das beim Start selbst in Ordnung.
+Server das beim Start selbst in Ordnung, soweit seine Rolle es darf, und nennt den Rest in seinem Log. Es betrifft auch
+eine Datenbank, in der PUBLIC oder eine Rolle, die die Request-Rolle erbt, Rechte auf eine der eigenen Tabellen von Corabase erhalten hat.
 
 **Was sich geändert hat:** Diese Pushes gaben angemeldeten Aufrufern das Datenbankprivileg, einige der eigenen
 Tabellen von Corabase zu lesen und zu schreiben: Webhooks mit ihren Secrets, Rollen, Storage-Policies,
@@ -31,8 +32,8 @@ geplante Jobs und Tabelleneinstellungen. Die API hat sie nie angeboten, aber SQL
 konnte sie erreichen. Ein Server, der nichts ändern darf, verweigert auf einer solchen Datenbank den Start.
 
 **Das Symptom, das Sie sehen würden:** Die neue Version kommt nicht hoch. Ihr Log meldet, dass die
-Request-Rolle „can read or write framework tables“, nennt die Tabellen und gibt für jede ein `REVOKE`
-aus.
+Request-Rolle „can read or write framework tables“, nennt die Tabellen und gibt das SQL aus,
+das jede schließt, dazu, wer es ausführen soll und was es sonst noch wegnimmt.
 
 **Was zu tun ist:** Führen Sie vor dem Rollout einen Push mit der neuen CLI aus, als die Rolle, der
 die Tabellen gehören:
@@ -41,7 +42,10 @@ die Tabellen gehören:
 cora db push
 ```
 
-Nimmt Ihr Änderungsprozess stattdessen SQL entgegen, gibt `cora doctor --database` die `REVOKE`s aus.
+Endet der Push mit Exit-Code 1, hat er alles angewendet, konnte aber eine Tabelle nicht schließen: Führen Sie das SQL
+aus, das er zuletzt ausgibt.
+
+Nimmt Ihr Änderungsprozess stattdessen SQL entgegen, gibt `cora doctor --database` dieses SQL aus.
 Es schlägt fehl, solange noch eine Tabelle offen ist; führen Sie es zur Kontrolle also erneut aus.
 
 Haben Sie jemals das SQL ausgeführt, das `cora db provision --print` oder `cora doctor --database`
@@ -79,7 +83,7 @@ CAPTCHA_ROUTES=register,forgotPassword
 der Standard ist, oder dessen Event `*` ist.
 
 **Was sich geändert hat:** Diese Webhooks haben nie etwas gesendet. Jetzt tun sie es. „All tables“ meint
-Ihre eigenen Tabellen: Benutzer, Sitzungen, API-Keys und die übrigen Tabellen von Corabase werden nur an einen
+Ihre eigenen Tabellen, auch die, die Sie in `cora` deklarieren: Benutzer, Sitzungen, API-Keys und die übrigen Tabellen von Corabase werden nur an einen
 Webhook gesendet, der sie nennt.
 
 **Das Symptom, das Sie sehen würden:** Anfragen bei einem Empfänger, der immer still war. Schreibt
@@ -298,6 +302,9 @@ Der Schutz ist vollständig, wenn die Refresh-Tokens von 0.43 abgelaufen sind: 3
 Upgrade, sofern Sie nicht `JWT_REFRESH_EXPIRES_IN` setzen. Um ihn sofort zu haben, widerrufen Sie die offenen
 Sitzungen wie im nächsten Abschnitt.
 
+Halten Sie die Zeit kurz, in der beide Versionen laufen, und aktualisieren Sie Apps auf benachbarten Hosts
+kurz nacheinander: Solange noch ein 0.43-Server antwortet, kann ein benachbarter Host, was er vorher konnte.
+
 ### Eine Datenbank, deren Zeitzone nicht UTC ist
 
 **Wen das betrifft:** eine Datenbank, in der `SHOW timezone` nicht `UTC` sagt.
@@ -345,6 +352,64 @@ noch gespeichert ist, und liefern Sie andernfalls `false`. `decide` eines Speich
 erhält möglicherweise `at`, den Zeitpunkt, auf den die Genehmigung zu datieren ist. Beide funktionieren, wenn Sie sie ignorieren, aber dann können sich zwei
 Änderungen im selben Moment gegenseitig rückgängig machen.
 
+### Der Service-Key Ihres eigenen Auth-Adapters
+
+**Wen das betrifft:** einen `AuthAdapter` oder `createCustomAuthAdapter`, der für ein eigenes Secret mit der uid
+`service` antwortet oder ein solches Secret in einem anderen Header entgegennimmt.
+
+Übergeben Sie das Secret als `serviceKey` und senden Sie es als `Authorization: Bearer <key>`. Corabase
+erkennt es, bevor es Ihren Adapter aufruft, und gibt der Anfrage die Rolle `admin`, was auch immer der
+Adapter geantwortet hätte. Ein Adapter, der sonst jemanden `service` nennt, wird abgewiesen.
+
+### Eine reservierte Benutzer-ID
+
+**Wen das betrifft:** eine Datenbank mit einem Konto, dessen ID `service`, `default`, `anonymous` oder
+`anon` ist, und eine App, deren `beforeUserCreate` IDs vergibt.
+
+Hooks und Policies vertrauen `service` unter diesem Namen, deshalb darf nur der Service-Key so handeln. Ein
+Konto mit einer dieser IDs kann sich nicht mehr anmelden. So finden Sie eines (`cora.users` ist der
+voreingestellte Tabellenname):
+
+```sql
+SELECT id, email FROM cora.users WHERE id::text IN ('service', 'default', 'anonymous', 'anon');
+```
+
+Legen Sie das Konto unter einer anderen ID neu an, lassen Sie seine Zeilen darauf zeigen und löschen Sie das
+alte. Ein ausgesperrter Administrator kann den Service-Key verwenden. Vergibt `beforeUserCreate` einen
+dieser Namen, lautet die Antwort 400 `INVALID_ID`.
+
+### Eine Rolle, die eigene Tabellen von Corabase liest
+
+**Wen das betrifft:** einen Reporting-Login oder ein BI-Tool, das eine Tabelle von Corabase in `cora`
+ohne eigenes Recht liest, und eine Datenbank, in der Sie `cora_user` von Hand Rechte auf Spalten von
+`cora.users` gegeben haben.
+
+Der erste Push, Migrate oder Start mit Provisioning nimmt zurück, was PUBLIC auf diesen Tabellen erhalten
+hatte. Geben Sie der Rolle vor dem Upgrade namentlich das Recht:
+
+```sql
+GRANT SELECT ON cora.jobs TO reporting;
+```
+
+Ein Recht auf Spalten von `cora.users` für `cora_user`, das vergeben wurde, solange diese Tabelle keine
+Row-Level Security hat, wird ebenfalls zurückgenommen. Deklarieren Sie stattdessen `rls` auf der Benutzertabelle.
+
+### Die Historie einer Zeile beginnt mit dieser Zeile
+
+**Wen das betrifft:** eine Tabelle mit Historie, die von Personen gelesen wird, die keine Administratoren sind.
+
+Bisher sahen sie jeden Eintrag, der unter dem Schlüssel aufbewahrt wird, auch die einer Zeile, die vor dem
+Anlegen der jetzigen gelöscht wurde. Jetzt sehen sie die Einträge, seit die jetzt gespeicherte Zeile angelegt
+wurde. Es wird nichts gelöscht: Der Service-Key erhält weiterhin alle, ebenso
+[Administratoren, die jede Zeile lesen dürfen](/docs/backend/history/). Allen anderen zeigen manche Zeilen
+weniger, als Sie vielleicht erwarten:
+
+- Eine Zeile, die 0.23 oder älter wiederhergestellt oder 0.22 oder älter per Upsert geschrieben hat, verliert ihre älteren Einträge.
+- Eine per SQL in den Papierkorb gelegte oder wiederhergestellte Zeile verliert, was davor kam.
+- Nachdem Sie Soft Delete ausgeschaltet haben, zählen die früheren Soft Deletes als Entfernungen.
+- Ein Eintrag, den ein `afterSave`-Hook vor dem Upgrade geschrieben hat, steht vor dem Anlegen seiner Zeile
+  und wird ausgelassen.
+
 ### Eine Tabelle, die der Server nicht bereitstellt, ist `TABLE_NOT_FOUND`
 
 Vorher war es `NOT_FOUND`, der Code einer fehlenden Zeile, und `400 INVALID_BATCH_BODY` in einem `_batch`.
@@ -360,7 +425,16 @@ Eine Datenbank, die schreibgeschützt oder voll ist oder bei einer Sperre, einer
 
 Geht die Verbindung verloren, während ein Schreibvorgang committet wird, lautet die Antwort `504
 WRITE_OUTCOME_UNKNOWN`: Der Schreibvorgang wurde möglicherweise gespeichert. Senden Sie ihn mit dem
-Schlüssel in `details.idempotencyKey` erneut. Gibt es keinen, sehen Sie zuerst nach. Die Codes stehen unter [Fehlercodes](/docs/backend/errors/).
+Schlüssel in `details.idempotencyKey` erneut. Gibt es keinen, sehen Sie nach, ob er gespeichert wurde, und senden
+Sie ihn nur dann erneut, wenn nicht. Die Codes stehen unter [Fehlercodes](/docs/backend/errors/).
+
+Eine eigene `db.transaction` schlägt mit denselben beiden Fehlern fehl: `WRITE_OUTCOME_UNKNOWN`, wenn ihr
+`COMMIT` abgeschickt war, `DATABASE_UNAVAILABLE` (503), wenn nichts gespeichert wurde. Der Fehler von Drizzle
+ist die `cause`, und der der Datenbank selbst ist die `cause` von diesem.
+
+Eine Bedingung, die beim `COMMIT` geprüft wird, antwortet wie jede andere. Code, der in einer Transaktion auf
+`backend.driver` schreibt und dort einen rohen `23505` abgefangen hat, erhält jetzt einen `ApiError` mit dem
+Code `PG_23505`.
 
 ### Ein `bigint` jenseits von 2^53 ist ein String
 
@@ -441,6 +515,13 @@ sagt es jetzt, was zu ändern ist. Ist die Regel Ihre eigene, ersetzen Sie das r
 ```typescript no-verify
 rls: [{ operation: "select", condition: policy.authenticated() }]
 ```
+
+### Ein Trigger kann bei einem Upsert zweimal laufen
+
+**Wen das betrifft:** eine Tabelle mit Historie oder Save-Hooks und einem eigenen `BEFORE INSERT`-Trigger.
+
+Ein Upsert einer bereits vorhandenen Zeile kann den Trigger zweimal ausführen, weil der Server zuerst
+versucht, sie einzufügen. Sorgen Sie dafür, dass der Trigger gefahrlos zweimal laufen kann, wenn er zählt oder anderswo schreibt.
 
 ### Views benötigen PostgreSQL 15
 

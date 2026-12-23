@@ -1,5 +1,5 @@
 ---
-sourceHash: 25770d0f9dfceb95
+sourceHash: 7ef626ead7fcd825
 slug: fr/docs/upgrading/0-43-to-1-0-before
 title: Avant de passer à la 1.0
 sidebar_label: Avant la 1.0
@@ -52,6 +52,9 @@ Elle ne peut pas faire à votre place les points ci-dessous. Parcourez-les avant
   ouvertes sont fausses
   ([comment faire](/docs/upgrading/0-43-to-1-0/#a-database-whose-time-zone-is-not-utc)).
 
+- **Un compte a l'id `service`, `default`, `anonymous` ou `anon`.** Il ne peut plus se connecter
+  ([comment le trouver et le déplacer](/docs/upgrading/0-43-to-1-0/#a-user-id-that-is-reserved)).
+
 Si aucun de ces cas n'est le vôtre, les utilisateurs restent connectés.
 
 ## Ce qui fait échouer un déploiement
@@ -60,6 +63,9 @@ Si aucun de ces cas n'est le vôtre, les utilisateurs restent connectés.
   du schéma `cora`.** La commande peut tout appliquer et se terminer quand même avec le code
   de sortie 1. Ses dernières lignes sont du SQL. Exécutez-le une fois en tant que
   propriétaire, et les déploiements suivants passent.
+- **Un compte de reporting ou un outil de BI lit les tables propres à Corabase dans `cora` sans droit
+  à lui.** Il le perd au premier push, migrate ou démarrage. Accordez le droit au rôle par son nom
+  ([comment faire](/docs/upgrading/0-43-to-1-0/#a-role-that-reads-corabases-own-tables)).
 - **La CI exécute `cora doctor --policies` ou `rls-check --fail-on`.** Les deux trouvent plus
   de choses qu'avant. Exécutez-les d'abord sur votre branche.
 - **Vous avez un `defineView` qui n'est pas matérialisé, sur PostgreSQL 14 ou plus ancien.**
@@ -90,5 +96,7 @@ Si aucun de ces cas n'est le vôtre, les utilisateurs restent connectés.
    désactivé.
 5. Déployez d'abord les serveurs, et regardez `/health`. Déployez ensuite les applications qui
    utilisent le SDK.
+   Faites en sorte que les deux versions ne tournent ensemble que peu de temps, et mettez à niveau
+   à la suite les applications d'hôtes voisins.
 6. Si votre application fonctionne hors ligne, demandez aux utilisateurs de recharger les onglets qui
    étaient ouverts.

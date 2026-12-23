@@ -1,5 +1,5 @@
 ---
-sourceHash: 25770d0f9dfceb95
+sourceHash: 7ef626ead7fcd825
 slug: de/docs/upgrading/0-43-to-1-0-before
 title: Bevor Sie auf 1.0 upgraden
 sidebar_label: Vor 1.0
@@ -51,6 +51,9 @@ Die folgenden Punkte kann er Ihnen nicht abnehmen. Gehen Sie sie durch, bevor Si
   absichtlich ab: Die Startzeiten der offenen Sitzungen sind falsch
   ([so geht es](/docs/upgrading/0-43-to-1-0/#a-database-whose-time-zone-is-not-utc)).
 
+- **Ein Konto hat die ID `service`, `default`, `anonymous` oder `anon`.** Es kann sich nicht mehr
+  anmelden ([so finden und verschieben Sie es](/docs/upgrading/0-43-to-1-0/#a-user-id-that-is-reserved)).
+
 Trifft nichts davon auf Sie zu, bleiben die Nutzer angemeldet.
 
 ## Was ein Deployment scheitern lässt
@@ -58,6 +61,9 @@ Trifft nichts davon auf Sie zu, bleiben die Nutzer angemeldet.
 - **`cora db push` oder `cora db migrate` läuft als eine Rolle, der die Tabellen im
   Schema `cora` nicht gehören.** Der Befehl kann alles anwenden und trotzdem mit Exit-Code 1 enden. Seine letzten Zeilen
   sind SQL. Führen Sie das einmal als Eigentümer aus, und spätere Deployments laufen durch.
+- **Ein Reporting-Login oder ein BI-Tool liest eigene Tabellen von Corabase in `cora` ohne eigenes
+  Recht.** Beim ersten Push, Migrate oder Start verliert es das. Geben Sie der Rolle namentlich das Recht
+  ([so geht es](/docs/upgrading/0-43-to-1-0/#a-role-that-reads-corabases-own-tables)).
 - **Die CI führt `cora doctor --policies` oder `rls-check --fail-on` aus.** Beide finden mehr als
   bisher. Führen Sie sie zuerst auf Ihrem Branch aus.
 - **Sie haben einen `defineView`, der nicht materialisiert ist, auf PostgreSQL 14 oder älter.** Er benötigt
@@ -86,4 +92,6 @@ Trifft nichts davon auf Sie zu, bleiben die Nutzer angemeldet.
 4. Ändern Sie den Proxy und die Webhooks. Führen Sie `cora db push` aus, wenn das Provisioning ausgeschaltet ist.
 5. Deployen Sie zuerst die Server, und sehen Sie sich `/health` an. Deployen Sie danach die Apps,
    die das SDK verwenden.
+   Halten Sie die Zeit kurz, in der beide Versionen laufen, und aktualisieren Sie Apps auf
+   benachbarten Hosts kurz nacheinander.
 6. Funktioniert Ihre App offline, bitten Sie die Nutzer, Tabs neu zu laden, die offen waren.
