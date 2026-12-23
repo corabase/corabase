@@ -11,9 +11,11 @@
  * So presence gets one row per tracked client, in Postgres, readable by every
  * instance. Three consequences worth stating:
  *
- *  - **The table is the roster; the in-process map is a cache of our own
- *    clients.** Reads answer from the table when this store is active, so the
- *    answer is the same whichever instance is asked.
+ *  - **The table is the roster of everyone elsewhere; the in-process map is
+ *    that of our own clients.** A read puts the two together, so the answer is
+ *    the same whichever instance is asked. An instance tells the others of a
+ *    change once the table has it: a roster read before that is followed by
+ *    the news, and one read after it has the change.
  *
  *  - **`last_seen` is the liveness signal, and it is already there.** The client
  *    heartbeats presence every ~20 s against a 30 s window; the sweep that has
@@ -167,10 +169,14 @@ export class ChannelPresenceStore {
         `);
     }
 
-    /** The global roster for a channel. */
-    async roster(channel: string): Promise<Record<string, Record<string, unknown>>> {
+    /**
+     * The global roster for a channel, or the part of it that is `elsewhere`:
+     * an instance knows its own clients sooner than the table does.
+     */
+    async roster(channel: string, options: { elsewhere?: boolean } = {}): Promise<Record<string, Record<string, unknown>>> {
         const result = await this.db.execute(sql`
-            SELECT client_id, state FROM cora.channel_presence WHERE channel = ${channel}
+            SELECT client_id, state FROM cora.channel_presence
+            WHERE channel = ${channel}${options.elsewhere ? sql` AND instance_id <> ${this.instanceId}` : sql``}
         `);
 
         const presences: Record<string, Record<string, unknown>> = {};

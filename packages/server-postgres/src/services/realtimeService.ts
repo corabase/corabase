@@ -610,10 +610,24 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      */
     private channelReached = new Map<string, { seq: number; delivered: boolean }>();
     /**
-     * Presence changes delivered while {@link resendRoster} reads a channel's
-     * roster, which may have been read before them. `null`: the client left.
+     * Presence changes delivered while {@link withRoster} reads a channel's
+     * roster, which may have been read before them; one map for each read.
+     * `null`: the client left.
      */
-    private presenceDuringRead = new Map<string, Map<string, Record<string, unknown> | null>>();
+    private presenceDuringRead = new Map<string, Set<Map<string, Record<string, unknown> | null>>>();
+    /**
+     * Presence changes nobody was told of, for want of another instance that
+     * serves the channel. One that says so a moment later may have read a
+     * roster older than they are. The last of each client in each channel,
+     * oldest first. See {@link publishPresenceDiff}.
+     */
+    private unpublishedPresence = new Map<string, {
+        at: number;
+        channel: string;
+        clientId: string;
+        change: "joins" | "leaves";
+        state: Record<string, unknown>;
+    }>();
     /** The latest {@link resyncChannels}; an older one still running stops. */
     private channelResync?: symbol;
 
@@ -3768,23 +3782,51 @@ roles: ["anon"] };
     /** Send a channel's members here its whole roster. */
     private async resendRoster(channel: string, members: Set<string>): Promise<void> {
         if (!this.presenceStore || this.channels.get(channel) !== members) return;
-        const meanwhile = new Map<string, Record<string, unknown> | null>();
-        this.presenceDuringRead.set(channel, meanwhile);
-        let presences: Record<string, Record<string, unknown>>;
-        try {
-            presences = await this.presenceStore.roster(channel);
-        } finally {
-            if (this.presenceDuringRead.get(channel) === meanwhile) this.presenceDuringRead.delete(channel);
-        }
-        if (this.channels.get(channel) !== members) return;
+        await this.withRoster(channel, (presences) => {
+            if (this.channels.get(channel) !== members) return;
+            for (const memberId of members) this.sendPresenceStateMessage(memberId, channel, presences);
+        });
+    }
 
-        // This instance's own clients may still be on their way to the table.
-        Object.assign(presences, this.localPresences(channel));
+    /**
+     * Read a channel's roster and hand it to `send`, as it is by then: with
+     * what was delivered during the read, which members have been told and an
+     * older roster would undo. `send` runs in the same turn, before any later
+     * change is delivered.
+     *
+     * This instance's own clients are never asked of the table, where they may
+     * still be on their way in or out.
+     *
+     * @param unread Called when the others cannot be read; `send` then gets who
+     *   is known without them. Not given, the failure is the caller's.
+     */
+    private async withRoster(
+        channel: string,
+        send: (presences: Record<string, Record<string, unknown>>) => void,
+        unread?: (error: unknown) => void
+    ): Promise<void> {
+        if (!this.presenceStore) {
+            send(this.localPresences(channel));
+            return;
+        }
+        const meanwhile = new Map<string, Record<string, unknown> | null>();
+        const reads = this.presenceDuringRead.get(channel) ?? new Set();
+        this.presenceDuringRead.set(channel, reads.add(meanwhile));
+        let presences: Record<string, Record<string, unknown>> = {};
+        try {
+            presences = await this.presenceStore.roster(channel, { elsewhere: true });
+        } catch (error) {
+            if (!unread) throw error;
+            unread(error);
+        } finally {
+            reads.delete(meanwhile);
+            if (reads.size === 0) this.presenceDuringRead.delete(channel);
+        }
         for (const [clientId, state] of meanwhile) {
             if (state) presences[clientId] = state;
             else delete presences[clientId];
         }
-        for (const memberId of members) this.sendPresenceStateMessage(memberId, channel, presences);
+        send(Object.assign(presences, this.localPresences(channel)));
     }
 
     private async deliverBusFrame(frame: ChannelBusFrame): Promise<void> {
@@ -3948,7 +3990,7 @@ lastSeen: Date.now() });
 
         // Refresh the shared roster on every heartbeat — that timestamp is what
         // tells other instances this client is still here.
-        void this.presenceStoreOp(clientId, (store) => store.track(channel, clientId, state), "track");
+        const written = this.presenceStoreOp(clientId, (store) => store.track(channel, clientId, state), "track");
 
         // Announce a join or a state change, here and to the other instances —
         // and nothing else. An unchanged heartbeat used to be delivered to
@@ -3956,7 +3998,7 @@ lastSeen: Date.now() });
         // copying the roster on the client, to change no roster anywhere.
         if (changed) {
             this.deliverPresenceDiff(channel, { [clientId]: state }, {});
-            this.publishPresenceDiff(channel, { [clientId]: state }, {});
+            this.publishPresenceDiff(channel, { [clientId]: state }, {}, written);
         }
 
         // Start cleanup interval if not running
@@ -3979,10 +4021,10 @@ lastSeen: Date.now() });
             channelPresence.delete(clientId);
             this.unindexClientChannel(this.presenceByClient, clientId, channel);
             this.deliverPresenceDiff(channel, {}, { [clientId]: entry.state });
-            this.publishPresenceDiff(channel, {}, { [clientId]: entry.state });
-            if (!options?.skipStore) {
-                void this.presenceStoreOp(clientId, (store) => store.remove(channel, clientId), "remove");
-            }
+            const written = options?.skipStore
+                ? undefined
+                : this.presenceStoreOp(clientId, (store) => store.remove(channel, clientId), "remove");
+            this.publishPresenceDiff(channel, {}, { [clientId]: entry.state }, written);
         }
 
         if (channelPresence.size === 0) {
@@ -3993,28 +4035,18 @@ lastSeen: Date.now() });
     /**
      * Send the full roster for a channel to one client.
      *
-     * Answered from the shared table when there is one, because "who is in this
+     * Answered with the shared table when there is one, because "who is in this
      * document?" has a single answer that must not depend on which replica the
      * asker happens to be connected to. Without a bus there is nothing to share
      * and the local map *is* the roster — that path stays synchronous, which is
      * what it always was.
      */
     sendPresenceState(clientId: string, channel: string): void {
-        if (!this.presenceStore) {
-            this.sendPresenceStateMessage(clientId, channel, this.localPresences(channel));
-            return;
-        }
-
-        void this.presenceStore.roster(channel)
-            .then((presences) => {
-                this.sendPresenceStateMessage(clientId, channel, presences);
-            })
-            .catch((error) => {
-                // A roster the asker can act on beats none: fall back to the
-                // clients we can see rather than leaving the request unanswered.
-                logger.warn(`⚠️ [Presence] Could not read the shared roster for "${channel}" — answering with this instance's clients only.`, { error });
-                this.sendPresenceStateMessage(clientId, channel, this.localPresences(channel));
-            });
+        void this.withRoster(channel, (presences) => this.sendPresenceStateMessage(clientId, channel, presences), (error) => {
+            // A roster the asker can act on beats none: fall back to the
+            // clients we can see rather than leaving the request unanswered.
+            logger.warn(`⚠️ [Presence] Could not read the shared roster for "${channel}" — answering with this instance's clients only.`, { error });
+        });
     }
 
     /** Presence of the clients connected to this instance. */
@@ -4047,14 +4079,13 @@ lastSeen: Date.now() });
         joins: Record<string, Record<string, unknown>>,
         leaves: Record<string, Record<string, unknown>>
     ): void {
-        const members = this.channels.get(channel);
-        if (!members) return;
-
-        const meanwhile = this.presenceDuringRead.get(channel);
-        if (meanwhile) {
+        for (const meanwhile of this.presenceDuringRead.get(channel) ?? []) {
             for (const [clientId, state] of Object.entries(joins)) meanwhile.set(clientId, state);
             for (const clientId of Object.keys(leaves)) meanwhile.set(clientId, null);
         }
+
+        const members = this.channels.get(channel);
+        if (!members) return;
 
         const message = JSON.stringify({
             type: "presence_diff",
@@ -4068,18 +4099,53 @@ lastSeen: Date.now() });
         }
     }
 
-    /** Tell the other instances about a presence change. */
+    /**
+     * Tell the other instances about a presence change, once it is `written`
+     * to the shared roster: one that reads the roster before that must hear of
+     * the change after.
+     */
     private publishPresenceDiff(
         channel: string,
         joins: Record<string, Record<string, unknown>>,
-        leaves: Record<string, Record<string, unknown>>
+        leaves: Record<string, Record<string, unknown>>,
+        written?: Promise<void>
     ): void {
         if (this.bus.kind === "memory") return;
-        if (!this.hasRemoteMembers(channel)) {
-            this.busFramesSkipped++;
+        if (written && this.presenceStore) {
+            void written.then(() => this.publishPresenceDiff(channel, joins, leaves));
             return;
         }
-        void this.publishFrame({ kind: "presence_diff", sid: this.instanceId, channel, joins, leaves });
+        const published = this.hasRemoteMembers(channel);
+        const now = Date.now();
+        for (const [change, clients] of [["joins", joins], ["leaves", leaves]] as const) {
+            for (const [clientId, state] of Object.entries(clients)) {
+                const key = JSON.stringify([channel, clientId]);
+                this.unpublishedPresence.delete(key);
+                if (!published) this.unpublishedPresence.set(key, { at: now, channel, clientId, change, state });
+            }
+        }
+        if (published) {
+            void this.publishFrame({ kind: "presence_diff", sid: this.instanceId, channel, joins, leaves });
+            return;
+        }
+        this.busFramesSkipped++;
+        for (const [key, { at }] of this.unpublishedPresence) {
+            if (now - at <= RealtimeService.UNPUBLISHED_PRESENCE_MS) break;
+            this.unpublishedPresence.delete(key);
+        }
+    }
+
+    /**
+     * Another instance has just said that it serves `channel` — or, with none
+     * named, that it is there: tell it what its first roster may have missed.
+     */
+    private publishUnpublished(channel?: string): void {
+        const oldest = Date.now() - RealtimeService.UNPUBLISHED_PRESENCE_MS;
+        for (const kept of [...this.unpublishedPresence.values()]) {
+            if (kept.at < oldest || (channel !== undefined && kept.channel !== channel)) continue;
+            const client = { [kept.clientId]: kept.state };
+            this.publishPresenceDiff(kept.channel, kept.change === "joins" ? client : {}, kept.change === "leaves" ? client : {});
+        }
     }
 
     // ---------------------------------------------------------------- publishing on demand
@@ -4097,6 +4163,8 @@ lastSeen: Date.now() });
     private static readonly BUS_GOSSIP_INTERVAL_MS = 15_000;
     private static readonly BUS_PEER_TTL_MS = 45_000;
     private static readonly BUS_WARMUP_MS = 60_000;
+    /** Longer than a frame takes from one instance to another. */
+    private static readonly UNPUBLISHED_PRESENCE_MS = 10_000;
     /** The frames' `channel`: a transport drops a frame without one. */
     private static readonly BUS_PEERS_CHANNEL = "__peers";
 
@@ -4148,6 +4216,7 @@ lastSeen: Date.now() });
         if (peer) { peer.heardAt = Date.now(); return; }
         this.busPeers.set(sid, { heardAt: Date.now(), channels: null });
         this.announceChannels();
+        this.publishUnpublished();
     }
 
     private readPeerChannels(frame: Extract<ChannelBusFrame, { kind: "channels" }>): void {
@@ -4156,7 +4225,10 @@ lastSeen: Date.now() });
         if (frame.hello) this.announceChannels();
         if (frame.add) {
             peer.channels ??= new Set();
-            for (const channel of frame.add) peer.channels.add(channel);
+            for (const channel of frame.add) {
+                peer.channels.add(channel);
+                this.publishUnpublished(channel);
+            }
         }
         if (frame.list) {
             peer.incoming ??= new Set();
@@ -4316,8 +4388,10 @@ lastSeen: Date.now() });
         this.subscribedPaths.clear();
 
         // 3. Clear broadcast channels and presence
+        const departed = [...this.presence.keys()].map(channel => ({ channel, leaves: this.localPresences(channel) }));
         this.channels.clear();
         this.presence.clear();
+        this.unpublishedPresence.clear();
         this.channelsByClient.clear();
         this.presenceByClient.clear();
         this.presenceTrackers.clear();
@@ -4360,6 +4434,10 @@ lastSeen: Date.now() });
                 logger.warn("⚠️ [Presence] Could not clear this instance's roster rows on shutdown", { error });
             }
             this.presenceStore = undefined;
+            // Their rows are gone, so no sweep will ever say it.
+            await Promise.all(departed.map(({ channel, leaves }) => this.bus.kind !== "memory" && this.hasRemoteMembers(channel)
+                ? this.publishFrame({ kind: "presence_diff", sid: this.instanceId, channel, joins: {}, leaves })
+                : undefined));
         }
 
         // 4. Disconnect the dedicated LISTEN client(s), once any changes still
