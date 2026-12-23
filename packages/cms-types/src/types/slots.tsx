@@ -187,9 +187,16 @@ export type SlotComponentProps<K extends SlotName> = K extends PartSlotName
  * name a prop had before. A contribution is handed both.
  * @group Plugins
  */
-export type GivenSlotProps<K extends SlotName> = SlotRegistry[K] extends { parentEntityIds: string[] }
-    ? Omit<SlotRegistry[K], "parentEntityIds"> & Partial<Pick<SlotRegistry[K], "parentEntityIds">>
-    : SlotRegistry[K];
+export type GivenSlotProps<K extends SlotName> = [OldRequiredProp<SlotRegistry[K]>] extends [never]
+    ? SlotRegistry[K]
+    : Omit<SlotRegistry[K], OldRequiredProp<SlotRegistry[K]>> & Partial<Pick<SlotRegistry[K], OldRequiredProp<SlotRegistry[K]>>>;
+
+/** The required props of `P` that say again, under the name it had before, what another one says. */
+type OldRequiredProp<P> = keyof P & (
+    | (P extends { parentRowIds: unknown; parentEntityIds: unknown } ? "parentEntityIds" : never)
+    | (P extends { rowId: unknown; entityId: unknown } ? "entityId" : never)
+    | (P extends { adminRow: unknown; entity: unknown } ? "entity" : never)
+);
 
 /**
  * A single UI component contribution to a named slot.
