@@ -1,5 +1,5 @@
 ---
-sourceHash: 01bd1d71bb05e37b
+sourceHash: 3ab181ec87f105b7
 title: Codici di errore
 sidebar_label: Codici di errore
 description: Tutti i codici di errore che un backend Corabase può restituire, con il rispettivo stato HTTP, il loro significato e cosa fare al riguardo — oltre all'envelope di risposta, X-Request-ID e le regole per details.
@@ -262,7 +262,7 @@ l'ID ricevuto. Leggi l'header di risposta.
 | `FILTER_REQUIRED` | 400 | Una scrittura con filtro (un update o delete basato su `where`/`logical`, dall'SDK o dalle route bulk) non contiene condizioni, quindi modificherebbe ogni riga. Rifiutata prima dell'esecuzione. | Aggiungi una condizione. Se intendi modificare intenzionalmente tutte le righe, fallo specificando una condizione soddisfatta da ogni riga. |
 | `HISTORY_UNAVAILABLE` | 503 | Una scrittura su una tabella con `history: true` è stata rifiutata perché non è stato possibile registrare la voce nella cronologia: il database non contiene la tabella `cora.entity_history` o, per `openCorabase` e `cora console`, la funzione `cora.record_history`. Nessun backend con la cronologia abilitata è stato avviato su questo database. Nulla è stato eseguito, inclusi gli hook, e le letture non sono compromesse. Generato da `openCorabase` e restituito da un backend creato con `provision: false`. | Avvia il backend almeno una volta con la cronologia attiva e `provision: true` (`cora dev` lo fa in automatico), quindi riprova. |
 | `HISTORY_UNSERVABLE` | 501 | Il data driver della tabella non può eseguire le regole di lettura e gli hook `afterRead` sulle righe archiviate (`DataDriver.serveStoredRows`), e la cronologia non viene mai restituita senza mascheramento. Il driver Postgres integrato lo supporta. | Implementa `serveStoredRows` nel driver personalizzato. Consulta [Cronologia](/docs/backend/history/). |
-| `IDEMPOTENCY_KEY_IN_PROGRESS` | 409 | Una richiesta precedente con la stessa `Idempotency-Key` è ancora in esecuzione. | Riprova non appena viene completata. |
+| `IDEMPOTENCY_KEY_IN_PROGRESS` | 409 | Una richiesta precedente con la stessa `Idempotency-Key` è ancora in esecuzione, oppure la sua risposta è andata persa. | Attendi e riprova con la stessa chiave. Dopo una richiesta persa, la chiave può restare occupata fino a 60 secondi. |
 | `IDEMPOTENCY_KEY_REUSED` | 422 | La stessa `Idempotency-Key` è stata inviata su una richiesta differente: metodo, percorso, query string o body diverso. | Usa una nuova chiave o invia la richiesta originale identica. |
 | `IDEMPOTENCY_KEY_TOO_LONG` | 400 | La `Idempotency-Key` è più lunga di quanto il database possa conservare, circa 2.700 byte. Non è stato scritto nulla. | Usa al massimo 255 caratteri, come un UUID. |
 | `INVALID_AGGREGATE_FUNCTION` | 400 | `?select=` indica una funzione che non è un'aggregazione valida (`count`, `sum`, `avg`, `min`, `max`, `countDistinct`, `mode`, `percentile`, `distinct`, `fingerprint`). | Usa una di queste; il messaggio le elenca. |

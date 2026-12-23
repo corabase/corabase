@@ -1,5 +1,5 @@
 ---
-sourceHash: 399e8fd0da6aa1c0
+sourceHash: 487023bc1f86d8c1
 title: Tablas
 sidebar_label: Tablas
 description: "Declara tablas de Postgres en backend/schema con defineTable: columnas, relaciones y una postura obligatoria de seguridad a nivel de fila. Cada tabla se convierte en SQL, políticas, rutas REST, realtime y MCP, y tipos de SDK."
@@ -183,6 +183,9 @@ compartir un nombre, un slug o una tabla SQL. El slug importa más allá de la U
 de claves foráneas y de columnas de unión se derivan de él, por lo que cambiar el slug de una
 tabla que ya está desplegada puede renombrar columnas. Define `slug` explícitamente cuando
 deba diferir del nombre de la tabla, y no lo modifiques después.
+
+Una tabla cuyo nombre SQL empieza por `drizzle_` o `rebase_` no se sirve: el servidor la toma
+por datos internos, y una petición a ella responde 500. Da a la tabla otro nombre SQL.
 
 ## Claves primarias
 

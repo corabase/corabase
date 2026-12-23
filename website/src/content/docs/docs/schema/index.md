@@ -183,6 +183,10 @@ key and junction column names are derived from it, so changing the slug of a
 table that is already deployed can rename columns. Set `slug` explicitly when it
 should differ from the table's name, and leave it alone afterwards.
 
+A table whose SQL name begins with `drizzle_` or `rebase_` is not served: the
+server takes it for internal bookkeeping, and a request for it answers 500.
+Give the table another SQL name.
+
 ## Primary keys
 
 There is no implicit `id` column. Every table marks at least one column

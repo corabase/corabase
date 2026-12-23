@@ -1,5 +1,5 @@
 ---
-sourceHash: 399e8fd0da6aa1c0
+sourceHash: 487023bc1f86d8c1
 title: Tables
 sidebar_label: Tables
 description: "Déclarez des tables Postgres dans backend/schema avec defineTable : colonnes, relations et posture de sécurité au niveau des lignes obligatoire. Chaque table devient du SQL, des politiques, des routes REST, temps réel et MCP, ainsi que des types SDK."
@@ -183,6 +183,10 @@ partager un nom, un slug ou une table SQL. Le slug est important au-delà de l'U
 des clés étrangères et des colonnes de jonction en sont dérivés, donc modifier le slug d'une
 table déjà déployée peut renommer des colonnes. Définissez `slug` explicitement lorsqu'il
 doit différer du nom de la table, et n'y touchez plus ensuite.
+
+Une table dont le nom SQL commence par `drizzle_` ou `rebase_` n'est pas servie : le serveur la
+prend pour des données internes, et une requête vers elle répond 500. Donnez à la table un autre
+nom SQL.
 
 ## Clés primaires
 

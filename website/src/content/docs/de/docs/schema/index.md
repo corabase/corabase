@@ -1,5 +1,5 @@
 ---
-sourceHash: 399e8fd0da6aa1c0
+sourceHash: 487023bc1f86d8c1
 title: Tabellen
 sidebar_label: Tabellen
 description: "Deklarieren Sie Postgres-Tabellen in backend/schema mit defineTable: Spalten, Relationen und eine obligatorische Row-Level-Security-Einstellung. Jede Tabelle wird zu SQL, Policies, REST-, Realtime- und MCP-Routen sowie SDK-Typen."
@@ -182,6 +182,10 @@ sich keinen Namen, Slug oder keine SQL-Tabelle teilen. Der Slug ist über die UR
 Fremdschlüssel- und Junction-Spaltennamen werden davon abgeleitet, sodass die Änderung des Slugs einer
 bereits bereitgestellten Tabelle Spalten umbenennen kann. Setzen Sie `slug` explizit, wenn er
 vom Namen der Tabelle abweichen soll, und ändern Sie ihn danach nicht mehr.
+
+Eine Tabelle, deren SQL-Name mit `drizzle_` oder `rebase_` beginnt, wird nicht bereitgestellt:
+Der Server hält sie für interne Verwaltungsdaten, und eine Anfrage an sie wird mit 500 beantwortet.
+Geben Sie der Tabelle einen anderen SQL-Namen.
 
 ## Primärschlüssel
 

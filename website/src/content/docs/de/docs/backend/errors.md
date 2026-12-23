@@ -1,5 +1,5 @@
 ---
-sourceHash: 01bd1d71bb05e37b
+sourceHash: 3ab181ec87f105b7
 title: Fehlercodes
 sidebar_label: Fehlercodes
 description: Jeder Fehlercode, den ein Corabase-Backend zurückgeben kann, samt HTTP-Status, Bedeutung und Maßnahme – plus Response-Envelope, X-Request-ID und Details-Regeln.
@@ -238,7 +238,7 @@ Das Senden einer eigenen ID sorgt dafür, dass ein Trace über Netzwerkgrenzen h
 | `FILTER_REQUIRED` | 400 | Ein gefilterter Schreibvorgang (ein Update oder Delete per `where`/`logical`, über das SDK oder die Bulk-Routen) enthält keine Bedingung, sodass er jede Zeile betreffen würde. Wird vor der Ausführung abgelehnt. | Fügen Sie eine Bedingung hinzu. Um absichtlich jede Zeile zu ändern, geben Sie explizit eine Bedingung an, die auf jede Zeile zutrifft. |
 | `HISTORY_UNAVAILABLE` | 503 | Ein Schreibvorgang auf eine Tabelle mit `history: true` wurde abgelehnt, da der Verlaufseintrag nicht aufgezeichnet werden konnte: Der Datenbank fehlt die Tabelle `cora.entity_history` oder (für `openCorabase` und `cora console`) die Funktion `cora.record_history`. Auf dieser Datenbank wurde kein Backend mit Historie initialisiert. Es wurde nichts ausgeführt (auch keine Hooks); Lesevorgänge sind nicht betroffen. Wird von `openCorabase` geworfen und von einem mit `provision: false` erstellten Backend beantwortet. | Starten Sie das Backend einmalig mit aktiver Historie und `provision: true` (`cora dev` erledigt das) und versuchen Sie es erneut. |
 | `HISTORY_UNSERVABLE` | 501 | Der Datentreiber der Tabelle kann die Leseregeln und `afterRead`-Hooks nicht über gespeicherten Zeilen ausführen (`DataDriver.serveStoredRows`), und der Verlauf wird niemals unmaskiert ausgeliefert. Der mitgelieferte Postgres-Treiber unterstützt dies. | Implementieren Sie `serveStoredRows` im benutzerdefinierten Treiber. Siehe [Verlauf](/docs/backend/history/). |
-| `IDEMPOTENCY_KEY_IN_PROGRESS` | 409 | Eine frühere Anfrage mit demselben `Idempotency-Key` wird noch verarbeitet. | Wiederholen Sie die Anfrage, sobald die vorherige abgeschlossen ist. |
+| `IDEMPOTENCY_KEY_IN_PROGRESS` | 409 | Eine frühere Anfrage mit demselben `Idempotency-Key` wird noch verarbeitet, oder ihre Antwort ging verloren. | Warten Sie und wiederholen Sie die Anfrage mit demselben Schlüssel. Nach einer verlorenen Anfrage kann der Schlüssel bis zu 60 Sekunden belegt bleiben. |
 | `IDEMPOTENCY_KEY_REUSED` | 422 | Derselbe `Idempotency-Key` wurde bei einer anderen Anfrage verwendet: abweichende Methode, Pfad, Query-String oder Body. | Verwenden Sie einen neuen Schlüssel oder senden Sie die exakt gleiche ursprüngliche Anfrage. |
 | `IDEMPOTENCY_KEY_TOO_LONG` | 400 | Der `Idempotency-Key` ist länger, als die Datenbank aufbewahren kann, etwa 2.700 Bytes. Es wurde nichts geschrieben. | Verwenden Sie höchstens 255 Zeichen, etwa eine UUID. |
 | `INVALID_AGGREGATE_FUNCTION` | 400 | `?select=` benennt eine Funktion, die kein Aggregat ist (`count`, `sum`, `avg`, `min`, `max`, `countDistinct`, `mode`, `percentile`, `distinct`, `fingerprint`). | Verwenden Sie eine dieser Funktionen; die Meldung listet sie auf. |
