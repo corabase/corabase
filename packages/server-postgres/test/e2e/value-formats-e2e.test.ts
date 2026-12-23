@@ -91,7 +91,7 @@ describe.each([
         if (container) await stopPgContainer(container.containerName);
     }, 60_000);
 
-    it(`${name}: serves each value as any database does, and takes it back unchanged`, async () => {
+    it(`${name}: serves each value like every other database, and takes it back unchanged`, async () => {
         const readings = corabase.dataAsAdmin.readings;
         expect(await readings.create(ROW)).toMatchObject(ROW);
         const read = await readings.findById(1);
@@ -153,7 +153,7 @@ describe.each([
         });
         afterAll(async () => { await pool?.end(); });
 
-        it("a statement of its own reads as any other, however it is sent", async () => {
+        it("a statement of its own reads like every other, however it is sent", async () => {
             expect((await pool.query(TEXTS)).rows).toEqual([AS_TEXT]);
             expect((await pool.query(`/* by id */ ${TEXTS} WHERE id = $1`, [1])).rows).toEqual([AS_TEXT]);
             expect((await pool.query({ text: TEXTS, rowMode: "array" })).rows).toEqual([Object.values(AS_TEXT)]);

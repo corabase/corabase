@@ -8,7 +8,7 @@
  * failure names its seed.
  *
  * Then random runs of writes through `posts/1/tags`, against a second rule:
- * every row a write changes has its own effects, and no other row has any.
+ * each row a write changes has its own effects, and no other row does.
  */
 import { describe, it, expect, beforeAll, afterAll } from "@jest/globals";
 import { col, defineTable, rel, type CorabaseCallContext, type DataDriver } from "@corabase/types";
