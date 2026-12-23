@@ -1413,6 +1413,11 @@ export class PersistService {
         }
         if (prepared.length > 0) runs.push({ start, end: prepared.length });
 
+        // Two batches naming the same rows then wait for each other instead of
+        // deadlocking: an UPDATE locks its rows in whatever order its plan
+        // finds them, and the runs follow the order of the batch.
+        if (updates.length > 1) await this.lockRows(collectionPath, updates.map(update => String(update.id)));
+
         const written: Record<string, unknown>[] = new Array(prepared.length);
         for (const run of runs) {
             const slice = prepared.slice(run.start, run.end);
@@ -1424,18 +1429,7 @@ export class PersistService {
                 const column = columnOf(field);
                 return sql`${sql.param(value ?? null, column)}::${sql.raw(castableType(column.getSQLType()))}`;
             };
-            // Listed in key order, which is the order a plan that looks each one
-            // up locks them in, so two batches naming the same rows wait for
-            // each other instead of deadlocking.
-            const listed = [...slice].sort((a, b) => {
-                for (const field of keyFields) {
-                    const [x, y] = [a.key[field], b.key[field]];
-                    const [left, right] = typeof x === "number" && typeof y === "number" ? [x, y] : [String(x), String(y)];
-                    if (left !== right) return left < right ? -1 : 1;
-                }
-                return 0;
-            });
-            const rows = listed.map(row => sql`(${sql.join([
+            const rows = slice.map(row => sql`(${sql.join([
                 ...keyFields.map(field => valueOf(field, row.key[field])),
                 ...setFields.map(field => valueOf(field, row.data[field]))
             ], sql`, `)})`);

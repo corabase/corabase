@@ -257,23 +257,27 @@ describe("bulk update/delete (E2E)", () => {
      */
     describe("a batch waits for its rows in key order, whatever order it names them in", () => {
         const update = (writer = driver) => writer.updateMany<Item>({ path: "items", updates: ["c", "b", "a"].map(id => ({ id, values: { name: "new" } })) });
-        it.each<[string, () => Promise<unknown>, (() => void)?]>([
+        /** The batch, joined to its rows as the planner options leave it to. */
+        const updatePlanned = async (options: string) => {
+            const planned = new pg.Pool({ connectionString: container.connectionString, options });
+            const db = drizzle(planned);
+            await update(new PostgresBackendDriver(db, new RealtimeService(db, registry), registry)).finally(() => planned.end());
+        };
+        it.each<[string, () => Promise<unknown>, (() => unknown)?]>([
             ["deleteMany", () => driver.deleteMany({ path: "items", ids: ["c", "b", "a"] })],
-            ["updateMany", async () => {
-                // The plan of a large table: the rows are found one by one, in the order the statement lists them.
-                const looping = new pg.Pool({
-                    connectionString: container.connectionString,
-                    options: "-c enable_hashjoin=off -c enable_mergejoin=off -c enable_seqscan=off"
-                });
-                const db = drizzle(looping);
-                await update(new PostgresBackendDriver(db, new RealtimeService(db, registry), registry)).finally(() => looping.end());
-            }],
+            ["updateMany that looks the rows up one by one", () => updatePlanned("-c enable_hashjoin=off -c enable_mergejoin=off -c enable_seqscan=off")],
+            ["updateMany that reads the table through", () => updatePlanned("-c enable_nestloop=off -c enable_mergejoin=off -c enable_indexscan=off"),
+                () => admin.query("TRUNCATE public.items; INSERT INTO public.items (id, name, qty) VALUES ('c', 'charlie', 3), ('b', 'bravo', 2), ('a', 'alpha', 1)")],
+            ["updateMany that sets different columns", () => driver.updateMany<Item>({
+                path: "items",
+                updates: [{ id: "c", values: { name: "new" } }, { id: "b", values: { qty: 9 } }, { id: "a", values: { name: "new" } }]
+            })],
             ["updateMany with a hook", () => update(), () => {
                 (itemsCollection as { callbacks?: unknown }).callbacks = { beforeSave: ({ values }: { values: unknown }) => values };
                 registry.registerMultiple([itemsCollection]);
             }]
         ])("%s", async (_name, write, prepare) => {
-            prepare?.();
+            await prepare?.();
             await admin.query("BEGIN");
             await admin.query("SELECT 1 FROM public.items WHERE id = 'a' FOR UPDATE");
             const batch = write();
