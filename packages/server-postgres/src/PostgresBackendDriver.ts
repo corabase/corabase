@@ -520,11 +520,16 @@ async function workBeforeCommit<T>(scope: WriteTransactionScope | undefined, wor
 /**
  * What the caller is told of a transaction refused at its `COMMIT`, where a
  * deferred constraint is judged: what the statement would have told them.
+ *
+ * What the database said stays its `cause`. It may not be about the data at
+ * all: the statement that records an outcome goes with the `COMMIT`, and
+ * whoever wrote it recognises its failure (`lostItsClaim`).
  */
 function refusedCommit(error: unknown, registry: PostgresTableRegistry): unknown {
     const table = extractPgError(error)?.table;
     const runtime = typeof table === "string" ? registry.getTableBySqlName(table) : undefined;
-    return dataRefusal(error, runtime?.slug ?? (typeof table === "string" ? table : "a deferred constraint"), runtime) ?? error;
+    const refusal = dataRefusal(error, runtime?.slug ?? (typeof table === "string" ? table : "a deferred constraint"), runtime);
+    return refusal ? Object.assign(refusal, { cause: error }) : error;
 }
 
 /**

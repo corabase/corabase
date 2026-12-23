@@ -64,3 +64,17 @@ describe("recordingOutcome", () => {
         }
     });
 });
+
+describe("an Idempotency-Key taken over while its write ran", () => {
+    it("undoes the write, and says a retry is doing it", async () => {
+        // Taken over by the write itself, the one connection there is being its own.
+        await stand.rows(`CREATE FUNCTION take_over() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
+            UPDATE cora.idempotency_keys SET created_at = created_at - INTERVAL '2 minutes' WHERE key = 'overtaken'; RETURN NEW; END $$`);
+        await stand.rows("CREATE TRIGGER take_over AFTER INSERT ON items FOR EACH ROW EXECUTE FUNCTION take_over()");
+        const send = (id: number, key: string) => stand.rest(ADMIN, "items", "POST", { id, title: "t" }, { "Idempotency-Key": key });
+
+        expect(await send(1, "kept")).toMatchObject({ status: 201 });
+        expect(await send(2, "overtaken")).toMatchObject({ status: 409, body: { error: { code: "IDEMPOTENCY_KEY_IN_PROGRESS" } } });
+        expect((await stored()).items).toEqual([1]);
+    });
+});
