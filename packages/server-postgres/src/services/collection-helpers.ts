@@ -2,7 +2,7 @@ import { PgTable, AnyPgColumn, getTableConfig } from "drizzle-orm/pg-core";
 import { and, eq, getTableColumns, type SQL } from "drizzle-orm";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
-import type { TableDescriptor } from "@corabase/types";
+import { reservedUserIdProblem, type TableDescriptor } from "@corabase/types";
 import { keyAddressInfoOf } from "@corabase/common";
 import { ApiError, logger } from "@corabase/server";
 
@@ -145,6 +145,20 @@ export function requireTableAt(path: string, registry: PostgresTableRegistry): R
 }
 
 /**
+ * Refuse a write that would put an account under a reserved id (`service`,
+ * `anonymous`, `anon`, `default`, or one that reads as them): hooks, policies
+ * and the server trust those names. Every caller is refused, the trusted plane
+ * included. Does nothing for a table that is not the users table.
+ */
+export function assertAccountId(values: Record<string, unknown>, descriptor: TableDescriptor | undefined): void {
+    if (!descriptor?.auth) return;
+    for (const key of descriptor.primaryKey) {
+        const problem = reservedUserIdProblem(values[key]);
+        if (problem) throw ApiError.badRequest(`The id ${JSON.stringify(values[key])} ${problem}. Give the account another id.`, "INVALID_ID");
+    }
+}
+
+/**
  * Reject a write naming something that is not a column of the table.
  *
  * "The table" is the one read back from `information_schema` at boot — see
@@ -183,6 +197,8 @@ export function assertWritableColumns(
     collectionPath: string,
     descriptor?: TableDescriptor
 ): void {
+    assertAccountId(values, descriptor);
+
     // A rollup column is kept by a trigger on its child table. Drizzle sees an
     // ordinary column, so only the descriptor knows; refused for every caller,
     // the trusted plane included, the way a generated column is. A value

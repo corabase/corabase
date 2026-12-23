@@ -913,6 +913,7 @@ isPublicStoragePath
 isRedactedSecurityRule
 isRelationAggregateSort
 isRelationDef
+isReservedUserId
 isResourceHandle
 isRpcDef
 isSchemaAdmin
@@ -1004,6 +1005,7 @@ RELATION_BRAND
 RELEVANCE_SORT_FIELD
 RESERVED_BACKEND_PREFIXES
 reservedPrefixFor
+reservedUserIdProblem
 resetDeclaredQueueConsumers
 resetDeclaredResources
 resetDeclaredSubscriptions

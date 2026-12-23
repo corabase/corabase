@@ -1,3 +1,5 @@
+import { reservedUserIdProblem } from "./reserved";
+
 /**
  * Importing accounts from another system: `POST /admin/users/import`,
  * `client.admin.importUsers()` and `cora users import`.
@@ -27,12 +29,6 @@ export const MAX_USERS_PER_IMPORT = 100;
 export const MAX_IMPORTED_USER_ID_LENGTH = 128;
 
 /**
- * Ids that already mean someone other than an account: the anonymous caller,
- * the service key, and the identity a custom validator's `true` stands for.
- */
-const RESERVED_USER_IDS = new Set(["anonymous", "anon", "service", "default"]);
-
-/**
  * Why `id` cannot be kept as an imported account's id, or `undefined` when it
  * can.
  *
@@ -57,8 +53,7 @@ export function importedUserIdProblem(id: unknown): string | undefined {
     if (!/^[A-Za-z0-9][A-Za-z0-9_.:|-]*$/.test(id)) {
         return "may hold only letters, digits and _ - . : |, starting with a letter or a digit";
     }
-    if (RESERVED_USER_IDS.has(id.toLowerCase())) return "is reserved: it names a caller who is not an account";
-    return undefined;
+    return reservedUserIdProblem(id);
 }
 
 /**

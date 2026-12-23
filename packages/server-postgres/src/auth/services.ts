@@ -24,7 +24,7 @@ import {
     PendingEmailChange,
     ApiError
 } from "@corabase/server";
-import { roleNameProblem } from "@corabase/types";
+import { reservedUserIdProblem, roleNameProblem } from "@corabase/types";
 import { toSnakeCase, camelCase } from "@corabase/utils";
 import { escapeLikePattern } from "../utils/drizzle-conditions";
 import { extractPgError } from "../utils/pg-error-utils";
@@ -253,7 +253,13 @@ export class UserService implements UserRepository {
         const updatedAtKey = getColumnKey(this.usersTable, "updatedAt", "updated_at") || "updatedAt";
         const metadataKey = getColumnKey(this.usersTable, "metadata") || "metadata";
 
-        if ("id" in data) payload[idKey] = data.id;
+        if ("id" in data) {
+            // Every sign-up ends here, and an app's `beforeUserCreate` may have
+            // chosen the id: from a username, say, which the visitor picked.
+            const problem = reservedUserIdProblem(data.id);
+            if (problem) throw ApiError.badRequest(`The id ${JSON.stringify(data.id)} ${problem}. Give the account another id.`, "INVALID_ID");
+            payload[idKey] = data.id;
+        }
         if ("email" in data) payload[emailKey] = normalizeEmail(data.email);
         if ("passwordHash" in data) payload[passwordHashKey] = data.passwordHash;
         if ("displayName" in data) payload[displayNameKey] = data.displayName;
