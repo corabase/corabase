@@ -165,3 +165,23 @@ it("deletes the other rows of a batch with one the server never took", async () 
     expect(told).toEqual(["Unknown field"]);
     offline.dispose();
 });
+
+describe("an edit that names the row it is made to", () => {
+    it.each([["known to be numbered", known], ["never read on this device", async () => {}]])(
+        "is sent with the row's number, in a table %s", async (_name, before) => {
+            const world = setup({ references: { posts: { root: "posts" } } });
+            await before(world);
+            const { server, posts, typed, offline, told } = world;
+            await typed(async () => {
+                const row = await posts.create({ title: "a" });
+                await posts.update(row.id as number, { ...row, title: "b" });
+                await posts.update(row.id as number, { root: row.id });
+            });
+            // Values alone still go out with the create.
+            expect(await offline.api.pending()).toHaveLength(2);
+            await offline.sync();
+            expect(server.rows("posts").get("1")).toEqual({ id: 1, title: "b", root: 1 });
+            expect(told).toEqual([]);
+            offline.dispose();
+        });
+});

@@ -18,7 +18,7 @@ function driverWith(tableExists: boolean) {
                 if (/WHERE false/.test(sql) && !tableExists) {
                     throw new Error('relation "cora.idempotency_keys" does not exist');
                 }
-                if (/^\s*INSERT/i.test(sql)) return [{ lease: "2026-01-01 00:00:00+00" }];
+                if (/^\s*INSERT/i.test(sql)) return [{ claimed: 1 }];
                 return [];
             })
         }
@@ -35,7 +35,7 @@ describe("idempotency keys on a backend that provisions nothing", () => {
         const { driver, sent } = driverWith(true);
         const store = createIdempotencyStore(driver, { provision: false })!;
 
-        expect(await store.claim("k-1", "u-1", "fp")).toEqual({ status: "claimed", lease: "2026-01-01 00:00:00+00" });
+        expect(await store.claim("k-1", "u-1", "fp")).toEqual({ status: "claimed" });
 
         expect(sent.filter(sql => SCHEMA_CHANGE.test(sql))).toEqual([]);
         expect(sent.some(sql => /^\s*INSERT INTO "cora"\."idempotency_keys"/.test(sql))).toBe(true);

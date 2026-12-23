@@ -3413,6 +3413,11 @@ data: u.data as AnyRow })),
             && tail.collection === mutation.collection
             && (tail.type === "create" || tail.type === "update")
             && tail.id === mutation.id
+            // Nor an edit that names the row it is made to into the row's
+            // create: the number the server gives it is not known until that
+            // has been sent.
+            && !(tail.type === "create" && tail.generatedId === true && tail.id !== undefined
+                && replaceMintedId({ ...(mutation.data as AnyRow), id: undefined }, tail.id, "").changed)
             // Nor an edit with a precondition of its own the tail does
             // not share: merged, it would be sent with the tail's.
             && (mutation.ifMatch === undefined || mutation.ifMatch === tail.ifMatch)) {
