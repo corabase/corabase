@@ -6,6 +6,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { AdminCollection, SelectedCellProps, StringProperty, AdminRow } from "@corabase/cms-types";
 import type { DataCollectionTableController, OnCellValueChangeParams } from "@corabase/app";
+import type { PropertyFieldBindingProps } from "../../src/types/fields";
 
 /**
  * A table edit writes a string the way the record form writes it.
@@ -44,8 +45,11 @@ jest.mock("@corabase/app", () => {
                 : (jest.requireActual("@corabase/app") as Record<string | symbol, unknown>)[key]
     });
 });
+/** What the user puts in the popup's field. */
+const mockEdit: { value: unknown } = { value: undefined };
 jest.mock("../../src/form", () => ({
-    PropertyFieldBinding: () => null,
+    PropertyFieldBinding: ({ propertyKey, context }: PropertyFieldBindingProps<Record<string, unknown>>) =>
+        <button type="button" onClick={() => context.setFieldValue(propertyKey, mockEdit.value)}>Edit</button>,
     zodToFormErrors: jest.requireActual<typeof import("../../src/form/form_utils")>("../../src/form/form_utils").zodToFormErrors
 }));
 
@@ -176,6 +180,7 @@ describe("the table's popup editor", () => {
 
     it("saves the transformed value", async () => {
         const collection: AdminCollection<Page> = { slug: "pages", name: "Pages", properties: { slug: slugProperty } };
+        mockEdit.value = "  My-Slug ";
         const onCellValueChange = jest.fn<(params: OnCellValueChangeParams<unknown, Page>) => void>();
         render(
             <PopupFormFieldInternal<Page>
@@ -188,8 +193,11 @@ describe("the table's popup editor", () => {
                 onClose={() => undefined}
                 onCellValueChange={onCellValueChange}
                 container={document.body}
-                entity={{ ...entity, values: { slug: "  My-Slug " } }}/>
+                entity={{ ...entity, values: { slug: "old-slug" } }}/>
         );
+        await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+        });
         await act(async () => {
             fireEvent.click(screen.getByRole("button", { name: "Save" }));
         });

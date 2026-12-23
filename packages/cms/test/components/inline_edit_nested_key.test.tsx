@@ -22,6 +22,7 @@ import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { AdminCollection, CorabaseContext, SelectedCellProps, StringProperty, AdminRow } from "@corabase/cms-types";
 import type { DataCollectionTableController, OnCellValueChangeParams } from "@corabase/app";
+import type { PropertyFieldBindingProps } from "../../src/types/fields";
 
 // jsdom has no ResizeObserver; the popup observes its own size to stay on screen.
 if (typeof globalThis.ResizeObserver === "undefined") {
@@ -55,8 +56,11 @@ jest.mock("@corabase/app", () => {
                 : (jest.requireActual("@corabase/app") as Record<string | symbol, unknown>)[key]
     });
 });
+/** What the user puts in the popup's field. */
+const mockEdit: { value: unknown } = { value: undefined };
 jest.mock("../../src/form", () => ({
-    PropertyFieldBinding: () => null,
+    PropertyFieldBinding: ({ propertyKey, context }: PropertyFieldBindingProps<Record<string, unknown>>) =>
+        <button type="button" onClick={() => context.setFieldValue(propertyKey, mockEdit.value)}>Edit</button>,
     zodToFormErrors: () => ({})
 }));
 
@@ -128,6 +132,7 @@ describe("inline editing a key inside a map", () => {
     });
 
     it("the popup editor saves the value at the nested key", async () => {
+        mockEdit.value = "New St";
         const onCellValueChange = jest.fn<(params: OnCellValueChangeParams<unknown, Customer>) => void>();
         render(
             <PopupFormFieldInternal<Customer>
@@ -143,10 +148,13 @@ describe("inline editing a key inside a map", () => {
                 entity={entity}/>
         );
         await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+        });
+        await act(async () => {
             fireEvent.click(screen.getByRole("button", { name: "Save" }));
         });
         expect(onCellValueChange).toHaveBeenCalledTimes(1);
-        expect(onCellValueChange.mock.calls[0][0].value).toBe("Old St");
+        expect(onCellValueChange.mock.calls[0][0].value).toBe("New St");
         expect(onCellValueChange.mock.calls[0][0].propertyKey).toBe("address.street");
     });
 
