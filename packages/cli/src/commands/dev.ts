@@ -1067,6 +1067,13 @@ function failedRunOutput(error: unknown): string {
         || (error instanceof Error ? error.message : String(error));
 }
 
+/** A schema module that does not import, as `loadBackendSchema` says it: where, and why. */
+function importFailure(plain: string): string[] | undefined {
+    const match = /(Could not import .+)\n+([\s\S]+?)\n+[ \t]*Every module in backend\/schema must import/.exec(plain);
+    if (!match) return undefined;
+    return [match[1], ...match[2].split("\n")].map(line => line.trim()).filter(Boolean);
+}
+
 /**
  * What dev prints when the schema or the SDK types could not be regenerated.
  *
@@ -1085,7 +1092,7 @@ export function regenerationFailureLines({ what, command, output, reported }: {
     const plain = stripVTControlCharacters(output);
     const heading = `  ${chalk.yellow("⚠")} ${chalk.gray(`Could not regenerate ${what}`)}`;
     const problems = /The schema cannot be used \(\d+ problems?\):\n((?:[ \t]*- .*(?:\n|$))+)/.exec(plain)?.[1]
-        .split("\n").map(line => line.trim()).filter(Boolean);
+        .split("\n").map(line => line.trim()).filter(Boolean) ?? importFailure(plain);
     if (problems) {
         const key = problems.join("\n");
         if (reported.has(key)) return [`${heading}${chalk.gray(", for the same reason.")}`];

@@ -202,7 +202,8 @@ function assertRlsDeclared(builder: string, name: string, config: object): void 
     if (ok) return;
     const detail = Array.isArray(rls)
         ? "`rls: []` grants nothing and says nothing. Write `rls: \"admin-only\"` to lock the table to admins."
-        : "Every table needs an explicit row-level security posture.";
+        : (rls === undefined || rls === null ? "" : `\`rls: ${JSON.stringify(rls)}\` is not a posture. `)
+            + "Every table needs an explicit row-level security posture.";
     throw new Error(
         `\`${builder}("${name}", …)\` has no usable \`rls\`. ${detail} ` +
         "Accepted: `\"admin-only\"`, `\"external\"`, `\"unmanaged\"`, `\"inherit\"` " +

@@ -396,3 +396,38 @@ describe("loadBackendSchema — a compiled schema whose relative imports have no
         expect(error.message).not.toContain("cora build");
     });
 });
+
+describe("a mistake in one module of the schema", () => {
+    // The import that fails is the index's, so the index was the file named:
+    // the module with the typo, and the line, had to be found by hand.
+    it("names the module and the line of a builder that does not exist", async () => {
+        write("index.ts", `export { notes } from "./notes";`);
+        write("notes.ts", table("notes").replace("title: col.text()", "\n        title: Reflect.get(col, \"txt\")()"));
+
+        const error = await schemaLoadError();
+
+        expect(error.message).toMatch(/notes\.ts, line 5\b/);
+        expect(error.message).not.toContain("index.ts");
+        expect(path.basename(error.file ?? "")).toBe("notes.ts");
+    });
+
+    it("names the module, the line and the value of an rls that is no posture", async () => {
+        write("index.ts", `export { notes } from "./notes";`);
+        write("notes.ts", table("notes", `"inhert"`));
+
+        const error = await schemaLoadError();
+
+        expect(error.message).toMatch(/notes\.ts, line 3\b/);
+        expect(error.message).toContain('`rls: "inhert"` is not a posture');
+    });
+
+    it("spells the builder as it was written, not as the TypeScript loader compiled it", async () => {
+        write("index.ts", `export { notes } from "./notes";`);
+        write("notes.ts", table("notes"));
+        const importModule = async (): Promise<Record<string, unknown>> => {
+            throw new TypeError("_schema.col.txt is not a function");
+        };
+
+        await expect(loadBackendSchema(dir, { importModule })).rejects.toThrow(/^col\.txt is not a function$/m);
+    });
+});

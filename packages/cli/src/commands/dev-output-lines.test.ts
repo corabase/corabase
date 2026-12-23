@@ -154,6 +154,20 @@ describe("regenerationFailureLines", () => {
         ]);
     });
 
+    it("says once which module does not import, and why", () => {
+        const failure = "Could not import /app/backend/schema/notes.ts, line 6.\n\ncol.txt is not a function\n\n"
+            + "Every module in backend/schema must import cleanly: a table that cannot be read is a route without policies.\n";
+        const reported = new Set<string>();
+        expect(lines("the SDK types", `  ✗ ${failure}\n  Re-run with --debug for the stack trace.`, reported)).toEqual([
+            "  ⚠ Could not regenerate the SDK types:",
+            "    Could not import /app/backend/schema/notes.ts, line 6.",
+            "    col.txt is not a function"
+        ]);
+        expect(lines("the database schema", `Error generating schema: ${failure}✗ Drizzle schema generation failed`, reported)).toEqual([
+            "  ⚠ Could not regenerate the database schema, for the same reason."
+        ]);
+    });
+
     it("lists it again for the next save", () => {
         expect(lines("the SDK types", sdk, new Set())).toContain(`    ${problem}`);
     });
