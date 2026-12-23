@@ -19,6 +19,8 @@ import type { HonoEnv } from "../../server/src/api/types";
 import { AUTH_OWNED_COLUMNS } from "../../server/src/auth/account-metadata";
 import { ensureAuthTablesExist } from "../src/auth/ensure-tables";
 import { PostgresAuthRepository } from "../src/auth/services";
+import { resolveAuthHooks } from "../../server/src/auth/auth-hooks";
+import type { CreateUserData } from "../../server/src/auth/interfaces";
 import { createPostgresAdapter } from "../src/PostgresAdapter";
 import { AUTH_USERS_COLUMNS } from "../src/schema/auth-users-columns";
 import { createAuthSchema } from "../src/schema/auth-schema";
@@ -114,9 +116,13 @@ beforeAll(async () => {
             allowRegistration: true,
             allowAnonymous: true,
             hooks: {
-                beforeUserCreate: async data => data.email.startsWith("staff-")
-                    ? { ...data, metadata: { ...data.metadata, roles: ["editor"], riskNote: "from the hook", creditLimit: 5 } }
-                    : data
+                beforeUserCreate: async data => {
+                    if (data.email.startsWith("staff-")) {
+                        return { ...data, metadata: { ...data.metadata, roles: ["editor"], riskNote: "from the hook", creditLimit: 5 } };
+                    }
+                    if (data.email.startsWith("in-place-")) (data.metadata ??= {}).roles = ["editor"];
+                    return data;
+                }
             }
         },
         rateLimit: { enabled: false }
@@ -203,10 +209,48 @@ describe("the app's own hook", () => {
         expect(await account("staff-2@example.com")).toMatchObject({ roles: ["editor"], nickname: "s2" });
     });
 
+    it("gives them by changing what it was handed, too", async () => {
+        const made = await send(undefined, "POST", "/auth/register", { email: "in-place-1@example.com", password: PASSWORD });
+        expect(made.json.user.roles).toEqual(["editor"]);
+        const byAdmin = await send(support, "POST", "/admin/users", { email: "in-place-2@example.com", password: PASSWORD, metadata: { nickname: "p2" } });
+        expect(byAdmin.json.user.roles).toEqual(["editor"]);
+        expect(await account("in-place-2@example.com")).toMatchObject({ roles: ["editor"], nickname: "p2", metadata: {} });
+    });
+
     it("gives them to a guest who registers", async () => {
         const guest = await send(undefined, "POST", "/auth/anonymous", {});
         const linked = await send(guest.json.tokens.accessToken, "POST", "/auth/anonymous/link", { email: "staff-3@example.com", password: PASSWORD });
         expect(linked.json.user.roles).toEqual(["editor"]);
+    });
+});
+
+describe("roles a request put in metadata, past a beforeUserCreate", () => {
+    const asked = (roles: unknown) => ({ email: "n@example.com", metadata: { roles, source: "crm" } });
+    /** What `hook` leaves of the roles of `data`: those the store writes. */
+    const written = async (hook: (data: CreateUserData) => CreateUserData, data: CreateUserData) =>
+        (await resolveAuthHooks({ beforeUserCreate: async given => hook(given) }).beforeUserCreate?.(data))?.roles;
+    const own = (data: CreateUserData): Record<string, unknown> => data.metadata ??= {};
+    const list = (data: CreateUserData): unknown[] => [own(data).roles].flat();
+
+    it.each<[string, (data: CreateUserData) => CreateUserData]>([
+        ["returns it untouched", data => data],
+        ["spreads it", data => ({ ...data, displayName: "N" })],
+        ["spreads its metadata", data => ({ ...data, metadata: { ...data.metadata, plan: "free" } })],
+        ["copies it deeply", data => structuredClone(data)],
+        ["changes something else in place", data => { own(data).plan = "free"; return data; }],
+        ["puts the same list back in place", data => { own(data).roles = [...list(data)]; return data; }]
+    ])("are not the hook's when it %s", async (_how, hook) => {
+        for (const roles of [["admin"], ["admin", "editor"], "admin", [["admin"]], [5], null]) {
+            expect(await written(hook, asked(roles))).toBeUndefined();
+        }
+    });
+
+    it.each<[string, (data: CreateUserData) => CreateUserData]>([
+        ["sets others in place", data => { own(data).roles = ["editor"]; return data; }],
+        ["adds one to the list in place", data => { const roles = own(data).roles; if (Array.isArray(roles)) roles.push("editor"); return data; }],
+        ["adds one to a copy", data => ({ ...data, metadata: { ...data.metadata, roles: [...list(data), "editor"] } })]
+    ])("stay out when it %s, and the hook's own are given", async (_how, hook) => {
+        expect(await written(hook, asked(["admin"]))).toEqual(["editor"]);
     });
 });
 

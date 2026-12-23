@@ -88,14 +88,24 @@ export function assertAccountMetadata(
 }
 
 /**
+ * What `metadata.roles` names, in a list of its own: taken before a hook runs,
+ * it still says what the hook was handed after the hook has changed that.
+ */
+export function rolesInMetadata(data: CreateUserData): unknown[] {
+    return data?.metadata && Object.hasOwn(data.metadata, "roles") ? [data.metadata.roles].flat(Infinity) : [];
+}
+
+/**
  * `data` as one of the app's hooks answered it, with the roles it put in
  * `metadata.roles` under `roles`. The repository writes no roles out of
  * `metadata`, which can be a request's; a hook's answer is the server's word.
- * What the hook was handed and passed on (`given`) is not the hook's.
+ * A role the hook was `handed` there is not the hook's, whether it passed the
+ * object on, changed it in place or added to the list.
  */
-export function rolesOutOfMetadata(data: CreateUserData, given?: CreateUserData): CreateUserData {
+export function rolesOutOfMetadata(data: CreateUserData, handed: readonly unknown[] = []): CreateUserData {
     if (!data?.metadata || !Object.hasOwn(data.metadata, "roles")) return data;
     const { roles, ...metadata } = data.metadata;
-    if (roles === given?.metadata?.roles) return data;
-    return { ...data, metadata, ...(data.roles === undefined && roles ? { roles: readRoleNames(roles) } : {}) };
+    if (handed.length > 0 && rolesInMetadata(data).every(role => handed.includes(role))) return data;
+    if (data.roles !== undefined || !roles) return { ...data, metadata };
+    return { ...data, metadata, roles: readRoleNames(roles).filter(role => !handed.includes(role)) };
 }

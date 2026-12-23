@@ -44,7 +44,7 @@ import {
 } from "./password";
 import type { PasswordValidationResult } from "./password";
 import { ApiError } from "../api/errors";
-import { rolesOutOfMetadata } from "./account-metadata";
+import { rolesInMetadata, rolesOutOfMetadata } from "./account-metadata";
 import type { AuthHookRepository, AuthRepository, UserData, CreateUserData } from "./interfaces";
 import type { EmailService, EmailConfig } from "../email";
 import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
@@ -391,7 +391,10 @@ export function resolveAuthHooks(hooks?: AuthHooks): ResolvedAuthHooks {
 
         // Every door calls these through the resolved hooks, so a refusal
         // answers the same on all of them.
-        beforeUserCreate: refusable("beforeUserCreate", beforeUserCreate && (async (data: CreateUserData) => rolesOutOfMetadata(await beforeUserCreate(data), data))),
+        beforeUserCreate: refusable("beforeUserCreate", beforeUserCreate && (async (data: CreateUserData) => {
+            const handed = rolesInMetadata(data);
+            return rolesOutOfMetadata(await beforeUserCreate(data), handed);
+        })),
         beforeLogin: refusable("beforeLogin", hooks?.beforeLogin?.bind(hooks)),
         beforeUserDelete: refusable("beforeUserDelete", hooks?.beforeUserDelete?.bind(hooks)),
         beforeEmailChange: refusable("beforeEmailChange", hooks?.beforeEmailChange?.bind(hooks)),
