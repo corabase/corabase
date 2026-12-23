@@ -1942,7 +1942,8 @@ async function buildCorabaseBackend(
                 // its key (`auth/platform-signin-routes.ts`). A spent token is
                 // remembered where this backend counts its rate limits —
                 // across replicas when that store is shared.
-                platformSignIn: platformTokens ? { tokens: platformTokens, usedTokens: rateLimitStore } : undefined
+                platformSignIn: platformTokens ? { tokens: platformTokens, usedTokens: rateLimitStore } : undefined,
+                usersTable: () => tableRegistry.authTable()?.descriptor
             });
 
             // A requirement nobody can meet is a backend nobody can sign in

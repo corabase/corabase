@@ -147,6 +147,8 @@ export interface BuiltinAuthAdapterConfig {
     magicLinkCreatesUsers?: boolean;
     /** The platform's sign-in door; see `AuthModuleConfig.platformSignIn`. */
     platformSignIn?: import("./platform-signin-routes").PlatformSignInConfig;
+    /** The users table; see `AuthModuleConfig.usersTable`. */
+    usersTable?: () => import("@corabase/types").TableDescriptor | undefined;
 }
 
 /**
@@ -421,7 +423,8 @@ export function createBuiltinAuthAdapter(config: BuiltinAuthAdapterConfig): Auth
                 refreshTokenReuseIntervalSeconds,
                 refreshTokenReuse,
                 magicLinkCreatesUsers,
-                platformSignIn: config.platformSignIn
+                platformSignIn: config.platformSignIn,
+                usersTable: config.usersTable
             });
         },
 

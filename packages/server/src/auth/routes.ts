@@ -39,13 +39,14 @@ import { mountDeviceLoginRoutes, type DeviceLoginRoutesConfig } from "./device-l
 import { isBootstrapWindowOpen, isOnlyUser, isSteadyStateRegistrationOpen, isUserTableEmpty, SETUP_REQUIRED_MESSAGE } from "./registration-policy";
 import { decideOAuthAutoLink, isRedirectUriAllowed } from "./oauth-signin-policy";
 import { apiKeysOf, confirmAddressOwnership, identityProfileData, identityVouchesForAddress } from "./address-ownership";
-import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
+import type { AuthResponsePayload, TableDescriptor, TransformAuthResponseContext } from "@corabase/types";
 import { ADMIN_ROLE, isAdminScope, isReservedUserId, parseScope } from "@corabase/types";
 import { processAccessControl, type AccessControl } from "./access";
 import type { Context, MiddlewareHandler } from "hono";
 import { presentedRefreshToken, redactRefreshToken, clearRefreshCookie, refuseForgedSignIn } from "./cookie-utils";
 import { isDeliverableAddress } from "./deliverable-address";
 import { livePendingEmail, mountEmailChangeRoutes } from "./email-change-routes";
+import { servedMetadata } from "./served-metadata";
 import { createAccountProof, RECENT_SIGN_IN_MS } from "./reauthentication";
 
 export { isDeliverableAddress };
@@ -130,6 +131,11 @@ export interface AuthModuleConfig {
      * `platform-signin-routes.ts`.
      */
     platformSignIn?: PlatformSignInConfig;
+    /**
+     * The users table, whose column rules say what `user.metadata` may carry
+     * (`servedMetadata`). A function, because a live schema edit replaces it.
+     */
+    usersTable?: () => TableDescriptor | undefined;
     /**
      * Opt-in httpOnly cookie mode for refresh tokens.
      *
@@ -226,6 +232,7 @@ export interface CookieAuthConfig {
  */
 function buildAuthResponseWith(
     jwt: JwtService,
+    usersTable: TableDescriptor | undefined,
     user: { id: string; email: string; displayName?: string | null; photoUrl?: string | null; emailVerified?: boolean; isAnonymous?: boolean; metadata?: Record<string, unknown> | null },
     roleIds: string[],
     accessToken: string,
@@ -242,7 +249,7 @@ function buildAuthResponseWith(
             isAnonymous: user.isAnonymous ?? false,
             emailVerified: user.emailVerified ?? false,
             roles: roleIds,
-            metadata: user.metadata ?? {}
+            metadata: servedMetadata(user, roleIds, usersTable)
         },
         tokens: {
             accessToken,
@@ -337,12 +344,12 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
     };
     const recipientEmailTotal = recipientEmailTotalLimiter(limiters);
     const buildAuthResponse = (
-        user: Parameters<typeof buildAuthResponseWith>[1],
+        user: Parameters<typeof buildAuthResponseWith>[2],
         roleIds: string[],
         accessToken: string,
         refreshToken: string,
         providerId: string
-    ): AuthResponsePayload => buildAuthResponseWith(jwt, user, roleIds, accessToken, refreshToken, providerId);
+    ): AuthResponsePayload => buildAuthResponseWith(jwt, config.usersTable?.(), user, roleIds, accessToken, refreshToken, providerId);
 
     if (config.defaultRole) {
         const declared = access.model.roles;

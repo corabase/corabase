@@ -18,6 +18,7 @@ import type { resolveAuthHooks } from "./auth-hooks";
 import { generateSecureToken, hashToken } from "./admin-user-ops";
 import type { CreateUserData, UserData } from "./interfaces";
 import { livePendingEmail } from "./email-change-routes";
+import { servedMetadata } from "./served-metadata";
 import { unansweredRefusal } from "../cron/database-away";
 
 interface SessionRoutesConfig {
@@ -334,7 +335,7 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
                 emailVerified: result.user.emailVerified,
                 pendingEmail: await livePendingEmail(authRepo, userCtx.uid),
                 roles: result.roles,
-                metadata: result.user.metadata ?? {}
+                metadata: servedMetadata(result.user, result.roles, config.usersTable?.())
             }
         });
     });
@@ -400,7 +401,7 @@ export function mountSessionRoutes(opts: SessionRoutesConfig): void {
                 emailVerified: result.user.emailVerified,
                 pendingEmail: await livePendingEmail(authRepo, userCtx.uid),
                 roles: result.roles,
-                metadata: result.user.metadata ?? {}
+                metadata: servedMetadata(result.user, result.roles, config.usersTable?.())
             }
         });
     });
