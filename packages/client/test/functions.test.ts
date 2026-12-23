@@ -199,3 +199,39 @@ describe("functions.invoke — a function that does not answer JSON", () => {
         expect(String((error as Error).message)).not.toMatch(/VITE_API_URL/);
     });
 });
+
+describe("functions.invoke — a payload JSON cannot hold", () => {
+    it("sends a FormData as it is", async () => {
+        const { transport, calls } = transportSpy();
+        const form = new FormData();
+        form.append("file", new Blob(["x"]), "x.txt");
+        await createFunctionsClient(transport).invoke("import", form);
+        expect(calls[0].init?.body).toBe(form);
+    });
+
+    it("refuses what JSON writes as {}, naming it, and sends nothing", async () => {
+        const { transport, calls } = transportSpy();
+        const client = createFunctionsClient(transport);
+        const held: [string, unknown][] = [
+            ["Blob", new Blob(["x"])], ["Map", new Map([["a", 1]])], ["Set", new Set([1])],
+            ["URLSearchParams", new URLSearchParams("a=1")], ["ArrayBuffer", new ArrayBuffer(2)], ["Promise", Promise.resolve(1)]
+        ];
+        for (const [kind, value] of held) {
+            await expect(client.invoke("f", value)).rejects.toMatchObject({ code: "UNSUPPORTED_OPTION", details: { kind } });
+            await expect(client.invoke("f", { deep: [{ tags: value }] })).rejects.toMatchObject({ details: { kind, field: "tags" } });
+        }
+        await expect(client.invoke("f", { form: new FormData() })).rejects.toMatchObject({ details: { kind: "FormData" } });
+        expect(calls).toEqual([]);
+    });
+
+    it("sends everything else as JSON.stringify writes it", async () => {
+        const { transport, calls } = transportSpy();
+        const client = createFunctionsClient(transport);
+        class Empty {}
+        class Money { constructor(private readonly cents: number) {} toJSON() { return this.cents; } }
+        for (const payload of [{}, [], null, 0, "", false, { at: new Date(0), n: new Empty(), none: Object.create(null), m: new Money(5), u: undefined }, [new Uint8Array([1])]]) {
+            await client.invoke("f", payload);
+            expect(calls.at(-1)?.init?.body).toBe(JSON.stringify(payload));
+        }
+    });
+});

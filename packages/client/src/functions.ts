@@ -28,7 +28,8 @@ export interface FunctionsClient {
      * @typeParam T - Expected shape of the response payload.
      * @param name    - Function name (the filename without extension, e.g. `"extract-job"`).
      *                  One path segment: a sub-path goes in `options.path`.
-     * @param payload - Optional JSON-serialisable body. Dropped for `GET`.
+     * @param payload - Optional JSON-serialisable body, or a `FormData`, sent as it is. Dropped for `GET`.
+     *                  A `Blob`, `Map` or `Set` is refused: JSON cannot hold one.
      * @param options - Optional overrides (HTTP method, sub-path, extra headers).
      * @returns The parsed JSON response from the function, or — with
      *          `options.responseType` — its text, a `Blob`, or the raw `Response`.
@@ -54,6 +55,32 @@ import type { FunctionInvokeOptions } from "@corabase/types";
  *
  * @internal
  */
+/**
+ * A payload as the request body: a `FormData` as it is, the rest as JSON.
+ *
+ * `JSON.stringify` writes a `Blob`, a `Map`, a `Set` or a `URLSearchParams` as
+ * `{}`, wherever it stands in the payload, and the function was called with
+ * nothing in place of what was given. They are told by their tag, which a
+ * plain object and an app's own class share, so either still goes out.
+ */
+export function payloadBody(payload: unknown): string | FormData | undefined {
+    if (typeof FormData !== "undefined" && payload instanceof FormData) return payload;
+    return JSON.stringify(payload, (key: string, value: unknown) => {
+        if (typeof value !== "object" || value === null || Array.isArray(value) || Object.keys(value).length > 0) return value;
+        const kind = Object.prototype.toString.call(value).slice(8, -1);
+        if (kind === "Object" || kind === "Number" || kind === "String" || kind === "Boolean") return value;
+        const hint = kind === "Map" ? "Pass `Object.fromEntries(map)`, or its entries as an array."
+            : kind === "Set" ? "Pass an array: `[...set]`."
+            : kind === "URLSearchParams" ? "Pass `Object.fromEntries(params)`."
+            : kind === "Blob" || kind === "File" || kind === "FormData" ? "To send a file, pass a `FormData` as the whole payload."
+            : "Pass a value JSON can hold.";
+        throw new CorabaseClientError(
+            `The payload${key ? ` holds a ${kind} in "${key}"` : ` is a ${kind}`}, which JSON writes as {}. ${hint}`,
+            { code: "UNSUPPORTED_OPTION", details: key ? { field: key, kind } : { kind } }
+        );
+    });
+}
+
 /** Whether a URL path segment is `.` or `..`, percent-encoded or not. */
 function isDotSegment(segment: string): boolean {
     return /^(?:\.|%2e){1,2}$/i.test(segment);
@@ -121,7 +148,7 @@ export function createFunctionsClient(transport: Transport): FunctionsClient {
             const init: RequestInit = { method };
 
             if (payload !== undefined && method !== "GET") {
-                init.body = JSON.stringify(payload);
+                init.body = payloadBody(payload);
             }
 
             if (options?.headers) {

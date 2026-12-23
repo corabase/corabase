@@ -7,7 +7,7 @@ import { createBackups } from "./backups";
 import { createSchema } from "./schema";
 import { createApiKeys, CreateApiKeysOptions, createPersonalKeys, CreatePersonalKeysOptions } from "./api-keys";
 import { TableClient, createTableClient, invalidBulkBody } from "./table";
-import { createFunctionsClient } from "./functions";
+import { createFunctionsClient, payloadBody } from "./functions";
 import { createRpcCall, type RpcCall } from "./rpc";
 import { createPushClient, type PushClient } from "./push";
 import { createStorage } from "./storage";
@@ -1113,7 +1113,7 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
             // a function can switch on, and a truthiness test sent none.
             return transport.request<T>(`${prefix}${endpoint}`, {
                 method: "POST",
-                body: payload !== undefined ? JSON.stringify(payload) : undefined
+                body: payload !== undefined ? payloadBody(payload) : undefined
             });
         },
         batch,
