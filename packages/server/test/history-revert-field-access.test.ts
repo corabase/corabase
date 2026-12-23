@@ -170,7 +170,7 @@ describe("POST /:slug/:id/history/:historyId/revert — field write rules", () =
         const { status, written } = await revert(["user"]);
 
         expect(status).toBe(200);
-        expect(written).toEqual({ id: "o1", title: "old title" });
+        expect(written).toEqual({ title: "old title" });
     });
 
     it("lets a caller holding the role restore the field", async () => {
@@ -271,7 +271,7 @@ describe("POST /:slug/:id/history/:historyId/revert — columns the database or 
         for (const roles of [["user"], ["admin"]]) {
             const { status, body, written } = await revertInvoice(roles, old);
             expect({ status, error: body.error }).toEqual({ status: 200, error: undefined });
-            expect(written).toEqual({ id: "i1", title: "Old", ...(roles.includes("admin") ? { discount: 0 } : {}) });
+            expect(written).toEqual({ title: "Old" });
             // Not `syncedAt`: the row holds what the version held. Nor a
             // generated value, a rollup or a stamp: those follow the row.
             expect(body.meta?.dropped_fields).toEqual(["paymentRef"]);

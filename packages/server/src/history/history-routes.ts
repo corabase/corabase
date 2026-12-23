@@ -150,8 +150,10 @@ async function servedHistoryEntries(
  *  - one closed to everyone (`.readOnly()`) is left out too, and named in
  *    `dropped` when its value differs: no caller could have restored it, and
  *    this one is told;
- *  - one whose value is unchanged is left out of the write, which is the same
- *    row either way;
+ *  - one whose value is unchanged is left out of the write. An entry holds a
+ *    value as it is served, and the row may hold more of it: writing it back
+ *    cost a timestamp its microseconds and a `numeric` its digits past a
+ *    double;
  *  - one the caller cannot read is left as it is, whether or not they may
  *    write it. The history list strips it from their view of the version, so
  *    it is not part of what they chose to restore, and `current` — read
@@ -179,13 +181,10 @@ function restorableValues(
     const dropped: string[] = [];
     const refused: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(stored)) {
-        if (unreadable.has(key) || filled.has(key)) continue;
-        if (!closed.has(key)) {
-            values[key] = value;
-        } else if (!sameStoredValue(value, current[key])) {
-            if (closedToAll.has(key)) dropped.push(key);
-            else refused[key] = value;
-        }
+        if (unreadable.has(key) || filled.has(key) || sameStoredValue(value, current[key])) continue;
+        if (!closed.has(key)) values[key] = value;
+        else if (closedToAll.has(key)) dropped.push(key);
+        else refused[key] = value;
     }
     assertNoClosedFields(refused, table, "Cannot revert to this version: ", viewer);
     return { values, dropped };
