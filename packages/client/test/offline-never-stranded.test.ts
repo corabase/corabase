@@ -255,6 +255,7 @@ describe("a list on screen whose last read failed, with nothing queued", () => {
 
     it("is read again as soon after an outage among a dozen lists as on its own", async () => {
         const back = async (lists: number) => {
+            const id = `new-${lists}`;
             const opened = tab();
             const { screen } = watch(opened);
             for (let i = 1; i < lists; i++) opened.table("posts").observe({ limit: 50 + i }, () => undefined);
@@ -262,17 +263,20 @@ describe("a list on screen whose last read failed, with nothing queued", () => {
             world.state.online = false;
             world.state.gate = () => new Promise((resolve) => setTimeout(resolve, 10));
             void Promise.all(Array.from({ length: lists }, (_, i) => opened.table("posts").find({ limit: 50 + i }).catch(() => undefined)));
-            await opened.table("tags").create({ title: "new" }, String(lists));
+            await opened.table("tags").create({ title: "new" }, id);
             await pass(3_000);
             world.state.online = true;
             const from = Date.now();
-            while (!world.rows("tags").has(String(lists)) && Date.now() - from < 2 * MINUTE) await pass(100);
+            while (!world.rows("tags").has(id) && Date.now() - from < 2 * MINUTE) await pass(100);
             expect(screen.result).toBeDefined();
             opened.offline.dispose();
             return Date.now() - from;
         };
-        expect(await back(1)).toBeLessThan(5_000);
-        expect(await back(12)).toBeLessThan(5_000);
+        // The waits are spread at random: the same spread for both, or the two are not comparable.
+        jest.spyOn(Math, "random").mockReturnValue(0.5);
+        const alone = await back(1);
+        expect(alone).toBeLessThan(5_000);
+        expect(await back(12)).toBe(alone);
     });
 
     it("is read again after another request found the server gone", async () => {
