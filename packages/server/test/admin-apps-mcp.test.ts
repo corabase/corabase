@@ -12,6 +12,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { Hono } from "hono";
 import type { AuthAdapter, AuthenticatedUser } from "@corabase/types";
+import { ApiError, errorHandler } from "../src/api/errors";
 import { createAdminAppsMcpRoutes, LEGACY_SAVED_APP_HEADER, SAVED_APP_HEADER, savedAppScopes } from "../src/mcp/admin-apps-mcp";
 import { COLLECTIONS, stubDriver, tablesOf } from "./helpers/mcp-harness";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
@@ -99,6 +100,18 @@ describe("the admin panel's MCP endpoint", () => {
         expect((await call(app(users), "forged", "tools/list")).status).toBe(401);
         expect((await call(app(users), "anon", "tools/list")).status).toBe(401);
         expect((await call(app(undefined), "good", "tools/list")).status).toBe(401);
+    });
+
+    it("says it could not check the session, rather than asking a signed-in person to sign in", async () => {
+        const unread: AuthAdapter = {
+            ...users,
+            verifyRequest: () => Promise.reject(ApiError.serviceUnavailable("Could not verify your account.", "DATABASE_UNAVAILABLE"))
+        };
+        const router = app(unread);
+        router.onError(errorHandler);
+        expect((await call(router, "good", "tools/list")).status).toBe(503);
+        // Any other failure of the adapter's is no session, as at every door.
+        expect((await call(app({ ...users, verifyRequest: () => Promise.reject(new Error("bad token")) }), "good", "tools/list")).status).toBe(401);
     });
 
     it("offers the signed-in person the data tools and the saved-app tools", async () => {

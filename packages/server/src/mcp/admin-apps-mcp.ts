@@ -35,6 +35,7 @@ import { createMcpRoutes, type McpRoutesConfig } from "./mcp-routes.js";
 import { withCallerClaims } from "./mcp-caller-claims.js";
 import type { McpCaller } from "./mcp-tools.js";
 import { savedAppStore, SavedAppError } from "../apps/saved-apps.js";
+import { adapterRefusal } from "../auth/adapter-middleware.js";
 import { warnLegacyHeader } from "../auth/identity-headers.js";
 
 /** Where it is mounted, under `basePath`. */
@@ -80,7 +81,12 @@ export function createAdminAppsMcpRoutes(config: AdminAppsMcpConfig): Hono<HonoE
         async authenticate(request): Promise<McpCaller | { refusal: string }> {
             const adapter = config.getAuthAdapter?.();
             if (!adapter) return { refusal: "This backend has no sign-in." };
-            const user = await adapter.verifyRequest(request.raw).catch(() => null);
+            const user = await adapter.verifyRequest(request.raw).catch((error: unknown) => {
+                // The adapter could not check the session: signing in again would not help.
+                const refused = adapterRefusal(error);
+                if (refused.statusCode >= 500) throw refused;
+                return null;
+            });
             if (!user) return { refusal: "Sign in to the admin panel to open saved apps." };
             if (user.isAnonymous) return { refusal: "An anonymous session cannot open saved apps." };
             const roles = [...(user.roles ?? [])];
