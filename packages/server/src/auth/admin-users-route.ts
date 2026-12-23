@@ -25,6 +25,7 @@ import type { AuthRepository } from "./interfaces";
 import { createRequireAuth } from "./middleware";
 import { assertMayGrantRoles, assertMayManageAccount, callerIsAdmin, readRoleNames, requireScope } from "./access";
 import { mayPickUsers } from "./user-picking";
+import { createUserBody, readAdminBody, updateUserBody } from "./admin-user-bodies";
 import { assertAccountMetadata, rolesOutOfMetadata } from "./account-metadata";
 import type { AuthHooks } from "./auth-hooks";
 import { resolveAuthHooks } from "./auth-hooks";
@@ -403,7 +404,7 @@ offset: 0 });
     });
 
     router.post("/users", requireScope("users:write"), async (c) => {
-        const body = await c.req.json();
+        const body = readAdminBody(createUserBody, await c.req.json());
         const { email } = body;
         if (!email) {
             throw ApiError.badRequest("Email is required");
@@ -424,9 +425,6 @@ offset: 0 });
 
         // A chosen password is held to the password policy; an administrator
         // importing accounts may waive it with `skipPasswordPolicy: true`.
-        if (body.invite !== undefined && typeof body.invite !== "boolean") {
-            throw ApiError.badRequest("`invite` is true or false", "INVALID_INPUT");
-        }
         const prepared = await prepareAdminUserValues(body, {
             authRepo,
             emailService,
@@ -513,7 +511,7 @@ values: prepResult.values },
 
     router.put("/users/:uid", requireScope("users:write"), async (c) => {
         const uid = c.req.param("uid");
-        const body = await c.req.json();
+        const body = readAdminBody(updateUserBody, await c.req.json());
         const { password, email, displayName, disabled } = body;
         const roles = body.roles === undefined || body.roles === null ? undefined : readRoleNames(body.roles);
 
@@ -522,9 +520,6 @@ values: prepResult.values },
             throw ApiError.notFound("User not found");
         }
         if (disabled !== undefined) {
-            if (typeof disabled !== "boolean") {
-                throw ApiError.badRequest("`disabled` must be true or false", "INVALID_INPUT");
-            }
             const caller = c.get("user") as { uid?: string } | undefined;
             if (disabled && caller?.uid === uid) {
                 throw ApiError.badRequest("Cannot disable your own account", "SELF_DISABLE");
