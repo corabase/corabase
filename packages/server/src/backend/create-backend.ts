@@ -1460,6 +1460,16 @@ async function buildCorabaseBackend(
             logger.warn("History requested but default bootstrapper does not support initializeHistory");
         }
     }
+    // The entries are written in the transaction of the change, and their
+    // table is in the default database.
+    const recordsHistory = (table: TableDescriptor): boolean => unscopedDriverServing(table) === defaultDriver;
+    for (const table of tableRegistry.list()) {
+        if (!table.history || recordsHistory(table)) continue;
+        logger.warn(
+            `Table "${table.slug}" declares \`history: true\`, but it is in the database "${table.database}": ` +
+            "history is kept for tables of the default database only, so its changes are not recorded."
+        );
+    }
 
     // ─── Internal per-process credential ───────────────────────────────────
     // When the user hasn't configured a CORABASE_SERVICE_KEY, generate a random
@@ -3281,6 +3291,7 @@ async function buildCorabaseBackend(
                 tables: () => ({ descriptors: tableRegistry.list() }),
                 driver: defaultDriver,
                 authAdapter,
+                records: recordsHistory,
                 // The descriptors stay as compiled: neither the global hooks
                 // nor those of `setTableHooks` show in them.
                 hasBeforeQuery: slug => Boolean(config.hooks?.beforeQuery || tableRegistry.table(slug)?.hooks?.beforeQuery)

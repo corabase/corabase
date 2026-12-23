@@ -437,6 +437,8 @@ export function createHistoryRoutes(params: {
      * row stored now, not that of earlier rows under its key.
      */
     hasBeforeQuery?: (slug: string) => boolean;
+    /** Whether changes to the table are recorded: `history: true` is only what it declares. Every declared one when absent. */
+    records?: (table: TableDescriptor) => boolean;
 }): Hono<HonoEnv> {
     const { historyService, authAdapter } = params;
 
@@ -445,7 +447,7 @@ export function createHistoryRoutes(params: {
         const { descriptors, served } = params.tables();
         const table = descriptors.find(candidate => candidate.slug === slug);
         if (!table || (served !== undefined && !served.includes(slug))) throw ApiError.notFound(`Table '${slug}' not found`);
-        if (!table.history) throw ApiError.badRequest(`History is not enabled for table '${slug}'`);
+        if (!table.history || params.records?.(table) === false) throw ApiError.badRequest(`History is not enabled for table '${slug}'`);
         return { table };
     };
     const router = new Hono<HonoEnv>();

@@ -42,6 +42,7 @@ describe("the doors of a table in a second database", () => {
     let session: string;
     let grant: string;
     const app = new Hono<HonoEnv>();
+    const said: string[] = [];
     const before = { env: process.env.NODE_ENV, url: process.env.CORABASE_PUBLIC_URL };
 
     async function send(method: string, path: string, body?: unknown, token = session) {
@@ -82,8 +83,8 @@ describe("the doors of a table in a second database", () => {
         connections = [container.connectionString, analyticsUrl].map(connectionString =>
             createPostgresDatabaseConnection({ connectionString, poolConfig: { max: 4 }, env: {} }));
 
-        const posts = defineTable("posts", { columns, rls: [...OWN] });
-        const events = defineTable("events", { database: database("analytics"), columns, rls: [...OWN] });
+        const posts = defineTable("posts", { columns, history: true, rls: [...OWN] });
+        const events = defineTable("events", { database: database("analytics"), columns, history: true, rls: [...OWN] });
         const functions = new Hono<HonoEnv>();
         functions.get("/", async c => {
             const driver = getDriver(c)!;
@@ -94,7 +95,9 @@ describe("the doors of a table in a second database", () => {
                 other: await driver.sql!("SELECT current_database() AS name")
             });
         });
-        for (const level of ["log", "info", "warn"] as const) vi.spyOn(console, level).mockImplementation(() => {});
+        for (const level of ["log", "info", "warn"] as const) {
+            vi.spyOn(console, level).mockImplementation((...parts: unknown[]) => { said.push(parts.map(String).join(" ")); });
+        }
         server = createServer();
         backend = await initializeCorabaseBackend({
             app,
@@ -185,5 +188,16 @@ describe("the doors of a table in a second database", () => {
         expect((await socket("SAVE", { path: "events", values: { id: 30, title: "socket", owner: "ann" }, status: "new" })).type).not.toBe("ERROR");
         expect((await socket("DELETE", { row: { path: "events", id: 30 } })).type).not.toBe("ERROR");
         expect(await socket("FETCH_COLLECTION", { path: "ghosts" })).toMatchObject({ payload: { error: { code: "TABLE_NOT_FOUND" } } });
+    });
+
+    it("says that it keeps no history, at boot and on the route", async () => {
+        const lines = said.filter(line => line.includes("history: true"));
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatch(/"events".*"analytics".*not recorded/);
+        expect(await send("GET", "/api/data/events/1/history")).toMatchObject({
+            status: 400, json: { error: { message: "History is not enabled for table 'events'" } }
+        });
+        await send("POST", "/api/data/posts", { id: 5, title: "kept", owner: "ann" });
+        expect((await send("GET", "/api/data/posts/5/history")).json.data).toHaveLength(1);
     });
 });
