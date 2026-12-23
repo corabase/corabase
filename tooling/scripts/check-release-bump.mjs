@@ -302,10 +302,13 @@ export function checkReleaseBump({
     const unguarded = [];
 
     // ── Axis 1: the runtime-provided API surface ────────────────
-    // A baseline banked before 0.39 names the packages `@rebasepro/*`. The
+    // A baseline banked before 0.39 lists the packages as `@rebasepro/*`. The
     // rename kept them reachable (the runtime links the old scope onto the new
     // one), so compare like with like rather than report every export removed.
-    const surfaceBefore = readAtTag(SURFACE)?.replace(/@rebasepro\//g, "@corabase/") ?? null;
+    // Only such a baseline: a later one names the old scope where an export
+    // does (`MCP_APP_MODULE_ALIASES`), and rewritten there it read as lost.
+    const banked = readAtTag(SURFACE);
+    const surfaceBefore = banked && /^## @rebasepro\//m.test(banked) ? banked.replace(/@rebasepro\//g, "@corabase/") : banked;
     if (surfaceBefore === null) {
         unguarded.push(SURFACE);
     } else {
