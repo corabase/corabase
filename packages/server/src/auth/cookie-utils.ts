@@ -303,7 +303,7 @@ export interface PresentedToken { sessionId?: string; issuedAt: Date; usable: bo
  */
 const TRIAL_SECONDS = 24 * 60 * 60;
 
-/** On the address a browser is sent back to, so that it is asked once. */
+/** On the address a browser is sent back to, so that it is not asked without end. */
 const TRIAL_PARAM = "cookie";
 
 /** More plain cookies than any browser of ours holds, each of which costs a lookup. */
@@ -378,13 +378,15 @@ export async function presentedRefreshToken(
     // gone, nobody knows any more whose that was.
     const older = plain.filter(value => /^[0-9a-f]{80}$/.test(value) && !isMarkedRefreshToken(value));
     if (older.length === 0) return otherwise;
-    if (c.req.query(TRIAL_PARAM) !== undefined) {
-        // Back with neither cookie of the question: it was a proxy that followed
-        // the redirect, with the browser's first headers. A browser keeps both.
-        return !trial && plain.length === 1 ? { token: plain[0] } : otherwise;
-    }
+    const back = c.req.query(TRIAL_PARAM);
+    // Back with neither cookie of the question: it was a proxy that followed
+    // the redirect, with the browser's first headers. A browser keeps both.
+    if (back !== undefined && !trial && plain.length === 1) return { token: plain[0] };
+    // Back with the note alone: an older server has renewed the session for
+    // another tab in between. Worth asking once more, about that one.
+    if (back !== undefined && !(trial && back === "set")) return otherwise;
     askWhoSetIt(c, config, trialName, older);
-    return { redirect: `?${TRIAL_PARAM}=set` };
+    return { redirect: `?${TRIAL_PARAM}=${back === undefined ? "set" : "again"}` };
 }
 
 /** Whether a page of this origin is served over plain http by the visitor's own machine. */

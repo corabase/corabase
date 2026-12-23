@@ -331,6 +331,24 @@ describe("an older server beside this one", () => {
         for (let i = 0; i < 3; i++) expect(await browser.load()).toMatchObject(VICTIM);
     });
 
+    it("renews the session for another tab while this one asks", async () => {
+        const w = await world();
+        const browser = w.browser();
+        browser.receive(`${LEGACY}=${await w.older(w.victim.user.uid)}; Path=/; HttpOnly; Secure`);
+        let renewed = false;
+        const { request } = w.app;
+        w.app.request = async (url, init) => {
+            if (String(url).includes("?") && !renewed) {
+                renewed = true;
+                await olderServerRefreshes(w, browser);
+                init = { ...init, headers: { ...Object(init?.headers), cookie: browser.jar.map(k => `${k.name}=${k.value}`).join("; ") } };
+            }
+            return request(url, init);
+        };
+        expect(await browser.load()).toMatchObject(VICTIM);
+        expect(renewed).toBe(true);
+    });
+
     it("reads the session of a browser this one has begun to ask about", async () => {
         const w = await world();
         const browser = w.browser();
