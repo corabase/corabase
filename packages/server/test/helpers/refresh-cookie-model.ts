@@ -60,7 +60,7 @@ export type Known =
     | "answer to the question lost for a day"
     | "beside 0.43, a request or its answer was late or lost"
     | "an older server answered other tabs twice during one question"
-    | "a sign-out came late, with a token replaced meanwhile"
+    | "a sign-out came late, from a tab with no access token yet"
     | "answers of two tabs crossed a sign-in";
 
 export interface Outcome {
@@ -176,6 +176,8 @@ function olderServer(app: App, store: MemoryAuthStore, config: CookieAuthConfig)
             const read = (value: string) => { try { return decodeURIComponent(value); } catch { return ""; } };
             const refreshToken = olderNames(config).flatMap(n => parts.filter(part => part.startsWith(`${n}=`)).map(part => read(part.slice(n.length + 1)))).find(Boolean);
             for (const gone of ["cookie", "origin", "sec-fetch-site"]) headers.delete(gone);
+            // It revokes by the refresh token alone.
+            if (new URL(url).pathname === "/auth/logout") headers.delete("authorization");
             headers.set("x-corabase-auth-flow", "json");
             const res = await app.request(url, { ...init, headers, body: JSON.stringify({ ...JSON.parse(String(init.body)), refreshToken }) });
             const text = await res.text();
@@ -336,7 +338,7 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
                 ...(q.forged
                     ? { origin: q.forged, "sec-fetch-site": q.forged === SIBLING ? "same-site" : "cross-site", "content-type": "text/plain" }
                     : { "content-type": "application/json", ...(setup.origin ? { origin: setup.origin, "sec-fetch-site": "same-origin" } : {}) }),
-                ...(q.access && q.kind === "upgrade" ? { authorization: `Bearer ${q.access}` } : {})
+                ...(q.access && (q.kind === "upgrade" || q.kind === "sign-out") ? { authorization: `Bearer ${q.access}` } : {})
             },
             body: JSON.stringify(q.body)
         };
@@ -378,8 +380,9 @@ export async function run(world: World, scene: Scene, seed: number, setTime: (ms
             out = true;
             if (!given.older && held && q.since.signs === signs - 1 && q.since.expected === held.session && alive()
                 && ![...excuses].some(known => known === "sibling removed the cookie" || known === "answers of two tabs crossed a sign-in")) {
-                // The row of a token another tab has replaced goes after ten seconds, and the session is not found by it.
-                settle(3, "a sign-out left the session open", now - q.since.at > 10 * SECOND ? "a sign-out came late, with a token replaced meanwhile"
+                // The row of a token another tab has replaced goes after ten seconds. The access
+                // token names the session then, and this tab was still waiting for its first.
+                settle(3, "a sign-out left the session open", !q.access && now - q.since.at > 10 * SECOND ? "a sign-out came late, from a tab with no access token yet"
                     : late ? "beside 0.43, a request or its answer was late or lost" : undefined);
             }
             // It ends what its own cookie says, and does not know of ours.

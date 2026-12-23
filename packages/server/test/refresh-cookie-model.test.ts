@@ -54,7 +54,7 @@ const setups: Record<string, Setup> = {
 };
 
 /** Two tabs, as in any release: the answer that lands last is the one the browser keeps. */
-const always: Known[] = ["answers of two tabs crossed a sign-in", "a sign-out came late, with a token replaced meanwhile"];
+const always: Known[] = ["answers of two tabs crossed a sign-in", "a sign-out came late, from a tab with no access token yet"];
 const asking: Known[] = [...always, "answer to the question lost for a day"];
 const besideOlder: Known[] = [
     ...asking, "beside 0.43, a request or its answer was late or lost", "an older server answered other tabs twice during one question",
