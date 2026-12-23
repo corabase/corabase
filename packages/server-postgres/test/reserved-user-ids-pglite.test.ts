@@ -192,6 +192,32 @@ describe("an account that already has a reserved id acts nowhere", () => {
         expect((await db.query("SELECT 1 FROM cora.refresh_tokens")).rows).toEqual([]);
     });
 
+    it("is edited by an administrator who sends its unchanged id along, and moved to no reserved id", async () => {
+        const root = await stored("root", ["admin"]);
+        await stored("service", []);
+        const nameOf = async () => (await db.query<{ display_name: string }>("SELECT display_name FROM cora.users WHERE id = 'service'")).rows[0]?.display_name;
+        const values = (displayName: string) => ({ id: "service", displayName });
+        const edits: [string, string, (name: string) => unknown][] = [
+            ["PATCH", "/data/users/service", values],
+            ["PATCH", "/data/users/bulk", name => ({ updates: [{ id: "service", data: values(name) }] })],
+            ["POST", "/data/_batch", name => ({ operations: [{ op: "update", table: "users", id: "service", values: values(name) }] })]
+        ];
+        for (const [index, [method, path, body]] of edits.entries()) {
+            const edited = await send(root, method, path, body(`edit ${index}`));
+            expect([path, edited.status, edited.code]).toEqual([path, 200, undefined]);
+            expect(await nameOf()).toBe(`edit ${index}`);
+        }
+        expect(await backend.corabase.dataAsAdmin.table("users").update("service", values("in process"))).toMatchObject({ displayName: "in process" });
+
+        for (const [from, to] of [["ann", "service"], ["service", "default"]]) {
+            const moved = await send(root, "PATCH", `/data/users/${from}`, { id: to, displayName: "moved" });
+            expect([from, moved.status]).toEqual([from, 400]);
+        }
+        expect(await nameOf()).toBe("in process");
+        const again = await send(root, "POST", "/data/users", { id: "service", email: "again@example.com" });
+        expect([again.status, again.code]).toEqual([400, "INVALID_ID"]);
+    });
+
     it("is nobody to act as, or to simulate", async () => {
         const root = await stored("root", ["admin"]);
         await stored("service", ["admin"]);

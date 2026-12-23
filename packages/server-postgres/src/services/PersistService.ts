@@ -779,7 +779,10 @@ export class PersistService {
             // Everything below builds SQL from the table's own column list, so
             // a key that is not a column is silently left out rather than
             // refused. Say so here, while the key is still in hand.
-            assertWritableColumns(entityData as Record<string, unknown>, table, effectiveCollectionPath, runtime.descriptor);
+            assertWritableColumns(
+                entityData as Record<string, unknown>, table, effectiveCollectionPath, runtime.descriptor,
+                isPresentKey(id) && !options?.upsert ? id : undefined
+            );
             // The same check for the operated columns. They never reach
             // `entityData` — they are SQL, not values — so without this a
             // `$inc` on a property with no column would be dropped from the
@@ -1388,7 +1391,7 @@ export class PersistService {
             const serialized = serializeDataToServer(plainValues, runtime);
             if (serialized.inverseRelationUpdates.length > 0 || serialized.joinPathRelationUpdates.length > 0) return undefined;
             const data = { ...(sanitizeAndConvertDates(serialized.scalarData) as Record<string, unknown>) };
-            assertWritableColumns(data, table, collectionPath, runtime.descriptor);
+            assertWritableColumns(data, table, collectionPath, runtime.descriptor, id);
             for (const info of idInfoArray) delete data[info.fieldName];
             if (Object.keys(data).length === 0) return undefined;
             if (!idCanAddressTable(id, table, idInfoArray)) return undefined;
@@ -1413,10 +1416,16 @@ export class PersistService {
         }
         if (prepared.length > 0) runs.push({ start, end: prepared.length });
 
-        // Two batches naming the same rows then wait for each other instead of
-        // deadlocking: an UPDATE locks its rows in whatever order its plan
-        // finds them, and the runs follow the order of the batch.
-        if (updates.length > 1) await this.lockRows(collectionPath, updates.map(update => String(update.id)));
+        // Every row is locked first, in key order, so two batches naming the
+        // same rows wait for each other instead of deadlocking: an UPDATE locks
+        // its rows in whatever order its plan finds them, and the runs follow
+        // the order of the batch. The first statement does it, which costs no
+        // round trip; more rows than one statement names take their own.
+        const lockFirst = updates.length > 1 && updates.length <= BATCH_MAX_ROWS;
+        if (updates.length > BATCH_MAX_ROWS) await this.lockRows(collectionPath, updates.map(update => String(update.id)));
+        const lockRows = () => sql`WITH locked AS MATERIALIZED (SELECT 1 FROM ${table} WHERE ${
+            or(...updates.map(({ id }) => rowIdentityCondition(table, idInfoArray, id, collectionPath)))
+        } ORDER BY ${sql.join(idInfoArray.map(info => sql`${columnOf(info.fieldName)}`), sql`, `)} FOR NO KEY UPDATE) `;
 
         const written: Record<string, unknown>[] = new Array(prepared.length);
         for (const run of runs) {
@@ -1435,13 +1444,14 @@ export class PersistService {
             ], sql`, `)})`);
             const names = [...keyFields.map((_, i) => `k${i}`), ...setFields.map((_, i) => `c${i}`)];
             const returnedColumns = Object.entries(returning.columns);
-            const result = await this.db.execute(sql`UPDATE ${table} SET ${sql.join(
+            const locks = lockFirst && run.start === 0;
+            const result = await this.db.execute(sql`${locks ? lockRows() : sql.empty()}UPDATE ${table} SET ${sql.join(
                 setFields.map((field, i) => sql`${sql.identifier(columnOf(field).name)} = ${sql.identifier("v")}.${sql.identifier(`c${i}`)}`),
                 sql`, `
             )} FROM (VALUES ${sql.join(rows, sql`, `)}) AS ${sql.identifier("v")}(${sql.raw(names.map(name => `"${name}"`).join(", "))}) WHERE ${sql.join(
                 keyFields.map((field, i) => sql`${columnOf(field)} = ${sql.identifier("v")}.${sql.identifier(`k${i}`)}`),
                 sql` AND `
-            )} RETURNING ${sql.join(returnedColumns.map(([, column]) => sql`${column}`), sql`, `)}`);
+            )}${locks ? sql` AND (SELECT count(*) FROM locked) > 0` : sql.empty()} RETURNING ${sql.join(returnedColumns.map(([, column]) => sql`${column}`), sql`, `)}`);
 
             // Decoded as a select decodes them, keyed by field.
             const byId = new Map<string, Record<string, unknown>>();

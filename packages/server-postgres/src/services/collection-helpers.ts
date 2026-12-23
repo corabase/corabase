@@ -149,10 +149,18 @@ export function requireTableAt(path: string, registry: PostgresTableRegistry): R
  * `anonymous`, `anon`, `default`, or one that reads as them): hooks, policies
  * and the server trust those names. Every caller is refused, the trusted plane
  * included. Does nothing for a table that is not the users table.
+ *
+ * `rowId` is the id of the row an update is for. Sent back unchanged it is
+ * accepted, so an account stored under such an id can still be edited.
  */
-export function assertAccountId(values: Record<string, unknown>, descriptor: TableDescriptor | undefined): void {
+export function assertAccountId(
+    values: Record<string, unknown>,
+    descriptor: TableDescriptor | undefined,
+    rowId?: string | number
+): void {
     if (!descriptor?.auth) return;
     for (const key of descriptor.primaryKey) {
+        if (rowId !== undefined && descriptor.primaryKey.length === 1 && values[key] === rowId) continue;
         const problem = reservedUserIdProblem(values[key]);
         if (problem) throw ApiError.badRequest(`The id ${JSON.stringify(values[key])} ${problem}. Give the account another id.`, "INVALID_ID");
     }
@@ -195,9 +203,11 @@ export function assertWritableColumns(
     values: Record<string, unknown>,
     table: PgTable,
     collectionPath: string,
-    descriptor?: TableDescriptor
+    descriptor?: TableDescriptor,
+    /** The id of the row being updated; see {@link assertAccountId}. */
+    rowId?: string | number
 ): void {
-    assertAccountId(values, descriptor);
+    assertAccountId(values, descriptor, rowId);
 
     // A rollup column is kept by a trigger on its child table. Drizzle sees an
     // ordinary column, so only the descriptor knows; refused for every caller,
