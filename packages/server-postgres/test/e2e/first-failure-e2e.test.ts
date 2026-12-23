@@ -86,7 +86,8 @@ describe("a write aborted by a statement its hook did not wait for", () => {
 
     it("does not name a failure that was undone on its own", async () => {
         hook = async (data) => {
-            await data.audit.create({ id: 1, note: null as never }).catch(() => undefined);
+            await data.audit.create({ id: 1, note: "a" });
+            await data.audit.create({ id: 1, note: "a second" }).catch(() => undefined);
             void enqueue().catch(() => undefined);
             await data.audit.create({ id: 2, note: "a" });
         };
