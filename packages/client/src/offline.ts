@@ -848,6 +848,11 @@ function hasId(row: AnyRow): boolean {
     return row.id !== undefined && row.id !== null;
 }
 
+/** The row a queued write was made on, where that is known. */
+function rowBefore(op: PendingMutation, id: string | number): AnyRow | undefined {
+    return op.rollback?.rows?.[String(id)] ?? undefined;
+}
+
 /**
  * Do rows created here belong on this page? Only on a listing's first, which a
  * page continued from a cursor is not, whatever its offset says.
@@ -878,8 +883,23 @@ function readSnapshot(value: unknown): QuerySnapshot {
     return snapshot.rows ? { ...snapshot, rows: snapshot.rows.map((row) => hydrateRow<AnyRow>(row)) } : snapshot;
 }
 
+/**
+ * A change the server confirmed, kept for the answers from before it. They do
+ * not have it, and are what is shown until they are read again.
+ */
+interface ConfirmedWrite {
+    asOf: number;
+    /** The row before it: `null` when there was none, absent when this device does not know. */
+    before?: AnyRow | null;
+}
+
 /** What the server said about one query, as ids into the local row database. */
 interface QuerySnapshot {
+    /**
+     * When it was read ({@link OfflineManager.clock}): what was written since
+     * is laid over it. Absent from an answer stored before this was kept.
+     */
+    asOf?: number;
     ids: (string | number)[];
     total: number;
     limit: number;
@@ -955,8 +975,11 @@ interface RowEntry {
     rev: number;
 }
 
-/** Where rows come from: a read, sent when; a write made here, sent when; or a realtime subscription's frame. */
-type RowSource = { read: number } | { write: number } | { frame: string };
+/**
+ * Where rows come from: a read, sent when; a write made here, sent when, and
+ * whether it `created` those not known before; or a realtime subscription's frame.
+ */
+type RowSource = { read: number } | { write: number; created: boolean } | { frame: string };
 
 interface RowNews {
     /** On {@link OfflineManager.clock}. */
@@ -989,6 +1012,12 @@ interface CollectionState {
      * disk has not been read from the server.
      */
     etags?: Map<string, string>;
+    /**
+     * Per row id, the changes the server confirmed that some answer may be
+     * from before, oldest first. Kept in the store, for a reload and for the
+     * other tabs. See {@link OfflineManager.changeSince}.
+     */
+    confirmed: Map<string, ConfirmedWrite[]>;
     /** Per row id, held or gone, how recent what is known of it is. */
     news: Map<string, RowNews>;
     /** Per query key, how recent its snapshot is ({@link OfflineManager.clock}). */
@@ -1023,6 +1052,7 @@ function emptyCollection(ready: boolean): CollectionState {
         fresh: new Set(),
         freshRows: new Set(),
         absent: new Set(),
+        confirmed: new Map(),
         news: new Map(),
         answersAsOf: new Map(),
         overtaken: new Set(),
@@ -1151,6 +1181,9 @@ const SIGNED_OUT_SCOPE = "anon";
 
 /** The most rows one folded replay sends: the server's default bulk limit. */
 const MAX_REPLAY_BATCH = 1_000;
+
+/** How many confirmed changes to one row are told apart. */
+const MAX_CONFIRMED_PER_ROW = 10;
 
 /** The longest wait before asking again for an answer that keeps being overtaken. */
 const MAX_REPEAT_WAIT_MS = 30_000;
@@ -1989,7 +2022,7 @@ export class OfflineManager {
                         const sentAt = this.tick();
                         const row = await inner.create(data, id, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
-                        await this.ingestOwn(slug, [row], ticket, sentAt);
+                        await this.ingestOwn(slug, [row], ticket, sentAt, true);
                         this.notifyCollection(slug);
                         this.scheduleRefresh(slug);
                         return row;
@@ -2036,7 +2069,7 @@ export class OfflineManager {
                         const sentAt = this.tick();
                         const rows = await inner.createMany(data, { ...options, idempotencyKey });
                         this.connectivity.markSuccess();
-                        await this.ingestOwn(slug, rows, ticket, sentAt);
+                        await this.ingestOwn(slug, rows, ticket, sentAt, !options?.upsert);
                         this.notifyCollection(slug);
                         this.scheduleRefresh(slug);
                         return rows;
@@ -2376,7 +2409,7 @@ data: u.data as AnyRow })),
                         this.connectivity.markSuccess();
                         if (!this.isCurrent(ticket)) return n;
                         if (!ticket.unverified) {
-                            void this.writeCache(this.countKey(slug, params), n);
+                            void this.writeCache(this.countKey(slug, params), n, this.tick());
                             return Math.max(0, n + this.pendingDelta(slug, params));
                         }
                         // Counted for a visitor.
@@ -2386,8 +2419,10 @@ data: u.data as AnyRow })),
                         else if (!this.refusedForNobody(error, ticket)) throw error;
                     }
                 }
-                const cached = await this.readCache<number>(this.countKey(slug, params));
-                if (cached !== undefined) return Math.max(0, cached + this.pendingDelta(slug, params));
+                const cached = await this.store.getCache(this.countKey(slug, params)).catch(() => undefined);
+                if (typeof cached?.value === "number") {
+                    return Math.max(0, cached.value + this.confirmedDelta(slug, params, cached.cachedAt) + this.pendingDelta(slug, params));
+                }
                 // Counting the cached rows would answer "how many rows does
                 // this device hold" under the name of "how many rows are
                 // there": 20 of 214 after a cold start, said with confidence.
@@ -2563,7 +2598,7 @@ data: u.data as AnyRow })),
             );
         };
         const restored = async (rows: M[], ticket: ScopeTicket): Promise<void> => {
-            await this.ingest(slug, rows.filter((row) => row && typeof row === "object"), ticket, { write: this.tick() });
+            await this.ingest(slug, rows.filter((row) => row && typeof row === "object"), ticket, { write: this.tick(), created: true });
             this.notifyCollection(slug);
             this.scheduleRefresh(slug);
         };
@@ -2862,10 +2897,12 @@ data: u.data as AnyRow })),
             const scope = this.scope;
             state.loaded = (async () => {
                 await this.ensureQueueLoaded();
-                const [rows, snapshots, absent] = await Promise.all([
+                const [rows, snapshots, absent, confirmed, counts] = await Promise.all([
                     this.store.listCacheEntries(`${scope}|row|${slug}|`).catch(() => []),
                     this.store.listCacheEntries(`${scope}|q|${slug}|`).catch(() => []),
                     this.store.listCache(`${scope}|abs|${slug}|`).catch(() => []),
+                    this.readConfirmed(scope, slug),
+                    this.store.listCacheEntries(`${scope}|count|${slug}|`).catch(() => []),
                     this.loadRenumberedRows(this.currentTicket())
                 ]);
                 // A scope switch mid-load must not graft the previous user's
@@ -2876,8 +2913,17 @@ data: u.data as AnyRow })),
                 }
                 for (const entry of snapshots) {
                     const key = entry.key.slice(`${scope}|q|${slug}|`.length);
-                    if (entry.value) state.snapshots.set(key, readSnapshot(entry.value));
+                    if (entry.value) state.snapshots.set(key, this.placed(readSnapshot(entry.value)));
                 }
+                // The changes every answer has by now are done with. Only here,
+                // where all that any tab has stored was just read.
+                const oldest = Math.min(...[...state.snapshots.values()].map(({ asOf }) => asOf ?? 0), ...counts.map(({ cachedAt }) => cachedAt));
+                const over: string[] = [];
+                for (const [key, writes] of confirmed) {
+                    if (writes[writes.length - 1].asOf <= oldest) over.push(key);
+                    else if (!state.confirmed.has(key)) state.confirmed.set(key, writes);
+                }
+                if (over.length > 0) void this.deleteCache(over.map((key) => this.confirmedKey(slug, key)));
                 for (const entry of absent) {
                     state.absent.add(entry.key.slice(`${scope}|abs|${slug}|`.length));
                 }
@@ -2903,9 +2949,10 @@ data: u.data as AnyRow })),
      * With a snapshot, the server's own page — its ids, order and total — is
      * the skeleton, and the local rows fill it in: rows deleted locally drop
      * out, rows edited locally show the edit, and rows *created* locally join
-     * the first page if they match. Without one, the query is evaluated
-     * outright over every cached row, which is the best that can be done for a
-     * query the server has never answered here.
+     * the first page if they match — whether the server has yet to hear of it
+     * or has confirmed it since it gave that page. Without one, the query is
+     * evaluated outright over every cached row, which is the best that can be
+     * done for a query the server has never answered here.
      */
     private answer<M extends AnyRow>(
         slug: string,
@@ -2952,7 +2999,7 @@ data: u.data as AnyRow })),
             }
             // A local edit that moves a row out of its own filter should take
             // it off the list, exactly as a refetch would.
-            if (exact && this.hasPending(slug, key) && !matchesParams(entry.row, params)) {
+            if (exact && this.isNewerThan(slug, key, snapshot) && !matchesParams(entry.row, params)) {
                 removed++;
                 continue;
             }
@@ -2960,14 +3007,13 @@ data: u.data as AnyRow })),
             seen.add(key);
         }
 
-        // Rows the server has never seen belong on the first page of a
-        // matching query. Injecting them into *every* page would show the same
-        // new row once per page.
+        // Rows the server had not seen when it answered belong on the first
+        // page of a matching query. Injecting them into *every* page would
+        // show the same new row once per page.
         let added = 0;
         if (exact && isFirstPage(params, snapshot)) {
             for (const [key, entry] of state.rows) {
-                if (seen.has(key) || !this.hasPending(slug, key)) continue;
-                if (!this.isLocallyCreated(slug, key) && !this.movedIntoFilter(slug, key, params)) continue;
+                if (seen.has(key) || !this.joinsPage(slug, key, params, snapshot)) continue;
                 if (!matchesParams(entry.row, params)) continue;
                 rows.push(entry.row as M);
                 added++;
@@ -3035,11 +3081,16 @@ data: u.data as AnyRow })),
         for (const row of served) {
             const key = row.id === undefined || row.id === null ? undefined : String(row.id);
             if (key !== undefined) seen.add(key);
-            if (key === undefined || !this.hasPending(slug, key)) {
+            if (key === undefined || !this.isNewerThan(slug, key, snapshot)) {
                 rows.push(row);
                 continue;
             }
             const local = state.rows.get(key)?.row;
+            // Merely evicted: what the server served is the last word held.
+            if (!local && !state.absent.has(key) && !this.hasPending(slug, key)) {
+                rows.push(row);
+                continue;
+            }
             if (!local || (exact && !matchesParams(local, params))) {
                 removed++;
                 continue;
@@ -3054,8 +3105,7 @@ data: u.data as AnyRow })),
             const placeable = !params?.distinct
                 && (normalizeOrderBy(params?.orderBy) ?? []).every(([field]) => shape.includes(field));
             for (const [key, entry] of state.rows) {
-                if (seen.has(key) || !this.hasPending(slug, key)) continue;
-                if (!this.isLocallyCreated(slug, key) && !this.movedIntoFilter(slug, key, params)) continue;
+                if (seen.has(key) || !this.joinsPage(slug, key, params, snapshot)) continue;
                 if (!matchesParams(entry.row, params)) continue;
                 if (!placeable) {
                     unplaced = true;
@@ -3160,7 +3210,14 @@ data: u.data as AnyRow })),
      * it, opening a deleted row while offline would report a missing local
      * database instead of a missing row.
      */
-    private removeLocalRow(slug: string, id: string | number, ticket: ScopeTicket, known = false, asOf = this.tick()): void {
+    private removeLocalRow(
+        slug: string,
+        id: string | number,
+        ticket: ScopeTicket,
+        known = false,
+        asOf = this.tick(),
+        before: AnyRow | null | undefined = this.collections.get(slug)?.rows.get(String(id))?.row
+    ): void {
         if (!this.isCurrent(ticket)) return;
         // "The server says it is gone" is not something a request with no
         // credentials can say.
@@ -3173,6 +3230,8 @@ data: u.data as AnyRow })),
             state.absent.add(key);
             state.freshRows.add(key);
             this.noteRow(state, key, { asOf, time: Date.now() });
+            const { key: confirmedKey, entry } = this.noteConfirmed(slug, state, key, asOf, before);
+            void this.writeCache(confirmedKey, entry.value);
             void this.writeCache(this.absentKey(slug, key), true);
             this.capTombstones(slug);
         } else {
@@ -3296,6 +3355,7 @@ data: u.data as AnyRow })),
                 if ("read" in source) continue;
             }
             this.noteETag(state, key, raw);
+            if ("write" in source) writes.push(this.noteConfirmed(slug, state, key, asOf, existing?.row ?? (source.created ? null : undefined)));
             if (projection && !existing) continue;
             this.noteRow(state, key, {
                 asOf,
@@ -3326,8 +3386,8 @@ data: u.data as AnyRow })),
     }
 
     /** Keep the rows a write sent at `sentAt` came to. */
-    private async ingestOwn(slug: string, rows: AnyRow[], ticket: ScopeTicket, sentAt: number): Promise<void> {
-        if (await this.ingest(slug, rows, ticket, { write: sentAt })) this.askAgain(slug);
+    private async ingestOwn(slug: string, rows: AnyRow[], ticket: ScopeTicket, sentAt: number, created = false): Promise<void> {
+        if (await this.ingest(slug, rows, ticket, { write: sentAt, created })) this.askAgain(slug);
     }
 
     /**
@@ -3348,15 +3408,31 @@ data: u.data as AnyRow })),
         const newest = !this.isAnsweredSince(slug, key, asOf);
         const rows = result.data ?? [];
         const doubted = newest && await this.ingest(slug, rows, ticket, source, isProjection(params));
-        const snapshot = this.recordSnapshot(slug, params, result, ticket, asOf);
+        const snapshot = this.recordSnapshot(slug, params, result, ticket, asOf, sentAt === undefined);
         if (newest && this.isCurrent(ticket) && !ticket.unverified) {
             const page = outlineOf(rows, result.meta?.total);
             if (sentAt === undefined) this.noteFrame(slug, key, rows, page);
             else this.confirmAgainstFrames(slug, rowsById(rows), { key, page });
         }
         // A frame's rows are on other screens as well by now.
-        if (doubted) this.askAgain(slug, sentAt === undefined ? undefined : key);
+        if (doubted || (sentAt === undefined && this.lacksWrite(slug, params, snapshot))) this.askAgain(slug, sentAt === undefined ? undefined : key);
         return snapshot;
+    }
+
+    /**
+     * Whether a frame lacks a row written here that would be in it: it was
+     * overtaken on its way, or somebody else has taken the row out again. A
+     * full page does not say, for the row may be on a later one.
+     */
+    private lacksWrite(slug: string, params: FindParams | undefined, snapshot: QuerySnapshot): boolean {
+        const state = this.collections.get(slug);
+        if (!state || !isExactlyEvaluable(params) || !isFirstPage(params, snapshot) || snapshot.ids.length >= snapshot.limit) return false;
+        const has = new Set(snapshot.ids.map(String));
+        return [...state.confirmed.keys()].some((key) => {
+            const row = state.rows.get(key)?.row;
+            return row !== undefined && !has.has(key) && !this.hasPending(slug, key)
+                && this.joinsPage(slug, key, params, snapshot) && matchesParams(row, params);
+        });
     }
 
     private noteFrame(slug: string, key: string, rows: readonly AnyRow[], page: PageOutline, about?: string): void {
@@ -3598,11 +3674,17 @@ data: u.data as AnyRow })),
         params: FindParams | undefined,
         result: FindResult<AnyRow>,
         ticket: ScopeTicket,
-        asOf: number
+        asOf: number,
+        frame = false
     ): QuerySnapshot {
         const window = resolvePagination(params);
         const meta = result.meta ?? { total: result.data?.length ?? 0, ...window, hasMore: false };
+        const key = buildQueryString(params);
+        const held = this.collections.get(slug)?.snapshots.get(key);
         const snapshot: QuerySnapshot = {
+            // A frame has no time of its own, and may be from before a write
+            // just made, unless an answer held already has that.
+            asOf: frame ? Math.max(held?.asOf ?? 0, asOf - FRAME_DELAY_MS) : asOf,
             ids: (result.data ?? []).map((row) => row.id as string | number).filter((id) => id !== undefined),
             total: meta.total ?? result.data?.length ?? 0,
             limit: meta.limit ?? window.limit,
@@ -3613,8 +3695,6 @@ data: u.data as AnyRow })),
         };
         if (!this.isCurrent(ticket) || ticket.unverified) return snapshot;
         const state = this.collectionState(slug);
-        const key = buildQueryString(params);
-        const held = state.snapshots.get(key);
         if (held && this.isAnsweredSince(slug, key, asOf)) return held;
         state.snapshots.set(key, snapshot);
         state.answersAsOf.set(key, asOf);
@@ -4134,6 +4214,69 @@ data: u.data as AnyRow })),
         return before !== undefined && before !== null && !matchesParams(before, params);
     }
 
+    /**
+     * The first change to a row that the server confirmed since `asOf`, which an
+     * answer from then does not have.
+     */
+    private changeSince(slug: string, idKey: string, asOf = 0): ConfirmedWrite | undefined {
+        return this.collections.get(slug)?.confirmed.get(idKey)?.find((write) => write.asOf > asOf);
+    }
+
+    /** Whether the row held is newer than what `snapshot` says of it. */
+    private isNewerThan(slug: string, idKey: string, { asOf }: QuerySnapshot): boolean {
+        return this.hasPending(slug, idKey) || this.changeSince(slug, idKey, asOf) !== undefined;
+    }
+
+    /** Whether a row that is not in `snapshot`, and matches its query, was brought into it since. */
+    private joinsPage(slug: string, idKey: string, params: FindParams | undefined, { asOf, ids, limit, hasMore }: QuerySnapshot): boolean {
+        const change = this.changeSince(slug, idKey, asOf);
+        const pending = this.hasPending(slug, idKey);
+        if (!change && !pending) return false;
+        // The answer was all there were. It may have had a write whose own
+        // answer came later, or never, so the row before that does not tell.
+        if (!hasMore && ids.length < limit) return true;
+        // One that matched already is on a page after this one.
+        if (change?.before !== undefined) return change.before === null || !matchesParams(change.before, params);
+        return pending && (this.isLocallyCreated(slug, idKey) || this.movedIntoFilter(slug, idKey, params));
+    }
+
+    /** Keep a change the server confirmed, for the answers from before it. Answers what is to be stored of it. */
+    private noteConfirmed(
+        slug: string,
+        state: CollectionState,
+        idKey: string,
+        asOf: number,
+        before: AnyRow | null | undefined
+    ): { key: string; entry: { value: unknown; cachedAt: number } } {
+        const writes = [...state.confirmed.get(idKey) ?? [], { asOf, ...(before === undefined ? {} : { before }) }];
+        // Told apart no further back, the two oldest count as one.
+        if (writes.length > MAX_CONFIRMED_PER_ROW) writes.splice(0, 2, { ...writes[0], asOf: writes[1].asOf });
+        // Set anew, so the map stays in the order they came and gives up the oldest.
+        state.confirmed.delete(idKey);
+        state.confirmed.set(idKey, writes);
+        if (state.confirmed.size > this.maxCachedRows) {
+            const stale = [...state.confirmed.keys()].slice(0, state.confirmed.size - this.maxCachedRows);
+            for (const key of stale) state.confirmed.delete(key);
+            void this.deleteCache(stale.map((key) => this.confirmedKey(slug, key)));
+        }
+        const value = writes.map(({ before, ...write }) => before === undefined ? write : { ...write, before: before && dehydrateRow(before) });
+        return { key: this.confirmedKey(slug, idKey), entry: { value, cachedAt: Date.now() } };
+    }
+
+    private async readConfirmed(scope: string, slug: string): Promise<Map<string, ConfirmedWrite[]>> {
+        const prefix = `${scope}|w|${slug}|`;
+        const stored = await this.store.listCacheEntries(prefix).catch(() => []);
+        return new Map(stored.map(({ key, value }) => [key.slice(prefix.length), (value as ConfirmedWrite[]).map((write) => (
+            this.placed(write.before ? { ...write, before: hydrateRow<AnyRow>(write.before) } : write)
+        ))]));
+    }
+
+    /** What another visit or tab has put in time, with the {@link clock} moved past it. */
+    private placed<T extends { asOf?: number }>(known: T): T {
+        this.clock = Math.max(this.clock, known.asOf ?? 0);
+        return known;
+    }
+
     private hasPending(slug: string, id: string | number): boolean {
         return this.pendingIds(slug)?.writes.has(String(id)) ?? false;
     }
@@ -4179,6 +4322,23 @@ data: u.data as AnyRow })),
             } else if (op.type === "deleteMany") {
                 for (const id of op.ids ?? []) delta -= counts(before(op, id));
             }
+        }
+        return delta;
+    }
+
+    /** How many rows the writes confirmed since `asOf` add to (or remove from) a count taken then. */
+    private confirmedDelta(slug: string, params: FindParams | undefined, asOf: number): number {
+        const state = this.collections.get(slug);
+        if (!state || !isExactlyEvaluable(params)) return 0;
+        const counts = (row: AnyRow | null) => (row && matchesParams(row, params) ? 1 : 0);
+        let delta = 0;
+        for (const key of state.confirmed.keys()) {
+            const before = this.changeSince(slug, key, asOf)?.before;
+            if (before === undefined) continue;
+            // As the server has it: what is queued on top is {@link pendingDelta}'s.
+            const queued = this.pendingIds(slug)?.first.get(key)?.rollback?.rows?.[key];
+            const now = queued !== undefined ? queued : state.rows.get(key)?.row ?? (state.absent.has(key) ? null : undefined);
+            if (now !== undefined) delta += counts(now) - counts(before);
         }
         return delta;
     }
@@ -4786,7 +4946,7 @@ data: u.data as AnyRow })),
                     }
                 }
             }
-            for (const id of ids) this.removeLocalRow(op.collection, id, ticket, true);
+            for (const id of ids) this.removeLocalRow(op.collection, id, ticket, true, undefined, rowBefore(op, id));
         } else if (op.type === "delete") {
             // A delete's request is its id, which nothing rewrites once it has
             // been sent, so it is always keyed: a replay of one that committed
@@ -4802,7 +4962,7 @@ data: u.data as AnyRow })),
             } catch (error) {
                 await this.assertRowGone(op.collection, error, ticket);
             }
-            this.removeLocalRow(op.collection, op.id!, ticket, true);
+            this.removeLocalRow(op.collection, op.id!, ticket, true, undefined, rowBefore(op, op.id!));
         }
     }
 
@@ -5173,7 +5333,7 @@ data: u.data as AnyRow })),
                     .flatMap((queued) => renumbered(queued, moved) ?? []),
                 result: undefined
             }));
-            await this.ingestReplaced(op, serverId, row, ticket);
+            await this.ingestReplaced(op, serverId, row, ticket, rowBefore(op, localId) ?? null);
             // What is open on this row, or on rows that name it, is about its new id now.
             for (const [open, observers] of this.isCurrent(ticket) ? this.observers : []) {
                 if (![...observers].some(({ id, params }) => replaceMintedId([id, params], localId, serverId).changed)) continue;
@@ -5182,7 +5342,8 @@ data: u.data as AnyRow })),
             }
             return;
         }
-        await this.ingestReplaced(op, serverId ?? localId!, row, ticket);
+        const id = serverId ?? localId!;
+        await this.ingestReplaced(op, id, row, ticket, rowBefore(op, id) ?? null);
     }
 
     /**
@@ -5193,13 +5354,22 @@ data: u.data as AnyRow })),
      * back to the server's version in front of the user, only to change again
      * when they replay a moment later.
      */
-    private async ingestReplaced(op: PendingMutation, id: string | number, row: AnyRow, ticket: ScopeTicket): Promise<void> {
+    private async ingestReplaced(
+        op: PendingMutation,
+        id: string | number,
+        row: AnyRow,
+        ticket: ScopeTicket,
+        before: AnyRow | null | undefined = rowBefore(op, id)
+    ): Promise<void> {
         if (!this.isCurrent(ticket)) return;
         const slug = op.collection;
         const state = await this.ensureCollection(slug);
         if (!this.isCurrent(ticket)) return;
         const key = String(id);
         this.noteETag(state, key, row);
+        const asOf = this.tick();
+        const confirmed = this.noteConfirmed(slug, state, key, asOf, before);
+        void this.writeCache(confirmed.key, confirmed.entry.value);
         const merged = this.applyPendingToRow(slug, key, { ...row }, op.mutationId);
         if (merged === undefined) {
             // A queued delete is still waiting behind this write.
@@ -5207,7 +5377,7 @@ data: u.data as AnyRow })),
             return;
         }
         const cachedAt = Date.now();
-        this.noteRow(state, key, { asOf: this.tick(), time: cachedAt, written: cachedAt });
+        this.noteRow(state, key, { asOf, time: cachedAt, written: cachedAt });
         state.rows.set(key, { row: merged, cachedAt, rev: ++this.revCounter });
         if (this.applyPendingToRow(slug, key, undefined, op.mutationId) === undefined) {
             // Nothing local is left on top of it, so this *is* the server's row.
@@ -5580,10 +5750,11 @@ data: u.data as AnyRow })),
         await this.reloadQueue();
         const scope = this.scope;
         const asOf = this.tick();
-        const [rows, snapshots, absent] = await Promise.all([
+        const [rows, snapshots, absent, confirmed] = await Promise.all([
             this.store.listCacheEntries(`${scope}|row|${slug}|`).catch(() => []),
             this.store.listCacheEntries(`${scope}|q|${slug}|`).catch(() => []),
             this.store.listCache(`${scope}|abs|${slug}|`).catch(() => []),
+            this.readConfirmed(scope, slug),
             this.loadRenumberedRows(this.currentTicket())
         ]);
         if (this.scope !== scope || this.collections.get(slug) !== state) return;
@@ -5599,7 +5770,7 @@ data: u.data as AnyRow })),
         const pages = new Map<string, QuerySnapshot>();
         for (const entry of snapshots) {
             const key = entry.key.slice(`${scope}|q|${slug}|`.length);
-            if (entry.value) pages.set(key, readSnapshot(entry.value));
+            if (entry.value) pages.set(key, this.placed(readSnapshot(entry.value)));
         }
         // What this tab has heard since the store was read is not in it.
         for (const [key, news] of state.news) {
@@ -5610,6 +5781,7 @@ data: u.data as AnyRow })),
             if (state.absent.has(key)) gone.add(key);
             else gone.delete(key);
         }
+        for (const [key, writes] of state.confirmed) if (writes[writes.length - 1].asOf > asOf) confirmed.set(key, writes);
         for (const [key, heard] of state.answersAsOf) {
             const held = state.snapshots.get(key);
             if (heard > asOf && held) pages.set(key, held);
@@ -5634,6 +5806,7 @@ data: u.data as AnyRow })),
         state.rows = next;
         state.snapshots = pages;
         state.absent = gone;
+        state.confirmed = confirmed;
         // A read the other tab made, which realtime may say nothing of either.
         this.confirmAgainstFrames(slug, changed);
         for (const [key, { ids, rows, total }] of pages) {
@@ -5708,6 +5881,10 @@ data: u.data as AnyRow })),
 
     private rowKey(slug: string, id: string | number): string {
         return `${this.scope}|row|${slug}|${String(id)}`;
+    }
+
+    private confirmedKey(slug: string, id: string | number): string {
+        return `${this.scope}|w|${slug}|${String(id)}`;
     }
 
     private absentKey(slug: string, id: string | number): string {

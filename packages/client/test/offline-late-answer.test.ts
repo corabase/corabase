@@ -207,6 +207,23 @@ describe("an answer that something newer overtook", () => {
         expect(row?.title).toBe(kind.startsWith("delete") ? undefined : kind === "create" ? "before" : "mine");
     });
 
+    it("a frame from before the user's own create does not take it away, while no read gets through", async () => {
+        const { posts } = tab();
+        const shown: unknown[] = [];
+        posts.observe(realtime, (result) => { shown.push(titles(result)); });
+        await jest.advanceTimersByTimeAsync(50);
+        server.state.fault = (op) => op === "find" ? new CorabaseApiError("Busy", { status: 503 }) : undefined;
+        server.state.frame = () => LATE;
+        server.others.put("1", { title: "changed" });
+        await jest.advanceTimersByTimeAsync(LATE / 2);
+        shown.length = 0;
+        await Promise.all([posts.create({ title: "mine" }, "2"), jest.advanceTimersByTimeAsync(5)]);
+        for (let i = 0; i < 40; i++) await jest.advanceTimersByTimeAsync(100);
+        const last = shown.indexOf(shown.find((page) => (page as string[])[0] === "changed"));
+        expect(shown).toEqual(shown.map((_, i) => [i < last ? "before" : "changed", "mine"]));
+        expect(last).toBeGreaterThan(0);
+    });
+
     it("of another tab's save does not bring back what this tab has deleted since", async () => {
         const disconnect = connectTabs();
         try {

@@ -188,6 +188,7 @@ export function offlineWorld(options: WorldOptions = {}) {
             comparable(...valuesIn(params?.where));
             return runLocalQuery([...rows(table).values()], params);
         }, false),
+        count: (params) => serve({ table, op: "count" }, () => runLocalQuery([...rows(table).values()], { where: params?.where }).meta.total ?? 0, false),
         findById: (id) => serve({ table, op: "findById", id }, () => {
             comparable(id);
             return rows(table).get(String(id));
@@ -227,7 +228,7 @@ export function offlineWorld(options: WorldOptions = {}) {
         forgetKeys: () => answers.clear(),
         /** The writes that went out, as `op table id data`. */
         writes: () => requests
-            .filter((r) => r.op !== "find" && r.op !== "findById")
+            .filter((r) => r.op !== "find" && r.op !== "findById" && r.op !== "count")
             .map((r) => [r.op, r.table, r.id === undefined ? undefined : String(r.id), r.data === undefined ? undefined : JSON.stringify(r.data)]
                 .filter((part) => part !== undefined).join(" ")),
         /** An open tab. Tabs share data by sharing a `store`, with `crossTab: true`. */
