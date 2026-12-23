@@ -398,7 +398,13 @@ function wasGivenUp(error: unknown): boolean {
  */
 function closeWhenUnanswered(client: PoolClient): void {
     const close = (error: unknown) => { if (wasGivenUp(error)) client.connection?.stream?.destroy(); };
-    const query: (...args: unknown[]) => unknown = client.query.bind(client);
+    // Looked up at each call: tracing and monitoring libraries patch the
+    // prototype, and may do so after this client was first taken.
+    const own = Object.hasOwn(client, "query") ? client.query : undefined;
+    const query = (args: unknown[]): unknown => {
+        const current: (...args: unknown[]) => unknown = own ?? Reflect.get(Object.getPrototypeOf(client), "query", client);
+        return Reflect.apply(current, client, args);
+    };
     const watched = (...args: unknown[]): unknown => {
         const [statement] = args;
         // A batch of ours is told by callback.
@@ -409,7 +415,7 @@ function closeWhenUnanswered(client: PoolClient): void {
                 callback(error, result);
             };
         }
-        const result = query(...args);
+        const result = query(args);
         if (!(result instanceof Promise)) return result;
         return result.catch((error: unknown) => {
             close(error);
