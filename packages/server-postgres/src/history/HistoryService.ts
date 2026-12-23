@@ -107,6 +107,16 @@ export class HistoryService {
     }
 
     /**
+     * Whether an entry recorded now is part of the write under way, and is
+     * undone with it.
+     *
+     * @internal
+     */
+    get commitsWithWrite(): boolean {
+        return this.inTransaction && currentWriteScope()?.tx !== undefined;
+    }
+
+    /**
      * Record a history entry for a row change.
      *
      * ## Why this is allowed to fail the write

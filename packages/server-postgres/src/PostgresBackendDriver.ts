@@ -2093,6 +2093,38 @@ export class PostgresBackendDriver implements DataDriver {
                 this.onTransaction()
             );
 
+            // Before `afterSave`: what that hook writes to this same row is a
+            // later change, and its entry must follow this one. After it only
+            // where an entry commits on its own, and so would outlive a write
+            // the hook refuses.
+            //
+            // Awaited, inside the write's transaction, so the entry commits with
+            // its row. It used to be dispatched and dropped — the promise was
+            // not held, the service swallowed its own errors — which meant the
+            // audit trail of a collection that opted into one had silent,
+            // unbounded gaps. See `HistoryService.recordHistory` for the trade.
+            const recordEntry = async () => {
+                if (!runtime?.descriptor.history) return;
+                await this.historyService?.recordHistory({
+                    // The collection's slug, which is what the history route
+                    // reads — not the path the write came in on. Keyed by
+                    // `owners/1/docs`, a write made through a parent never
+                    // appeared in the row's own history.
+                    tableName: runtime.slug,
+                    id: savedId,
+                    action: outcome === "existing" ? "update" : "create",
+                    // The row the table holds, not the writer's view of it: a
+                    // column they are served masked was recorded as its mask,
+                    // and a revert wrote the mask over the value. The history
+                    // routes narrow an entry for whoever reads it.
+                    values: storedRowOf(savedValues as Record<string, unknown>),
+                    previousValues: storedRowOf(previousValuesForHistory as Record<string, unknown> | undefined),
+                    updatedBy: this.user?.uid
+                });
+            };
+            const entryFirst = this.historyService?.commitsWithWrite === true;
+            if (entryFirst) await recordEntry();
+
             // `afterSave` runs INSIDE the write's transaction and is awaited, so a
             // throw here rolls the row back — the write and its consequences
             // commit together or not at all. That is the contract the docs state,
@@ -2116,30 +2148,7 @@ export class PostgresBackendDriver implements DataDriver {
                 throw toCallbackError(callbackError, "afterSave", path);
             }
             await startedWritesSettled();
-
-            // Awaited, inside the write's transaction, so the entry commits with
-            // its row. It used to be dispatched and dropped — the promise was
-            // not held, the service swallowed its own errors — which meant the
-            // audit trail of a collection that opted into one had silent,
-            // unbounded gaps. See `HistoryService.recordHistory` for the trade.
-            if (this.historyService && runtime?.descriptor.history) {
-                await this.historyService.recordHistory({
-                    // The collection's slug, which is what the history route
-                    // reads — not the path the write came in on. Keyed by
-                    // `owners/1/docs`, a write made through a parent never
-                    // appeared in the row's own history.
-                    tableName: runtime.slug,
-                    id: savedId,
-                    action: outcome === "existing" ? "update" : "create",
-                    // The row the table holds, not the writer's view of it: a
-                    // column they are served masked was recorded as its mask,
-                    // and a revert wrote the mask over the value. The history
-                    // routes narrow an entry for whoever reads it.
-                    values: storedRowOf(savedValues as Record<string, unknown>),
-                    previousValues: storedRowOf(previousValuesForHistory as Record<string, unknown> | undefined),
-                    updatedBy: this.user?.uid
-                });
-            }
+            if (!entryFirst) await recordEntry();
 
             // Notify real-time subscribers (deferred if inside a transaction)
             // Which list subscriptions this write can reach: the stored row
@@ -3329,6 +3338,26 @@ export class PostgresBackendDriver implements DataDriver {
             this.onTransaction()
         );
 
+        // Before `afterDelete`, which may create the row again — see the save's entry.
+        //
+        // Awaited, for the same reason the save's entry is: a delete is the one
+        // change whose history nothing else can reconstruct, because the row it
+        // describes is gone.
+        const recordEntry = async () => {
+            if (!runtime?.descriptor.history) return;
+            await this.historyService?.recordHistory({
+                // Keyed like the save's entry: the slug, whatever the path.
+                tableName: runtime.slug,
+                id: address,
+                action: "delete",
+                // The row the table held, not the writer's view: see the save's entry.
+                values: storedRowOf(stored),
+                updatedBy: this.user?.uid
+            });
+        };
+        const entryFirst = this.historyService?.commitsWithWrite === true;
+        if (entryFirst) await recordEntry();
+
         // Same contract as `afterSave`: inside the transaction, awaited, and a
         // throw undoes the delete rather than leaving the row gone and the
         // cleanup half-done. See the comment on the `afterSave` block.
@@ -3340,21 +3369,7 @@ export class PostgresBackendDriver implements DataDriver {
             throw toCallbackError(callbackError, "afterDelete", targetPath);
         }
         await startedWritesSettled();
-
-        // Awaited, for the same reason the save's entry is: a delete is the one
-        // change whose history nothing else can reconstruct, because the row it
-        // describes is gone.
-        if (this.historyService && runtime?.descriptor.history) {
-            await this.historyService.recordHistory({
-                // Keyed like the save's entry: the slug, whatever the path.
-                tableName: runtime.slug,
-                id: address,
-                action: "delete",
-                // The row the table held, not the writer's view: see the save's entry.
-                values: storedRowOf(stored),
-                updatedBy: this.user?.uid
-            });
-        }
+        if (!entryFirst) await recordEntry();
 
         // Notify real-time subscribers (deferred if inside a transaction)
         if (this._deferNotifications) {
