@@ -150,14 +150,32 @@ export function noteTransactionAccess(error: unknown, access: "read only" | "rea
     Reflect.defineProperty(pgError, TRANSACTION_ACCESS, { value: access });
 }
 
+/** What the pool says of a request it had no connection for, in the words it sets no code on, and REST's code for each. */
+const NO_CONNECTION_IN_TIME = new Map([
+    ["timeout exceeded when trying to connect", "DB_POOL_EXHAUSTED"],
+    ["Connection terminated due to connection timeout", "DB_CONNECT_TIMEOUT"]
+]);
+
+function noConnectionInTime(error: unknown, depth = 0): string | undefined {
+    if (!(error instanceof Error) || depth > 8) return undefined;
+    return NO_CONNECTION_IN_TIME.get(error.message) ?? noConnectionInTime(error.cause, depth + 1);
+}
+
 /**
  * The answer for a database that is up and cannot take the request now, as
- * REST gives it (`DATABASE_STATES` in the server's `api/errors.ts`), for the
- * socket and its subscriptions. Undefined for any other failure.
+ * REST gives it (`DATABASE_STATES` and `POOL_FAILURES` in the server's
+ * `api/errors.ts`), for the socket and its subscriptions. Undefined for any
+ * other failure.
  */
 export function databaseStateRefusal(error: unknown): ApiError | undefined {
     const pgError = extractPgError(error);
+    const noConnection = pgError ? undefined : noConnectionInTime(error);
+    if (noConnection) return new ApiError(503, noConnection, "The database is busy: no connection was free in time. Retry shortly.");
     switch (pgError?.code) {
+        case "53300":
+        case "53400":
+            return new ApiError(503, "DB_CONNECTIONS_EXHAUSTED",
+                "The database is busy: it has no connection free right now. Retry shortly.");
         case "25006":
             return Reflect.get(pgError, TRANSACTION_ACCESS) === "read only" ? undefined : new ApiError(503, "DATABASE_READ_ONLY",
                 "The database accepts no writes right now, so this one was not stored. Reads still work; retry the write shortly.");
@@ -625,7 +643,7 @@ export function sanitizeErrorForClient(
 
     const state = databaseStateRefusal(error);
     if (state) {
-        logger.warn(`[PG ${pgError?.code}] ${state.code} in "${context}": ${pgError?.message}`);
+        logger.warn(`[PG ${pgError?.code ?? "pool"}] ${state.code} in "${context}": ${pgError?.message ?? state.message}`);
         return { message: state.message, code: state.code };
     }
 

@@ -1482,8 +1482,8 @@ fetchAllowanceAt: Date.now() });
                     // A lookup for an impersonation that throws is refused
                     // with the answer it carries when it has one, and is never
                     // authenticated as the caller. A store that cannot answer
-                    // at all — the database unreachable — is said as that, in
-                    // an `ERROR`: an `AUTH_ERROR` would tell the SDK the token
+                    // at all — the database unreachable, or with no connection
+                    // free — is said as that, in an `ERROR`: an `AUTH_ERROR` would tell the SDK the token
                     // is bad and send it to refresh a session that is fine.
                     // Any other throw is an invalid token, as it always was:
                     // there is no session yet to keep.
@@ -1492,7 +1492,7 @@ fetchAllowanceAt: Date.now() });
                         resolved = await resolveIdentity(token, impersonate, impersonate === undefined ? undefined : { door: "socket", clientId });
                     } catch (error) {
                         const declared = declaredErrorAnswer(error);
-                        if ((declared && declared.status === 503) || isDatabaseUnreachable(error)) {
+                        if ((declared && declared.status === 503) || isDatabaseUnreachable(error) || databaseStateRefusal(error)) {
                             const unavailable = storeUnavailableAnswer(error);
                             sendError("ERROR", unavailable.code, unavailable.message);
                             return;

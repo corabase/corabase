@@ -146,6 +146,16 @@ describe("channel frames and the identity check", () => {
         expect(delivered).not.toContain("subscribe_collection");
     });
 
+    it("does not call a token invalid while the store cannot be asked about it", async () => {
+        busy = true;
+        const socket = await signedIn("t1");
+        expect(socket.ws.send.mock.calls.map(call => (JSON.parse(call[0] as string) as { type: string }).type)).toEqual(["ERROR"]);
+        expect(socket.errors()).toEqual(["ROLE_LOOKUP_FAILED"]);
+        busy = false;
+        await socket.send({ type: "AUTHENTICATE", requestId: "again", payload: { token: "t1" } });
+        expect(socket.errors()).toHaveLength(1);
+    });
+
     it("still ends the session at once when the store answers that the credential is gone", async () => {
         const socket = await signedIn("t1");
         accounts.delete("t1");

@@ -247,12 +247,21 @@ describe("pg-error-utils", () => {
             ["55P03", "DATABASE_LOCK_TIMEOUT"],
             ["57014", "DATABASE_STATEMENT_TIMEOUT"],
             ["40P01", "DATABASE_DEADLOCK"],
-            ["40001", "DATABASE_SERIALIZATION_FAILURE"]
+            ["40001", "DATABASE_SERIALIZATION_FAILURE"],
+            ["53300", "DB_CONNECTIONS_EXHAUSTED"]
         ])("says %s as %s, without the database's text", (sqlState, code) => {
             const cause = Object.assign(new Error("could not extend file \"base/1/2\""), { code: sqlState });
             const answer = sanitizeErrorForClient(Object.assign(new Error("Failed query: insert"), { query: "insert", cause }), "clients");
             expect(answer.code).toBe(code);
             expect(answer.message).not.toMatch(/base\/1|Failed query/);
+        });
+
+        it.each([
+            ["timeout exceeded when trying to connect", "DB_POOL_EXHAUSTED"],
+            ["Connection terminated due to connection timeout", "DB_CONNECT_TIMEOUT"]
+        ])("says a request the pool had no connection for (%s) as %s", (message, code) => {
+            const answer = sanitizeErrorForClient(Object.assign(new Error("Failed query: insert"), { query: "insert", cause: new Error(message) }), "clients");
+            expect(answer).toEqual({ code, message: "The database is busy: no connection was free in time. Retry shortly." });
         });
 
         // A subscription whose read met a stopped database says so, as every
