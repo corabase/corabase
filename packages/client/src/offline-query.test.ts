@@ -336,6 +336,28 @@ describe("local query engine", () => {
             expect(isExactlyEvaluable({ where: { a: ["is-null", null] } })).toBe(true);
         });
 
+        it("takes an ordering comparison for the rows whose values order alike everywhere", () => {
+            const exact = (op: "<" | ">=", rowValue: unknown, value: unknown) =>
+                isExactlyEvaluable({ where: { v: [op, value] } }, [{ v: rowValue }]);
+            const instant = "2026-08-01T00:00:00.000Z";
+            for (const [rowValue, value] of [
+                [1, 2], [1, "2"], [null, "Banana"], [undefined, 1], [true, "false"], [instant, "2026-08-01T02:00:00+02:00"],
+                [instant, new Date(0)], [new Date(0), instant], ["2026-08-01", "2026-07-01"]
+            ]) expect({ rowValue, value, exact: exact("<", rowValue, value) }).toEqual({ rowValue, value, exact: true });
+            for (const [rowValue, value] of [
+                ["apple", "Banana"], ["9", 10], ["9", "10"], [1, "one"], [1, new Date(0)], [instant, "2026-08-01"], ["2026-08-01", instant], [[1], 1]
+            ]) expect({ rowValue, value, exact: exact(">=", rowValue, value) }).toEqual({ rowValue, value, exact: false });
+            // One row it does not know is enough.
+            expect(isExactlyEvaluable({ where: { v: ["<", 5] } }, [{ v: 1 }, { v: "a" }])).toBe(false);
+            // The rest of the query is judged as it was.
+            expect(isExactlyEvaluable({ searchString: "x", where: { v: ["<", 5] } }, [{ v: 1 }])).toBe(false);
+        });
+
+        it("orders instants by their time, however they are spelled", () => {
+            expect(compareValues("2026-08-01T00:00:00Z", "2026-08-01T00:00:00.500Z")).toBeLessThan(0);
+            expect(compareValues("2026-08-01T00:00:00Z", "2026-08-01T02:00:00+02:00")).toBe(0);
+        });
+
         it("refuses a numeric range too, because the operand type does not settle it", () => {
             // `compareValues` deliberately reads numeric strings as numbers, so
             // it cannot tell an integer column from a text column of digits —

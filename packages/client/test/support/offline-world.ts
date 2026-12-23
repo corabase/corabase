@@ -188,7 +188,7 @@ export function offlineWorld(options: WorldOptions = {}) {
             comparable(...valuesIn(params?.where));
             return runLocalQuery([...rows(table).values()], params);
         }, false),
-        count: (params) => serve({ table, op: "count" }, () => runLocalQuery([...rows(table).values()], { where: params?.where }).meta.total ?? 0, false),
+        count: (params) => serve({ table, op: "count" }, () => runLocalQuery([...rows(table).values()], { where: params?.where, logical: params?.logical }).meta.total ?? 0, false),
         findById: (id) => serve({ table, op: "findById", id }, () => {
             comparable(id);
             return rows(table).get(String(id));

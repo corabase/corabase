@@ -1182,6 +1182,9 @@ const SIGNED_OUT_SCOPE = "anon";
 /** The most rows one folded replay sends: the server's default bulk limit. */
 const MAX_REPLAY_BATCH = 1_000;
 
+/** A row before and after a write: `null` is none, `undefined` one that is not known. */
+type RowChange = [before: AnyRow | null | undefined, after: AnyRow | null | undefined];
+
 /** How many confirmed changes to one row are told apart. */
 const MAX_CONFIRMED_PER_ROW = 10;
 
@@ -4294,56 +4297,58 @@ data: u.data as AnyRow })),
         return this.pendingIds(slug)?.creates.has(idKey) ?? false;
     }
 
+    /**
+     * How far rows that went from `before` to `after` move a count of the
+     * query. Not at all where the server alone can say which of them match.
+     */
+    private movedBy(params: FindParams | undefined, changes: RowChange[]): number {
+        const rows = changes.flat().filter((row): row is AnyRow => Boolean(row));
+        if (!isExactlyEvaluable(params, rows)) return 0;
+        const counts = (row: AnyRow | null | undefined) => (row && matchesParams(row, params) ? 1 : 0);
+        return changes.reduce((delta, [before, after]) => delta + counts(after) - counts(before), 0);
+    }
+
     /** How many rows the queue adds to (or removes from) a server-side count. */
     private pendingDelta(slug: string, params?: FindParams): number {
-        if (!isExactlyEvaluable(params)) return 0;
         // Each write moves the count by whether its row matched before it
         // and after it. "Before" is the row the write's rollback keeps; a row
         // that was not cached when it was written is unknown, and moves
         // nothing rather than a guess.
-        const counts = (row: AnyRow | null | undefined) => (row && matchesParams(row, params) ? 1 : 0);
-        const before = (op: PendingMutation, id: string | number | undefined) =>
-            id === undefined ? undefined : op.rollback?.rows?.[String(id)];
-        let delta = 0;
+        const changes: RowChange[] = [];
         for (const op of this.queue) {
             if (op.collection !== slug) continue;
+            const before = (id: string | number | undefined) => id === undefined ? undefined : op.rollback?.rows?.[String(id)];
+            const edited = (id: string | number | undefined, data: unknown) => {
+                const was = before(id);
+                if (was) changes.push([was, { ...was, ...(data as AnyRow) }]);
+            };
             if (op.type === "create" || op.type === "createMany") {
                 const rows = op.type === "create" ? [op.data as AnyRow] : (op.data as AnyRow[] | undefined) ?? [];
                 // A create over a row this device already held (a
                 // caller-supplied id) replaces it rather than adding one.
-                for (const row of rows) delta += counts(row) - counts(before(op, row?.id as string | number | undefined));
-            } else if (op.type === "update") {
-                const was = before(op, op.id);
-                if (was) delta += counts({ ...was, ...(op.data as AnyRow) }) - counts(was);
-            } else if (op.type === "updateMany") {
-                for (const update of op.updates ?? []) {
-                    const was = before(op, update.id);
-                    if (was) delta += counts({ ...was, ...update.data }) - counts(was);
-                }
-            } else if (op.type === "delete") {
-                delta -= counts(before(op, op.id));
-            } else if (op.type === "deleteMany") {
-                for (const id of op.ids ?? []) delta -= counts(before(op, id));
-            }
+                for (const row of rows) changes.push([before(row?.id as string | number | undefined), row]);
+            } else if (op.type === "update") edited(op.id, op.data);
+            else if (op.type === "updateMany") for (const update of op.updates ?? []) edited(update.id, update.data);
+            else if (op.type === "delete") changes.push([before(op.id), undefined]);
+            else if (op.type === "deleteMany") for (const id of op.ids ?? []) changes.push([before(id), undefined]);
         }
-        return delta;
+        return this.movedBy(params, changes);
     }
 
     /** How many rows the writes confirmed since `asOf` add to (or remove from) a count taken then. */
     private confirmedDelta(slug: string, params: FindParams | undefined, asOf: number): number {
         const state = this.collections.get(slug);
-        if (!state || !isExactlyEvaluable(params)) return 0;
-        const counts = (row: AnyRow | null) => (row && matchesParams(row, params) ? 1 : 0);
-        let delta = 0;
+        if (!state) return 0;
+        const changes: RowChange[] = [];
         for (const key of state.confirmed.keys()) {
             const before = this.changeSince(slug, key, asOf)?.before;
             if (before === undefined) continue;
             // As the server has it: what is queued on top is {@link pendingDelta}'s.
             const queued = this.pendingIds(slug)?.first.get(key)?.rollback?.rows?.[key];
             const now = queued !== undefined ? queued : state.rows.get(key)?.row ?? (state.absent.has(key) ? null : undefined);
-            if (now !== undefined) delta += counts(now) - counts(before);
+            if (now !== undefined) changes.push([before, now]);
         }
-        return delta;
+        return this.movedBy(params, changes);
     }
 
     // ─── Replay ──────────────────────────────────────────────────────────────

@@ -249,6 +249,56 @@ it.each(["online", "queued"] as const)("a count taken before a write made %s cou
     expect(await count(tab().posts)).toEqual([5, 2]);
 });
 
+describe("a count over a range, taken before writes that are queued", () => {
+    const at = (day: number, ms = "000") => `2026-08-0${day}T00:00:00.${ms}Z`;
+    const ranges: [string, FindParams<Row>, before: number, after: number][] = [
+        ["of numbers, <", { where: { n: ["<", 20] } }, 1, 3],
+        ["of numbers, <=", { where: { n: ["<=", 20] } }, 2, 3],
+        ["of numbers, >", { where: { n: [">", 20] } }, 2, 0],
+        ["of numbers, >= and < with a text", { where: { n: [[">=", "20"], ["<", "35"]] } }, 2, 0],
+        ["of numbers, in a condition", { logical: { type: "or", conditions: [{ column: "n", operator: "<", value: 15 }, { column: "n", operator: ">", value: 35 }] } }, 2, 2],
+        ["of instants, by a date", { where: { at: [">=", new Date(at(3))] } }, 2, 1],
+        ["of instants, by a text without the milliseconds", { where: { at: [">", "2026-08-02T00:00:00Z"] } }, 2, 2],
+        ["of days", { where: { day: ["<", "2026-08-03"] } }, 2, 3]
+    ];
+    const write = async (posts: Posts) => {
+        await posts.create({ title: "new", n: 15, at: at(1), day: "2026-08-01" });
+        await posts.update(2, { n: 5, at: at(2, "500") });
+        await posts.updateMany([{ id: 3, data: { n: null, day: null } }]);
+        await posts.delete(4);
+    };
+    const start = async (params: FindParams<Row>) => {
+        for (const [id, n] of [[1, 10], [2, 20], [3, 30], [4, 40]]) {
+            world.rows("posts").set(String(id), { id, title: "abcd"[id - 1], n, at: at(id), day: at(id).slice(0, 10) });
+        }
+        const opened = tab();
+        await opened.posts.find();
+        const before = await opened.posts.count(params);
+        world.state.online = false;
+        await write(opened.posts);
+        return { ...opened, before };
+    };
+
+    it.each(ranges)("%s, moves with them", async (_what, params, before, after) => {
+        const opened = await start(params);
+        expect([opened.before, await opened.posts.count(params)]).toEqual([before, after]);
+        world.state.online = true;
+        world.state.fault = readsFail;
+        await opened.offline.sync();
+        world.state.online = false;
+        expect(await opened.posts.count(params)).toBe(after);
+    });
+
+    it.each<[string, FindParams<Row>]>([
+        ["of texts, which the database orders by its collation", { where: { title: [">", "b"] } }],
+        ["of texts, by a number", { where: { title: ["<", 10] } }],
+        ["of instants, by a day whose time zone is the server's", { where: { at: ["<", "2026-08-03"] } }]
+    ])("%s, stays the server's", async (_what, params) => {
+        const { before, posts } = await start(params);
+        expect(await posts.count(params)).toBe(before);
+    });
+});
+
 /**
  * Two tabs of one user, whom nobody else writes with, so what every list has to
  * show is known at each step: what was written, whatever was read since.

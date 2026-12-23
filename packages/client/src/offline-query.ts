@@ -107,6 +107,7 @@ export function compareValues(a: unknown, b: unknown): number | undefined {
 
     const leftStr = String(left);
     const rightStr = String(right);
+    if (INSTANT.test(leftStr) && INSTANT.test(rightStr)) return Date.parse(leftStr) - Date.parse(rightStr);
     if (collator) return collator.compare(leftStr, rightStr);
     return leftStr < rightStr ? -1 : leftStr > rightStr ? 1 : 0;
 }
@@ -461,31 +462,55 @@ export function resolvePagination(params?: FindParams): { limit: number; offset:
     return { limit, offset };
 }
 
+/** A `date` on the wire. */
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Whether the server orders a row's value and a filter's as
+ * {@link compareValues} does, whatever its collation and time zone: numbers,
+ * booleans, instants and days. NULL is in no range on either side.
+ */
+function isOrderedAlike(rowValue: unknown, filterValue: unknown): boolean {
+    if (isNullish(rowValue) || isNullish(filterValue)) return true;
+    const isInstant = (value: unknown) => value instanceof Date || (typeof value === "string" && INSTANT.test(value));
+    if (isInstant(rowValue)) return isInstant(filterValue);
+    if (isNumeric(rowValue)) return !(filterValue instanceof Date) && !Number.isNaN(numericOrNaN(filterValue));
+    if (typeof rowValue === "boolean") return typeof filterValue === "boolean" || filterValue === "true" || filterValue === "false";
+    return typeof rowValue === "string" && typeof filterValue === "string" && DAY.test(rowValue) && DAY.test(filterValue);
+}
+
 /** `<`, `<=`, `>`, `>=` — the operators whose answer depends on a collation. */
 const ORDERING_OPS = new Set<WhereFilterOp>(["<", "<=", ">", ">="]);
+
+type Rows = readonly Record<string, unknown>[];
+
+/** Does this condition order its operands, other than as the server would for all of `rows`? */
+function ordersByCollation(field: string, op: WhereFilterOp, value: unknown, rows: Rows | undefined): boolean {
+    return ORDERING_OPS.has(toCanonicalOp(op) ?? op) && !rows?.every((row) => isOrderedAlike(row[field], value));
+}
 
 /**
  * Does any condition in this `where` clause order its operands — or say
  * something this evaluator cannot read at all? Either way the local answer is
  * not the server's.
  */
-function whereNotExact(where: FilterValues<string> | undefined): boolean {
+function whereNotExact(where: FilterValues<string> | undefined, rows?: Rows): boolean {
     if (!where) return false;
-    for (const condition of Object.values(where)) {
+    for (const [field, condition] of Object.entries(where)) {
         const { tuples, unreadable } = conditionTuples(condition);
         if (unreadable) return true;
-        if (tuples.some(([op]) => ORDERING_OPS.has(toCanonicalOp(op) ?? op))) return true;
+        if (tuples.some(([op, value]) => ordersByCollation(field, op, value, rows))) return true;
     }
     return false;
 }
 
 /** The same question, through an `and(...)`/`or(...)` tree. */
-function logicalOrders(condition: LogicalCondition | FilterCondition | undefined, depth = 0): boolean {
+function logicalOrders(condition: LogicalCondition | FilterCondition | undefined, rows?: Rows, depth = 0): boolean {
     if (!condition || depth > 32) return false;
     if ("type" in condition) {
-        return (condition.conditions ?? []).some((c) => logicalOrders(c, depth + 1));
+        return (condition.conditions ?? []).some((c) => logicalOrders(c, rows, depth + 1));
     }
-    return ORDERING_OPS.has(condition.operator);
+    return ordersByCollation(condition.column, condition.operator, condition.value, rows);
 }
 
 /**
@@ -532,7 +557,8 @@ function hasAnyInclude(include: FindParams["include"]): boolean {
     return Object.keys(include).length > 0;
 }
 
-export function isExactlyEvaluable(params?: FindParams): boolean {
+/** With `rows`, asked of those alone: whether each of them matches as it would on the server. */
+export function isExactlyEvaluable(params?: FindParams, rows?: Rows): boolean {
     if (!params) return true;
     // Any include at all. Reading `.length` was only ever true of the flat
     // spelling; `include` is also a tree now, whose length is `undefined`, and
@@ -545,8 +571,8 @@ export function isExactlyEvaluable(params?: FindParams): boolean {
     // nearest of what happens to be cached while looking like the nearest there
     // are — a wrong answer that is indistinguishable from a right one.
     if (params.vectorSearch) return false;
-    if (whereNotExact(params.where)) return false;
-    if (logicalOrders(params.logical)) return false;
+    if (whereNotExact(params.where, rows)) return false;
+    if (logicalOrders(params.logical, rows)) return false;
     // A dotted key reaches through a relation — `applications.status` asks
     // about rows in another table. `matchesWhere` reads `row[field]` flat, so
     // the key resolves to `undefined` on every cached row and the condition
