@@ -5,7 +5,7 @@
  * Corabase's tables of these names are in `cora`, and the auth ones beside an
  * auth table with a schema of its own. The close of PUBLIC's grants went by the
  * bare name in every schema: as a superuser it took `public.jobs` away from the
- * application that owns it, as any other role it ended every push with exit 1
+ * application that owns it, and as a plain role it ended every push with exit 1
  * and a REVOKE for somebody else's table. A boot with provisioning off refused
  * to start over it, and `cora doctor --database` failed.
  */
@@ -23,7 +23,7 @@ import { ensureAppRole, findExposedGrants, findExposedInternalTables, findOpenFr
 import { cliRlsSettings } from "../src/security/rls-settings";
 
 let pg: PGlite;
-let warn: ReturnType<typeof jest.spyOn>;
+let warn: jest.SpiedFunction<typeof logger.warn>;
 const run: RawSqlRunner = async text => (await pg.query<Record<string, unknown>>(text)).rows;
 const relacl = async (): Promise<unknown> => await run(
     "SELECT oid::regclass::text AS name, relacl::text AS acl FROM pg_class WHERE relname IN ('jobs', 'branches', 'api_keys') AND relkind = 'r' ORDER BY 1");
