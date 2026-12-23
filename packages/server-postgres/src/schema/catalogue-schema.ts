@@ -246,7 +246,9 @@ export async function readCatalogueSchema(options: {
     }
 
     const columnKey = columnKeysFromTables(descriptors);
-    const tables: Record<string, PgTable> = {};
+    // No prototype: a table named `constructor` read as one already there, was
+    // never read back, and every request to it answered 500.
+    const tables: Record<string, PgTable> = Object.create(null);
     const meta = new Map<string, TableMeta>();
     const missing: string[] = [];
     const undeclared: UndeclaredColumns[] = [];
