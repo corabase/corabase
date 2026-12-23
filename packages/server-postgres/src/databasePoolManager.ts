@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { logger } from "@corabase/server";
 import { guardPoolAgainstDirtyRelease, keepPoolThroughLostConnections, pinSearchPath, cappedPoolMax, defaultPoolTimeouts, trackPoolDemand } from "./connection";
+import { returnClientsOfTransactions } from "./transaction-clients";
 import { reportPoolError } from "./pool-disconnects";
 
 export class DatabasePoolManager {
@@ -33,6 +34,7 @@ export class DatabasePoolManager {
 
         const pool = this.getPool(databaseName);
         const db = drizzle(pool);
+        returnClientsOfTransactions(db);
         this.drizzleInstances.set(databaseName, db);
         return db;
     }

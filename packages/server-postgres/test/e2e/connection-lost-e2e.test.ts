@@ -135,6 +135,26 @@ describe.each([
         expect(answers.filter(answer => answer.status === 503 && stored.has(answer.title))).toEqual([]);
     }, 60_000);
 
+    it("gets back every connection it took, those of live queries too", async () => {
+        const stops = Array.from({ length: 12 }, (_, limit) => backend.driver.listenCollection?.({
+            path: "notes", limit: limit + 1, onUpdate: () => undefined, onError: () => undefined
+        }));
+        try {
+            // Each round used to cost the pool the connections whose BEGIN met the end of their session.
+            for (let round = 0; round < 12; round++) {
+                await Promise.all(Array.from({ length: 4 }, (_, n) => write(`live-${round}-${n}`)));
+                await pause(60 + round * 5);
+                await terminateAll();
+            }
+        } finally {
+            for (const stop of stops) stop?.();
+        }
+        // The last round's idle connections are told of their end a moment later.
+        await pause(200);
+        await vi.waitFor(() => expect(connection.pool.totalCount - connection.pool.idleCount).toBe(0), { timeout: 15_000 });
+        expect((await write("all back")).status).toBe(201);
+    }, 60_000);
+
     it("adds no listener per request", async () => {
         for (let n = 0; n < 30; n++) expect((await write(`listener-${n}`)).status).toBe(201);
         const client = await connection.pool.connect();

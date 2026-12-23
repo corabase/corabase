@@ -2625,8 +2625,10 @@ async function branchCommand(rawArgs: string[]): Promise<void> {
     const pool = new Pool({ connectionString: databaseUrl,
 max: 3 });
     const { keepPoolThroughLostConnections } = await import("./connection");
+    const { returnClientsOfTransactions } = await import("./transaction-clients");
     keepPoolThroughLostConnections(pool);
     const db = drizzle(pool);
+    returnClientsOfTransactions(db);
     const poolManager = new DatabasePoolManager(databaseUrl);
     const branchService = new BranchService(db, poolManager);
     // The SQL and branch halves of an admin, on this command's own pools: a

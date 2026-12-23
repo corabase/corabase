@@ -3644,6 +3644,8 @@ export class PostgresBackendDriver implements DataDriver {
         if (pool instanceof Pool) {
             const client = await pool.connect();
             let committing = false;
+            // A client that could not even roll back is closed, not handed to the next request.
+            let broken = false;
             try {
                 await client.query("BEGIN");
                 for (const stmt of statements) {
@@ -3653,11 +3655,14 @@ export class PostgresBackendDriver implements DataDriver {
                 await client.query("COMMIT");
             } catch (err) {
                 const loss = connectionLossOf(err);
-                if (committing && loss && loss !== "unsent") throw writeOutcomeUnknown(err);
-                await client.query("ROLLBACK").catch(() => undefined);
+                if (committing && loss && loss !== "unsent") {
+                    broken = true;
+                    throw writeOutcomeUnknown(err);
+                }
+                await client.query("ROLLBACK").catch(() => { broken = true; });
                 throw err;
             } finally {
-                client.release();
+                client.release(broken);
             }
             return;
         }

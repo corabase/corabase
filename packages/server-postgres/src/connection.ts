@@ -1,9 +1,12 @@
-import { Pool, PoolConfig } from "pg";
+import { Pool, PoolConfig, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { uncodedConnectionFailure } from "@corabase/common";
 import { logger } from "@corabase/server";
 
 import { reportPoolError } from "./pool-disconnects";
 import { serverKeyOf, trackConnectionDemand } from "./connection-budget";
+import { PipelinedQuery } from "./pipelined-transaction";
+import { returnClientsOfTransactions } from "./transaction-clients";
 
 /**
  * Configuration for the Postgres connection pool.
@@ -381,6 +384,41 @@ function endsSession(error: { severity?: string; code?: string }): boolean {
         || (error.code !== undefined && SESSION_ENDED_SQLSTATES.has(error.code));
 }
 
+/** Whether pg stopped waiting for the answer to a statement it had sent. */
+function wasGivenUp(error: unknown): boolean {
+    const failure = uncodedConnectionFailure(error instanceof Error ? error.message : undefined);
+    return failure?.sent === true && !failure.lost;
+}
+
+/**
+ * Close `client`'s connection with the first of its statements that is given
+ * up. pg keeps it open, and sends nothing more on it until the answer comes:
+ * every statement after, the `ROLLBACK` included, waits out a read timeout of
+ * its own behind one that is not coming.
+ */
+function closeWhenUnanswered(client: PoolClient): void {
+    const close = (error: unknown) => { if (wasGivenUp(error)) client.connection?.stream.destroy(); };
+    const query: (...args: unknown[]) => unknown = client.query.bind(client);
+    const watched = (...args: unknown[]): unknown => {
+        const [statement] = args;
+        // A batch of ours is told by callback.
+        if (statement instanceof PipelinedQuery && statement.callback) {
+            const { callback } = statement;
+            statement.callback = (error, result) => {
+                if (error) close(error);
+                callback(error, result);
+            };
+        }
+        const result = query(...args);
+        if (!(result instanceof Promise)) return result;
+        return result.catch((error: unknown) => {
+            close(error);
+            throw error;
+        });
+    };
+    Object.defineProperty(client, "query", { value: watched, configurable: true, writable: true });
+}
+
 /**
  * Keep the process alive, and its requests answered, when a connection drops
  * while a request holds it.
@@ -415,6 +453,7 @@ export function keepPoolThroughLostConnections(pool: unknown, label = "pg-pool")
         client.connection?.on("errorMessage", (error: { severity?: string; code?: string }) => {
             if (endsSession(error)) client.connection?.stream.destroy();
         });
+        closeWhenUnanswered(client);
     });
     if (pool.listenerCount("error") === 0) pool.on("error", (err) => reportPoolError(label, err));
 }
@@ -485,6 +524,7 @@ export function createPostgresDatabaseConnection(options: PostgresConnectionOpti
 
     // Create drizzle instance — pass schema when available to enable db.query relational API
     const db = schema ? drizzle(pool, { schema }) : drizzle(pool);
+    returnClientsOfTransactions(db);
 
     return { db,
 pool,
@@ -538,6 +578,7 @@ export function createDirectDatabaseConnection(options: PostgresSecondaryConnect
     keepPoolThroughLostConnections(pool, "pg-direct-pool");
 
     const db = schema ? drizzle(pool, { schema }) : drizzle(pool);
+    returnClientsOfTransactions(db);
 
     return { db,
 pool,
@@ -569,6 +610,7 @@ export function createReadReplicaConnection(options: PostgresSecondaryConnection
     keepPoolThroughLostConnections(pool, "pg-replica-pool");
 
     const db = schema ? drizzle(pool, { schema }) : drizzle(pool);
+    returnClientsOfTransactions(db);
 
     return { db,
 pool,

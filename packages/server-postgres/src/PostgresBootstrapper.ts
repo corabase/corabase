@@ -66,6 +66,7 @@ import { createChannelBus, resolveChannelBusSetting } from "./services/channel-b
 import { CORABASE_SCHEMA, declaredDatabaseRls, declaredRlsPolicyShape, isChannelBusInstance } from "@corabase/types";
 import { configureUnknownFilterFields, type UnknownFilterFieldsMode } from "./utils/drizzle-conditions";
 import { isPooledPool, closeWithPool, keepPoolThroughLostConnections } from "./connection";
+import { returnClientsOfTransactions } from "./transaction-clients";
 import { labelConnectionDemand, readConnectionLimits, watchConnectionBudget } from "./connection-budget";
 import { ReadRouter, readReplicaLagMs, readRoutingOptionsFromEnv, sameDatabaseTarget, type ReadRoutingOptions } from "./read-routing";
 import { ensurePooledRoleDefaults } from "./pooled-database";
@@ -848,8 +849,9 @@ async function openDriver(
     const rawClient = (connection && typeof connection === "object" && "$client" in connection
         ? (connection as Record<string, unknown>).$client
         : connection) as import("pg").Pool;
-    // The application may have made this pool itself.
+    // The application may have made this pool, and the handle on it, itself.
     keepPoolThroughLostConnections(rawClient);
+    returnClientsOfTransactions(connection);
 
     // ── 0.40: the `rebase` schema becomes `cora` ──────────────────────
     // Before anything reads either schema: a database provisioned by 0.39 or
@@ -1089,6 +1091,7 @@ async function openDriver(
     };
     const { drizzle: createDrizzle } = await import("drizzle-orm/node-postgres");
     const schemaAwareDb = createDrizzle(rawClient, { schema: mergedSchema });
+    returnClientsOfTransactions(schemaAwareDb);
 
     // Verify connection — fail fast if the database is unreachable
     try {
