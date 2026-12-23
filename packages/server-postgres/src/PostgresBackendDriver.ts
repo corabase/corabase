@@ -56,7 +56,7 @@ import {
 import { sql as drizzleSql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, DatabaseError, Pool, type PoolClient } from "pg";
-import { sqlRows, anonymousWriteRefusedBy, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, joinDataPath, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys, warnDeprecated } from "@corabase/common";
+import { sqlRows, anonymousWriteRefusedBy, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, joinDataPath, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, restrictedKeys, stampModifier, tenantOf, toCallbackError, updateStampKeys, warnDeprecated } from "@corabase/common";
 import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import { deriveRowAddress, getPrimaryKeys, isPresentKey, parseIdValues, tableKeys } from "./services/collection-helpers";
 import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments, type NestedPathHop } from "./services/nested-path";
@@ -72,7 +72,7 @@ import { saveStatusOf } from "./services/save-status";
 import { dataRefusal } from "./utils/data-refusal";
 import { refusalOf } from "./utils/refusal-of";
 import { HistoryService } from "./history/HistoryService";
-import { ApiError, isDatabaseUnreachable, logger, resolveBatchRefs } from "@corabase/server";
+import { ApiError, isDatabaseUnreachable, logger, resolveBatchRefs, resolveConflictTarget } from "@corabase/server";
 import { inCurrentSchema, JUNCTION_PIVOT_KEY } from "@corabase/types";
 import { extractPgError, isRoleSwitchingPermissionError, isRowLevelSecurityDenial, noteTransactionAccess, reachedDatabase } from "./utils/pg-error-utils";
 import { rowsOfResult, withInstantsAsRfc3339 } from "./utils/result-rows";
@@ -533,6 +533,19 @@ function refusedCommit(error: unknown, registry: PostgresTableRegistry): unknown
     const runtime = typeof table === "string" ? registry.getTableBySqlName(table) : undefined;
     const refusal = dataRefusal(error, runtime?.slug ?? (typeof table === "string" ? table : "a deferred constraint"), runtime);
     return refusal ? Object.assign(refusal, { cause: error }) : error;
+}
+
+/**
+ * Refuse an upsert whose conflict target its caller may not read, in the words
+ * of the REST check (`resolveConflictTarget`), which an in-process write under
+ * the caller's scope never passed. A target that restricts nothing is left to
+ * the statement: a unique index only the database has is fine here.
+ */
+function assertConflictTargetReadable(table: RuntimeTable | undefined, onConflict: readonly string[] | undefined): void {
+    const viewer = currentFieldViewer();
+    if (viewer === undefined || !table || !onConflict) return;
+    const { refused } = restrictedKeys(table.descriptor, viewer, "read");
+    if (onConflict.some(name => refused.has(name))) resolveConflictTarget([...onConflict], table.descriptor, { viewer });
 }
 
 /**
@@ -1773,6 +1786,7 @@ export class PostgresBackendDriver implements DataDriver {
             throw ApiError.notFound(`No row ${JSON.stringify(id ?? "")} in "${path}" to update.`);
         }
         const runtime = this.tableAt(path);
+        if (upsert === true) assertConflictTargetReadable(runtime, onConflict);
         const hooks = this.hooksAt(path);
         if (declaresAnyHook(hooks)) currentWriteScope()?.noteApplicationCode();
         // Before anything runs, hooks included: a write whose audit entry
@@ -2415,6 +2429,7 @@ export class PostgresBackendDriver implements DataDriver {
                 "INVALID_CONFLICT_RULE"
             );
         }
+        if (upsert === true) assertConflictTargetReadable(this.tableAt(path), onConflict);
         // Which rows a `where` updates answers what it asks, so it may only ask
         // of what the caller may read, as a filtered update's may.
         const viewer = currentFieldViewer();

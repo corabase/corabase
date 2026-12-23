@@ -83,10 +83,11 @@ export function requestViewer(c: { get: (key: "user") => unknown }): FieldViewer
 const ANON_ROLES: readonly string[] = Object.freeze(["anon"]);
 
 /** Which query parameter a refused field arrived in, for the message. */
-type Where = "filter" | "orderBy" | "fields" | "select" | "groupBy" | "vector_search";
+type Where = "filter" | "onConflict" | "orderBy" | "fields" | "select" | "groupBy" | "vector_search";
 
 const WHERE_LABEL: Record<Where, string> = {
     filter: "a filter",
+    onConflict: "`onConflict`, whose answer says whose value it is",
     orderBy: "`orderBy`",
     fields: "`fields`",
     select: "`select`",
