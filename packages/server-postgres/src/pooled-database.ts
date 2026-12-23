@@ -12,15 +12,21 @@
  *
  * So the boot gives the role a default `search_path` of `public` in this
  * database, the same value every direct connection of this framework already
- * pins, over the direct URL. The same for the settings that decide how a value
- * is spelled (`VALUE_FORMATS`), where the database's differ. It applies to
- * server connections the pooler opens from then on.
+ * pins, over the direct URL. It applies to server connections the pooler opens
+ * from then on.
+ *
+ * How a value is spelled (`VALUE_FORMATS`) is left as it is set there: a role's
+ * default reaches every program that signs in as that role, and another one
+ * would read its dates in another order without a word. Where the setting is
+ * not the driver's, each statement outside a transaction carries it, for itself
+ * alone (`pooled-value-formats.ts`), and the boot says what that cannot reach.
  *
  * @module
  */
 import { Client, type Pool } from "pg";
 import { logger } from "@corabase/server";
 import { searchPathList, VALUE_FORMATS } from "./connection";
+import { setValueFormatsPerStatement } from "./pooled-value-formats";
 
 function quoteIdent(name: string): string {
     return `"${name.replace(/"/g, "\"\"")}"`;
@@ -40,25 +46,30 @@ export function searchPathMatches(reported: string, wanted: string): boolean {
 /** What the pooler hands out, as {@link ensurePooledRoleDefaults} asks for it. */
 type HandedOut = { search_path: string; role: string; database: string; formats?: Record<string, string> };
 
-/**
- * The role defaults that make its sessions spell values as `VALUE_FORMATS`,
- * for the settings that do not. The order of day and month in a `DateStyle`
- * stays: a role's default replaces the database's whole.
- */
-function valueFormatStatements(facts: HandedOut): string[] {
-    const { formats } = facts;
-    if (!formats) return [];
-    const wanted = VALUE_FORMATS.map(([setting, value]): [string, string] =>
-        setting === "DateStyle" ? [setting, [value, formats[setting].split(",")[1]?.trim()].filter(Boolean).join(", ")] : [setting, value]);
-    return wanted.filter(([setting, value]) => setting === "extra_float_digits" ? Number(formats[setting]) < 1 : formats[setting] !== value)
-        .map(([setting, value]) => `ALTER ROLE ${quoteIdent(facts.role)} IN DATABASE ${quoteIdent(facts.database)} SET ${setting} TO '${value}'`);
+/** The settings the pooler's sessions spell values with that the driver does not read, each with what it is there. */
+function foreignFormats(formats: Record<string, string>): [setting: string, value: string][] {
+    return VALUE_FORMATS
+        .filter(([setting, value]) => {
+            const there = formats[setting] ?? value;
+            if (setting === "extra_float_digits") return Number(there) < 1;
+            return setting === "DateStyle" ? !there.startsWith(value) : there !== value;
+        })
+        .map(([setting]) => [setting, formats[setting]]);
+}
+
+/** The statement that would make `value` the role's default. The order of day and month in a `DateStyle` stays. */
+function roleFormatStatement(facts: HandedOut, setting: string, there: string): string {
+    const value = VALUE_FORMATS.find(([name]) => name === setting)?.[1] ?? there;
+    const order = setting === "DateStyle" ? there.split(",")[1]?.trim() : undefined;
+    return `ALTER ROLE ${quoteIdent(facts.role)} IN DATABASE ${quoteIdent(facts.database)} SET ${setting} TO '${order ? `${value}, ${order}` : value}'`;
 }
 
 /**
  * Make the role the pooled pool connects as default to `searchPath` in its
- * database, when it does not already, and to the spelling of values the
- * driver reads. Asked through the pool (what the pooler
- * hands out is what matters), changed through `directUrl`.
+ * database, when it does not already. Asked through the pool (what the pooler
+ * hands out is what matters), changed through `directUrl`. Where the pooler's
+ * sessions spell values another way than the driver reads, `pools` (this one,
+ * and the read replica's) carry the driver's with each statement.
  *
  * With `provision: false` — a boot that runs no DDL — nothing is changed and
  * the statement to run is logged. A role that may not change its own
@@ -68,7 +79,7 @@ function valueFormatStatements(facts: HandedOut): string[] {
 export async function ensurePooledRoleDefaults(
     pool: Pick<Pool, "query">,
     directUrl: string,
-    options: { provision: boolean; searchPath?: string }
+    options: { provision: boolean; searchPath?: string; pools?: readonly Pool[] }
 ): Promise<void> {
     const wanted = options.searchPath ?? "public";
     let facts: HandedOut | undefined;
@@ -82,40 +93,47 @@ export async function ensurePooledRoleDefaults(
         logger.warn("[pooler] Could not read the search_path the pooler hands out", {
             error: error instanceof Error ? error.message : String(error)
         });
+        // Not known to be the driver's own.
+        options.pools?.forEach(setValueFormatsPerStatement);
         return;
     }
     if (!facts) return;
-    const pathDiffers = !searchPathMatches(facts.search_path, wanted);
-    const formats = valueFormatStatements(facts);
-    const statements = [...(pathDiffers ? [roleSearchPathStatement(facts.role, facts.database, wanted)] : []), ...formats];
-    if (statements.length === 0) return;
+    const foreign = foreignFormats(facts.formats ?? {});
+    if (foreign.length > 0) {
+        const { role, database } = facts;
+        options.pools?.forEach(setValueFormatsPerStatement);
+        logger.warn(
+            `⚠️ [pooler] Role "${role}" in "${database}" has ${foreign.map(([setting, value]) => `${setting} = '${value}'`).join(", ")}, ` +
+            "which spells dates and other values as this server does not read them. It sets its own with each statement, so what it serves is right. " +
+            "Not reached is what your own code sends on the pool outside a transaction as a cursor, a named statement or a COPY: " +
+            "there a day and its month may be read the wrong way round, and digits or bytes come in another spelling. " +
+            "Run such a statement in a transaction, or change the role's defaults, which changes what every other program that signs in " +
+            `as "${role}" reads as well:` + foreign.map(([setting, value]) => `\n    ${roleFormatStatement(facts, setting, value)};`).join("")
+        );
+    }
+    if (searchPathMatches(facts.search_path, wanted)) return;
 
-    const toRun = statements.map(statement => `\n    ${statement};`).join("");
+    const statement = roleSearchPathStatement(facts.role, facts.database, wanted);
     if (!options.provision) {
-        const differs = [
-            ...(pathDiffers ? [`resolve unqualified tables with search_path "${facts.search_path}", not "${wanted}"`] : []),
-            ...(formats.length > 0 ? ["spell dates and other values as the database is set to, which the server misreads"] : [])
-        ].join(", and ");
-        logger.warn(`⚠️ [pooler] Statements outside a transaction ${differs}, and this process runs no DDL at boot. Run once:${toRun}`);
+        logger.warn(
+            `⚠️ [pooler] Statements outside a transaction resolve unqualified tables with search_path "${facts.search_path}", ` +
+            `not "${wanted}", and this process runs no DDL at boot. Run once:\n    ${statement};`
+        );
         return;
     }
     const client = new Client({ connectionString: directUrl, connectionTimeoutMillis: 10_000 });
     client.on("error", () => undefined);
     try {
         await client.connect();
-        for (const statement of statements) await client.query(statement);
-        if (pathDiffers) logger.info(
+        await client.query(statement);
+        logger.info(
             `[pooler] Set the default search_path of role "${facts.role}" in "${facts.database}" to ${wanted} ` +
             "(was " + JSON.stringify(facts.search_path) + "), for statements outside a transaction."
         );
-        if (formats.length > 0) logger.info(
-            `[pooler] Set how role "${facts.role}" in "${facts.database}" spells dates and other values, for statements outside a transaction:` +
-            formats.map(statement => `\n    ${statement};`).join("")
-        );
     } catch (error: unknown) {
         logger.warn(
-            `⚠️ [pooler] Could not set the defaults of role "${facts.role}": ` +
-            `${error instanceof Error ? error.message : String(error)}. Run once as a role that may:${toRun}`
+            `⚠️ [pooler] Could not set the default search_path of role "${facts.role}": ` +
+            `${error instanceof Error ? error.message : String(error)}. Run once as a role that may:\n    ${statement};`
         );
     } finally {
         await client.end().catch(() => undefined);

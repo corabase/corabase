@@ -73,26 +73,32 @@ describe("ensurePooledRoleDefaults", () => {
 
 describe("how the values of a statement outside a transaction are spelled", () => {
     const ISO = { DateStyle: "ISO, DMY", IntervalStyle: "postgres", bytea_output: "hex", extra_float_digits: "3" };
+    const boot = async (formats: Record<string, string>, provision = true) => {
+        const pool = pooledAnswering("public", formats);
+        await ensurePooledRoleDefaults(pool, "postgres://db/app", { provision, pools: [pool] });
+        return { carries: pool.listenerCount("acquire") > 0, said: warn.mock.calls.map(call => String(call[0])) };
+    };
 
-    it("changes nothing where the values are spelled as the driver reads them", async () => {
-        await ensurePooledRoleDefaults(pooledAnswering("public", ISO), "postgres://db/app", { provision: true });
-        expect(queries).toEqual([]);
+    it("is as it is where the driver reads it", async () => {
+        expect(await boot(ISO)).toEqual({ carries: false, said: [] });
     });
 
-    it("sets the role's own default of each that is not, and keeps the order of day and month", async () => {
-        const german = { ...ISO, DateStyle: "German, DMY", extra_float_digits: "0" };
-        await ensurePooledRoleDefaults(pooledAnswering("public", german), "postgres://db/app", { provision: true });
-        expect(queries).toEqual([
-            `ALTER ROLE "rebase" IN DATABASE "app" SET DateStyle TO 'ISO, DMY'`,
-            `ALTER ROLE "rebase" IN DATABASE "app" SET extra_float_digits TO '1'`
-        ]);
+    it.each([true, false])("is never made the role's own, which every program that signs in as it would read by (provision: %s)", async (provision) => {
+        const { carries, said } = await boot({ ...ISO, DateStyle: "German, DMY", extra_float_digits: "0" }, provision);
+        expect(queries).toEqual([]);
+        expect(carries).toBe(true);
+        expect(said).toEqual([expect.stringContaining("changes what every other program that signs in as \"rebase\" reads")]);
+        expect(said[0]).toContain("DateStyle = 'German, DMY', extra_float_digits = '0'");
+        expect(said[0]).toContain(`ALTER ROLE "rebase" IN DATABASE "app" SET DateStyle TO 'ISO, DMY';`);
+        expect(said[0]).toContain(`ALTER ROLE "rebase" IN DATABASE "app" SET extra_float_digits TO '1';`);
+        expect(said[0]).not.toContain("search_path");
     });
 
-    it("says what to run on a boot that runs no DDL", async () => {
-        await ensurePooledRoleDefaults(pooledAnswering("public", { ...ISO, IntervalStyle: "sql_standard" }), "postgres://db/app", { provision: false });
-        expect(queries).toEqual([]);
-        expect(String(warn.mock.calls[0]?.[0])).toContain("SET IntervalStyle TO 'postgres'");
-        expect(String(warn.mock.calls[0]?.[0])).not.toContain("search_path");
+    it("is brought by each statement when the pooler does not say", async () => {
+        const pool = pooledAnswering("public");
+        jest.spyOn(pool, "query").mockImplementation(async () => { throw new Error("no answer"); });
+        await ensurePooledRoleDefaults(pool, "postgres://db/app", { provision: true, pools: [pool] });
+        expect(pool.listenerCount("acquire")).toBe(1);
     });
 });
 

@@ -47,6 +47,7 @@ import { prepareValue } from "pg/lib/utils.js";
 import { NodePgDatabase, NodePgSession, NodePgTransaction } from "drizzle-orm/node-postgres";
 import { PgDialect, type PgTransactionConfig } from "drizzle-orm/pg-core";
 import type { ExtractTablesWithRelations, RelationalSchemaConfig, TablesRelationalConfig } from "drizzle-orm";
+import { isPooledPool, VALUE_FORMATS_LOCAL } from "./connection";
 import type { DrizzleClient } from "./interfaces";
 import { connectionLossOf, outcomeUnknownBeside, SQLSTATE, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
 import { isWaiting } from "./transaction-clients";
@@ -671,11 +672,12 @@ export async function runPipelinedTransaction<T, TSchema extends Record<string, 
  * so a lost connection is reported for what it did to the write: drizzle's own
  * transaction reports the `ROLLBACK` it could not send, whether or not the
  * `COMMIT` had gone out before it. Any other handle — PGlite, a transaction
- * already open, where this is a savepoint — runs drizzle's.
+ * already open, where this is a savepoint — runs drizzle's. Behind a pooler it
+ * opens with the settings its values are read with, which its session lacks.
  */
 export function inTransaction<T>(db: DrizzleClient, work: (tx: DrizzleClient) => Promise<T>): Promise<T> {
     const target = pipelineTarget(db);
     return target
-        ? runPipelinedTransaction(target.db, target.pool, [], undefined, work)
+        ? runPipelinedTransaction(target.db, target.pool, isPooledPool(target.pool) ? [{ text: VALUE_FORMATS_LOCAL }] : [], undefined, work)
         : db.transaction(tx => work(tx));
 }

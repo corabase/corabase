@@ -158,8 +158,14 @@ export const VALUE_FORMATS: readonly (readonly [setting: string, value: string])
  * those are applied before the database's own settings, whose order of day and
  * month is then lost.
  */
-export const VALUE_FORMATS_STATEMENT =
-    `SELECT ${VALUE_FORMATS.map(([setting, value]) => `set_config('${setting}', '${value}', false)`).join(", ")}`;
+export const VALUE_FORMATS_STATEMENT = valueFormatsStatement(false);
+
+/** {@link VALUE_FORMATS} for one transaction. */
+export const VALUE_FORMATS_LOCAL = valueFormatsStatement(true);
+
+function valueFormatsStatement(local: boolean): string {
+    return `SELECT ${VALUE_FORMATS.map(([setting, value]) => `set_config('${setting}', '${value}', ${local})`).join(", ")}`;
+}
 
 /**
  * Send {@link VALUE_FORMATS_STATEMENT} on a connection nobody has used yet: one

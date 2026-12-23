@@ -10,7 +10,8 @@
  *
  * Requires Docker.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { compileSchema } from "@corabase/common";
@@ -19,6 +20,7 @@ import { col, defineTable } from "@corabase/types";
 import { PGVECTOR_IMAGE, startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.js";
 import { createPostgresBootstrapper, createPostgresDatabaseConnection, openCorabase, type OpenedCorabase } from "../../src/index.js";
 import { DatabasePoolManager } from "../../src/databasePoolManager.js";
+import { inTransaction } from "../../src/pipelined-transaction.js";
 import { ensurePooledRoleDefaults } from "../../src/pooled-database.js";
 import { onOwnSession } from "../../src/services/sql-script.js";
 
@@ -131,17 +133,69 @@ describe.each([
         }
     });
 
-    it(`${name}: and behind a pooler, by the role's own defaults`, async () => {
-        const first = createPostgresDatabaseConnection({ connectionString: url, poolConfig: { max: 1, pooled: true }, env: {} });
-        await ensurePooledRoleDefaults(first.pool, url, { provision: true });
-        await first.pool.end();
-        const { pool } = createPostgresDatabaseConnection({ connectionString: url, poolConfig: { max: 1, pooled: true }, env: {} });
-        try {
+    describe(`${name}: and behind a pooler, whose sessions other programs get`, () => {
+        const TEXTS = "SELECT day::text AS day, data::text AS data, ratio::text AS ratio FROM readings";
+        const AS_TEXT = { day: ROW.day, data: "\\x5c00ff", ratio: String(ROW.ratio) };
+        let pool: pg.Pool;
+        let db: ReturnType<typeof createPostgresDatabaseConnection>["db"];
+
+        beforeAll(async () => {
+            quiet.push(vi.spyOn(console, "warn").mockImplementation(() => undefined));
+            ({ pool, db } = createPostgresDatabaseConnection({ connectionString: url, poolConfig: { max: 1, pooled: true }, env: {} }));
+            await ensurePooledRoleDefaults(pool, url, { provision: true, pools: [pool] });
+        });
+        afterEach(async () => {
+            // Nothing stays with the connection, nor with the role.
+            expect((await pool.query("SHOW DateStyle")).rows).toEqual([{ DateStyle: style }]);
+            expect((await pool.query("SHOW bytea_output")).rows).toEqual([{ bytea_output: "escape" }]);
+            expect((await pool.query("SELECT setconfig FROM pg_db_role_setting WHERE setrole <> 0")).rows
+                .flatMap((row: { setconfig: string[] }) => row.setconfig).filter((set) => !set.startsWith("search_path"))).toEqual([]);
+        });
+        afterAll(async () => { await pool?.end(); });
+
+        it("a statement of its own reads as any other, however it is sent", async () => {
+            expect((await pool.query(TEXTS)).rows).toEqual([AS_TEXT]);
+            expect((await pool.query(`/* by id */ ${TEXTS} WHERE id = $1`, [1])).rows).toEqual([AS_TEXT]);
+            expect((await pool.query({ text: TEXTS, rowMode: "array" })).rows).toEqual([Object.values(AS_TEXT)]);
+            expect((await pool.query(`WITH r AS (${TEXTS}) SELECT * FROM r; SELECT 'a;b' AS last`))).toMatchObject([{ rows: [AS_TEXT] }, { rows: [{ last: "a;b" }] }]);
+            expect(await new Promise((resolve, reject) => { pool.query(TEXTS, (error, result) => { if (error) reject(error); else resolve(result.rows); }); })).toEqual([AS_TEXT]);
             expect((await pool.query(DAY_FIRST)).rows).toEqual([{ style: `ISO, ${style.slice(-3)}`, month }]);
-            const { rows } = await pool.query("SELECT day::text AS day, data::text AS data, ratio::text AS ratio FROM readings");
-            expect(rows).toEqual([{ day: ROW.day, data: "\\x5c00ff", ratio: String(ROW.ratio) }]);
-        } finally {
-            await pool.end();
-        }
+            expect((await pool.query("UPDATE readings SET day = day RETURNING day::text AS day")).rows).toEqual([{ day: ROW.day }]);
+        });
+
+        it("a transaction does, whoever opens it", async () => {
+            const texts = sql.raw(TEXTS);
+            expect((await db.execute(texts)).rows).toEqual([AS_TEXT]);
+            expect((await db.transaction(async (tx) => tx.execute(texts), { isolationLevel: "serializable", accessMode: "read only" })).rows).toEqual([AS_TEXT]);
+            expect((await inTransaction(db, async (tx) => tx.execute(texts))).rows).toEqual([AS_TEXT]);
+            const client = await pool.connect();
+            try {
+                expect(await client.query("BEGIN")).toMatchObject({ command: "BEGIN" });
+                expect((await client.query(TEXTS)).rows).toEqual([AS_TEXT]);
+                await client.query("ROLLBACK");
+                expect((await client.query(TEXTS)).rows).toEqual([AS_TEXT]);
+            } finally {
+                client.release();
+            }
+        });
+
+        it("a server booted on a pool the application says is pooled leaves its sessions as they are", async () => {
+            const own = new pg.Pool({ connectionString: url, max: 1 });
+            try {
+                const bootstrapper = createPostgresBootstrapper({ connection: drizzle(own), pooled: true, connectionString: url, directConnectionString: url });
+                const { driver } = await bootstrapper.initializeDriver({ tables: READINGS, realtime: { subscribe: false, provision: false } });
+                expect((await own.query("SHOW DateStyle")).rows).toEqual([{ DateStyle: style }]);
+                expect((await own.query(TEXTS)).rows).toEqual([AS_TEXT]);
+                expect(await driver.fetchOne({ path: "readings", id: 1 })).toMatchObject({ id: 1, day: ROW.day, ratio: ROW.ratio });
+            } finally {
+                await own.end();
+            }
+        });
+
+        it("a statement that must be alone, and an error's place in it, are as they were", async () => {
+            await pool.query("VACUUM readings");
+            await expect(pool.query("SELECT 1 FROM nowhere")).rejects.toMatchObject({ code: "42P01", position: "15" });
+            await expect(pool.query("SELECT $1::int FROM nowhere", [1])).rejects.toMatchObject({ code: "42P01", position: "21" });
+        });
     });
 });

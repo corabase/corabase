@@ -1,4 +1,4 @@
-import { base64Of } from "@corabase/server";
+import { ApiError, base64Of } from "@corabase/server";
 import { parsePgArrayLiteral } from "./pg-array-null-patch";
 
 /**
@@ -17,6 +17,25 @@ export function rowsOfResult(result: unknown): Record<string, unknown>[] {
     return Array.isArray(rows) ? rows as Record<string, unknown>[] : [];
 }
 
+/** A day or an instant as Postgres spells it under a `DateStyle` of `German`, `SQL` or `Postgres`. */
+const DISPLAY_TEXT = /^(?:\d\d([./-])\d\d\1\d{4,6}\b|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) )/;
+
+/**
+ * `value`, unless it is a date spelled for people. `03/02/2026` names two days,
+ * and which one is known only to the session that wrote it: refused, where a
+ * guess would be served, or stored by whoever sends it back. Every connection
+ * is told to spell dates otherwise (`VALUE_FORMATS`), so this is one that SQL
+ * of the application's own has told something else since.
+ */
+export function certainDate(value: unknown): unknown {
+    if (typeof value !== "string" || !DISPLAY_TEXT.test(value)) return value;
+    throw ApiError.internal(
+        "The database answered with a date spelled for display, which cannot be read with certainty. " +
+        "Something set DateStyle on this connection after it was opened: a `SET DateStyle` in a function, a hook or a script. " +
+        "Remove it, or use `SET LOCAL` in a transaction of its own."
+    );
+}
+
 /** `timestamptz`'s type oid. */
 const TIMESTAMPTZ_OID = 1184;
 
@@ -31,6 +50,7 @@ const TIMESTAMPTZ_OID = 1184;
 export function rfc3339Instant(value: unknown): unknown {
     if (value instanceof Date) return Number.isNaN(value.getTime()) ? value : value.toISOString();
     if (typeof value !== "string") return value;
+    certainDate(value);
     const date = instantOfText(value.trim());
     if (Number.isNaN(date.getTime())) return value;
     const iso = date.toISOString();
@@ -89,9 +109,12 @@ const API_VALUE_CONVERTERS: ReadonlyMap<unknown, (value: unknown) => unknown> = 
     [1016, arrayOf(int8AsNumber)],
     [1185, arrayOf(rfc3339Instant)],
     // `date[]`, `timestamp[]` and `interval[]`: arrays, not their literal.
-    [1182, arrayOf(value => value)],
-    [1115, arrayOf(value => value)],
+    [1182, arrayOf(certainDate)],
+    [1115, arrayOf(certainDate)],
     [1187, arrayOf(value => value)],
+    // `date` and `timestamp`.
+    [1082, certainDate],
+    [1114, certainDate],
     // `bytea` and `bytea[]`.
     [17, base64Of],
     [1001, arrayOf(base64Of)]

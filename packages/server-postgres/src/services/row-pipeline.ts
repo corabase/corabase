@@ -4,7 +4,7 @@ import { base64Of } from "@corabase/server";
 import { masksOf, putBackMasked } from "./column-masks";
 import type { RelationDescriptor, TableDescriptor } from "@corabase/types";
 import { currentFieldViewer } from "./field-viewer";
-import { int8AsNumber, rfc3339Instant } from "../utils/result-rows";
+import { certainDate, int8AsNumber, rfc3339Instant } from "../utils/result-rows";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
 
@@ -113,7 +113,7 @@ function toRestInstant(value: unknown): unknown {
  * timezone the column does not have, and move the day with it.
  */
 function toRestDay(value: unknown): unknown {
-    return typeof value === "string" ? value : toRestInstant(value);
+    return typeof value === "string" ? certainDate(value) : toRestInstant(value);
 }
 
 /**

@@ -1295,7 +1295,7 @@ async function openDriver(
     // statement outside a transaction resolves with — see
     // `ensurePooledRoleDefaults`.
     if (pooled && directUrl) {
-        await ensurePooledRoleDefaults(rawClient, directUrl, { provision });
+        await ensurePooledRoleDefaults(rawClient, directUrl, { provision, pools: readPool ? [rawClient, readPool] : [rawClient] });
     }
     realtimeService.setDataDriver(driver);
 
