@@ -22,7 +22,9 @@ that it sends again can still be made twice there.
 
 **Who this hits:** a deployment that sets `CORABASE_PROVISION=false` (or `provision: false`)
 on a database that `cora db push` of 0.40 to 0.43 has written to. With provisioning on, the
-server puts this right by itself when it starts.
+server puts this right by itself when it starts, where its role may, and names the rest in
+its log. It also hits a database where PUBLIC, or a role the request role inherits, was
+granted one of Corabase's own tables.
 
 **What changed:** those pushes gave signed-in callers the database privilege to read and
 write some of Corabase's own tables: webhooks with their secrets, roles, storage policies,
@@ -30,8 +32,8 @@ scheduled jobs and table settings. The API never offered them, but SQL run as th
 could reach them. A server that may change nothing refuses to start on such a database.
 
 **The symptom you would see:** the new version does not come up. Its log says that the
-request role "can read or write framework tables", names them, and prints one `REVOKE` for
-each.
+request role "can read or write framework tables", names them, and prints the SQL that
+closes each, with who is to run it and what else it takes away.
 
 **What to do:** before you roll out, run a push with the new CLI, as the role that owns
 the tables:
@@ -40,8 +42,11 @@ the tables:
 cora db push
 ```
 
-If your change process takes SQL instead, `cora doctor --database` prints the `REVOKE`s.
-It fails while a table is still open, so run it again to check.
+If the push ends with exit code 1, it applied everything but could not close a table: run
+the SQL it prints last.
+
+If your change process takes SQL instead, `cora doctor --database` prints that SQL. It fails
+while a table is still open, so run it again to check.
 
 If you once ran the SQL that `cora db provision --print` or `cora doctor --database`
 printed, run `cora db push` once too, with provisioning on or off. That SQL opened the same
@@ -78,7 +83,7 @@ CAPTCHA_ROUTES=register,forgotPassword
 is the default, or whose event is `*`.
 
 **What changed:** these webhooks never sent anything. They do now. "All tables" means
-your own tables: users, sessions, API keys and Corabase's other tables are sent only to a
+your own tables, those you declare in `cora` too: users, sessions, API keys and Corabase's other tables are sent only to a
 webhook that names them.
 
 **The symptom you would see:** requests arriving at a receiver that was always silent. If
@@ -297,6 +302,9 @@ The protection is complete when the refresh tokens of 0.43 have expired: 30 days
 upgrade, unless you set `JWT_REFRESH_EXPIRES_IN`. To have it at once, revoke the open
 sessions as in the next section.
 
+Keep the time in which both versions run short, and upgrade apps on neighbouring hosts close
+together: while a 0.43 server still answers, a neighbouring host can do what it could before.
+
 ### A database whose time zone is not UTC
 
 **Who this hits:** a database where `SHOW timezone` does not say `UTC`.
@@ -344,6 +352,64 @@ is still stored, and resolve `false` when it is not. `decide` of a device sign-i
 get `at`, the time to date the approval by. Both work when you ignore them, but then two
 changes at the same moment can undo each other.
 
+### The service key of your own auth adapter
+
+**Who this hits:** an `AuthAdapter` or `createCustomAuthAdapter` that answers with the uid
+`service` for a secret of its own, or that takes such a secret in another header.
+
+Pass the secret as `serviceKey`, and send it as `Authorization: Bearer <key>`. Corabase
+recognises it before it calls your adapter, and gives the request the `admin` role whatever
+the adapter would have answered. An adapter that names anybody else `service` is refused.
+
+### A user id that is reserved
+
+**Who this hits:** a database with an account whose id is `service`, `default`, `anonymous` or
+`anon`, and an app whose `beforeUserCreate` chooses ids.
+
+Hooks and policies trust `service` by that name, so only the service key may act as it. An
+account under one of these ids can no longer sign in. Find one with this (`cora.users` is
+the default table name):
+
+```sql
+SELECT id, email FROM cora.users WHERE id::text IN ('service', 'default', 'anonymous', 'anon');
+```
+
+Create the account again under another id, point its rows at it, and delete the old one. An
+administrator who is locked out can use the service key. If `beforeUserCreate` chooses one of
+these names, the answer is 400 `INVALID_ID`.
+
+### A role that reads Corabase's own tables
+
+**Who this hits:** a reporting login or a BI tool that reads a table of Corabase in `cora`
+without a grant of its own, and a database where you granted columns of `cora.users` to
+`cora_user` by hand.
+
+The first push, migrate or start that provisions takes back what PUBLIC was granted on these
+tables. Grant the role by name before you upgrade:
+
+```sql
+GRANT SELECT ON cora.jobs TO reporting;
+```
+
+A grant of columns of `cora.users` to `cora_user`, made while that table has no row-level
+security, is taken back as well. Declare `rls` on the users table instead.
+
+### The history of a row starts with that row
+
+**Who this hits:** a table with history, read by people who are not administrators.
+
+They used to see every entry kept under the key, also those of a row deleted before this one
+was created. They now see the entries since the row stored now was created. Nothing is
+deleted: the service key still gets all of them, and so do
+[administrators who may read every row](/docs/backend/history/). For everybody else, some rows
+show less than you may expect:
+
+- A row restored by 0.23 or older, or upserted by 0.22 or older, loses its older entries.
+- A row trashed or restored by SQL loses what came before that.
+- After you turn soft delete off, the soft deletes of before count as removals.
+- An entry that an `afterSave` hook wrote before the upgrade stands before its row's create,
+  and is left out.
+
 ### A table the server does not serve is `TABLE_NOT_FOUND`
 
 It was `NOT_FOUND`, the code of a missing row, and `400 INVALID_BATCH_BODY` in a `_batch`.
@@ -359,8 +425,16 @@ A database that is read-only, full, or gave up on a lock, a statement or a deadl
 
 When the connection is lost while a write is being committed, the answer is `504
 WRITE_OUTCOME_UNKNOWN`: the write may have been stored. Send it again with the
-key in `details.idempotencyKey`. If there is none, look first. The codes are in
-[Error codes](/docs/backend/errors/).
+key in `details.idempotencyKey`. If there is none, look whether it was stored, and send it
+again only if it was not. The codes are in [Error codes](/docs/backend/errors/).
+
+A `db.transaction` of your own fails with the same two errors: `WRITE_OUTCOME_UNKNOWN` when
+its `COMMIT` had gone out, `DATABASE_UNAVAILABLE` (503) when nothing was stored. Drizzle's error
+is the `cause`, and the database's own is the `cause` of that one.
+
+A constraint that is checked at `COMMIT` answers as any other does. Code that writes in a
+transaction on `backend.driver` and caught a raw `23505` there now gets an `ApiError` with the
+code `PG_23505`.
 
 ### A `bigint` past 2^53 is a string
 
@@ -407,8 +481,8 @@ key. Find them with this, where `made_at` is when the row was made:
 select id, to_timestamp(-id / 1e6) as made_at from orders where id < -1e15;
 ```
 
-An `integer` key cannot hold such a value. Negative keys of your own, such as -1 or -500, are not found by the query: leave those
-alone.
+An `integer` key cannot hold such a value. Negative keys of your own, such as -1 or -500, are
+not found by the query: leave those alone.
 
 In one transaction, give each row a number from
 `nextval(pg_get_serial_sequence('orders', 'id'))`: insert a copy under the new key, point the
@@ -441,6 +515,13 @@ it now says what to change. If the rule is yours, replace the raw SQL and push:
 ```typescript no-verify
 rls: [{ operation: "select", condition: policy.authenticated() }]
 ```
+
+### A trigger may run twice for an upsert
+
+**Who this hits:** a table with history or save hooks and a `BEFORE INSERT` trigger of your own.
+
+An upsert of a row that is already there may run the trigger twice, because the server first
+tries to insert. Make the trigger safe to run twice if it counts or writes elsewhere.
 
 ### Views need PostgreSQL 15
 
