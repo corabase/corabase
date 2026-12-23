@@ -198,7 +198,7 @@ describe("reading the tables back", () => {
             beforeRead: "ALTER TABLE products ADD COLUMN cost_price integer; ALTER TABLE users ADD COLUMN salary_band text; ALTER TABLE reviews ADD COLUMN product_ref integer;"
         });
         try {
-            const client = { query: async (text: string, values?: unknown[]) => ({ rows: (await stand.db.query<Record<string, unknown>>(text, values)).rows }) };
+            const client = { query: async <T>(text: string, values?: unknown[]) => ({ rows: (await stand.db.query<T>(text, values)).rows }) };
             const tables = compileSchema([products, categories, reviews, labels, totals, users]).map(table => table.descriptor);
             const read = await readCatalogueSchema({ client, tables, defaultSchema: "public" });
             expect(read.undeclared).toEqual(expect.arrayContaining([
