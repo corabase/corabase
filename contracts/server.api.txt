@@ -273,7 +273,7 @@ interface JwtConfig { accessExpiresIn, activeKid, refreshExpiresIn, secret, sign
 interface JwtService { accessExpiresIn, generateAccessToken, generateDownloadToken, generateMcpAccessToken, generateMfaPendingToken, getAccessTokenExpiry, getAccessTokenExpiryMs, getJwks, getRefreshTokenExpiry, getRefreshTokenTtlMs, hasAsymmetricSigningKey, hmacSecret, isConfigured, refreshExpiresIn, signPurposeToken, verifyAccessToken, verifyDownloadToken, verifyMcpAccessToken, verifyMfaPendingToken, verifyPurposeToken }
 interface JwtSigningKeyConfig { algorithm, kid, privateKey }
 interface ListGuestsOptions { lastSeenBefore, limit, offset }
-interface ListUsersOptions { limit, offset, orderBy, orderDir, roleId, search }
+interface ListUsersOptions { limit, offset, orderBy, orderDir, roleId, search, withoutRoles }
 interface LiveSchemaConfig { allowMachineApply, repository }
 interface LoadBackendSchemaOptions { importModule, projectRoot }
 interface LoadDirectoryOptions { importModule, onSkip }
@@ -2057,7 +2057,7 @@ interface DdlBootstrapper { ensureObject, isReadable, step }
 interface EmailConfig { appName, from, logoUrl, magicLinkUrl, resetPasswordUrl, sendEmail, smtp, templates, verifyEmailUrl }
 interface EmailService { isConfigured, send, verifyConnection }
 interface ListGuestsOptions { lastSeenBefore, limit, offset }
-interface ListUsersOptions { limit, offset, orderBy, orderDir, roleId, search }
+interface ListUsersOptions { limit, offset, orderBy, orderDir, roleId, search, withoutRoles }
 interface MagicLinkTokenInfo { expiresAt, uid }
 interface MfaChallengeInfo { attempts, createdAt, factorId, id, ipAddress, verifiedAt }
 interface MfaFactor { createdAt, factorType, friendlyName, id, lastUsedCounter, uid, updatedAt, verified }

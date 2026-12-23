@@ -295,6 +295,11 @@ export interface ListUsersOptions {
     orderDir?: "asc" | "desc";
     /** Filter by role ID */
     roleId?: string;
+    /**
+     * The caller is not served the users' roles: `search` does not match them
+     * and the order does not come from them, or the list would tell them.
+     */
+    withoutRoles?: boolean;
 }
 
 /**

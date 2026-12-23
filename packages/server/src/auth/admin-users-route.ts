@@ -89,6 +89,36 @@ function readLastSeenBefore(c: Context<HonoEnv>): Date | undefined {
     return date;
 }
 
+/**
+ * What `GET /users` sorts by: the fields it serves, in the spellings it has
+ * taken, each with the store's own name. Any other column of the table, sorted
+ * by, would tell the order of values nobody is served.
+ */
+const SORTABLE_USER_FIELDS: ReadonlyMap<string, string> = new Map([
+    ["uid", "id"], ["id", "id"], ["email", "email"], ["roles", "roles"],
+    ["displayName", "displayName"], ["display_name", "displayName"],
+    ["photoURL", "photoUrl"], ["photoUrl", "photoUrl"], ["photo_url", "photoUrl"],
+    ["createdAt", "createdAt"], ["created_at", "createdAt"],
+    ["updatedAt", "updatedAt"], ["updated_at", "updatedAt"]
+]);
+
+/** `?orderBy=` and `?orderDir=`, or a 400 for one the list does not sort by. */
+function readUserOrder(c: Context<HonoEnv>): { orderBy?: string; orderDir?: "asc" | "desc" } {
+    const field = c.req.query("orderBy") || undefined;
+    const direction = c.req.query("orderDir") || undefined;
+    const orderBy = field === undefined ? undefined : SORTABLE_USER_FIELDS.get(field);
+    if (field !== undefined && orderBy === undefined) {
+        throw ApiError.badRequest(
+            `Users are not sorted by ${JSON.stringify(field)}. \`orderBy\` is one of uid, email, displayName, photoURL, roles, createdAt, updatedAt.`,
+            "INVALID_INPUT"
+        );
+    }
+    if (direction !== undefined && direction !== "asc" && direction !== "desc") {
+        throw ApiError.badRequest("`orderDir` is asc or desc", "INVALID_INPUT");
+    }
+    return { orderBy, orderDir: direction };
+}
+
 /** `?offset=`, as `GET /users` reads it. */
 function readOffset(c: Context<HonoEnv>): number {
     return Math.max(0, parseInt(c.req.query("offset") ?? "0", 10) || 0);
@@ -284,8 +314,7 @@ offset: 0 });
         const limitParam = c.req.query("limit");
         const offsetParam = c.req.query("offset");
         const search = c.req.query("search");
-        const orderBy = c.req.query("orderBy");
-        const orderDir = c.req.query("orderDir") as "asc" | "desc" | undefined;
+        const order = readUserOrder(c);
 
         // Same bounded guarantee as every other list ingress: an absent limit
         // gets this endpoint's own 25 default, and one above the ceiling is a
@@ -298,8 +327,7 @@ offset: 0 });
             limit,
             offset,
             search: search || undefined,
-            orderBy: orderBy || undefined,
-            orderDir: orderDir || undefined,
+            ...order,
             roleId: c.req.query("role") || undefined
         });
 
@@ -356,7 +384,8 @@ offset: 0 });
         const result = await authRepo.listUsersPaginated({
             limit,
             offset,
-            search: c.req.query("search") || undefined
+            search: c.req.query("search") || undefined,
+            withoutRoles: true
         });
         return c.json({ users: result.users.map(toPickedUser), limit: result.limit, offset: result.offset });
     });

@@ -540,9 +540,12 @@ export class UserService implements UserRepository {
             // uid is what the users table and the logs show.
             const pattern = `%${escapeLikePattern(search)}%`;
             const table = sql.raw(usersTableName);
+            const byRole = options?.withoutRoles
+                ? sql``
+                : sql`OR EXISTS (SELECT 1 FROM unnest(${table}.roles) AS user_role(name) WHERE user_role.name ILIKE ${pattern})`;
             conditions.push(sql`(${table}.${sql.raw(emailColumn)} ILIKE ${pattern}
                 OR ${table}.${sql.raw(displayNameColumn)} ILIKE ${pattern}
-                OR EXISTS (SELECT 1 FROM unnest(${table}.roles) AS user_role(name) WHERE user_role.name ILIKE ${pattern})
+                ${byRole}
                 OR CAST(${table}.${sql.raw(idColumn)} AS text) ILIKE ${pattern})`);
         }
 
@@ -555,7 +558,7 @@ export class UserService implements UserRepository {
         // order the tied rows differently for each page, so one user is served
         // on two pages and another on none.
         const tieBreak = sql`${sql.raw(usersTableName)}.${sql.raw(idColumn)} ASC`;
-        const orderByClause = roleId
+        const orderByClause = roleId || options?.withoutRoles
             ? sql`ORDER BY ${sql.raw(usersTableName)}.${sql.raw(orderColumn)} ${direction}, ${tieBreak}`
             : sql`ORDER BY array_length(${sql.raw(usersTableName)}.roles, 1) DESC NULLS LAST, ${sql.raw(usersTableName)}.${sql.raw(orderColumn)} ${direction}, ${tieBreak}`;
 
