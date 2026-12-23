@@ -12,6 +12,7 @@ import { dropPolicySql, recreatePolicySql, type PolicyBlockedStatement, type Pol
 import { COLUMN_TYPES_SQL, type ExistingColumnType } from "./schema/destructive-sql";
 import { UNDECLARABLE_CONSTRAINTS_SQL, undeclaredConstraintExcludes, type ExistingConstraint } from "./schema/undeclarable-constraints";
 import { atlasExcludePattern, excludePatternParts } from "./schema/atlas-exclude";
+import { EXISTING_TYPES_SQL, unusedTypeExcludes, type ExistingType as UnusedTypeCandidate } from "./schema/unused-types";
 import { out, outWarn } from "./cli-output";
 import type { ScratchCreation } from "./cli-scratch-database";
 import { CORABASE_SCHEMA, LEGACY_CORABASE_SCHEMA, type CompiledTable, type TableDescriptor } from "@corabase/types";
@@ -1180,20 +1181,19 @@ export interface ExistingTable {
 export async function queryExistingTables(databaseUrl: string): Promise<ExistingTable[]> {
     return withAppClient(databaseUrl, async client => {
         const res = await client.query<ExistingTable>(`
-            SELECT t.table_schema AS "schema", t.table_name AS "table", COALESCE(used.types, '[]'::json) AS "types"
-            FROM information_schema.tables t
+            SELECT n.nspname AS "schema", c.relname AS "table", COALESCE(used.types, '[]'::json) AS "types"
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
             LEFT JOIN LATERAL (
                 SELECT json_agg(DISTINCT jsonb_build_object('schema', tn.nspname, 'name', ty.typname)) AS types
-                FROM pg_class c
-                JOIN pg_namespace n ON n.oid = c.relnamespace
-                JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                FROM pg_attribute a
                 JOIN pg_type col ON col.oid = a.atttypid
                 JOIN pg_type ty ON ty.oid = CASE WHEN col.typcategory = 'A' AND col.typelem <> 0 THEN col.typelem ELSE col.oid END
                 JOIN pg_namespace tn ON tn.oid = ty.typnamespace
-                WHERE n.nspname = t.table_schema AND c.relname = t.table_name AND ty.typtype IN ('e', 'd', 'r')
+                WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND ty.typtype IN ('e', 'd', 'r')
             ) used ON true
-            WHERE t.table_schema NOT IN ('pg_catalog', 'information_schema')
-              AND t.table_type IN ('BASE TABLE', 'VIEW');
+            WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
+              AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%';
         `);
         return res.rows;
     });
@@ -1518,4 +1518,15 @@ export async function authTablesIn(schemaDir: string): Promise<string[]> {
         .map(table => table.descriptor)
         .filter(descriptor => descriptor.auth !== undefined)
         .map(descriptor => `${descriptor.schema}.${descriptor.table}`);
+}
+
+/** Patterns for the types no declared table uses. Fails closed, like {@link getTableExcludes}. */
+export async function getUnusedTypeExcludes(databaseUrl: string, schemaDir: string, desiredSql: string): Promise<string[]> {
+    const managed = await getTableIncludes(schemaDir);
+    try {
+        const types = await withAppClient(databaseUrl, async client => (await client.query<UnusedTypeCandidate>(EXISTING_TYPES_SQL)).rows);
+        return unusedTypeExcludes(types, managed, desiredSql);
+    } catch (err) {
+        throw new ExcludeIntrospectionError(`Failed to introspect the database for types: ${err instanceof Error ? err.message : String(err)}`, err);
+    }
 }

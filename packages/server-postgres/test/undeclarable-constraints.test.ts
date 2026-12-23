@@ -1,5 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
-import { atlasExcludeSegment } from "../src/schema/atlas-exclude";
+import { atlasExcludeSegment, excludePatternParts } from "../src/schema/atlas-exclude";
 import {
     UNDECLARABLE_CONSTRAINTS_SQL,
     declaredConstraintNames,
@@ -55,9 +55,9 @@ describe("atlasExcludeSegment", () => {
 
     // Measured against atlas 1.2.3: a raw dot refuses the whole command with
     // `too many parts in pattern`; escaped glob syntax matches the literal.
-    it("turns a dot into a one-character wildcard, so the pattern keeps three parts", () => {
-        expect(atlasExcludeSegment("dot.ted")).toBe("dot?ted");
-        expect(undeclaredConstraintExcludes([{ ...ORDERS_CHECK, name: "v1.total" }], "")[0].split(".")).toHaveLength(3);
+    it("quotes a dot, so the pattern keeps three parts", () => {
+        expect(atlasExcludeSegment("dot.ted")).toBe("\"dot.ted\"");
+        expect(excludePatternParts(undeclaredConstraintExcludes([{ ...ORDERS_CHECK, name: "v1.total" }], "")[0])).toHaveLength(3);
     });
 
     it("escapes glob syntax", () => {

@@ -34,6 +34,7 @@ import {
     getTriggerExcludes,
     readTriggersDdl,
     getTableExcludes,
+    getUnusedTypeExcludes,
     getForeignIndexExcludes,
     getUndeclaredConstraintExcludes,
     queryUndeclarableConstraints,
@@ -2896,6 +2897,8 @@ async function runAtlas(
         // a partial list that would let Atlas drop unmanaged tables.
         try {
             excludes.push(...await getTableExcludes(databaseUrl, schemaDir));
+            const schemaFile = path.join(generatedSqlDir(), "schema.sql");
+            excludes.push(...await getUnusedTypeExcludes(databaseUrl, schemaDir, fs.existsSync(schemaFile) ? fs.readFileSync(schemaFile, "utf-8") : ""));
         } catch (err) {
             if (err instanceof ExcludeIntrospectionError) {
                 outError(chalk.red("\n✗ Aborting push: could not determine which tables to protect."));

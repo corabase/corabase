@@ -20,6 +20,7 @@
  * Nothing here touches a database or the filesystem, so the whole matrix is
  * unit-tested in `atlas-argv.test.ts`.
  */
+import { atlasExcludeFlag } from "./atlas-exclude";
 import { DEFAULT_MIGRATIONS_DIR, migrationsDirUrl } from "../database-target";
 
 export interface AtlasInvocation {
@@ -140,7 +141,7 @@ export function buildAtlasArgs(invocation: AtlasInvocation): string[] {
     // here rather than a command that will not run.
     if (acceptsExcludeFlag(domain, args)) {
         for (const exclude of excludes) {
-            argv.push("--exclude", exclude);
+            argv.push("--exclude", atlasExcludeFlag(exclude));
         }
     }
 
