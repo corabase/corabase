@@ -1589,6 +1589,12 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         console.log("");
         console.log(chalk.bold("  🚀 Corabase Zero-Code BaaS Dev Server"));
         console.log("");
+        if (!zeroCodeFlag) {
+            console.log(chalk.yellow(`  No Corabase project in ${process.cwd()}.`));
+            console.log(chalk.gray("  This serves the tables of a database, with no code of yours. For a project of your own,"));
+            console.log(chalk.gray(`  run ${chalk.cyan("cora dev")} inside its folder, or create one with ${chalk.cyan("cora init")}.`));
+            console.log("");
+        }
 
         const prepared = noDb
             ? null
