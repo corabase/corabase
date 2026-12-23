@@ -6,10 +6,28 @@ import { scopeDataDriver, supportsRlsScoping, type ScopeIdentity } from "../auth
 interface RoutedDriver extends DataDriver {
     /** The driver of the database `path`'s table is in, scoped as this one is. */
     driverServing(path: string): DataDriver;
+    /** See {@link scopeOrRefuse}. */
+    scopeOrRefuse(user: ScopeIdentity): Promise<DataDriver>;
 }
 
 function isRoutedDriver(driver: DataDriver): driver is RoutedDriver {
     return "driverServing" in driver && typeof driver.driverServing === "function";
+}
+
+const notAsTheCaller = (): ApiError =>
+    new ApiError(501, "NOT_SUPPORTED", "The database this is in cannot run as the caller, so nothing is read or written there.");
+
+/**
+ * `driver` as `user`, for a door that promises everything runs as its caller:
+ * a database whose driver cannot scope is refused, where
+ * {@link scopeDataDriver} hands it over as the owner's.
+ *
+ * @throws ApiError 501 NOT_SUPPORTED, at once or, over several databases, for what is in that one.
+ */
+export async function scopeOrRefuse(driver: DataDriver, user: ScopeIdentity): Promise<DataDriver> {
+    if (isRoutedDriver(driver)) return driver.scopeOrRefuse(user);
+    if (!supportsRlsScoping(driver)) throw notAsTheCaller();
+    return scopeDataDriver(driver, user);
 }
 
 /** The driver to read or write `path` with: `driver` itself, unless it routes. */
@@ -69,8 +87,24 @@ export function routeByTable(databases: {
     serving: (path: string) => DataDriver;
 }): DataDriver {
     const { defaultDriver, all, serving } = databases;
+    /** Every one of `drivers` as `user`, and `refusal` for what is in another. */
+    const scopeAll = async (drivers: readonly DataDriver[], user: ScopeIdentity, refusal: () => ApiError): Promise<DataDriver> => {
+        const scoped = new Map<DataDriver, DataDriver>();
+        for (const driver of drivers) scoped.set(driver, await scopeDataDriver(driver, user));
+        const as = (driver: DataDriver): DataDriver => {
+            const found = scoped.get(driver);
+            if (!found) throw refusal();
+            return found;
+        };
+        return routeByTable({
+            defaultDriver: as(defaultDriver),
+            all: [...scoped.values()],
+            serving: path => as(serving(path))
+        });
+    };
     const own: Record<PropertyKey, unknown> = {
         driverServing: serving,
+        scopeOrRefuse: (user: ScopeIdentity) => scopeAll(all.filter(supportsRlsScoping), user, notAsTheCaller),
         batchWrite: (props: BatchWriteProps) =>
             call(driverServingAll(routed, props.operations.map(operation => operation.path)), "batchWrite", [props]),
         // One snapshot is one database's: the default's reads share it, and a
@@ -84,20 +118,8 @@ export function routeByTable(databases: {
         }),
         // Whichever of them can: one that cannot is served as it is alone.
         ...(all.some(supportsRlsScoping) && {
-            withAuth: async (user: ScopeIdentity) => {
-                const scoped = new Map<DataDriver, DataDriver>();
-                for (const driver of all) scoped.set(driver, await scopeDataDriver(driver, user));
-                const as = (driver: DataDriver): DataDriver => {
-                    const found = scoped.get(driver);
-                    if (!found) throw ApiError.internal("A database driver was not scoped to the caller.");
-                    return found;
-                };
-                return routeByTable({
-                    defaultDriver: as(defaultDriver),
-                    all: [...scoped.values()],
-                    serving: path => as(serving(path))
-                });
-            }
+            withAuth: (user: ScopeIdentity) =>
+                scopeAll(all, user, () => ApiError.internal("A database driver was not scoped to the caller."))
         }),
         ...(defaultDriver.restFetchService && {
             restFetchService: new Proxy(defaultDriver.restFetchService, {
