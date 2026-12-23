@@ -933,6 +933,52 @@ export async function findExposedInternalTables(
     return rows.map(row => String(row.name));
 }
 
+/** A relation of Corabase's own that the request role can still reach. */
+export interface OpenFrameworkTable {
+    /** `schema.table`. */
+    name: string;
+    /** What its owner or a superuser runs to close it. */
+    revoke: string[];
+}
+
+/**
+ * {@link findExposedInternalTables} and the stored rows of materialized views,
+ * each with the SQL that closes it: Postgres answers a REVOKE by a role that
+ * neither owns the relation nor made the grant with a warning, and changes
+ * nothing. The grants to take back are the role's own, PUBLIC's, and those of
+ * every role it inherits. Empty where there is no such role.
+ */
+export async function findOpenFrameworkTables(
+    run: RawSqlRunner,
+    schemas: string[],
+    role: string = CORABASE_USER_ROLE,
+    declared: readonly ManagedTable[] = []
+): Promise<OpenFrameworkTable[]> {
+    const [present] = await run(`SELECT to_regrole(${sqlLiteral(quoteIdent(role))}) IS NOT NULL AS present`);
+    if (present?.present !== true) return [];
+    const exposed = await findExposedInternalTables(run, schemas, role, declared);
+    const rows = await run(`
+        SELECT n.nspname || '.' || c.relname AS name,
+               ARRAY(
+                   SELECT DISTINCT format('REVOKE ALL ON %I.%I FROM %s;', n.nspname, c.relname,
+                                          CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END)
+                   FROM (
+                       SELECT grantee FROM aclexplode(c.relacl)
+                       UNION SELECT x.grantee FROM pg_attribute col, aclexplode(col.attacl) x WHERE col.attrelid = c.oid
+                   ) a
+                   WHERE a.grantee <> c.relowner
+                     AND (a.grantee = 0 OR pg_has_role(${sqlLiteral(role)}, a.grantee, 'USAGE'))
+                   ORDER BY 1
+               ) AS revoke
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = ANY(${textArray(Array.from(new Set(schemas)))})
+          AND ((n.nspname || '.' || c.relname) = ANY(${textArray(exposed)})
+               OR (${isViewRows("c")} AND has_table_privilege(${sqlLiteral(role)}, c.oid, 'SELECT')))
+        ORDER BY 1
+    `);
+    return rows.map(row => ({ name: String(row.name), revoke: textArrayValue(row.revoke) }));
+}
+
 /** The connection role's oid, for a catalogue read. */
 const CURRENT_ROLE_OID = "(SELECT oid FROM pg_roles WHERE rolname = current_user)";
 
@@ -1669,28 +1715,30 @@ export async function ensureAppRoleGrants(run: RawSqlRunner, schemas: string[], 
         // taking back what someone else gave them covers every table that
         // already exists, and each creator revokes on the table it just made,
         // for the boot that creates them for the first time.
-        if (state.internalGranted.length === 0) continue;
-        if (options.declaredTablesUnknown && schema !== CORABASE_SCHEMA) continue;
+        const sweeps = state.internalGranted.length > 0 && !(options.declaredTablesUnknown && schema !== CORABASE_SCHEMA);
         const refused = new Set<string>();
-        await revokeInternalTableAccess(async (text) => { await run(text); }, schema, {
-            tables: state.internalGranted,
-            onError: (table, error) => {
-                refused.add(`${schema}.${table}`);
-                logger.warn(
-                    `🔐 [rls] Could not revoke "${role}" access to "${schema}"."${table}" — ` +
-                    "it stays reachable by authenticated requests: " +
-                    (error instanceof Error ? error.message : String(error))
-                );
-            }
-        });
-        // Postgres answers a REVOKE by a role that neither owns the table nor
-        // made the grant with a warning, and changes nothing.
-        const open = (await findExposedInternalTables(run, [schema], role, declared)).filter(table => !refused.has(table));
+        if (sweeps) {
+            await revokeInternalTableAccess(async (text) => { await run(text); }, schema, {
+                tables: state.internalGranted,
+                onError: (table, error) => {
+                    refused.add(`${schema}.${table}`);
+                    logger.warn(
+                        `🔐 [rls] Could not revoke "${role}" access to "${schema}"."${table}" — ` +
+                        "it stays reachable by authenticated requests: " +
+                        (error instanceof Error ? error.message : String(error))
+                    );
+                }
+            });
+        }
+        // What was taken back above and is open still.
+        const tried = new Set([...(sweeps ? state.internalGranted : []), ...state.viewRowsGranted].map(table => `${schema}.${table}`));
+        if (tried.size === 0) continue;
+        const open = (await findOpenFrameworkTables(run, [schema], role, declared)).filter(({ name }) => tried.has(name) && !refused.has(name));
         if (open.length > 0) {
             logger.warn(
                 `🔐 [rls] "${role}" can still read or write framework tables, because this connection does not own them: ` +
-                `${open.join(", ")}. Run this as their owner or a superuser:\n` +
-                open.map(table => `  REVOKE ALL ON ${quoteIdent(schema)}.${quoteIdent(table.slice(schema.length + 1))} FROM ${role};`).join("\n")
+                `${open.map(({ name }) => name).join(", ")}. Run this as their owner or a superuser:\n` +
+                open.flatMap(({ revoke }) => revoke.map(statement => `  ${statement}`)).join("\n")
             );
         }
     }

@@ -72,12 +72,16 @@ describe("the request role and the framework's tables", () => {
         fs.writeFileSync(path.join(dir, "sql", "001.sql"), "SELECT 1;\n");
 
         const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(npm_|PNPM_|pnpm_|NPM_)/i.test(key)));
-        const cli = async (...args: string[]) => {
-            const result = await execa(path.join(monorepoRoot, "node_modules", ".bin", "tsx"), [path.join(pkgRoot, "src", "cli.ts"), ...args], {
+        const tryCli = async (as: string, ...args: string[]) => {
+            const { exitCode, all } = await execa(path.join(monorepoRoot, "node_modules", ".bin", "tsx"), [path.join(pkgRoot, "src", "cli.ts"), ...args], {
                 cwd: dir, reject: false, stdin: "ignore", all: true,
-                env: { ...env, DATABASE_URL: url, TSX_TSCONFIG_PATH: path.join(monorepoRoot, "tsconfig.typecheck.json") }
+                env: { ...env, NO_COLOR: "1", FORCE_COLOR: "0", DATABASE_URL: as, TSX_TSCONFIG_PATH: path.join(monorepoRoot, "tsconfig.typecheck.json") }
             });
-            expect(result.exitCode, result.all).toBe(0);
+            return { exitCode, output: all ?? "" };
+        };
+        const cli = async (...args: string[]) => {
+            const { exitCode, output } = await tryCli(url, ...args);
+            expect(exitCode, output).toBe(0);
         };
         const boot = async (mode: "ensure" | "none" | "off") => {
             const connection = createPostgresDatabaseConnection({ connectionString: url });
@@ -102,7 +106,7 @@ describe("the request role and the framework's tables", () => {
               AND NOT (c.relname = 'users' AND c.relrowsecurity)
             ORDER BY 1`)).rows.map(row => row.name);
         const exists = async (table: string) => (await client.query("SELECT to_regclass($1) IS NOT NULL AS ok", [table])).rows[0].ok;
-        return { client, cli, boot, held, exists };
+        return { client, url, cli, tryCli, boot, held, exists };
     }
 
     it("holds nothing after a push and after boots, and a database left open is closed or refused", async () => {
@@ -127,6 +131,38 @@ describe("the request role and the framework's tables", () => {
             await close();
             expect(await held()).toEqual([]);
         }
+    });
+
+    it("ends a push and a migrate that may not close them with exit 1, everything applied and the SQL last", async () => {
+        const { client, url, tryCli, held, exists } = await project("withheld_not_owner");
+        await client.query("CREATE ROLE deployer LOGIN PASSWORD 'x' CREATEROLE CREATEDB; ALTER DATABASE withheld_not_owner OWNER TO deployer");
+        const as = new URL(url);
+        as.username = "deployer";
+        as.password = "x";
+        const push = await tryCli(as.href, "db", "push");
+        expect(push.exitCode, push.output).toBe(0);
+
+        // Made by another role than the one that deploys, and left open by it.
+        await client.query("ALTER TABLE cora.sql_files OWNER TO rebase; GRANT ALL ON cora.sql_files TO deployer; GRANT SELECT ON cora.sql_files TO cora_user, PUBLIC");
+        await client.query("DROP TABLE public.notes; DELETE FROM cora.schema_meta");
+        const left = await tryCli(as.href, "db", "push");
+        expect(left.exitCode, left.output).toBe(1);
+        expect(await exists("public.notes")).toBe(true);
+        expect((await client.query("SELECT 1 FROM cora.schema_meta WHERE key = 'collections_schema_version'")).rows).toHaveLength(1);
+        expect(left.output).not.toContain("completed successfully");
+        expect(left.output).not.toContain("did not finish");
+        const last = left.output.trim().split("\n").slice(-2).map(line => line.trim());
+        expect(last).toEqual(["REVOKE ALL ON cora.sql_files FROM PUBLIC;", "REVOKE ALL ON cora.sql_files FROM cora_user;"]);
+
+        await tryCli(as.href, "db", "generate", "init");
+        const migrate = await tryCli(as.href, "db", "migrate", "--baseline", fs.readdirSync(path.join(base, "withheld_not_owner", "backend", "drizzle", "migrations"))[0].split("_")[0]);
+        expect(migrate.exitCode, migrate.output).toBe(1);
+        expect(migrate.output.trim().split("\n").at(-1)?.trim()).toBe(last[1]);
+
+        await client.query(last.join("\n"));
+        expect(await held()).toEqual([]);
+        const closed = await tryCli(as.href, "db", "push");
+        expect(closed.exitCode, closed.output).toBe(0);
     });
 
     it("holds nothing after a migrate, which also closes a database left open", async () => {

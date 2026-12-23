@@ -72,7 +72,7 @@ describe("framework tables an older release left open", () => {
         try {
             await ensureAppRoleGrants(run, ["cora"], { role: "cora_user" });
             const said = warn.mock.calls.map(([message]) => String(message)).join("\n");
-            expect(said).toContain('REVOKE ALL ON "cora"."webhooks" FROM cora_user;');
+            expect(said).toContain("REVOKE ALL ON cora.webhooks FROM cora_user;");
 
             await pg.exec("RESET ROLE");
             await pg.exec(said.split("\n").filter(line => line.trim().startsWith("REVOKE")).join("\n"));
