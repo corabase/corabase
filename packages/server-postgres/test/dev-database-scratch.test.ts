@@ -25,6 +25,7 @@ const URL = "postgres://app:secret@db.example.com:5432/app";
 /** A `pg` Client that fails to connect with the given error. */
 function clientThatThrows(error: unknown) {
     return class {
+        on() { return this; }
         connect() { return Promise.reject(error); }
         query() { return Promise.reject(error); }
         end() { return Promise.resolve(); }
