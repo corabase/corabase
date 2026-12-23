@@ -1808,7 +1808,9 @@ export class OfflineManager {
             create: (data: Partial<M>, id?: string | number, options?: WriteOptions) => this.inLine(slug, namedIds([id ?? (data as AnyRow).id]), async (ticket) => {
                 // Named before it is sent: if the answer is lost, the queued
                 // replay presents the same key on the same request, and the
-                // server can tell it from a second create.
+                // server can tell it from a second create. A key of the app's
+                // may be from an attempt of its own, so the write is queued as
+                // one already sent, here and in every write below.
                 const idempotencyKey = options?.idempotencyKey ?? createMutationId();
                 let sent = false;
                 await this.readQueueAhead(ticket);
@@ -1836,7 +1838,7 @@ export class OfflineManager {
                     id: rowId,
                     data: row,
                     generatedId: providedId === undefined,
-                    ...(sent ? { sent: { idempotencyKey, data: { ...(data as AnyRow) }, id } } : {})
+                    ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey, data: { ...(data as AnyRow) }, id } } : {})
                 }, ticket);
                 this.notifyCollection(slug);
                 return row;
@@ -1893,7 +1895,7 @@ export class OfflineManager {
                     mintedIds: rows.filter((_, i) => (data[i] as AnyRow).id === undefined || (data[i] as AnyRow).id === null)
                         .map((row) => row.id as string | number),
                     upsert: options?.upsert,
-                    ...(sent
+                    ...(sent || options?.idempotencyKey
                         ? {
                             sent: {
                                 idempotencyKey,
@@ -1974,7 +1976,7 @@ export class OfflineManager {
                     data: [row],
                     upsert: true,
                     mintedIds: providedId === undefined ? [rowId] : [],
-                    ...(sent
+                    ...(sent || options?.idempotencyKey
                         ? {
                             sent: {
                                 idempotencyKey,
@@ -2028,7 +2030,7 @@ export class OfflineManager {
                     type: "updateMany",
                     updates: updates.map((u) => ({ id: u.id,
 data: u.data as AnyRow })),
-                    ...(sent ? { sent: { idempotencyKey } } : {})
+                    ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey } } : {})
                 }, ticket);
                 this.notifyCollection(slug);
                 return updates.map(({ id }, i) => optimisticRow<M>(rows[i] ?? {}, id));
@@ -2089,7 +2091,7 @@ data: u.data as AnyRow })),
                     collection: slug,
                     type: "deleteMany",
                     ids,
-                    ...(sent ? { sent: { idempotencyKey } } : {})
+                    ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey } } : {})
                 }, ticket);
                 this.notifyCollection(slug);
             }),
@@ -2143,7 +2145,7 @@ data: u.data as AnyRow })),
                     type: "update",
                     id,
                     data: data as AnyRow,
-                    ...(sent ? { sent: { idempotencyKey } } : {}),
+                    ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey } } : {}),
                     // Kept with `onConflict` or without: the caller asked for it.
                     ...(options?.ifMatch ? { ifMatch: options.ifMatch } : {})
                 }, ticket);
@@ -2181,7 +2183,7 @@ data: u.data as AnyRow })),
                     collection: slug,
                     type: "delete",
                     id,
-                    ...(sent ? { sent: { idempotencyKey } } : {}),
+                    ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey } } : {}),
                     ...(options?.ifMatch ? { ifMatch: options.ifMatch } : {})
                 }, ticket);
                 this.notifyCollection(slug);
