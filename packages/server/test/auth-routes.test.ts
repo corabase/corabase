@@ -850,26 +850,23 @@ withEmail: false }); // Hack to pass empty list of providers
             expect(body.user.roles).toEqual(["editor"]);
         });
 
-        it("still returns 200 tokens if user enrichment fails (never 500s)", async () => {
+        it.each([
+            ["the database is gone", databaseDown(), "DATABASE_UNAVAILABLE"],
+            ["the lookup fails some other way", new Error("db exploded"), "ROLE_LOOKUP_FAILED"]
+        ])("renews nothing while it cannot read the account: %s", async (_name, failure, code) => {
+            // The row says whether the account is disabled, and whether it is a
+            // guest's: a token made without it would pass for a real account's.
             const app = createApp();
-            mockAuthRepo.findRefreshTokenByHash.mockResolvedValueOnce({
-                id: "rt-1",
-                uid: "user-1",
-                tokenHash: "old-hash",
-                expiresAt: new Date(Date.now() + 86400000),
-                createdAt: new Date(),
-                userAgent: "",
-                ipAddress: ""
-            });
-            mockAuthRepo.getUserRoleIds.mockResolvedValueOnce(["editor"]);
-            // The user lookup blows up (the regression that 500'd /refresh on CI).
-            mockAuthRepo.getUserById.mockRejectedValueOnce(new Error("db exploded"));
+            mockAuthRepo.findRefreshTokenByHash.mockResolvedValueOnce(storedToken());
+            mockAuthRepo.getUserById.mockRejectedValueOnce(failure);
 
-            const res = await app.request("/auth/refresh", json({ refreshToken: "valid-refresh-token" }));
-            expect(res.status).toBe(200);
-            const body: SessionBody = await res.json();
-            expect(body.tokens.accessToken).toBeTruthy();
-            expect(body.user).toBeUndefined();
+            const res = await app.request("/auth/refresh", json({ refreshToken: "the-token" }));
+            expect(res.status).toBe(503);
+            const body: ErrorResponse = await res.json();
+            expect(body.error.code).toBe(code);
+            expect(res.headers.get("set-cookie")).toBeNull();
+            expect(mockAuthRepo.createRefreshToken).not.toHaveBeenCalled();
+            expect(mockAuthRepo.markRefreshTokenRotated).not.toHaveBeenCalled();
         });
 
         it("renews nothing while it cannot read whether the account's sessions were ended", async () => {

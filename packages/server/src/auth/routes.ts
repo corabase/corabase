@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { normalizeEmail } from "@corabase/common";
-import { ApiError, errorHandler } from "../api/errors";
+import { ApiError, errorHandler, isDatabaseUnreachable } from "../api/errors";
 import { randomBytes, randomUUID } from "crypto";
 import { generateSecureToken, hashToken } from "./admin-user-ops";
 import type { AuthRepository, OAuthProvider, OAuthProviderProfile, CreateUserData, UserData } from "./interfaces";
@@ -1974,17 +1974,14 @@ message: "Verification email sent" });
         // Generate new tokens
         const roleIds = await authRepo.getUserRoleIds(storedToken.uid);
 
-        // Best-effort: load the user so we can return it in the response, which
-        // lets the client restore a session from an httpOnly cookie alone (cold
-        // start in cookie mode). This enrichment must NEVER break refresh — on
-        // any failure we fall back to a tokens-only response (the pre-existing
-        // behavior), and the client restores the user via GET /me.
-        const user = await authRepo.getUserById(storedToken.uid).catch((err: unknown) => {
-            logger.warn("[Auth] Could not load user during token refresh; returning tokens only", {
-                uid: storedToken.uid,
-                error: err instanceof Error ? err.message : String(err)
-            });
-            return null;
+        // Returned with the tokens, so a client can restore a session from an
+        // httpOnly cookie alone. It also says whether the account is disabled
+        // and whether it is a guest's, so nothing is issued while it cannot be
+        // read: a guest's token would pass for a real account's.
+        const user = await authRepo.getUserById(storedToken.uid).catch((error: unknown) => {
+            if (isDatabaseUnreachable(error)) throw error;
+            logger.warn("[Auth] Could not read the account behind a refresh; refusing it", { uid: storedToken.uid, error });
+            throw new ApiError(503, "ROLE_LOOKUP_FAILED", "Could not verify your account. Please try again.");
         });
 
         // A disabled account keeps no session: refresh is how a session lives
