@@ -1856,7 +1856,7 @@ message: e instanceof Error ? e.message : String(e) });
                                      if (!target.closest("[data-storage-item]") && selectedPaths.size > 0) clearSelection();
                                  }}
                             >
-                                <input {...getDropInputProps()} />
+                                <input {...getDropInputProps({ "aria-label": t("upload_file") })} />
                                 {renderContents()}
                                 {isDragActive && (
                                     <div className="absolute inset-0 z-10 flex items-center justify-center bg-surface-scrim">

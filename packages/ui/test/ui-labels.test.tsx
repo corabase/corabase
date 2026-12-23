@@ -154,6 +154,7 @@ describe("the names of buttons, and the words of fields and notices", () => {
         selectOption: "Scegli",
         addTo: (column: string) => `Aggiungi a ${column}`,
         noItems: "Nessun elemento",
+        dragInstructions: "Premi la barra spaziatrice",
         sortAction: () => "Ordina"
     };
     const show = (node: React.ReactElement) => render(<UiLabelsProvider labels={labels}>{node}</UiLabelsProvider>);
@@ -177,6 +178,7 @@ describe("the names of buttons, and the words of fields and notices", () => {
 
         show(<><FileUpload onFilesAdded={() => undefined}/><ColorPicker value={undefined} onChange={() => undefined}/></>);
         expect(screen.getByRole("button", { name: "Carica file" })).toBeInTheDocument();
+        expect(screen.getByLabelText("Carica file", { selector: "input" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Automatico" })).toBeInTheDocument();
     });
 
@@ -215,5 +217,7 @@ describe("the names of buttons, and the words of fields and notices", () => {
             ItemComponent={() => null}/>);
         expect(screen.getByRole("button", { name: "Aggiungi a Done" })).toBeInTheDocument();
         expect(screen.getByText("Nessun elemento")).toBeInTheDocument();
+        // Read out on a card: how to move it with the keyboard.
+        expect(screen.getByText("Premi la barra spaziatrice")).toBeInTheDocument();
     });
 });

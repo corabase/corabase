@@ -570,6 +570,7 @@ position });
         if (onColumnsOrderChange) {
             return (
                 <DndContext
+                    accessibility={{ screenReaderInstructions: { draggable: labels.dragInstructions } }}
                     sensors={sensors}
                     collisionDetection={closestCenter}
                     onDragStart={handleDragStart}

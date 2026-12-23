@@ -708,6 +708,8 @@ export interface CorabaseTranslations {
     kanban_order_not_configured: string;
     /** Above a board, how many rows have no value in the field its columns come from. */
     kanban_rows_without_column?: string;
+    /** On a drag handle, for a screen reader: how to move the item with the keyboard. */
+    drag_instructions?: string;
     /** A list in a one-line preview (a table cell, a card): `{{count}} items`. */
     preview_items_count?: string;
     preview_items_count_one?: string;
@@ -2780,6 +2782,8 @@ export interface CorabaseTranslations {
     longitude_range?: string;
     location_needs_both?: string;
     clear_location?: string;
+    /** A coordinate's placeholder: "e.g. 41.3874". */
+    coordinate_example?: string;
     vector_dimensions?: string;
     vector_empty?: string;
     vector_embedding?: string;

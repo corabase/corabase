@@ -228,7 +228,7 @@ function StorageUpload({
             )}
         >
 
-            <input autoFocus={autoFocus} {...getInputProps()}/>
+            <input autoFocus={autoFocus} {...getInputProps({ "aria-label": t("upload_file") })}/>
 
             {internalValue.map((entry, index) => {
                 let child;

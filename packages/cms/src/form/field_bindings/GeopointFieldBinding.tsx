@@ -189,7 +189,7 @@ export function GeopointFieldBinding({
                     onChange={(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
                         edit({ ...texts, lat: e.target.value });
                     }}
-                    placeholder="e.g. 41.3874"
+                    placeholder={t("coordinate_example", { value: "41.3874" })}
                     inputClassName="font-mono"
                 />
                 <TextField
@@ -203,7 +203,7 @@ export function GeopointFieldBinding({
                     onChange={(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
                         edit({ ...texts, lng: e.target.value });
                     }}
-                    placeholder="e.g. 2.1686"
+                    placeholder={t("coordinate_example", { value: "2.1686" })}
                     inputClassName="font-mono"
                 />
                 {!disabled && (texts.lat || texts.lng) && (

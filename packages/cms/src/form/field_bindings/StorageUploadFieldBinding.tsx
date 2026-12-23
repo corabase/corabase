@@ -37,7 +37,8 @@ import {
     fieldBackgroundDisabledMixin,
     fieldBackgroundHoverMixin,
     fieldBackgroundMixin,
-    Typography
+    Typography,
+    useUiLabels
 } from "@corabase/ui";
 
 // Height comes from the thumbnails now. It used to be a flat `min-h-[254px]`
@@ -354,7 +355,7 @@ function FileDropComponent({
             >
                 <input
                     autoFocus={autoFocus}
-                    {...getInputProps({ disabled })}/>
+                    {...getInputProps({ disabled, "aria-label": t("upload_file") })}/>
 
                 {internalValue.map((entry) => (
                     <SortableStorageItem
@@ -503,6 +504,7 @@ export function StorageUpload({
     }, [value, multipleFilesSupported, onChange, setInternalValue]);
 
     const { t } = useTranslation();
+    const { dragInstructions } = useUiLabels();
     const helpText = multipleFilesSupported
         ? t("drag_drop_multiple")
         : t("drag_drop_single");
@@ -533,6 +535,7 @@ export function StorageUpload({
     if (multipleFilesSupported) {
         return (
             <DndContext
+                accessibility={{ screenReaderInstructions: { draggable: dragInstructions } }}
                 sensors={sensors}
                 collisionDetection={closestCenter}
                 onDragStart={handleDragStart}

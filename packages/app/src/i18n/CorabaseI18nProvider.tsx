@@ -456,6 +456,7 @@ function UiLabelsFromTranslations({ children }: PropsWithChildren) {
         addTo: (column) => t("add_to_field", { fieldName: column }),
         columnLoadFailed: t("column_load_failed"),
         noItems: t("no_items"),
+        dragInstructions: t("drag_instructions"),
         locale: language,
         relativeTime: {
             justNow: t("relative_just_now"),

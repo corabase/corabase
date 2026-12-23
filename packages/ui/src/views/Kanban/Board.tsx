@@ -16,6 +16,7 @@ import { BoardColumn } from "./BoardColumn";
 import { placeDroppedCard } from "./placement";
 import { BoardItem, BoardItemMap, BoardProps } from "./board_types";
 import { cls } from "../../util";
+import { useUiLabels } from "../../hooks/UiLabelsContext";
 
 export function Board<T, COLUMN extends string>({
     data,
@@ -34,6 +35,7 @@ export function Board<T, COLUMN extends string>({
     AddColumnComponent
 }: BoardProps<T, COLUMN>) {
 
+    const { dragInstructions } = useUiLabels();
     const [activeItem, setActiveItem] = useState<BoardItem<T> | null>(null);
     const [isDragging, setIsDragging] = useState(false);
     const [dragOverColumnId, setDragOverColumnId] = useState<string | null>(null);
@@ -330,6 +332,7 @@ export function Board<T, COLUMN extends string>({
 
     return (
         <DndContext
+            accessibility={{ screenReaderInstructions: { draggable: dragInstructions } }}
             sensors={sensors}
             // `rectIntersection`, the default, only reports a target while the
             // dragged rect physically overlaps it, and prefers whichever

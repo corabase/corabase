@@ -27,7 +27,8 @@ import {
     MinusIcon,
     PlusIcon,
     Tooltip,
-    useOutsideAlerter
+    useOutsideAlerter,
+    useUiLabels
 } from "@corabase/ui";
 import { useTranslation } from "@corabase/app";
 import { getHashValue } from "@corabase/utils";
@@ -370,6 +371,7 @@ export function ArrayContainer<T>({
     max = Infinity
 }: ArrayContainerProps<T>) {
     const { t } = useTranslation();
+    const { dragInstructions } = useUiLabels();
     const canAddElements = canAddElementsProp;
 
     const hasValue = value && Array.isArray(value) && value.length > 0;
@@ -478,6 +480,7 @@ export function ArrayContainer<T>({
 
     return sortable ? (
         <DndContext sensors={sensors}
+            accessibility={{ screenReaderInstructions: { draggable: dragInstructions } }}
             modifiers={[restrictToVerticalAxis]}
             collisionDetection={closestCenter}
             onDragEnd={onDragEnd}>

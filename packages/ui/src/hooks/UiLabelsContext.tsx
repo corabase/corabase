@@ -123,6 +123,8 @@ export interface UiLabels {
     columnLoadFailed: string;
     /** A board column with no cards. */
     noItems: string;
+    /** How to move an item with the keyboard, as a screen reader hears it on a drag handle. */
+    dragInstructions: string;
     /**
      * The language the metric blocks write numbers and dates in, as a BCP 47
      * tag (`"de"`, `"pt-BR"`). The runtime's own when absent.
@@ -205,6 +207,7 @@ export const defaultUiLabels: UiLabels = {
     addTo: (column) => `Add to ${column}`,
     columnLoadFailed: "Could not load this column",
     noItems: "No items",
+    dragInstructions: "To pick up a draggable item, press the space bar. While dragging, use the arrow keys to move the item. Press space again to drop the item in its new position, or press escape to cancel.",
     relativeTime: {
         justNow: "just now",
         inAMoment: "in a moment",

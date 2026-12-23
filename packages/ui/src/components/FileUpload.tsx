@@ -89,7 +89,7 @@ export function FileUpload({
         </Typography>
 
         <input
-            {...getInputProps()}/>
+            {...getInputProps({ "aria-label": labels.uploadFile })}/>
 
         {children}
 
