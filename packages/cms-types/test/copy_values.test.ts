@@ -57,4 +57,11 @@ describe("getCopyValues", () => {
         expect(getCopyValues(authors, original)).toEqual({ name: "Ada", editor: { id: "e-1" }, tags: [{ id: "t-1" }] });
     });
 
+    // The form edits the relation. Its old foreign key beside it said another
+    // row, and the server refused the copy.
+    it("carries a link once, without its foreign key column", () => {
+        expect(getCopyValues(authors, { name: "Ada", editor: { id: "e-1" }, editor_id: "e-1" })).toEqual({ name: "Ada", editor: { id: "e-1" } });
+        expect(getCopyValues(authors, { name: "Ada", editor: null, editorId: "e-1" })).toEqual({ name: "Ada", editor: null });
+        expect(getCopyValues(authors, { name: "Ada", editor_id: "e-1" })).toEqual({ name: "Ada", editor_id: "e-1" });
+    });
 });

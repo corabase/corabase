@@ -1,7 +1,8 @@
 import type { CollectionConfig } from "../types/collections";
 import type { Property, RelationProperty } from "../types/properties";
 import type { ResolvedRelation } from "../types/relation_kinds";
-import { resolveCollectionRelations } from "./collection_relations";
+import { toWireKey } from "@corabase/utils";
+import { fieldKeyForColumn, resolveCollectionRelations } from "./collection_relations";
 import { resolveRelationProperty } from "./child_views";
 
 /**
@@ -40,7 +41,8 @@ export function copyCarriesRelation(relation: ResolvedRelation): boolean {
 /**
  * The values a duplicate of a record is created with: the original's, less
  * its key and less every relation the copy cannot take without changing
- * another row (see {@link copyCarriesRelation}).
+ * another row (see {@link copyCarriesRelation}). A link the copy keeps is in it
+ * once: as the relation, without the foreign key column it is stored in.
  *
  * The key goes so the database, or the user, gives the copy its own. The
  * relations go because the copy is written as a create, and a create writes
@@ -71,7 +73,16 @@ export function getCopyValues<M extends Record<string, unknown>>(
         } catch {
             relation = undefined;
         }
-        if (!relation || !copyCarriesRelation(relation)) delete result[key];
+        if (!relation || !copyCarriesRelation(relation)) {
+            delete result[key];
+        } else if (relation.kind === "belongsTo" && result[key] !== undefined) {
+            // The link's own column comes back on the row beside it. A create
+            // that carries both is refused once the user picks another row.
+            const column = relation.localKey;
+            for (const name of [fieldKeyForColumn(collection, column), column, toWireKey(column)]) {
+                if (name !== key) delete result[name];
+            }
+        }
     }
 
     // A relation declared in `relations`, with no property, can still come back
