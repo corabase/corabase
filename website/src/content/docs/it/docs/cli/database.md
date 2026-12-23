@@ -1,5 +1,5 @@
 ---
-sourceHash: d2ee2226398604bd
+sourceHash: fab8ad2e0fdf9201
 title: Comandi database
 sidebar_label: Comandi database
 description: I comandi cora db — push, generate e migrate, backup e ripristini, estrazione di una copia, stringa di connessione, database di sviluppo gestito e branch.
@@ -24,7 +24,7 @@ consulta [Esecuzione su un database esistente o condiviso](/docs/deployment/exis
 
 ### `cora db push`
 
-Applica le modifiche allo schema direttamente al database (solo in sviluppo):
+Applica le modifiche allo schema direttamente al database, senza file di migrazione:
 
 ```bash
 cora db push
@@ -61,7 +61,7 @@ che compila il proprio backend specifica la directory con
 `CORABASE_PROVISION=false` o `CORABASE_MIGRATE_ON_BOOT=none`.
 
 :::caution
-`db push` modifica direttamente il database senza file di migrazione. Usa `db generate` + `db migrate` per la produzione.
+`db push` modifica direttamente il database e non lascia alcun file di migrazione da revisionare. Per le modifiche alle tue tabelle in produzione, usa `db generate` + `db migrate`. Una guida di aggiornamento può comunque chiedere `cora db push` in produzione: con `CORABASE_PROVISION=false`, è il comando che aggiorna le tabelle, i ruoli e i permessi propri di Corabase. Applica anche ogni modifica alle tue tabelle ancora in attesa, quindi eseguilo prima con `--dry-run`. Se lavori con le migrazioni, anche `cora db migrate` aggiorna la parte di Corabase.
 :::
 
 ### `cora db generate`

@@ -24,7 +24,7 @@ see [Running on an existing or shared database](/docs/deployment/existing-databa
 
 ### `cora db push`
 
-Push schema changes directly to the database (development only):
+Push schema changes directly to the database, without a migration file:
 
 ```bash
 cora db push
@@ -61,7 +61,7 @@ application that builds its own backend names the directory with
 `CORABASE_PROVISION=false` or `CORABASE_MIGRATE_ON_BOOT=none`.
 
 :::caution
-`db push` modifies the database directly without migration files. Use `db generate` + `db migrate` for production.
+`db push` changes the database directly and leaves no migration file to review. For changes to your own tables in production, use `db generate` + `db migrate`. An upgrade guide may still ask for `cora db push` on production: with `CORABASE_PROVISION=false`, it is what brings Corabase's own tables, roles and grants up to date. It also applies every change to your own tables that is still waiting, so run it with `--dry-run` first. If you work with migrations, `cora db migrate` brings Corabase's own part up to date too.
 :::
 
 ### `cora db generate`

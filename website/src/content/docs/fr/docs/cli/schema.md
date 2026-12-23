@@ -1,5 +1,5 @@
 ---
-sourceHash: d0a68ae51bb738a4
+sourceHash: af73e6e0349c0147
 title: Génération de schéma
 sidebar_label: Génération de schéma
 description: Générez des schémas Drizzle ORM à partir des tables dans backend/schema, créez des migrations SQL, introspectez une base de données existante dans des fichiers defineTable, et maintenez votre base de données synchronisée avec la CLI Corabase.
@@ -301,7 +301,7 @@ Pour auditer une base de données sur laquelle un push a été effectué avant l
 :::
 
 :::caution
-`db push` modifie directement la base de données. Utilisez-le uniquement en développement. Pour la production, utilisez `db generate` + `db migrate` pour créer des fichiers de migration examinables.
+`db push` modifie directement la base de données et ne laisse aucun fichier de migration à relire. Pour les changements de vos propres tables en production, utilisez `db generate` + `db migrate`. Un guide de mise à niveau peut tout de même demander `cora db push` en production : avec `CORABASE_PROVISION=false`, c'est cette commande qui met à jour les tables, les rôles et les droits propres à Corabase. Elle applique aussi tous les changements encore en attente sur vos propres tables : exécutez-la donc d'abord avec `--dry-run`. Si vous travaillez avec des migrations, `cora db migrate` met aussi à jour la partie de Corabase.
 :::
 
 ### `cora db generate`

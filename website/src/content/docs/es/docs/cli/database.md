@@ -1,5 +1,5 @@
 ---
-sourceHash: d2ee2226398604bd
+sourceHash: fab8ad2e0fdf9201
 title: Comandos de Base de Datos
 sidebar_label: Comandos de Base de Datos
 description: Los comandos cora db — push, generate y migrate, copias de seguridad y restauraciones, obtención de copias, la cadena de conexión, la base de datos de desarrollo administrada y ramas.
@@ -25,7 +25,7 @@ propietario absoluto; consulte [Running on an existing or shared database](/docs
 
 ### `cora db push`
 
-Envía los cambios de esquema directamente a la base de datos (solo en desarrollo):
+Envía los cambios de esquema directamente a la base de datos, sin archivo de migración:
 
 ```bash
 cora db push
@@ -63,7 +63,7 @@ el directorio con `createPostgresAdapter({ sqlDir: "backend/sql" })`. No se apli
 con `CORABASE_PROVISION=false` o `CORABASE_MIGRATE_ON_BOOT=none`.
 
 :::caution
-`db push` modifica la base de datos directamente sin archivos de migración. Use `db generate` + `db migrate` para producción.
+`db push` cambia la base de datos directamente y no deja ningún archivo de migración que revisar. Para los cambios de sus propias tablas en producción, use `db generate` + `db migrate`. Una guía de actualización puede pedir aun así `cora db push` en producción: con `CORABASE_PROVISION=false`, es lo que pone al día las tablas, los roles y los permisos propios de Corabase. También aplica todos los cambios de sus propias tablas que sigan pendientes, así que ejecútelo antes con `--dry-run`. Si trabaja con migraciones, `cora db migrate` también pone al día la parte de Corabase.
 :::
 
 ### `cora db generate`

@@ -1,5 +1,5 @@
 ---
-sourceHash: d0a68ae51bb738a4
+sourceHash: af73e6e0349c0147
 title: Schema-Generierung
 sidebar_label: Schema-Generierung
 description: Generieren Sie Drizzle-ORM-Schemas aus den Tabellen in backend/schema, erstellen Sie SQL-Migrationen, introspektieren Sie eine bestehende Datenbank in defineTable-Dateien und halten Sie Ihre Datenbank mit der Corabase-CLI synchron.
@@ -279,7 +279,7 @@ Um eine Datenbank zu überprüfen, die vor dieser Einführung gepusht wurde, fü
 :::
 
 :::caution
-`db push` modifiziert die Datenbank direkt. Verwenden Sie es nur in der Entwicklung. Erstellen Sie für die Produktion mit `db generate` + `db migrate` überprüfbare Migrationsdateien.
+`db push` ändert die Datenbank direkt und hinterlässt keine Migrationsdatei, die sich prüfen ließe. Verwenden Sie für Änderungen an Ihren eigenen Tabellen in der Produktion `db generate` + `db migrate`. Ein Upgrade-Leitfaden kann `cora db push` trotzdem auf der Produktion verlangen: Mit `CORABASE_PROVISION=false` bringt dieser Befehl die eigenen Tabellen, Rollen und Rechte von Corabase auf den aktuellen Stand. Er wendet auch jede noch ausstehende Änderung an Ihren eigenen Tabellen an. Führen Sie ihn also zuerst mit `--dry-run` aus. Wenn Sie mit Migrationen arbeiten, bringt auch `cora db migrate` den Teil von Corabase auf den aktuellen Stand.
 :::
 
 ### `cora db generate`

@@ -304,7 +304,7 @@ To audit a database that was pushed before this landed, run `cora doctor --polic
 :::
 
 :::caution
-`db push` modifies the database directly. Use it only in development. For production, use `db generate` + `db migrate` to create reviewable migration files.
+`db push` changes the database directly and leaves no migration file to review. For changes to your own tables in production, use `db generate` + `db migrate`. An upgrade guide may still ask for `cora db push` on production: with `CORABASE_PROVISION=false`, it is what brings Corabase's own tables, roles and grants up to date. It also applies every change to your own tables that is still waiting, so run it with `--dry-run` first. If you work with migrations, `cora db migrate` brings Corabase's own part up to date too.
 :::
 
 ### `cora db generate`

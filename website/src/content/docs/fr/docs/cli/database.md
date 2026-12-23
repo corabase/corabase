@@ -1,5 +1,5 @@
 ---
-sourceHash: d2ee2226398604bd
+sourceHash: fab8ad2e0fdf9201
 title: Commandes de base de données
 sidebar_label: Commandes de base de données
 description: Les commandes cora db — push, generate et migrate, sauvegardes et restaurations, extraction d'une copie, chaîne de connexion, base de données de développement gérée et branches.
@@ -17,7 +17,7 @@ description: Les commandes cora db — push, generate et migrate, sauvegardes et
 
 ### `cora db push`
 
-Appliquez les modifications de schéma directement à la base de données (développement uniquement) :
+Appliquez les modifications de schéma directement à la base de données, sans fichier de migration :
 
 ```bash
 cora db push
@@ -32,7 +32,7 @@ Le code SQL qu'une déclaration de table ne peut pas formuler (fonctions, décle
 Un déploiement applique les mêmes fichiers : `cora build` les intègre dans le bundle, et le démarrage du serveur exécute chaque fichier nouveau ou modifié après les tables et l'authentification et avant les stratégies, le tout enregistré dans la même table `cora.sql_files`. La transaction de chaque fichier acquiert d'abord un advisory lock, de sorte que plusieurs instances démarrant en même temps, ou un push pendant un déploiement, n'exécutent chaque fichier qu'une seule fois. Un fichier peut s'exécuter pendant 15 minutes au maximum. Un fichier en échec bloque le démarrage et son nom est indiqué. `cora dev` les applique également au démarrage. Une application qui construit son propre backend indique le répertoire avec `createPostgresAdapter({ sqlDir: "backend/sql" })`. Rien n'est appliqué avec `CORABASE_PROVISION=false` ou `CORABASE_MIGRATE_ON_BOOT=none`.
 
 :::caution
-`db push` modifie directement la base de données sans fichiers de migration. Utilisez `db generate` + `db migrate` pour la production.
+`db push` modifie directement la base de données et ne laisse aucun fichier de migration à relire. Pour les changements de vos propres tables en production, utilisez `db generate` + `db migrate`. Un guide de mise à niveau peut tout de même demander `cora db push` en production : avec `CORABASE_PROVISION=false`, c'est cette commande qui met à jour les tables, les rôles et les droits propres à Corabase. Elle applique aussi tous les changements encore en attente sur vos propres tables : exécutez-la donc d'abord avec `--dry-run`. Si vous travaillez avec des migrations, `cora db migrate` met aussi à jour la partie de Corabase.
 :::
 
 ### `cora db generate`

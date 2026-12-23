@@ -1,5 +1,5 @@
 ---
-sourceHash: d0a68ae51bb738a4
+sourceHash: af73e6e0349c0147
 title: Geração de Schema
 sidebar_label: Geração de Schema
 description: Gere schemas Drizzle ORM a partir das tabelas em backend/schema, crie migrações SQL, faça introspecção de um banco de dados existente em arquivos defineTable e mantenha seu banco de dados sincronizado com a Corabase CLI.
@@ -297,7 +297,7 @@ O `doctor` e o `db push` diferenciam os dois tipos de políticas órfãs. Polít
 :::
 
 :::caution
-O comando `db push` altera o banco de dados diretamente. Utilize-o apenas em ambiente de desenvolvimento. Para produção, adote `db generate` + `db migrate` para gerar arquivos de migração passiveis de revisão.
+O `db push` altera o banco de dados diretamente e não deixa nenhum arquivo de migração para revisar. Para alterações nas suas próprias tabelas em produção, use `db generate` + `db migrate`. Um guia de atualização ainda pode pedir `cora db push` em produção: com `CORABASE_PROVISION=false`, é ele que atualiza as tabelas, as roles e as permissões do próprio Corabase. Ele também aplica todas as alterações nas suas próprias tabelas que ainda estejam pendentes, então execute-o antes com `--dry-run`. Se você trabalha com migrações, o `cora db migrate` também atualiza a parte do Corabase.
 :::
 
 ### `cora db generate`

@@ -1,5 +1,5 @@
 ---
-sourceHash: d0a68ae51bb738a4
+sourceHash: af73e6e0349c0147
 title: Generación de esquemas
 sidebar_label: Generación de esquemas
 description: Genera esquemas de Drizzle ORM a partir de las tablas en backend/schema, crea migraciones SQL, realiza introspección de una base de datos existente en archivos defineTable y mantén tu base de datos sincronizada con la CLI de Corabase.
@@ -301,7 +301,7 @@ Para auditar una base de datos a la que se le aplicó push antes de esta mejora,
 :::
 
 :::caution
-`db push` modifica la base de datos directamente. Úsalo solo en desarrollo. Para producción, utiliza `db generate` + `db migrate` para crear archivos de migración revisables.
+`db push` cambia la base de datos directamente y no deja ningún archivo de migración que revisar. Para los cambios de tus propias tablas en producción, usa `db generate` + `db migrate`. Una guía de actualización puede pedir aun así `cora db push` en producción: con `CORABASE_PROVISION=false`, es lo que pone al día las tablas, los roles y los permisos propios de Corabase. También aplica todos los cambios de tus propias tablas que sigan pendientes, así que ejecútalo antes con `--dry-run`. Si trabajas con migraciones, `cora db migrate` también pone al día la parte de Corabase.
 :::
 
 ### `cora db generate`

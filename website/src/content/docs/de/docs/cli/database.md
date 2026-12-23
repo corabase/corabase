@@ -1,5 +1,5 @@
 ---
-sourceHash: d2ee2226398604bd
+sourceHash: fab8ad2e0fdf9201
 title: Datenbank-Befehle
 sidebar_label: Datenbank-Befehle
 description: Die cora db-Befehle – push, generate und migrate, Backups und Wiederherstellungen, Abrufen einer Kopie, der Connection-String, die verwaltete Entwicklungsdatenbank und Branches.
@@ -25,7 +25,7 @@ siehe [Running on an existing or shared database](/docs/deployment/existing-data
 
 ### `cora db push`
 
-Schema-Änderungen direkt in die Datenbank übertragen (nur Entwicklung):
+Schema-Änderungen direkt in die Datenbank übertragen, ohne Migrationsdatei:
 
 ```bash
 cora db push
@@ -61,7 +61,7 @@ Anwendung, die ihr eigenes Backend baut, gibt das Verzeichnis über
 `CORABASE_PROVISION=false` oder `CORABASE_MIGRATE_ON_BOOT=none`.
 
 :::caution
-`db push` modifies the database directly without migration files. Use `db generate` + `db migrate` for production.
+`db push` ändert die Datenbank direkt und hinterlässt keine Migrationsdatei, die sich prüfen ließe. Verwenden Sie für Änderungen an Ihren eigenen Tabellen in der Produktion `db generate` + `db migrate`. Ein Upgrade-Leitfaden kann `cora db push` trotzdem auf der Produktion verlangen: Mit `CORABASE_PROVISION=false` bringt dieser Befehl die eigenen Tabellen, Rollen und Rechte von Corabase auf den aktuellen Stand. Er wendet auch jede noch ausstehende Änderung an Ihren eigenen Tabellen an. Führen Sie ihn also zuerst mit `--dry-run` aus. Wenn Sie mit Migrationen arbeiten, bringt auch `cora db migrate` den Teil von Corabase auf den aktuellen Stand.
 :::
 
 ### `cora db generate`
