@@ -64,7 +64,13 @@ pnpm run db:push
 
 Boot already creates missing tables and columns, and their row-level security,
 additively, so `db push` is for what it deliberately leaves alone: any change
-that is not purely additive — a renamed column, a narrowed type, a removed column.
+that is not purely additive — a removed column, a narrowed type.
+
+A renamed column is planned as the old one dropped and a new one added, and the
+data in it goes with the old one. To keep it, rename the column in the database
+before you edit the table (`ALTER TABLE posts RENAME COLUMN old_name TO new_name`),
+or leave the database as it is and name its column in the builder:
+`new_name: col.text("old_name")`.
 
 The `docker-compose.yml` in this project runs PostgreSQL in a container if you
 would rather not install one:
@@ -209,8 +215,8 @@ docker compose down
 docker compose down -v
 ```
 
-For a later change that boot leaves alone (a renamed column, a narrowed
-type, a removed field), push it to the compose database with
+For a later change that boot leaves alone (a removed column, a
+narrowed type), push it to the compose database with
 `pnpm cora db push --docker` (or `npx cora db push --docker`): `--docker`
 points the command at that database, so `.env` needs no edit.
 

@@ -1207,8 +1207,9 @@ export function schemaChangeSummary(schema: SchemaGeneration, sdk: SchemaGenerat
         chalk.green("    creates what is missing — a new table, a new column."),
         // `db push` is the remedy for what boot leaves alone, on the
         // managed database as on your own PostgreSQL.
-        chalk.gray("    For what boot leaves alone — a renamed column, a narrowed type,"),
-        chalk.gray(`    a removed field — run ${chalk.cyan("cora db push")}.`),
+        chalk.gray("    For what boot leaves alone — a removed column, a narrowed type —"),
+        chalk.gray(`    run ${chalk.cyan("cora db push")}. It plans a renamed column as dropped and added,`),
+        chalk.gray("    without its data: rename that one in the database first."),
         ""
     ];
 }
