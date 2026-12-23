@@ -358,6 +358,6 @@ describe("a run that logged what jsonb cannot hold", () => {
             logs: ["read a\ufffdb", "a path: C:\\u0000"],
             result: { "key\ufffd": "a\ufffdb" }
         });
-        expect((await store?.fetchJobStats(["import"]))?.get("import")).toMatchObject({ totalRuns: 1, totalFailures: 1 });
+        expect((await store?.fetchJobStats())?.get("import")).toMatchObject({ totalRuns: 1, totalFailures: 1 });
     });
 });

@@ -13,7 +13,7 @@ import { createServer } from "node:http";
 import pg from "pg";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
-import type { LegacyCollectionConfig } from "@corabase/common/migrate";
+import type { LegacyCollectionConfig, LegacyPostgresProperties } from "@corabase/common/migrate";
 
 import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.js";
 import { createPostgresAdapter } from "../../src/PostgresAdapter.js";
@@ -25,7 +25,7 @@ import { tablesFrom } from "../helpers/tables.js";
 const JWT_SECRET = "database-states-e2e-secret-that-is-long-enough-0123456789";
 const SERVICE_KEY = "database-states-e2e-service-key-0123456789abcdef";
 
-const properties: LegacyCollectionConfig["properties"] = {
+const properties: LegacyPostgresProperties = {
     id: { name: "ID", type: "string", isId: "uuid" },
     title: { name: "Title", type: "string" }
 };

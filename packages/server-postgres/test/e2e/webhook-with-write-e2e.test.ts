@@ -11,7 +11,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { createServer } from "node:http";
 import pg from "pg";
 import { Hono } from "hono";
-import type { LegacyCollectionConfig } from "@corabase/common/migrate";
+import type { LegacyCollectionConfig, LegacyPostgresProperties } from "@corabase/common/migrate";
 
 import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.js";
 import { startLostAnswerRelay, type LostAnswerRelay } from "./lost-answer-relay.js";
@@ -24,7 +24,7 @@ import { tablesFrom } from "../helpers/tables.js";
 const JWT_SECRET = "webhook-with-write-e2e-secret-that-is-long-enough-0123456789";
 const SERVICE_KEY = "webhook-with-write-e2e-service-key-0123456789abcdef";
 
-const properties: LegacyCollectionConfig["properties"] = {
+const properties: LegacyPostgresProperties = {
     id: { name: "ID", type: "number", isId: "increment" },
     title: { name: "Title", type: "string" }
 };
