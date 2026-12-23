@@ -198,6 +198,28 @@ describe("createSqlRateLimitStore", () => {
         expect(fake.statements.length).toBe(afterFirst);
     });
 
+    it("shares the count again once a database that could not be asked for the table answers", async () => {
+        const at = { now: 1_000 * WINDOW };
+        const fake = fakeSqlAdmin();
+        const answering = fake.admin.executeSql;
+        let away = true;
+        fake.admin.executeSql = async (sql, opts) => {
+            if (away) throw new Error("Connection terminated unexpectedly");
+            return answering(sql, opts);
+        };
+        const { store } = storeWithClock(() => at.now, fake);
+
+        expect((await store.hit("k", WINDOW, 1)).allowed).toBe(true);
+        away = false;
+        expect((await store.hit("k", WINDOW, 1)).allowed).toBe(false);
+        expect(fake.buckets.size).toBe(0);
+
+        at.now += 5_000;
+        await store.hit("k", WINDOW, 1);
+        expect([...fake.buckets.values()]).toEqual([1]);
+        store.dispose?.();
+    });
+
     it("disposes its sweep timer", async () => {
         let clock = 0;
         const { store } = storeWithClock(() => clock);

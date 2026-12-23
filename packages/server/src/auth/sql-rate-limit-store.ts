@@ -56,7 +56,8 @@ import { isSQLAdmin } from "@corabase/types";
 import { revokeInternalTableSql, firstSqlRow } from "@corabase/common";
 import { logger } from "../utils/logger.js";
 import { timerDelay } from "../utils/timer-delay.js";
-import { createDdlBootstrapper, provisioningExec } from "../boot/ddl-bootstrap.js";
+import { createDdlBootstrapper, provisioningExec, type SqlExec } from "../boot/ddl-bootstrap.js";
+import { gotNoAnswer } from "../cron/database-away.js";
 import { MemoryRateLimitStore, type RateLimitDecision, type RateLimitStore } from "./rate-limit-store.js";
 
 const SCHEMA = "cora";
@@ -65,6 +66,9 @@ const TABLE = `${SCHEMA}.${TABLE_NAME}`;
 
 /** How often expired buckets are deleted. */
 const DEFAULT_SWEEP_MS = 5 * 60 * 1000;
+
+/** How long to count locally before asking a database that did not answer for the table again. */
+const ASK_AGAIN_MS = 5_000;
 
 export interface SqlRateLimitStoreOptions {
     /** How often to delete expired buckets. Defaults to 5 minutes. */
@@ -119,12 +123,20 @@ export function createSqlRateLimitStore(
         options.provision
     );
 
-    const ddl = createDdlBootstrapper(exec, "rate-limit-store");
+    /** Whether a statement of the preparation under way got no answer, which says nothing about the table. */
+    let unanswered = false;
+    const preparing: SqlExec = (sqlText, execOptions) => exec(sqlText, execOptions).catch((error: unknown) => {
+        if (gotNoAnswer(error)) unanswered = true;
+        throw error;
+    });
+    const ddl = createDdlBootstrapper(preparing, "rate-limit-store");
     const now = options.now ?? Date.now;
     const sweepMs = options.sweepMs ?? DEFAULT_SWEEP_MS;
 
     let sweepTimer: ReturnType<typeof setInterval> | undefined;
     let ready: Promise<boolean> | undefined;
+    /** When to prepare the table again, after a time the database did not answer. */
+    let askAgainAt = Number.POSITIVE_INFINITY;
 
     /**
      * Where a hit is counted when the shared count cannot be: this process's
@@ -145,7 +157,10 @@ export function createSqlRateLimitStore(
      *
      * The result is cached even on failure: a store that cannot create its table
      * must not retry the DDL on every request, which would turn one broken
-     * permission into a per-request query storm.
+     * permission into a per-request query storm. A database that could not be
+     * asked — no connection, or none free — refused nothing: it is asked again
+     * after {@link ASK_AGAIN_MS}, or one lost connection would leave this
+     * process counting on its own for as long as it lives.
      *
      * Readiness is decided by reading the table, never by the DDL not throwing —
      * `ensureObject` routes through `step`, which logs a failure and returns
@@ -154,7 +169,9 @@ export function createSqlRateLimitStore(
      * per-request error path instead of the one-time fallback.
      */
     async function ensureReady(): Promise<boolean> {
-        if (!ready) {
+        if (!ready || now() >= askAgainAt) {
+            askAgainAt = Number.POSITIVE_INFINITY;
+            unanswered = false;
             ready = (async () => {
                 try {
                     await ddl.ensureObject("Creating schema cora", "CREATE SCHEMA IF NOT EXISTS cora");
@@ -183,7 +200,12 @@ export function createSqlRateLimitStore(
                     const readable = await ddl.isReadable(TABLE);
                     if (readable) {
                         await ddl.step("Revoking end-user access to rate_limit_hits", () =>
-                            exec(revokeInternalTableSql(SCHEMA, TABLE_NAME)));
+                            preparing(revokeInternalTableSql(SCHEMA, TABLE_NAME)));
+                    } else if (unanswered) {
+                        logger.warn(
+                            "[rate-limit] The database could not be asked for the shared rate-limit table. Counting " +
+                            "in this process's memory until it can."
+                        );
                     } else if (options.provision === false) {
                         logger.error(
                             `[rate-limit] ${TABLE} does not exist, and this backend changes nothing in its ` +
@@ -196,6 +218,7 @@ export function createSqlRateLimitStore(
                             "kept in this process's memory. Every replica will enforce the limit independently."
                         );
                     }
+                    if (unanswered) askAgainAt = now() + ASK_AGAIN_MS;
                     return readable;
                 } catch (err) {
                     logger.error(
