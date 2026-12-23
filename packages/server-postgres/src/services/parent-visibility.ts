@@ -1,6 +1,7 @@
 import { and, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
-import { parseIdValues } from "@corabase/common";
+import { parseIdValues, policyTableFromDescriptor, tableEffectiveRules } from "@corabase/common";
+import type { TableDescriptor } from "@corabase/types";
 
 import type { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import { DrizzleConditionBuilder } from "../utils/drizzle-conditions";
@@ -52,6 +53,14 @@ export function relationScope(
     );
 }
 
+/** Whether the table's own policies leave every row readable to every caller. */
+function readableByAll(table: TableDescriptor): boolean {
+    const reads = tableEffectiveRules(policyTableFromDescriptor(table)).filter(rule =>
+        [rule.operation ?? "all", ...(rule.operations ?? [])].some(operation => operation === "select" || operation === "all"));
+    return reads.some(rule => "access" in rule && rule.access === "public" && rule.mode !== "restrictive")
+        && reads.every(rule => rule.mode !== "restrictive");
+}
+
 /**
  * The rows a nested path goes through, as this caller sees them: one condition
  * that holds when every one of them is a row the one before it has, and one
@@ -68,8 +77,8 @@ export function relationScope(
  *
  * Compared as `EXISTS`, so a read or a membership test carries it in the
  * statement it already sends, and a hidden parent answers exactly what one
- * that does not exist answers. A parent with neither a `beforeQuery` nor soft
- * delete adds nothing: what its policies hide is the database's to judge.
+ * that does not exist answers. The policies on the parent hide it there too,
+ * so a parent whose rows are not all public to read is always asked for.
  *
  * Server code with no caller, or acting as the service identity, sees the rows
  * a `beforeQuery` or the trash hides, so it reaches children under them.
@@ -89,7 +98,8 @@ export async function visibleParents(
     for (const { table: runtime, id } of hop.ancestors) {
         const table = pgTableOf(runtime, registry);
         const live = softDeleteCondition(runtime, table, withDeleted ? true : undefined);
-        if (!live && !hasBeforeQuery(registry, runtime)) continue;
+        const ruled = !readableByAll(runtime.descriptor);
+        if (!live && !ruled && !hasBeforeQuery(registry, runtime)) continue;
         service ??= callContext?.().user?.uid === SERVICE_UID;
         if (service) return and(...conditions);
 
@@ -100,7 +110,7 @@ export async function visibleParents(
             { operation: "get", query: {} },
             { owner: runtime, registry, sourceIdColumn }
         );
-        if (!live && !scope) continue;
+        if (!live && !ruled && !scope) continue;
         // An id the key cannot hold names no row, and compared it would be a
         // cast error that aborts the transaction.
         conditions.push(idCanAddressTable(id, table, keys)
