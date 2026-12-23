@@ -3052,8 +3052,9 @@ data: u.data as AnyRow })),
             fromCache,
             hasPendingWrites: rows.some((row) => this.hasPending(slug, row.id as string | number)),
             // Not the page that was asked for if either the membership
-            // decision or the order could not be reproduced here.
-            partial: !exact || !orderIsLocal
+            // decision or the order could not be reproduced here, or a row
+            // that was never served here may belong on it by now.
+            partial: !exact || !orderIsLocal || this.mayMissRow(slug, params, snapshot, page)
         };
     }
 
@@ -3129,7 +3130,7 @@ data: u.data as AnyRow })),
             fromCache,
             hasPendingWrites: rows.some((row) => row.id !== undefined && row.id !== null
                 && this.hasPending(slug, row.id as string | number)),
-            partial: !exact || !orderIsLocal || unplaced
+            partial: !exact || !orderIsLocal || unplaced || this.mayMissRow(slug, params, snapshot, page)
         };
     }
 
@@ -4244,6 +4245,39 @@ data: u.data as AnyRow })),
         // One that matched already is on a page after this one.
         if (change?.before !== undefined) return change.before === null || !matchesParams(change.before, params);
         return pending && (this.isLocallyCreated(slug, idKey) || this.movedIntoFilter(slug, idKey, params));
+    }
+
+    /**
+     * Whether a row that `snapshot` does not have may be on its page by now. A
+     * row that leaves a page, or goes to the end of it, makes room for one
+     * after it; and any row that comes, goes or moves shifts every later page.
+     */
+    private mayMissRow(slug: string, params: FindParams | undefined, snapshot: QuerySnapshot, page: readonly AnyRow[]): boolean {
+        const state = this.collectionState(slug);
+        const pending = this.pendingIds(slug);
+        const now = (key: string): AnyRow | null | undefined => state.rows.get(key)?.row;
+        /** The row as the snapshot saw it: `null` for none, `undefined` where that is not known. */
+        const then = (key: string): AnyRow | null | undefined => {
+            if (!this.isNewerThan(slug, key, snapshot)) return now(key);
+            const change = this.changeSince(slug, key, snapshot.asOf);
+            return change ? change.before : pending?.first.get(key)?.rollback?.rows?.[key];
+        };
+        const hasStayed = (key: string): boolean => {
+            if (!this.isNewerThan(slug, key, snapshot)) return true;
+            const before = then(key);
+            if (before === undefined) return false;
+            const [was, is] = [before, now(key)].map((row) => (row && matchesParams(row, params) ? row : undefined));
+            if (!was || !is) return was === is;
+            return isInOrder([was, is], params?.orderBy) && isInOrder([is, was], params?.orderBy);
+        };
+        if (!isFirstPage(params, snapshot)) return ![...state.confirmed.keys(), ...pending?.writes ?? []].every(hasStayed);
+        if (!snapshot.hasMore) return false;
+        if (page.length < snapshot.limit) return true;
+        const last = String(page[page.length - 1]?.id);
+        if (!params?.orderBy || hasStayed(last)) return false;
+        // What was never served comes after the last row that was.
+        const [shown, served] = [now(last), then(String(snapshot.ids[snapshot.ids.length - 1]))];
+        return !shown || !served || isInOrder([served, shown], params.orderBy);
     }
 
     /** Keep a change the server confirmed, for the answers from before it. Answers what is to be stored of it. */

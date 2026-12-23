@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import type { FindParams } from "@corabase/types";
 import type { LiveResult } from "../src/offline";
+import { runLocalQuery } from "../src/offline-query";
 import { MemoryOfflineStore } from "../src/offline-store";
 import type { TableClient } from "../src/table";
 import { networkError, type Row } from "./support/offline-fake-server";
@@ -247,6 +248,63 @@ it.each(["online", "queued"] as const)("a count taken before a write made %s cou
     world.state.online = false;
     expect(await count(posts)).toEqual([5, 2]);
     expect(await count(tab().posts)).toEqual([5, 2]);
+});
+
+describe("a page, and what was written since it was read", () => {
+    const first: FindParams<Row> = { orderBy: ["n", "asc"], limit: 2 };
+    const second: FindParams<Row> = { ...first, offset: 2 };
+    const write: Record<string, (posts: Posts) => Promise<unknown>> = {
+        "a row on it is deleted": (posts) => posts.delete(1),
+        "a row on it goes to its end": (posts) => posts.update(1, { n: 25 }),
+        "a row on it leaves the query": (posts) => posts.update(1, { done: true }),
+        "a row goes into its middle": (posts) => posts.create({ ...NEW, n: 15 }),
+        "a row goes to its end, and one leaves": async (posts) => { await posts.delete(1); await posts.create({ ...NEW, n: 25 }); },
+        "a row goes into its middle, and one leaves": async (posts) => { await posts.delete(1); await posts.create({ ...NEW, n: 15 }); },
+        "a value that is not in its order is edited": (posts) => posts.update(2, { title: "edited" }),
+        "all of the last rows are as they were": (posts) => posts.update(3, { title: "edited" })
+    };
+    const open = { where: { done: ["==", false] } } satisfies FindParams<Row>;
+    const complete: FindParams<Row> = { ...first, limit: 10 };
+
+    it.each<[string, string, FindParams<Row>, partial: boolean]>([
+        ["a row on it is deleted", "the first", first, true],
+        ["a row on it goes to its end", "the first", first, true],
+        ["a row on it leaves the query", "the first", { ...first, ...open, limit: 1 }, true],
+        ["a row goes to its end, and one leaves", "the first", first, true],
+        ["a row on it is deleted", "a projected", { ...first, fields: ["n"] }, true],
+        ["a row on it is deleted", "the second", second, true],
+        ["a row goes into its middle", "the second", second, true],
+        ["a row goes into its middle", "the first", first, false],
+        ["a row goes into its middle, and one leaves", "the first", first, false],
+        ["a value that is not in its order is edited", "the first", first, false],
+        ["a value that is not in its order is edited", "the second", second, false],
+        ["all of the last rows are as they were", "the second", second, false],
+        ["a row on it is deleted", "a complete", complete, false],
+        ["a row on it goes to its end", "a complete", complete, false]
+    ])("%s: %s page says whether a row may be missing", async (what, _page, params, partial) => {
+        const { posts, offline } = tab();
+        await posts.find();
+        const page = async () => {
+            const shown: LiveResult<Row>[] = [];
+            const stop = posts.observe(params, (result) => { shown.push(result); });
+            await settle();
+            stop();
+            const result = shown.at(-1);
+            const now = runLocalQuery([...world.rows("posts").values()], params).data.map((row) => row.title);
+            return { partial: result?.partial, isTheServers: JSON.stringify(result?.data.map((row) => row.title)) === JSON.stringify(now) };
+        };
+        if (params.fields) await posts.find(params);
+        expect((await page()).partial).toBe(false);
+        world.state.online = false;
+        await write[what](posts);
+        expect((await page()).partial).toBe(partial);
+        world.state.online = true;
+        world.state.fault = readsFail;
+        await offline.sync();
+        const confirmed = await page();
+        expect(confirmed.partial).toBe(partial);
+        if (!partial) expect(confirmed.isTheServers).toBe(true);
+    });
 });
 
 describe("a count over a range, taken before writes that are queued", () => {
