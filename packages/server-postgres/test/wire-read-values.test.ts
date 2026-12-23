@@ -147,8 +147,6 @@ describe.each(BOOT_MODES)("booted from the table %s", (mode: BootMode) => {
     /** What the wire carries for a row: its JSON. */
     const wire = (row: unknown): unknown => JSON.parse(JSON.stringify(row));
 
-    const BLOB = Buffer.from([0x00, 0xff, 0x10]);
-
     /** The first sample row, as every in-process read serves it today. */
     const SAMPLE = {
         id: 1,
@@ -161,14 +159,11 @@ describe.each(BOOT_MODES)("booted from the table %s", (mode: BootMode) => {
         doc: { when: "2026-01-02T03:04:05.000Z", n: "7", label: "x", extra: true },
         plain: { a: [1, 2] },
         tags: ["red", "green"],
-        blob: BLOB,
+        blob: "AP8Q",
         place: { latitude: 41.4, longitude: 2.17 },
         mood: "happy",
         note: "hello"
     };
-
-    /** The same row on the wire. */
-    const SAMPLE_WIRE = { ...SAMPLE, blob: { type: "Buffer", data: [0, 255, 16] } };
 
     /** An all-null row: every column present, as `null`. */
     const EMPTY = {
@@ -182,7 +177,6 @@ describe.each(BOOT_MODES)("booted from the table %s", (mode: BootMode) => {
         it("find: every value family as the read serves it", async () => {
             const { data } = await sdk().table("samples").find({ orderBy: [["id", "asc"]] });
             expect(data).toEqual([SAMPLE, EMPTY]);
-            expect(Buffer.isBuffer(data[0].blob)).toBe(true);
         });
 
         it("findById: the same row", async () => {
@@ -191,7 +185,7 @@ describe.each(BOOT_MODES)("booted from the table %s", (mode: BootMode) => {
 
         it("the wire is the JSON of the same row", async () => {
             const { data } = await sdk().table("samples").find({ orderBy: [["id", "asc"]] });
-            expect(wire(data)).toEqual([SAMPLE_WIRE, EMPTY]);
+            expect(wire(data)).toEqual([SAMPLE, EMPTY]);
         });
 
         it("a vector is served as the driver returns it", () => {

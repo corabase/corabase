@@ -33,6 +33,7 @@ import { DrizzleClient } from "../interfaces";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import { toRestRow, canReadRelation } from "./row-pipeline";
 import { visibleColumnProjection } from "./hidden-columns";
+import { serializeBytes } from "../data-transformer";
 import type { RuntimeTable } from "../model/runtime-table";
 import { isNestedPath, resolveNestedPath, type NestedPathHop } from "./nested-path";
 import { assertEveryRowVisible, keyTexts } from "./other-tables-scan";
@@ -42,7 +43,7 @@ import { andSoftDelete, withSoftDelete, type WithDeleted } from "./soft-delete";
 import { relationScope, visibleParents } from "./parent-visibility";
 import { beforeQueryCondition, beforeQueryConditions, hasBeforeQuery, type ReadCallContextProvider } from "./read-scope";
 import { hasAfterRead, resolveTableHooks } from "./table-hooks";
-import { ApiError, logger } from "@corabase/server";
+import { ApiError, base64Of, logger } from "@corabase/server";
 import { reachedDatabase } from "../utils/pg-error-utils";
 import { parseJsonKeepingIntegers } from "../utils/exact-json";
 import { int8AsNumber } from "../utils/result-rows";
@@ -1392,6 +1393,7 @@ target });
         cursorKey: unknown[]
     ): unknown {
         if (value === null || value === undefined) return value;
+        if (is(target, Column) && target.getSQLType() === "bytea") return serializeBytes(value, `'${target.name}'`);
         if (is(target, Column) && servedApproximately(target, value)) {
             const carried = sql`CAST(${String(value)} AS numeric)`;
             // The double nearest the largest bigint is one past it.
@@ -2032,6 +2034,11 @@ target });
             .filter(a => (a.fn === "min" || a.fn === "max" || a.fn === "mode") && holdsBigints(a.field))
             .map(a => a.alias));
         const distincts = options.aggregates.filter(a => a.fn === "distinct" && holdsBigints(a.field)).map(a => a.alias);
+        const holdsBytes = (field: string | undefined) => field !== undefined && runtime.columnsByKey.get(field)?.type.kind === "bytea";
+        const bytes = [
+            ...options.aggregates.filter(a => holdsBytes(a.field)).map(a => a.alias),
+            ...groupColumns.map(group => group.field).filter(holdsBytes)
+        ];
         return rows.map(row => {
             const out: Record<string, unknown> = { ...row };
             for (const alias of distincts) {
@@ -2045,6 +2052,11 @@ target });
                 }
                 const parsed = Number(out[alias]);
                 if (!Number.isNaN(parsed)) out[alias] = parsed;
+            }
+            for (const alias of bytes) {
+                const value = out[alias];
+                // A list of them is JSON, which holds each as `\\x` and its hex.
+                out[alias] = Array.isArray(value) ? value.map(item => base64Of(Buffer.from(String(item).slice(2), "hex"))) : base64Of(value);
             }
             return out;
         });

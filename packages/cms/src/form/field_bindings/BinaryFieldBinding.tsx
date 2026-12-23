@@ -75,7 +75,9 @@ export function BinaryFieldBinding({
     const onChange = useCallback((e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         const raw = e.target.value;
         setText(raw);
-        setValue(raw === "" ? null : (raw));
+        // The API takes base64 without spaces, which a pasted one may have.
+        const base64 = raw.replace(/\s/g, "");
+        setValue(base64 === "" ? null : base64);
     }, [setValue]);
 
     const malformed = text.trim() !== "" && !BASE64.test(text.replace(/\s/g, ""));

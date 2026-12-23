@@ -56,7 +56,7 @@ import {
 import { sql as drizzleSql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, DatabaseError, Pool, type PoolClient } from "pg";
-import { sqlRows, anonymousWriteRefusedBy, applyCreateDefaults, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, joinDataPath, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys, warnDeprecated } from "@corabase/common";
+import { sqlRows, anonymousWriteRefusedBy, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, joinDataPath, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, stampModifier, tenantOf, toCallbackError, updateStampKeys, warnDeprecated } from "@corabase/common";
 import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import { deriveRowAddress, getPrimaryKeys, isPresentKey, parseIdValues, tableKeys } from "./services/collection-helpers";
 import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments, type NestedPathHop } from "./services/nested-path";
@@ -67,6 +67,7 @@ import { AfterCommitQueue, afterCommitTask, deferAfterCommit, hasAfterCommit, ru
 import { currentWriteDepth, currentWriteFrame, inWriteFrame, type WriteFrame } from "./services/write-depth";
 import { afterDelete, afterReadOnRow, afterReadOnRows, afterSave, afterSaveError, beforeDeleteVetoes, beforeSave, declaresAnyHook, hasAfterRead, hasBeforeQueryHook, hasBeforeSave, hasRowHook, requireHookTable, resolveTableHooks, type TableHookSet } from "./services/table-hooks";
 import { storedRowOf, stripUnreadable } from "./services/row-pipeline";
+import { fillCreateDefaults } from "./data-transformer";
 import { saveStatusOf } from "./services/save-status";
 import { dataRefusal } from "./utils/data-refusal";
 import { refusalOf } from "./utils/refusal-of";
@@ -1865,7 +1866,7 @@ export class PostgresBackendDriver implements DataDriver {
         // declares one.
         const writtenTable = runtime?.descriptor;
         if ((status === "new" || status === "copy") && writtenTable) {
-            updatedValues = applyCreateDefaults(writtenTable, updatedValues as Record<string, unknown>) as Partial<M>;
+            updatedValues = fillCreateDefaults(writtenTable, updatedValues as Record<string, unknown>) as Partial<M>;
         }
 
         // Fetch previous values for callbacks AND history recording. Same walk
@@ -2533,7 +2534,7 @@ export class PostgresBackendDriver implements DataDriver {
         const softDeleteField = resolveSoftDelete(runtimeTable)?.field;
         const prepared = rows.map(sent => {
             const values = this.normalizeWrite(resolved, sent, "new");
-            const withDefaults = applyCreateDefaults(runtimeTable.descriptor, values as Record<string, unknown>) as Partial<M>;
+            const withDefaults = fillCreateDefaults(runtimeTable.descriptor, values as Record<string, unknown>) as Partial<M>;
             const stamped = this.stampWrite(resolved, withDefaults, "new", path) as Record<string, unknown>;
             const insertOnlyKeys = upsert
                 ? insertOnlyKeysOf(stamped, values, withDefaults as Record<string, unknown>, withDefaults as Record<string, unknown>, runtimeTable.descriptor)

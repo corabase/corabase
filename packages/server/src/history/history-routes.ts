@@ -20,6 +20,7 @@ import { requestViewer } from "../api/rest/field-access-query";
 import { assertNoClosedFields } from "../api/rest/write-validation";
 import { updatingAuthTableUsers } from "../api/rest/auth-table-writes";
 import type { RestTables, ServedTable } from "../api/rest/served-table";
+import { base64Of, bytesOf } from "../utils/bytes";
 
 /**
  * History entries as this caller may see them: every snapshot served as a read
@@ -231,12 +232,20 @@ function canonicalJson(value: unknown): string {
  *   a to-many list as a list of keys. The related row a ref embedded is
  *   never served.
  *
+ * An entry up to 0.43 also holds a `bytea` as a serialized `Buffer`: served
+ * and written back as the base64 it stands for.
+ *
  * Only the entry's own fields are read: a JSON document holding such keys
  * further down is data.
  */
 function wireOfStoredVersion(values: Record<string, unknown>, table: TableDescriptor): Record<string, unknown> {
     const out: Record<string, unknown> = {};
+    const bytes = new Set(table.columns.filter(column => column.type.kind === "bytea").map(column => column.key));
     for (const [key, value] of Object.entries(values)) {
+        if (bytes.has(key) && isPlainValues(value)) {
+            out[key] = base64Of(bytesOf(value) ?? value);
+            continue;
+        }
         if (isPlainValues(value) && value.__type === "date") {
             out[key] = value.value ?? null;
             continue;

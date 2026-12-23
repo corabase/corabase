@@ -40,6 +40,7 @@ import { ConditionBuilderStatic } from "../interfaces";
 import { ApiError, logger } from "@corabase/server";
 import { columnAtKey, columnNamed, getColumnMeta } from "../services/collection-helpers";
 import { softDeleteCondition } from "../services/soft-delete";
+import { serializeBytes } from "../data-transformer";
 import { columnOfTable, pointsBack, type PointsBackRelation } from "../services/relation-tables";
 import type { RuntimeTable } from "../model/runtime-table";
 import { parseRelationFieldPath } from "./relation-filter-key";
@@ -276,6 +277,25 @@ const isNativeArrayColumn = (column: AnyPgColumn): boolean => {
     const meta = getColumnMeta(column);
     return meta.dataType === "array" || meta.columnType === "PgArray";
 };
+
+const isBytesColumn = (column: AnyPgColumn): boolean => column.getSQLType?.() === "bytea";
+
+/**
+ * What a filter compares a `bytea` with: the bytes its base64 stands for. As
+ * text, Postgres would compare with the bytes of the letters.
+ */
+function bytesOperand(column: AnyPgColumn, op: WhereFilterOp, value: unknown, field: string): unknown {
+    if (!isBytesColumn(column)) return value;
+    const bytes = (item: unknown) => item === null || item === undefined ? item : serializeBytes(item, `'${field}'`);
+    switch (op) {
+        case "==": case "!=": case ">": case ">=": case "<": case "<=":
+            return bytes(value);
+        case "in": case "not-in":
+            return value === null || value === undefined ? value : toMembershipList(value).map(bytes);
+        default:
+            return value;
+    }
+}
 
 /**
  * Refuse an operator, or a value, the column's type has no answer for.
@@ -1182,7 +1202,7 @@ export class DrizzleConditionBuilder {
         assertFilterValuePresent(op, value, field);
         if (target.kind === "column") {
             assertOperandFits(target.column, op, value, field);
-            return this.buildSingleFilterCondition(target.column, op, value);
+            return this.buildSingleFilterCondition(target.column, op, bytesOperand(target.column, op, value, field));
         }
         if (target.kind === "json") {
             return this.buildJsonPathCondition(target.column, target.path, op, value);
@@ -1192,7 +1212,7 @@ export class DrizzleConditionBuilder {
         }
         if (target.kind === "relation-field") {
             assertOperandFits(target.targetColumn, op, value, field);
-            return this.buildRelationFieldCondition(target, op, value, field, collectionPath);
+            return this.buildRelationFieldCondition(target, op, bytesOperand(target.targetColumn, op, value, field), field, collectionPath);
         }
         return this.buildRelationFilterCondition(
             target.relation, op, value, target.sourceIdColumn, target.registry, field, collectionPath, target.relatedRows

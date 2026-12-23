@@ -21,6 +21,8 @@
  * @module
  */
 import type { AnyRpcDef } from "@corabase/types";
+import { ApiError } from "../api/errors";
+import { bytesOf, BYTES_TAKEN } from "../utils/bytes";
 
 /** Runs one statement as the caller: `getSql(c)`. */
 export type RpcSqlRunner = (query: string, options?: { params?: unknown[]; write?: boolean; apiValues?: boolean }) => Promise<Record<string, unknown>[]>;
@@ -154,6 +156,14 @@ function quoteIdentifier(name: string): string {
     return `"${name.replace(/"/g, "\"\"")}"`;
 }
 
+/** A `bytea` argument, base64 as on every other door, in the text Postgres reads as those bytes. */
+function hexOfBytes(def: AnyRpcDef, name: string, value: unknown): unknown {
+    if (value === null || value === undefined) return value;
+    const bytes = bytesOf(value);
+    if (bytes) return `\\x${bytes.toString("hex")}`;
+    throw new ApiError(400, "RPC_INVALID_ARGUMENT", `'${name}' is a bytea and takes ${BYTES_TAKEN}.`, { rpc: def.name }, true);
+}
+
 /**
  * The statement that calls `candidate` with `args`, and its one parameter.
  * Only the arguments sent are passed, so an absent one takes the function's
@@ -167,7 +177,7 @@ export function buildRpcStatement(def: AnyRpcDef, candidate: RpcCandidate, args:
     const columns = names.map(name => `${quoteIdentifier(name)} ${typeOf.get(name)}`).join(", ");
     const named = names.map(name => `${quoteIdentifier(name)} => _a.${quoteIdentifier(name)}`).join(", ");
     const values: Record<string, unknown> = {};
-    for (const name of names) values[name] = args[name];
+    for (const name of names) values[name] = typeOf.get(name) === "bytea" ? hexOfBytes(def, name, args[name]) : args[name];
     return {
         query: `SELECT _r.* FROM json_to_record($1::json) AS _a(${columns}), ${fn}(${named}) AS _r`,
         params: [JSON.stringify(values)]

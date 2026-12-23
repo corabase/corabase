@@ -1,5 +1,6 @@
 import { INCLUDE_COUNT_KEY, JUNCTION_PIVOT_KEY, type ColumnDescriptor, type ColumnType } from "@corabase/types";
 import { arrayElementType, canReadRelation as canReadRelationFor, hasColumnAccessRules, restrictedKeys, restCodecOf, type RelatedTables, type RestCodec } from "@corabase/common";
+import { base64Of } from "@corabase/server";
 import { masksOf, putBackMasked } from "./column-masks";
 import type { RelationDescriptor, TableDescriptor } from "@corabase/types";
 import { currentFieldViewer } from "./field-viewer";
@@ -12,7 +13,7 @@ import type { RuntimeTable } from "../model/runtime-table";
  *
  * REST, every socket frame, the in-process SDK and the driver's own read SPI
  * serve this row: columns under their own names, a foreign key as a key,
- * temporal columns as RFC 3339, numeric ones as numbers, and a relation only
+ * temporal columns as RFC 3339, numeric ones as numbers, bytes as base64, and a relation only
  * when an `include` names it, as the target's own row. The admin panel's view
  * model (dates as `Date`, relations as `RowRelation`) is built in the
  * browser from this row and the table descriptor; nothing here produces a
@@ -156,9 +157,11 @@ function restCodecStep(codec: RestCodec): ((value: unknown) => unknown) | null {
 
 /**
  * {@link restCodecStep} by a column's type. A `bigint` past 2^53 keeps its
- * digits: rounded, a key a client read here addresses another row.
+ * digits: rounded, a key a client read here addresses another row. A `bytea`
+ * is base64 text, which a write takes back.
  */
 function restTypeStep(type: ColumnType, codec: RestCodec): ((value: unknown) => unknown) | null {
+    if (type.kind === "bytea") return base64Of;
     return codec === "number" && (type.kind === "bigint" || type.kind === "bigserial") ? int8AsNumber : restCodecStep(codec);
 }
 

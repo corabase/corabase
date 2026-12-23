@@ -1,3 +1,4 @@
+import { base64Of } from "@corabase/server";
 import { parsePgArrayLiteral } from "./pg-array-null-patch";
 
 /**
@@ -90,7 +91,10 @@ const API_VALUE_CONVERTERS: ReadonlyMap<unknown, (value: unknown) => unknown> = 
     // `date[]`, `timestamp[]` and `interval[]`: arrays, not their literal.
     [1182, arrayOf(value => value)],
     [1115, arrayOf(value => value)],
-    [1187, arrayOf(value => value)]
+    [1187, arrayOf(value => value)],
+    // `bytea` and `bytea[]`.
+    [17, base64Of],
+    [1001, arrayOf(base64Of)]
 ]);
 
 /**

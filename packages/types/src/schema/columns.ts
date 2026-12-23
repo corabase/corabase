@@ -1145,7 +1145,7 @@ export const col = {
      * creates none.
      */
     vector,
-    /** `BYTEA`. Base64 on the wire. */
+    /** `BYTEA`. Base64 text, in what a read serves and in what a write takes. */
     bytea: simple<string, "bytea">("bytea", { kind: "bytea" }),
     /** A point on Earth, stored as `JSONB` `{ latitude, longitude }`. */
     geopoint(name?: string): ColumnBuilder<JsonGeoPoint, "geopoint"> {
