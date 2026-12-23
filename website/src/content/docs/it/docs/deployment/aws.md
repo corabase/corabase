@@ -1,5 +1,5 @@
 ---
-sourceHash: 4309220d59e0d9a0
+sourceHash: 0897236e02505b2a
 title: Distribuzione di Corabase su AWS
 description: Distribuisci la tua istanza Corabase in modo sicuro su Amazon Web Services utilizzando RDS e AWS App Runner con una forte attenzione all'Europa.
 sidebar_label: AWS
@@ -91,7 +91,7 @@ Di conseguenza, una cosa richiede ancora l'uso della CLI, eseguita da un checkou
 cora db push
 ```
 
-Qualsiasi modifica che non sia puramente additiva: una colonna rinominata, un tipo ristretto, un campo rimosso.
+Qualsiasi modifica che non sia puramente additiva: un tipo ristretto o un campo rimosso. Una colonna rinominata verrebbe eliminata e aggiunta di nuovo, senza i suoi dati: [come rinominarla](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Se l'istanza è privata, eseguila dalla CI o da un bastion host all'interno dello stesso VPC. L'immagine di runtime viene fornita senza la CLI, pertanto questo comando non viene mai eseguito all'interno del container di App Runner. Per le migrazioni con controllo di versione, esegui il commit dei file di migrazione con `cora db generate` ed esegui invece `cora db migrate` come passaggio di rilascio.
 

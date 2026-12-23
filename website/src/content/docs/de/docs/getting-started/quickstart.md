@@ -1,5 +1,5 @@
 ---
-sourceHash: 63af3b3a779e8364
+sourceHash: a3f8b7fb2488bf01
 title: Schnellstart
 sidebar_label: Schnellstart
 description: Erstelle ein neues Corabase-Projekt und führe es lokal in unter 2 Minuten aus.
@@ -100,7 +100,7 @@ Beim Booten werden fehlende Tabellen – sowie deren
 [RLS](/docs/collections/security-rules/)-Richtlinien (PostgreSQL Row-Level
 Security, womit Corabase steuert, wer eine Zeile lesen darf) – bereits additiv erstellt.
 `db push` ist daher für Änderungen gedacht, die beim Booten bewusst unberührt bleiben:
-jede Änderung, die nicht rein additiv ist – eine umbenannte Spalte, ein eingeschränkter Datentyp oder ein entferntes Feld.
+jede Änderung, die nicht rein additiv ist – ein eingeschränkter Datentyp oder ein entferntes Feld.
 
 Das Scaffold enthält außerdem eine `docker-compose.yml` mit einem PostgreSQL-Dienst, falls du
 lieber einen Container statt einer lokal installierten Postgres-Instanz verwenden möchtest:
@@ -198,8 +198,7 @@ import { productsCms } from "./cms/products";
 
 Siehe [Anpassen einer Tabelle](/docs/frontend/customize-table/).
 
-`cora db push` ist für Änderungen gedacht, die beim Booten bewusst unberührt bleiben – eine umbenannte
-Spalte, ein eingeschränkter Datentyp, ein entferntes Feld:
+`cora db push` ist für Änderungen gedacht, die beim Booten bewusst unberührt bleiben – ein eingeschränkter Datentyp oder ein entferntes Feld:
 
 ```bash
 pnpm run db:push
@@ -207,6 +206,8 @@ pnpm run db:push
 
 Es funktioniert auf der
 verwalteten Datenbank genauso wie auf deiner eigenen.
+
+Eine umbenannte Spalte würde gelöscht und neu hinzugefügt, ohne ihre Daten: [so benennst du eine um](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 ## Referenz der Datenbankbefehle
 

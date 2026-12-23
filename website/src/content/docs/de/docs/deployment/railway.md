@@ -1,5 +1,5 @@
 ---
-sourceHash: 997ea446c58245e0
+sourceHash: d175d007ff1f7607
 title: Corabase auf Railway bereitstellen
 description: Stellen Sie Corabase auf Railway über das veröffentlichte Runtime-Image und Ihr Projekt-Bundle bereit. Behalten Sie den EU-Fokus bei.
 sidebar_label: Railway
@@ -79,7 +79,7 @@ Für eines wird daher weiterhin die CLI benötigt, ausgeführt aus einem Checkou
 cora db push
 ```
 
-Jede Änderung, die nicht rein additiv ist – eine umbenannte Spalte, ein eingeschränkter Typ, ein entferntes Feld.
+Jede Änderung, die nicht rein additiv ist – ein eingeschränkter Typ oder ein entferntes Feld. Eine umbenannte Spalte würde gelöscht und neu hinzugefügt, ohne ihre Daten: [so benennen Sie eine um](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Lassen Sie `DATABASE_URL` auf den **öffentlichen** Verbindungs-String Ihres Postgres-Dienstes verweisen (Postgres-Widget → **Connect**); die referenzierte interne URL ist nur innerhalb von Railway erreichbar. Das Runtime-Image wird ohne die CLI ausgeliefert, daher wird dies niemals innerhalb des Containers ausgeführt. Für versionierte Migrationen committen Sie Migrationsdateien mit `cora db generate` und führen Sie stattdessen `cora db migrate` als Release-Schritt aus.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 1f7f860c256ad401
+sourceHash: e47f27f80faf3790
 title: Deployment
 sidebar_label: Deployment
 description: Distribuisci il tuo progetto Corabase in produzione utilizzando Docker, piattaforme cloud o configurazioni manuali.
@@ -97,7 +97,7 @@ Ciò che l'avvio non fa mai è modificare elementi già esistenti: non altera il
 pnpm run db:push
 ```
 
-Eseguilo per qualsiasi modifica che non sia puramente additiva — una colonna rinominata, un tipo ristretto, un campo rimosso.
+Eseguilo per qualsiasi modifica che non sia puramente additiva — un tipo ristretto o un campo rimosso. Una colonna rinominata verrebbe eliminata e aggiunta di nuovo, senza i suoi dati: [come rinominarla](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Per un **flusso di lavoro in team basato su versioni**, esegui il commit dei file di migrazione con `pnpm run db:generate` ed esegui `pnpm run db:migrate` come passaggio di rilascio. In entrambi i casi il comando viene eseguito da un checkout del progetto, non all'interno del container in esecuzione — l'immagine del runtime viene distribuita senza la CLI.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 956cc1625a398dfa
+sourceHash: dc76d210ab5d4f44
 title: Corabase auf Hetzner Cloud bereitstellen
 description: Stellen Sie ein Corabase-Projekt auf einem einzelnen Hetzner-Cloud-Server mit eigener Docker-Compose-Datei und Caddy für HTTPS bereit oder provisionieren Sie es mit Terraform für Hosting in der EU.
 sidebar_label: Hetzner Cloud
@@ -173,7 +173,7 @@ Wenn `CORABASE_MIGRATE_ON_BOOT` auf dem Standardwert `ensure` steht, provisionie
 
 Was der Boot-Vorgang ganz bewusst niemals tut, sind destruktive Änderungen: Er ändert weder Spaltentypen noch löscht er Spalten oder bearbeitet bestehende Enum-Werte. Ein Container-Neustart darf niemals das Schema als Nebeneffekt verändern.
 
-Für eines wird daher weiterhin [`cora db push`](/docs/architecture/schema-as-code) benötigt: jede Änderung, die nicht rein additiv ist – eine umbenannte Spalte, ein eingeschränkter Datentyp oder ein entferntes Feld. Führen Sie den Befehl aus Ihrem lokalen Repository über einen SSH-Tunnel zum Loopback-Port aus:
+Für eines wird daher weiterhin [`cora db push`](/docs/architecture/schema-as-code) benötigt: jede Änderung, die nicht rein additiv ist – ein eingeschränkter Datentyp oder ein entferntes Feld. Führen Sie den Befehl aus Ihrem lokalen Repository über einen SSH-Tunnel zum Loopback-Port aus:
 
 ```bash
 ssh -N -L 5490:127.0.0.1:5490 root@<server-ip>
@@ -182,6 +182,8 @@ pnpm exec cora db push --dry-run \
 ```
 
 Prüfen Sie das ausgegebene SQL des Testlaufs (Dry-Run) und führen Sie den Befehl anschließend ohne `--dry-run` erneut aus. `sslmode=disable` wird verwendet, weil die Compose-Datenbank kein TLS nutzt; der SSH-Tunnel übernimmt die Verschlüsselung der Verbindung.
+
+Eine umbenannte Spalte würde gelöscht und neu hinzugefügt, ohne ihre Daten: [so benennen Sie eine um](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Ein für das Internet offener Datenbank-Port führt dazu, dass Zeilen in einem Corabase-Deployment unter Umgehung der Row-Level-Security gelesen werden können, anstatt sie zu durchlaufen. Belassen Sie den Port auf Loopback und nutzen Sie den Tunnel.
 

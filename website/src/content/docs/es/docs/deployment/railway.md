@@ -1,5 +1,5 @@
 ---
-sourceHash: 997ea446c58245e0
+sourceHash: d175d007ff1f7607
 title: Desplegar Corabase en Railway
 description: Despliega Corabase en Railway a partir de la imagen de runtime publicada y el bundle de tu proyecto. Mantén el enfoque en la UE.
 sidebar_label: Railway
@@ -79,7 +79,7 @@ Por lo tanto, hay algo que todavía requiere la CLI, ejecutada desde una copia l
 cora db push
 ```
 
-Cualquier cambio que no sea puramente aditivo: una columna renombrada, un tipo más restrictivo, un campo eliminado.
+Cualquier cambio que no sea puramente aditivo: un tipo más restrictivo o un campo eliminado. Una columna con otro nombre se eliminaría y se añadiría de nuevo, sin sus datos: [cómo cambiarle el nombre](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Apunta `DATABASE_URL` a la cadena de conexión **pública** de tu servicio Postgres (widget de Postgres → **Connect**); la URL interna referenciada solo es accesible desde dentro de Railway. La imagen de runtime se distribuye sin la CLI, por lo que esto nunca se ejecuta dentro del contenedor. Para migraciones versionadas, haz commit de los archivos de migración con `cora db generate` y ejecuta `cora db migrate` como un paso de release en su lugar.
 

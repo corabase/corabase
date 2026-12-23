@@ -168,7 +168,7 @@ Who may read, write and list files is decided by `storageAuthorize` in `backend/
 
 `ensure` never changes something that already exists. It does not alter a column type, drop anything, or edit an existing enum's labels, because a deploy must not reshape a schema as a side effect.
 
-Any change that is not purely additive — a renamed column, a narrowed type, a removed field — needs `cora db push`, run from a checkout:
+Any change that is not purely additive — a narrowed type or a removed field — needs `cora db push`, run from a checkout:
 
 ```bash
 pnpm exec cora db push --dry-run --database-url '<your DATABASE_URL>'
@@ -177,6 +177,8 @@ pnpm exec cora db push --dry-run --database-url '<your DATABASE_URL>'
 Read the SQL the dry run prints, then run it again without `--dry-run`. A change that drops data also needs `--allow-destructive`.
 
 `db push` plans every change in a scratch copy of the schema, in a database named after yours with `_dev_diff` on the end. When your role may not create it, `cora` plans in a throwaway in-memory PGlite instead, with no setup. To plan against the same Postgres version as production (PGlite is PostgreSQL 18), create it once on the database's **Access** tab, owned by the same role as your database.
+
+A renamed column would be dropped and added again, without its data: [how to rename one](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 For versioned migrations, commit migration files with `cora db generate` and run `pnpm exec cora db migrate --database-url '<your DATABASE_URL>'` from a checkout before you push. Out Plane has no release step that runs before a deploy.
 

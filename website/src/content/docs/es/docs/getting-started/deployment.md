@@ -1,5 +1,5 @@
 ---
-sourceHash: 1f7f860c256ad401
+sourceHash: e47f27f80faf3790
 title: Despliegue
 sidebar_label: Despliegue
 description: Despliega tu proyecto Corabase en producción usando Docker, plataformas en la nube o configuraciones manuales.
@@ -124,8 +124,7 @@ base de datos de producción:
 pnpm run db:push
 ```
 
-Ejecútalo para cualquier cambio que no sea puramente aditivo: una columna renombrada,
-un tipo más restringido, un campo eliminado.
+Ejecútalo para cualquier cambio que no sea puramente aditivo: un tipo más restringido o un campo eliminado. Una columna con otro nombre se eliminaría y se añadiría de nuevo, sin sus datos: [cómo cambiarle el nombre](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Para un **flujo de trabajo en equipo con versiones**, haz commit de los archivos de migración con
 `pnpm run db:generate` y ejecuta `pnpm run db:migrate` como paso de lanzamiento en su lugar.

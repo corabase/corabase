@@ -1,5 +1,5 @@
 ---
-sourceHash: 63af3b3a779e8364
+sourceHash: a3f8b7fb2488bf01
 title: Inicio rápido
 sidebar_label: Inicio rápido
 description: Crea un nuevo proyecto de Corabase y ponlo en marcha localmente en menos de 2 minutos.
@@ -100,7 +100,7 @@ El arranque ya crea de forma acumulativa las tablas faltantes —y sus
 políticas de [RLS](/docs/collections/security-rules/), la seguridad a nivel de fila de PostgreSQL,
 que es como Corabase controla quién puede leer una fila—, por lo
 que `db push` es para lo que intencionalmente se deja sin modificar: cualquier cambio que no sea
-puramente acumulativo (una columna renombrada, un tipo restringido o un campo eliminado).
+puramente acumulativo (un tipo restringido o un campo eliminado).
 
 El proyecto generado también incluye un `docker-compose.yml` con un servicio de PostgreSQL, si
 prefieres usar un contenedor en lugar de un Postgres instalado:
@@ -198,8 +198,7 @@ import { productsCms } from "./cms/products";
 
 Consulta [Personalizar una tabla](/docs/frontend/customize-table/).
 
-`cora db push` es para los cambios que el arranque intencionalmente deja sin modificar: una columna
-renombrada, un tipo restringido, un campo eliminado:
+`cora db push` es para los cambios que el arranque intencionalmente deja sin modificar: un tipo restringido o un campo eliminado:
 
 ```bash
 pnpm run db:push
@@ -207,6 +206,8 @@ pnpm run db:push
 
 Se ejecuta tanto en la
 base de datos administrada como en la tuya propia.
+
+Una columna con otro nombre se eliminaría y se añadiría de nuevo, sin sus datos: [cómo cambiarle el nombre](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 ## Referencia de comandos de base de datos
 

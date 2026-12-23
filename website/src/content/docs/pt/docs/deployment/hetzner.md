@@ -1,5 +1,5 @@
 ---
-sourceHash: 956cc1625a398dfa
+sourceHash: dc76d210ab5d4f44
 title: Fazendo deploy do Corabase na Hetzner Cloud
 description: Faça o deploy de um projeto Corabase em um servidor Hetzner Cloud com seu próprio arquivo Docker Compose e Caddy para HTTPS, ou provisione-o com Terraform, para hospedagem baseada na UE.
 sidebar_label: Hetzner Cloud
@@ -173,7 +173,7 @@ Com `CORABASE_MIGRATE_ON_BOOT` no seu valor padrão `ensure`, o runtime provisio
 
 O que a inicialização deliberadamente nunca faz é qualquer operação destrutiva: ela não altera o tipo de uma coluna, não remove colunas e não edita rótulos de enums existentes. O reinício de um contêiner não deve ser capaz de alterar a estrutura de um schema como efeito colateral.
 
-Portanto, uma coisa ainda exige o [`cora db push`](/docs/architecture/schema-as-code): qualquer alteração que não seja puramente aditiva — uma coluna renomeada, um tipo mais restrito, um campo removido. Execute-o a partir do seu repositório local, através de um túnel SSH para a porta de loopback:
+Portanto, uma coisa ainda exige o [`cora db push`](/docs/architecture/schema-as-code): qualquer alteração que não seja puramente aditiva — um tipo mais restrito ou um campo removido. Execute-o a partir do seu repositório local, através de um túnel SSH para a porta de loopback:
 
 ```bash
 ssh -N -L 5490:127.0.0.1:5490 root@<server-ip>
@@ -182,6 +182,8 @@ pnpm exec cora db push --dry-run \
 ```
 
 Analise o SQL exibido pelo dry run e depois execute-o novamente sem `--dry-run`. O `sslmode=disable` está presente porque o banco de dados do Compose não possui TLS; o túnel é o responsável por criptografar a conexão.
+
+Uma coluna renomeada seria removida e adicionada de novo, sem os dados dela: [como renomear](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Uma porta de banco de dados exposta para a internet é a maneira pela qual uma implantação do Corabase pode ter seus registros lidos ignorando o row-level security em vez de passar por ele. Mantenha-a em loopback e utilize o túnel.
 

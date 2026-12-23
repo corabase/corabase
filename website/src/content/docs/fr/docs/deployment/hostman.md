@@ -1,5 +1,5 @@
 ---
-sourceHash: 7a1d3798523f5755
+sourceHash: ccbecb2cfb701406
 title: Déployer Corabase sur Hostman
 description: Déployez un projet cora init sur Hostman — App Platform avec PostgreSQL managé et stockage S3, ou un serveur cloud unique avec le fichier Compose de votre projet.
 sidebar_label: Hostman
@@ -131,7 +131,7 @@ Sur un serveur, les téléversements restent sur son disque : le fichier Compose
 
 `ensure` ne modifie jamais un élément existant. Il ne modifie pas le type d'une colonne, ne supprime rien et n'édite pas les valeurs d'un enum existant, car un déploiement ne doit pas altérer un schéma comme effet secondaire.
 
-Tout changement qui n'est pas purement additif — une colonne renommée, un type restreint, un champ supprimé — nécessite `cora db push`, exécuté depuis une copie de travail locale :
+Tout changement qui n'est pas purement additif — un type restreint ou un champ supprimé — nécessite `cora db push`, exécuté depuis une copie de travail locale :
 
 ```bash
 pnpm exec cora db push --dry-run --database-url '<connection string>'
@@ -141,6 +141,8 @@ Lisez le code SQL affiché par la simulation (dry run), puis réexécutez la com
 
 - **Accessibilité.** Une base de données sur un réseau privé n'est pas accessible depuis votre ordinateur portable. Activez l'accès public pour la durée de l'opération, ou exécutez la commande depuis un serveur situé sur le même réseau.
 - **La base de données temporaire (scratch database).** `db push` planifie chaque modification dans une copie temporaire du schéma, dans une base de données nommée d'après la vôtre avec le suffixe `_dev_diff`. Si `gen_user` n'est pas autorisé à la créer, `cora` planifie à la place dans une instance PGlite temporaire en mémoire : aucun réglage n'est donc nécessaire, même sur la plus petite configuration. Pour planifier sur la même version de Postgres qu'en production (PGlite est PostgreSQL 18), accordez à `gen_user` le privilège **CREATEDB**, ou créez `default_db_dev_diff` une fois depuis le panneau de configuration, sur toute configuration sauf la plus petite.
+
+Une colonne renommée serait supprimée puis ajoutée à nouveau, sans ses données : [comment la renommer](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Pour les migrations versionnées, committez plutôt les fichiers de migration avec `cora db generate` et exécutez `cora db migrate` comme étape de release.
 

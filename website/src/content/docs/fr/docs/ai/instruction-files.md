@@ -1,5 +1,5 @@
 ---
-sourceHash: 69468c95f1ab107f
+sourceHash: 54f6689d67f1afd5
 title: Fichiers d'instructions pour l'IA
 sidebar_label: Fichiers d'instructions pour l'IA
 description: Chaque projet Corabase initialisé inclut ai-instructions.md ainsi que des fichiers pointeurs pour Claude, Cursor, Windsurf, Copilot et AGENTS.md contenant les cinq règles que les assistants enfreignent le plus — une source unique de vérité, plusieurs noms de fichiers.
@@ -119,8 +119,11 @@ session :
    tourne, sauvegarder un fichier dans `backend/schema/` suffit amplement : cela
    régénère le schéma Drizzle et les types du SDK, et le démarrage crée les
    tables et colonnes manquantes. `pnpm db:push` ne sert que pour ce que le démarrage laisse délibérément
-   de côté — une colonne renommée, un type restreint, une colonne supprimée — sur la
-   base de données de développement gérée comme sur votre propre PostgreSQL. La production utilise
+   de côté — un type restreint ou une colonne supprimée — sur la
+   base de données de développement gérée comme sur votre propre PostgreSQL. Un renommage est planifié
+   comme `DROP COLUMN` et `ADD COLUMN`, et les données sont perdues
+   ([comment renommer une colonne](/docs/cli/migrations/#rename-a-column-and-keep-its-data)).
+   La production utilise
    `pnpm db:generate` puis `pnpm db:migrate`.
 3. **Utilisez le SDK.** Passez par `corabase.dataAsAdmin.<table>` pour les tâches exécutées sous
    l'identité de service, ou par `getDriver(c)` à l'intérieur d'une fonction lorsque la lecture doit s'exécuter

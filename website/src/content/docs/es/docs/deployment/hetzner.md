@@ -1,5 +1,5 @@
 ---
-sourceHash: 956cc1625a398dfa
+sourceHash: dc76d210ab5d4f44
 title: Despliegue de Corabase en Hetzner Cloud
 description: Despliega un proyecto de Corabase en un único servidor de Hetzner Cloud con su propio archivo Docker Compose y Caddy para HTTPS, o aprovisiónalo con Terraform, para alojamiento basado en la UE.
 sidebar_label: Hetzner Cloud
@@ -173,7 +173,7 @@ Con `CORABASE_MIGRATE_ON_BOOT` en su valor por defecto `ensure`, el runtime apro
 
 Lo que el arranque deliberadamente nunca hace es algo destructivo: no altera el tipo de una columna, no elimina columnas ni edita una etiqueta de enum existente. El reinicio de un contenedor no debe ser capaz de modificar un esquema como efecto secundario.
 
-Por lo tanto, hay una cosa que todavía requiere [`cora db push`](/docs/architecture/schema-as-code): cualquier cambio que no sea puramente aditivo (una columna renombrada, un tipo restringido, un campo eliminado). Ejecútalo desde tu copia local del código, a través de un túnel SSH hacia el puerto loopback:
+Por lo tanto, hay una cosa que todavía requiere [`cora db push`](/docs/architecture/schema-as-code): cualquier cambio que no sea puramente aditivo (un tipo restringido o un campo eliminado). Ejecútalo desde tu copia local del código, a través de un túnel SSH hacia el puerto loopback:
 
 ```bash
 ssh -N -L 5490:127.0.0.1:5490 root@<server-ip>
@@ -182,6 +182,8 @@ pnpm exec cora db push --dry-run \
 ```
 
 Revisa el SQL que imprime el dry run y luego ejecútalo nuevamente sin `--dry-run`. `sslmode=disable` está ahí porque la base de datos de Compose no tiene TLS; el túnel es lo que cifra la conexión.
+
+Una columna con otro nombre se eliminaría y se añadiría de nuevo, sin sus datos: [cómo cambiarle el nombre](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Tener un puerto de base de datos abierto a internet es la forma en que un despliegue de Corabase permite que se lean sus filas eludiendo la seguridad a nivel de fila en lugar de pasar a través de ella. Mantenlo en loopback y utiliza el túnel.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: a9d46ee9c57999f8
+sourceHash: b326ce2112e611f1
 title: Auto-hébergement
 sidebar_label: Auto-hébergement
 description: Exécutez Corabase n'importe où avec l'image runtime officielle et le bundle de votre projet — Docker Compose, Fly, Railway ou un simple VPS.
@@ -97,13 +97,15 @@ COPY dist-bundle /bundle
 
 Ce que `ensure` ne fait délibérément jamais, c'est modifier ce qui existe déjà. Il ne modifie pas le type d'une colonne, ne supprime ni table ni colonne, et n'édite pas les valeurs d'un enum existant — car un redémarrage de conteneur ne doit pas pouvoir remodeler un schéma en tant qu'effet secondaire d'un déploiement.
 
-L'exécution de `cora db push` reste donc utile pour ce que le démarrage laisse intact — tout changement qui n'est pas purement additif : une colonne renommée, un type plus restrictif, un champ supprimé.
+L'exécution de `cora db push` reste donc utile pour ce que le démarrage laisse intact — tout changement qui n'est pas purement additif : un type plus restrictif ou un champ supprimé.
 
 ```bash
 cora db push
 ```
 
 Exécutez-le depuis un checkout local ou un job CI, pointé vers la base de données de déploiement. Il teste d'abord les modifications à blanc (dry-run), refuse les modifications destructives sans confirmation explicite et peut effectuer une sauvegarde avant application. La base de données expose un port dans le fichier compose afin de pouvoir être atteinte depuis l'hôte ; supprimez ce mappage une fois le schéma en place si la base de données ne doit pas être accessible depuis l'extérieur.
+
+Une colonne renommée serait supprimée puis ajoutée à nouveau, sans ses données : [comment la renommer](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 `CORABASE_MIGRATE_ON_BOOT` accepte uniquement `ensure` et `none` — l'image **refuse de démarrer** avec `push`, pour la raison mentionnée ci-dessus.
 

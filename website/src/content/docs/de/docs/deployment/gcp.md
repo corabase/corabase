@@ -1,5 +1,5 @@
 ---
-sourceHash: 22f511ae2cf78691
+sourceHash: 57a69e87cf51c013
 title: Corabase auf der Google Cloud Platform bereitstellen
 description: Stellen Sie Ihre Corabase-Instanz sicher auf der GCP mit Cloud SQL und Cloud Run bereit, mit Fokus auf EU-Rechenzentrumsregionen.
 sidebar_label: Google Cloud
@@ -86,7 +86,7 @@ Eine Sache erfordert daher nach wie vor das CLI, ausgeführt aus einem Checkout 
 cora db push
 ```
 
-Jede Änderung, die nicht rein additiv ist – eine umbenannte Spalte, ein eingeschränkter Typ, ein entferntes Feld.
+Jede Änderung, die nicht rein additiv ist – ein eingeschränkter Typ oder ein entferntes Feld. Eine umbenannte Spalte würde gelöscht und neu hinzugefügt, ohne ihre Daten: [so benennen Sie eine um](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Verbinden Sie sich von Ihrem Rechner aus über den [Cloud SQL Auth Proxy](https://cloud.google.com/sql/docs/postgres/sql-proxy) und lassen Sie `DATABASE_URL` auf `localhost` zeigen. Das Runtime-Image wird ohne das CLI ausgeliefert, daher wird dies niemals innerhalb des Cloud Run-Containers ausgeführt. Für versionierte Migrationen committen Sie stattdessen Migrationsdateien mit `cora db generate` und führen `cora db migrate` als Release-Schritt aus.
 

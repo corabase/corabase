@@ -1,5 +1,5 @@
 ---
-sourceHash: 7a1d3798523f5755
+sourceHash: ccbecb2cfb701406
 title: Deploy di Corabase su Hostman
 description: Distribuisci un progetto cora init su Hostman — App Platform con Managed PostgreSQL e storage S3, oppure un singolo server cloud con il file Compose del tuo progetto.
 sidebar_label: Hostman
@@ -131,7 +131,7 @@ Su un server, i caricamenti rimangono sul suo disco: il file Compose li conserva
 
 `ensure` non modifica mai ciò che già esiste. Non altera il tipo di una colonna, non elimina nulla né modifica le etichette di un enum esistente, poiché un deploy non deve alterare la struttura di uno schema come effetto collaterale.
 
-Qualsiasi modifica che non sia puramente additiva — una colonna rinominata, un tipo ristretto, un campo rimosso — richiede l'esecuzione di `cora db push` da un checkout locale:
+Qualsiasi modifica che non sia puramente additiva — un tipo ristretto o un campo rimosso — richiede l'esecuzione di `cora db push` da un checkout locale:
 
 ```bash
 pnpm exec cora db push --dry-run --database-url '<connection string>'
@@ -141,6 +141,8 @@ Esamina l'SQL generato dal dry run, quindi eseguilo di nuovo senza `--dry-run`. 
 
 - **Raggiungibilità.** Un database su una rete privata non è raggiungibile dal tuo computer portatile. Abilita l'accesso pubblico per la durata dell'operazione, oppure esegui il comando da un server nella stessa rete.
 - **Il database temporaneo (scratch database).** `db push` pianifica ogni modifica in una copia temporanea dello schema, all'interno di un database che prende il nome del tuo con il suffisso `_dev_diff`. Se `gen_user` non può crearlo, `cora` pianifica invece in un'istanza PGlite temporanea in memoria, quindi non serve alcuna preparazione, nemmeno sulla configurazione più piccola. Per pianificare sulla stessa versione di Postgres della produzione (PGlite è PostgreSQL 18), assegna a `gen_user` il privilegio **CREATEDB**, oppure crea `default_db_dev_diff` una tantum dal pannello, su qualsiasi configurazione tranne la più piccola.
+
+Una colonna rinominata verrebbe eliminata e aggiunta di nuovo, senza i suoi dati: [come rinominarla](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Per le migrazioni versionate, esegui il commit dei file di migrazione con `cora db generate` ed esegui invece `cora db migrate` come passaggio della release.
 

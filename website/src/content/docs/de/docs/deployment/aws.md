@@ -1,5 +1,5 @@
 ---
-sourceHash: 4309220d59e0d9a0
+sourceHash: 0897236e02505b2a
 title: Bereitstellung von Corabase auf AWS
 description: Stellen Sie Ihre Corabase-Instanz sicher auf Amazon Web Services bereit, indem Sie RDS und AWS App Runner mit einem starken europäischen Fokus nutzen.
 sidebar_label: AWS
@@ -91,7 +91,7 @@ Für einen Fall wird daher weiterhin das CLI benötigt, ausgeführt aus einem Ch
 cora db push
 ```
 
-Jede Änderung, die nicht rein additiv ist – eine umbenannte Spalte, ein eingeschränkter Datentyp, ein entferntes Feld.
+Jede Änderung, die nicht rein additiv ist – ein eingeschränkter Datentyp oder ein entferntes Feld. Eine umbenannte Spalte würde gelöscht und neu hinzugefügt, ohne ihre Daten: [so benennen Sie eine um](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Wenn die Instanz privat ist, führen Sie dies über CI oder einen Bastion-Host innerhalb derselben VPC aus. Das Runtime-Image wird ohne das CLI ausgeliefert, sodass dies niemals innerhalb des App Runner-Containers ausgeführt wird. Für versionierte Migrationen committen Sie Migrationsdateien mit `cora db generate` und führen stattdessen `cora db migrate` als Release-Schritt aus.
 

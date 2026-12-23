@@ -1,5 +1,5 @@
 ---
-sourceHash: 8a988404fb908aed
+sourceHash: 61d2045a41cb8f49
 title: Distribuzione di Corabase su Microsoft Azure
 description: Distribuisci la tua istanza Corabase in modo sicuro su Azure utilizzando Azure Database for PostgreSQL e Azure Container Apps.
 sidebar_label: Azure
@@ -92,7 +92,7 @@ Un'operazione richiede quindi ancora la CLI, eseguita da un checkout locale o da
 cora db push
 ```
 
-Qualsiasi modifica che non sia puramente additiva — una colonna rinominata, un tipo ristretto, un campo rimosso.
+Qualsiasi modifica che non sia puramente additiva — un tipo ristretto o un campo rimosso. Una colonna rinominata verrebbe eliminata e aggiunta di nuovo, senza i suoi dati: [come rinominarla](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 L'immagine di runtime viene distribuita senza la CLI, quindi questo comando non viene mai eseguito all'interno del container. Per migrazioni con controllo di versione, esegui il commit dei file di migrazione con `cora db generate` ed esegui invece `cora db migrate` come passaggio della release.
 

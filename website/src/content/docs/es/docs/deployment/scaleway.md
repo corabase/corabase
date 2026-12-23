@@ -1,5 +1,5 @@
 ---
-sourceHash: dbfa65ed75cd3b00
+sourceHash: 1ab5aee9fb380588
 title: Despliegue de Corabase en Scaleway
 description: Aprenda cómo desplegar Corabase en Scaleway para obtener una infraestructura en la nube segura con sede en Francia utilizando Serverless Containers.
 sidebar_label: Scaleway
@@ -90,7 +90,7 @@ Por lo tanto, una cosa todavía requiere la CLI, ejecutada desde una copia local
 cora db push
 ```
 
-Cualquier cambio que no sea puramente aditivo: una columna renombrada, un tipo restringido, un campo eliminado.
+Cualquier cambio que no sea puramente aditivo: un tipo restringido o un campo eliminado. Una columna con otro nombre se eliminaría y se añadiría de nuevo, sin sus datos: [cómo cambiarle el nombre](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 La imagen de runtime se distribuye sin la CLI, por lo que esto nunca se ejecuta dentro del contenedor. Para migraciones versionadas, confirme los archivos de migración con `cora db generate` y ejecute `cora db migrate` como un paso de release en su lugar.
 

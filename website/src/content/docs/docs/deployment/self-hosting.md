@@ -150,8 +150,7 @@ edit an existing enum's labels — because a container restart must not be able 
 reshape a schema as a side effect of a deploy.
 
 So `cora db push` is still worth running, for what boot leaves alone — any
-change that is not purely additive: a renamed column, a narrowed type, a
-removed field.
+change that is not purely additive: a narrowed type or a removed field.
 
 ```bash
 cora db push
@@ -163,6 +162,8 @@ confirmation, and can take a backup before applying. The database publishes a
 port in the compose file so this can reach it from the host; remove that mapping
 once the schema is in place if the database should not be reachable from
 outside.
+
+A renamed column would be dropped and added again, without its data: [how to rename one](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 `CORABASE_MIGRATE_ON_BOOT` accepts `ensure` and `none`, and nothing else — the
 image **refuses to boot** on `push`, for the reason above.

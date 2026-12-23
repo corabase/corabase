@@ -59,8 +59,11 @@ Please adhere to these principles when working with Corabase, as they ensure rel
    - **Versioned changes on your own `DATABASE_URL`:** `cora db push`
      (development) or `cora db generate && cora db migrate` (production).
    - What boot's additive apply deliberately leaves alone, on either database:
-     any change that is not purely additive — a renamed column, a narrowed
-     type, a removed column. Those need `cora db push` or a migration. Since
+     any change that is not purely additive — a narrowed type, a removed column.
+     Those need `cora db push` or a migration. A renamed column is planned as
+     `DROP COLUMN` plus `ADD COLUMN`, which loses its data: rename it in the
+     database first (`ALTER TABLE … RENAME COLUMN …`), or keep the old name in
+     the builder (`new_name: col.text("old_name")`). Since
      0.25 both run on the managed database too (Atlas plans against a throwaway
      in-memory PGlite); on 0.24 and earlier they need a `DATABASE_URL`.
 
@@ -351,7 +354,7 @@ Read these when you need them, not before.
 - **Schema out of sync:** Run `cora doctor` to detect three-way drift between the tables in `backend/schema`, the generated Drizzle schema, and the live database.
 - **`schema.generated.ts` is stale:** Run `cora schema generate` to regenerate it from `backend/schema`.
 - **Migrations pending:** Run `cora db migrate` to apply outstanding migration files.
-- **Column type mismatch after manual DB edit:** Never edit the database manually. Always modify the table in `backend/schema/` → restart `cora dev`, which adds what is missing, then `cora db push` for a rename, a narrowed type or a removed column (dev, the managed database included), or `cora db generate && cora db migrate` (prod).
+- **Column type mismatch after manual DB edit:** Never edit the database manually. Always modify the table in `backend/schema/` → restart `cora dev`, which adds what is missing, then `cora db push` for a narrowed type or a removed column (dev, the managed database included), or `cora db generate && cora db migrate` (prod).
 
 ### CLI & Tooling
 

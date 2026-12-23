@@ -1,5 +1,5 @@
 ---
-sourceHash: 1f7f860c256ad401
+sourceHash: e47f27f80faf3790
 title: Déploiement
 sidebar_label: Déploiement
 description: Déployez votre projet Corabase en production à l'aide de Docker, de plateformes cloud ou d'installations manuelles.
@@ -123,8 +123,7 @@ de production :
 pnpm run db:push
 ```
 
-Exécutez cette commande pour toute modification qui n'est pas purement additive — une colonne renommée, un
-type restreint, un champ supprimé.
+Exécutez cette commande pour toute modification qui n'est pas purement additive — un type restreint ou un champ supprimé. Une colonne renommée serait supprimée puis ajoutée à nouveau, sans ses données : [comment la renommer](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Pour un **flux de travail en équipe avec gestion de versions**, commitez les fichiers de migration avec
 `pnpm run db:generate` et exécutez plutôt `pnpm run db:migrate` lors d'une étape de release.

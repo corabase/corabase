@@ -1,5 +1,5 @@
 ---
-sourceHash: a9d46ee9c57999f8
+sourceHash: b326ce2112e611f1
 title: Auto-hospedagem
 sidebar_label: Auto-hospedagem
 description: Execute o Corabase em qualquer lugar com a imagem oficial de runtime e o bundle do seu projeto — Docker Compose, Fly, Railway ou uma VPS comum.
@@ -150,8 +150,7 @@ edita os rótulos de um enum existente — porque a reinicialização de um cont
 remodelar um schema como efeito colateral de um deploy.
 
 Portanto, ainda vale a pena executar `cora db push` para o que a inicialização não altera —
-qualquer modificação que não seja puramente aditiva: uma coluna renomeada, um tipo mais restrito,
-um campo removido.
+qualquer modificação que não seja puramente aditiva: um tipo mais restrito ou um campo removido.
 
 ```bash
 cora db push
@@ -162,6 +161,8 @@ simula a alteração primeiro (dry-run), recusa mudanças destrutivas sem confir
 e pode fazer um backup antes de aplicar. O banco de dados expõe uma
 porta no arquivo compose para que este comando possa alcançá-lo a partir do host; remova esse mapeamento
 assim que o schema estiver configurado, caso o banco de dados não deva ser acessível externamente.
+
+Uma coluna renomeada seria removida e adicionada de novo, sem os dados dela: [como renomear](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 `CORABASE_MIGRATE_ON_BOOT` aceita `ensure` e `none`, e nada mais — a imagem
 **se recusa a inicializar** com `push`, pelo motivo citado acima.

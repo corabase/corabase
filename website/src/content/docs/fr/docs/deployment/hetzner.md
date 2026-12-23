@@ -1,5 +1,5 @@
 ---
-sourceHash: 956cc1625a398dfa
+sourceHash: dc76d210ab5d4f44
 title: Déployer Corabase sur Hetzner Cloud
 description: Déployez un projet Corabase sur un serveur Hetzner Cloud unique avec son propre fichier Docker Compose et Caddy pour HTTPS, ou provisionnez-le avec Terraform, pour un hébergement basé dans l'UE.
 sidebar_label: Hetzner Cloud
@@ -173,7 +173,7 @@ Lorsque `CORABASE_MIGRATE_ON_BOOT` a sa valeur par défaut `ensure`, le runtime 
 
 En revanche, le démarrage n'effectue délibérément aucune opération destructive : il ne modifie pas le type d'une colonne, ne supprime pas de colonne et n'édite pas d'étiquette d'énumération existante. Un redémarrage de conteneur ne doit pas pouvoir remodeler un schéma par effet de bord.
 
-Une opération nécessite donc toujours [`cora db push`](/docs/architecture/schema-as-code) : toute modification qui n'est pas purement additive — une colonne renommée, un type restreint, un champ supprimé. Exécutez-la depuis votre copie locale, via un tunnel SSH vers le port de bouclage :
+Une opération nécessite donc toujours [`cora db push`](/docs/architecture/schema-as-code) : toute modification qui n'est pas purement additive — un type restreint ou un champ supprimé. Exécutez-la depuis votre copie locale, via un tunnel SSH vers le port de bouclage :
 
 ```bash
 ssh -N -L 5490:127.0.0.1:5490 root@<server-ip>
@@ -182,6 +182,8 @@ pnpm exec cora db push --dry-run \
 ```
 
 Vérifiez le SQL affiché par l'exécution à blanc (dry run), puis relancez la commande sans `--dry-run`. `sslmode=disable` est nécessaire car la base de données Compose n'utilise pas TLS ; c'est le tunnel qui chiffre la connexion.
+
+Une colonne renommée serait supprimée puis ajoutée à nouveau, sans ses données : [comment la renommer](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Un port de base de données exposé sur Internet permet de lire les lignes d'un déploiement Corabase en contournant la sécurité au niveau des lignes au lieu de passer par elle. Conservez-le sur la boucle locale (loopback) et utilisez le tunnel.
 

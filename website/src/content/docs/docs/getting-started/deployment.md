@@ -123,8 +123,7 @@ database:
 pnpm run db:push
 ```
 
-Run it for any change that is not purely additive — a renamed column, a
-narrowed type, a removed field.
+Run it for any change that is not purely additive — a narrowed type or a removed field. A renamed column would be dropped and added again, without its data: [how to rename one](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 For a **versioned, team workflow**, commit migration files with
 `pnpm run db:generate` and run `pnpm run db:migrate` as a release step instead.

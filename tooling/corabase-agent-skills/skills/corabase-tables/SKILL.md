@@ -1009,7 +1009,8 @@ Security Rules decide access. The data source is registered with
 | `pnpm dev` running | Save the file. Boot creates missing tables, columns, enum types and policies. |
 | Check after an edit | `cora verify` (`--json` names each file and fix) |
 | Regenerate without `pnpm dev` | `cora schema generate` (writes `backend/src/schema.generated.ts`), then `cora generate-sdk` |
-| What boot leaves alone (rename, narrowed type, removed column) in development | `cora db push` (`--dry-run` prints the SQL; destructive changes need `--allow-destructive`) |
+| What boot leaves alone (narrowed type, removed column) in development | `cora db push` (`--dry-run` prints the SQL; destructive changes need `--allow-destructive`) |
+| Rename a column and keep its data | Never as a plain push: it drops the column and adds a new one. Keep the SQL name (`new_name: col.text("old_name")`), or run `ALTER TABLE … RENAME COLUMN …` before you save the table file. In a generated migration, replace the `DROP COLUMN` / `ADD COLUMN` statement by the rename, then run `atlas migrate hash --dir file://drizzle/migrations` in `backend/` |
 | Production | `cora db generate` (writes `drizzle/migrations/*.sql`), review, then `cora db migrate` |
 | Relax `NOT NULL` / drop columns on a deployed backend | `cora schema reconcile` (`--drop table.column`) |
 | Schema and database disagree | `cora doctor` |

@@ -1,5 +1,5 @@
 ---
-sourceHash: 7a1d3798523f5755
+sourceHash: ccbecb2cfb701406
 title: Corabase auf Hostman bereitstellen
 description: Ein cora init-Projekt auf Hostman bereitstellen – App Platform mit Managed PostgreSQL und S3-Speicher oder ein Cloud-Server mit der projekteigenen Compose-Datei.
 sidebar_label: Hostman
@@ -131,7 +131,7 @@ Auf einem Server verbleiben Uploads auf dessen Festplatte: Die Compose-Datei spe
 
 `ensure` ändert niemals etwas, das bereits existiert. Es ändert weder einen Spaltentyp, noch löscht es etwas oder bearbeitet die Labels eines bestehenden Enums, da ein Deployment ein Schema nicht als Nebeneffekt umgestalten darf.
 
-Jede Änderung, die nicht rein additiv ist – eine umbenannte Spalte, ein eingeschränkter Typ, ein entferntes Feld – erfordert `cora db push`, ausgeführt aus einem Checkout:
+Jede Änderung, die nicht rein additiv ist – ein eingeschränkter Typ oder ein entferntes Feld – erfordert `cora db push`, ausgeführt aus einem Checkout:
 
 ```bash
 pnpm exec cora db push --dry-run --database-url '<connection string>'
@@ -141,6 +141,8 @@ Prüfen Sie das SQL, das der Testlauf (Dry-Run) ausgibt, und führen Sie den Bef
 
 - **Erreichbarkeit.** Eine Datenbank in einem privaten Netzwerk ist von Ihrem Laptop aus nicht erreichbar. Aktivieren Sie für diese Dauer den öffentlichen Zugriff oder führen Sie den Befehl von einem Server im selben Netzwerk aus.
 - **Die Scratch-Datenbank.** `db push` plant jede Änderung in einer Wegwerf-Kopie des Schemas in einer Datenbank, die nach Ihrer benannt ist und auf `_dev_diff` endet. Darf `gen_user` sie nicht erstellen, plant `cora` stattdessen in einem flüchtigen In-Memory-PGlite, sodass hierfür keine Einrichtung nötig ist, auch nicht auf der kleinsten Konfiguration. Um gegen dieselbe Postgres-Version wie in der Produktion zu planen (PGlite ist PostgreSQL 18), weisen Sie `gen_user` das **CREATEDB**-Privileg zu oder erstellen Sie `default_db_dev_diff` einmalig über das Panel – auf jeder Konfiguration außer der kleinsten.
+
+Eine umbenannte Spalte würde gelöscht und neu hinzugefügt, ohne ihre Daten: [so benennen Sie eine um](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Für versionierte Migrationen committen Sie Migrationsdateien mit `cora db generate` und führen stattdessen `cora db migrate` als Release-Schritt aus.
 

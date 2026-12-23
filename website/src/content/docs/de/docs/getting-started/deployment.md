@@ -1,5 +1,5 @@
 ---
-sourceHash: 1f7f860c256ad401
+sourceHash: e47f27f80faf3790
 title: Deployment
 sidebar_label: Deployment
 description: Bereitstellung Ihres Corabase-Projekts für die Produktion mit Docker, Cloud-Plattformen oder manuellen Setups.
@@ -97,7 +97,7 @@ Was der Boot-Vorgang niemals tut, ist das Ändern bestehender Elemente: Er ände
 pnpm run db:push
 ```
 
-Führen Sie dies für jede Änderung aus, die nicht rein additiv ist — eine umbenannte Spalte, ein eingeschränkter Typ, ein entferntes Feld.
+Führen Sie dies für jede Änderung aus, die nicht rein additiv ist — ein eingeschränkter Typ oder ein entferntes Feld. Eine umbenannte Spalte würde gelöscht und neu hinzugefügt, ohne ihre Daten: [so benennen Sie eine um](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Für einen **versionierten Team-Workflow** committen Sie stattdessen Migrationsdateien mit `pnpm run db:generate` und führen `pnpm run db:migrate` als Release-Schritt aus. In beiden Fällen läuft dies über ein Projekt-Checkout, nicht innerhalb des laufenden Containers — das Runtime-Image wird ohne die CLI ausgeliefert.
 

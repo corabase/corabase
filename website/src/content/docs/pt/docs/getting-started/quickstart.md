@@ -1,5 +1,5 @@
 ---
-sourceHash: 63af3b3a779e8364
+sourceHash: a3f8b7fb2488bf01
 title: Início rápido
 sidebar_label: Início rápido
 description: Crie um novo projeto Corabase e execute-o localmente em menos de 2 minutos.
@@ -100,7 +100,7 @@ A inicialização já cria tabelas ausentes — e suas
 políticas de [RLS](/docs/collections/security-rules/), o row-level security do PostgreSQL,
 que é como o Corabase controla quem pode ler uma linha — de forma aditiva, portanto
 o `db push` serve para o que é deliberadamente ignorado: qualquer alteração que não seja
-puramente aditiva — uma coluna renomeada, um tipo restringido, um campo removido.
+puramente aditiva — um tipo restringido ou um campo removido.
 
 O scaffold também inclui um `docker-compose.yml` com um serviço PostgreSQL, caso você
 prefira um contêiner em vez de um Postgres instalado:
@@ -198,14 +198,15 @@ import { productsCms } from "./cms/products";
 
 Consulte [Personalizando uma tabela](/docs/frontend/customize-table/).
 
-O `cora db push` serve para as alterações que a inicialização deliberadamente ignora — uma coluna
-renomeada, um tipo restringido, um campo removido:
+O `cora db push` serve para as alterações que a inicialização deliberadamente ignora — um tipo restringido ou um campo removido:
 
 ```bash
 pnpm run db:push
 ```
 
 Ele é executado tanto no banco de dados gerenciado quanto no seu próprio.
+
+Uma coluna renomeada seria removida e adicionada de novo, sem os dados dela: [como renomear](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 ## Referência de comandos de banco de dados
 

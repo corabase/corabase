@@ -172,7 +172,7 @@ With `CORABASE_MIGRATE_ON_BOOT` at its default of `ensure`, the runtime provisio
 
 What boot deliberately never does is anything destructive: it does not alter a column type, drop a column, or edit an existing enum label. A container restart must not be able to reshape a schema as a side effect.
 
-One thing therefore still needs [`cora db push`](/docs/architecture/schema-as-code): any change that is not purely additive — a renamed column, a narrowed type, a removed field. Run it from your checkout, through an SSH tunnel to the loopback port:
+One thing therefore still needs [`cora db push`](/docs/architecture/schema-as-code): any change that is not purely additive — a narrowed type or a removed field. Run it from your checkout, through an SSH tunnel to the loopback port:
 
 ```bash
 ssh -N -L 5490:127.0.0.1:5490 root@<server-ip>
@@ -181,6 +181,8 @@ pnpm exec cora db push --dry-run \
 ```
 
 Read the SQL the dry run prints, then run it again without `--dry-run`. `sslmode=disable` is there because the Compose database has no TLS; the tunnel is what encrypts the connection.
+
+A renamed column would be dropped and added again, without its data: [how to rename one](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 A database port open to the internet is how a Corabase deployment gets its rows read around row-level security rather than through it. Keep it on loopback and use the tunnel.
 

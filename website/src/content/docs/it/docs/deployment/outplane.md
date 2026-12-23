@@ -1,5 +1,5 @@
 ---
-sourceHash: 124ebdb92f63e904
+sourceHash: 3120a12223704c5e
 title: Deploy di Corabase su Out Plane
 description: Distribuisci un progetto cora init su Out Plane — un'app compilata dal tuo repository, il PostgreSQL gestito di Out Plane e il caricamento di file in un bucket Out Plane.
 sidebar_label: Out Plane
@@ -169,7 +169,7 @@ I permessi di lettura, scrittura ed elenco dei file sono gestiti da `storageAuth
 
 `ensure` non modifica mai elementi già esistenti. Non altera il tipo di una colonna, non rimuove nulla né modifica i valori di un enum esistente, poiché un deploy non deve rimodellare uno schema come effetto collaterale.
 
-Qualsiasi modifica che non sia puramente additiva — una colonna rinominata, un tipo reso più restrittivo, un campo rimosso — richiede l'esecuzione di `cora db push` da una copia locale del repository:
+Qualsiasi modifica che non sia puramente additiva — un tipo reso più restrittivo o un campo rimosso — richiede l'esecuzione di `cora db push` da una copia locale del repository:
 
 ```bash
 pnpm exec cora db push --dry-run --database-url '<your DATABASE_URL>'
@@ -178,6 +178,8 @@ pnpm exec cora db push --dry-run --database-url '<your DATABASE_URL>'
 Esamina l'output SQL prodotto dal dry run, quindi eseguilo nuovamente senza `--dry-run`. Una modifica che comporta la perdita di dati richiede anche il flag `--allow-destructive`.
 
 `db push` pianifica ogni modifica in una copia temporanea dello schema, all'interno di un database che ha lo stesso nome del tuo con il suffisso `_dev_diff`. Se il tuo ruolo non può crearlo, `cora` pianifica invece in un'istanza PGlite temporanea in memoria, senza alcuna preparazione. Per pianificare sulla stessa versione di Postgres della produzione (PGlite è PostgreSQL 18), crealo una tantum nella scheda **Access** del database, assegnandogli come proprietario lo stesso ruolo del tuo database.
+
+Una colonna rinominata verrebbe eliminata e aggiunta di nuovo, senza i suoi dati: [come rinominarla](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Per le migrazioni con versionamento, esegui il commit dei file di migrazione con `cora db generate` ed esegui `pnpm exec cora db migrate --database-url '<your DATABASE_URL>'` da una copia locale prima di effettuare il push. Out Plane non prevede uno step di release prima del deploy.
 

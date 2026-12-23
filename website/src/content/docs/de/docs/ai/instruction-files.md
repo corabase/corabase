@@ -1,5 +1,5 @@
 ---
-sourceHash: 69468c95f1ab107f
+sourceHash: 54f6689d67f1afd5
 title: KI-Anweisungsdateien
 sidebar_label: KI-Anweisungsdateien
 description: Jedes gerüstete Corabase-Projekt enthält ai-instructions.md sowie Pointer-Dateien für Claude, Cursor, Windsurf, Copilot und AGENTS.md, die die fünf Regeln enthalten, gegen die Assistenten am häufigsten verstoßen – eine Single Source of Truth, viele Dateinamen.
@@ -116,8 +116,11 @@ Sitzung zu wiederholen:
    läuft, reicht das Speichern einer Datei in `backend/schema/` bereits aus: Es
    generiert das Drizzle-Schema und die SDK-Typen neu, und beim Booten werden die
    fehlenden Tabellen und Spalten erstellt. `pnpm db:push` ist nur für das gedacht, was beim Booten bewusst
-   unverändert bleibt – eine umbenannte Spalte, ein eingeengter Typ, eine entfernte Spalte – sowohl auf der
-   verwalteten Entwicklungsdatenbank als auch auf Ihrem eigenen PostgreSQL. Für die Produktion gilt
+   unverändert bleibt – ein eingeengter Typ oder eine entfernte Spalte – sowohl auf der
+   verwalteten Entwicklungsdatenbank als auch auf Ihrem eigenen PostgreSQL. Eine Umbenennung wird als
+   `DROP COLUMN` und `ADD COLUMN` geplant, und die Daten gehen verloren
+   ([so benennen Sie eine Spalte um](/docs/cli/migrations/#rename-a-column-and-keep-its-data)).
+   Für die Produktion gilt
    `pnpm db:generate` gefolgt von `pnpm db:migrate`.
 3. **Verwenden Sie das SDK.** Nutzen Sie `corabase.dataAsAdmin.<table>` für Vorgänge, die als
    Dienstidentität ausgeführt werden, oder `getDriver(c)` innerhalb einer Funktion, wenn der Lesevorgang

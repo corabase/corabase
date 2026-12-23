@@ -1,5 +1,5 @@
 ---
-sourceHash: 956cc1625a398dfa
+sourceHash: dc76d210ab5d4f44
 title: Deploy di Corabase su Hetzner Cloud
 description: Esegui il deploy di un progetto Corabase su un server Hetzner Cloud con il proprio file Docker Compose e Caddy per HTTPS, oppure effettua il provisioning con Terraform, per un hosting basato nell'UE.
 sidebar_label: Hetzner Cloud
@@ -173,7 +173,7 @@ Con `CORABASE_MIGRATE_ON_BOOT` impostato sul valore predefinito `ensure`, all'av
 
 L'avvio non esegue mai deliberatamente operazioni distruttive: non altera il tipo di una colonna, non rimuove colonne e non modifica i valori di un enum esistente. Il riavvio di un container non deve poter modificare la struttura dello schema come effetto collaterale.
 
-Per questo motivo, [`cora db push`](/docs/architecture/schema-as-code) rimane necessario per qualsiasi modifica che non sia puramente incrementale, come la ridenominazione di una colonna, un tipo di dato reso più restrittivo o la rimozione di un campo. Esegui il comando dalla tua copia locale del repository tramite un tunnel SSH collegato alla porta di loopback:
+Per questo motivo, [`cora db push`](/docs/architecture/schema-as-code) rimane necessario per qualsiasi modifica che non sia puramente incrementale, come un tipo di dato reso più restrittivo o la rimozione di un campo. Esegui il comando dalla tua copia locale del repository tramite un tunnel SSH collegato alla porta di loopback:
 
 ```bash
 ssh -N -L 5490:127.0.0.1:5490 root@<server-ip>
@@ -182,6 +182,8 @@ pnpm exec cora db push --dry-run \
 ```
 
 Esamina l'output SQL prodotto dalla simulazione (dry run) e riesegui il comando senza l'opzione `--dry-run`. `sslmode=disable` è previsto poiché il database gestito da Compose non ha TLS attivo; è il tunnel SSH a crittografare la connessione.
+
+Una colonna rinominata verrebbe eliminata e aggiunta di nuovo, senza i suoi dati: [come rinominarla](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Mantenere la porta del database aperta su Internet espone l'infrastruttura Corabase al rischio che i record vengano letti aggirando le policy di row-level security anziché tramite esse. Mantienila associata all'interfaccia di loopback e utilizza sempre il tunnel.
 

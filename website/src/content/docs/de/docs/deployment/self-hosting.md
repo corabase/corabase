@@ -1,5 +1,5 @@
 ---
-sourceHash: a9d46ee9c57999f8
+sourceHash: b326ce2112e611f1
 title: Self-Hosting
 sidebar_label: Self-Hosting
 description: Führen Sie Corabase überall mit dem offiziellen Runtime-Image und Ihrem Projekt-Bundle aus – Docker Compose, Fly, Railway oder auf einem einfachen VPS.
@@ -97,13 +97,15 @@ COPY dist-bundle /bundle
 
 Was `ensure` ganz bewusst niemals tut, ist das Ändern von bereits Existierendem. Es ändert weder einen Spaltentyp, noch löscht es eine Tabelle oder Spalte, noch bearbeitet es die Bezeichner eines bestehenden Enums – denn ein Container-Neustart darf niemals in der Lage sein, ein Schema als Nebeneffekt eines Deployments umzustrukturieren.
 
-Daher lohnt es sich weiterhin, `cora db push` für alles auszuführen, was beim Booten unberührt bleibt – jede Änderung, die nicht rein additiv ist: eine umbenannte Spalte, ein eingeschränkterer Typ, ein entferntes Feld.
+Daher lohnt es sich weiterhin, `cora db push` für alles auszuführen, was beim Booten unberührt bleibt – jede Änderung, die nicht rein additiv ist: ein eingeschränkterer Typ oder ein entferntes Feld.
 
 ```bash
 cora db push
 ```
 
 Führen Sie den Befehl aus einem Checkout oder einem CI-Job aus, der auf die Datenbank der Bereitstellung verweist. Der Befehl führt die Änderung zunächst als Trockenlauf (Dry-Run) aus, verweigert destruktive Änderungen ohne explizite Bestätigung und kann vor der Anwendung ein Backup erstellen. Die Datenbank gibt in der Compose-Datei einen Port frei, damit dieser Befehl sie vom Host aus erreichen kann. Entfernen Sie dieses Mapping, sobald das Schema eingerichtet ist, falls die Datenbank von außen nicht erreichbar sein soll.
+
+Eine umbenannte Spalte würde gelöscht und neu hinzugefügt, ohne ihre Daten: [so benennen Sie eine um](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 `CORABASE_MIGRATE_ON_BOOT` akzeptiert ausschließlich `ensure` und `none` – das Image **verweigert den Start** bei `push` aus dem oben genannten Grund.
 

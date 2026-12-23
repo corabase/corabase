@@ -1,5 +1,5 @@
 ---
-sourceHash: 8a988404fb908aed
+sourceHash: 61d2045a41cb8f49
 title: Déployer Corabase sur Microsoft Azure
 description: Déployez votre instance Corabase en toute sécurité sur Azure à l'aide d'Azure Database pour PostgreSQL et d'Azure Container Apps.
 sidebar_label: Azure
@@ -92,7 +92,7 @@ Une opération nécessite donc toujours l'utilisation du CLI, exécutée depuis 
 cora db push
 ```
 
-Tout changement qui n'est pas purement additif — une colonne renommée, un type restreint, un champ supprimé.
+Tout changement qui n'est pas purement additif — un type restreint ou un champ supprimé. Une colonne renommée serait supprimée puis ajoutée à nouveau, sans ses données : [comment la renommer](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 L'image runtime étant fournie sans le CLI, cela ne s'exécute jamais à l'intérieur du conteneur. Pour des migrations versionnées, committez les fichiers de migration avec `cora db generate` et exécutez plutôt `cora db migrate` comme étape de livraison (release).
 

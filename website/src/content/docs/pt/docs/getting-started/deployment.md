@@ -1,5 +1,5 @@
 ---
-sourceHash: 1f7f860c256ad401
+sourceHash: e47f27f80faf3790
 title: Implantação
 sidebar_label: Implantação
 description: Implante seu projeto Corabase em produção usando Docker, plataformas em nuvem ou configurações manuais.
@@ -97,7 +97,7 @@ O que a inicialização nunca faz é alterar algo que já existe: ela não alter
 pnpm run db:push
 ```
 
-Execute isso para qualquer alteração que não seja puramente aditiva — uma coluna renomeada, um tipo restringido ou um campo removido.
+Execute isso para qualquer alteração que não seja puramente aditiva — um tipo restringido ou um campo removido. Uma coluna renomeada seria removida e adicionada de novo, sem os dados dela: [como renomear](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 Para um **fluxo de trabalho de equipe com controle de versão**, versione os arquivos de migração com `pnpm run db:generate` e execute `pnpm run db:migrate` como uma etapa de release. De qualquer forma, ele é executado a partir do checkout do projeto, não dentro do contêiner em execução — a imagem do runtime não inclui a CLI.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 7faef2ea1618130f
+sourceHash: 8e75fd5c0cdad197
 title: Déployer Corabase sur InstaPods
 description: Passez d'un nouveau projet cora init à une URL HTTPS en ligne sur un seul pod InstaPods — Node, PostgreSQL et téléversements de fichiers sur la même machine, sans Docker.
 sidebar_label: InstaPods
@@ -148,7 +148,7 @@ Les fichiers déjà présents sur le pod ne sont pas transférés automatiquemen
 
 `ensure` ne modifie jamais ce qui existe déjà. Il ne change pas le type d'une colonne, ne supprime rien et ne modifie pas les libellés d'un enum existant, car un déploiement ne doit pas restructurer un schéma par effet de bord.
 
-Tout changement qui n'est pas purement additif — une colonne renommée, un type restreint, un champ supprimé — nécessite `cora db push`, exécuté depuis votre machine.
+Tout changement qui n'est pas purement additif — un type restreint ou un champ supprimé — nécessite `cora db push`, exécuté depuis votre machine. Une colonne renommée serait supprimée puis ajoutée à nouveau, sans ses données : [comment la renommer](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
 `db push` planifie chaque modification dans une copie temporaire du schéma, dans une base de données portant le nom de la vôtre suivi de `_dev_diff`, et l'utilisateur `instapod` n'a pas les autorisations pour créer des bases de données. Lorsque cela est refusé, `cora` planifie à la place dans une instance PGlite temporaire en mémoire : le push ci-dessous fonctionne donc sans aucun réglage. Pour planifier sur la version de Postgres du pod lui-même (PGlite est PostgreSQL 18), créez la base une fois en tant que superutilisateur :
 
