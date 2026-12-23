@@ -22,12 +22,14 @@ import {
     diagnoseAtlasFailure,
     failedStatementTable,
     formatBaselineRemedy,
+    formatChangedMigrationBanner,
     formatConnectionEofBanner,
     parseConnectionEof,
     formatGeneratedColumnRefusalBanner,
     formatEnumLabelDropBanner,
     formatNotNullViolationBanner,
     parseAlreadyProvisioned,
+    parseChangedMigration,
     parseEnumLabelDrop,
     parseFailedMigrationVersion,
     parseFailedStatement,
@@ -367,6 +369,61 @@ describe("a unique constraint over rows that already repeat a value (23505)", ()
         );
         expect(banner).toContain("bob");
         expect(banner).toContain("× 3");
+    });
+});
+
+/** What Atlas 1.4.4 prints, and all it says of it. */
+const CHECKSUM = `You have a checksum error in your migration directory.
+
+\tL3: 20260102000000_two.sql was edited
+
+Please check your migration files and run 'atlas migrate hash' to re-hash the contents
+
+Error: checksum mismatch
+`;
+
+describe("a migration file that is not the one atlas.sum lists", () => {
+    const banner = (change: "edited" | "added" | "removed", passed: boolean | null) => formatChangedMigrationBanner({
+        file: "drizzle/migrations/2_two.sql", change, passed, migrationsUrl: "file://drizzle/migrations", manager: "pnpm", member: "backend"
+    });
+    const HASH = "pnpm exec atlas migrate hash --dir file://drizzle/migrations";
+
+    it("reads the file and what became of it", () => {
+        expect(parseChangedMigration(CHECKSUM)).toEqual({ name: "20260102000000_two.sql", version: "20260102000000", change: "edited" });
+        expect(parseChangedMigration(CHECKSUM.replace("edited", "removed"))?.change).toBe("removed");
+        expect(parseChangedMigration("Error: checksum file not found")).toBeNull();
+    });
+
+    it("names the file and the command, for a migrate and a generate", async () => {
+        for (const args of [["apply"], ["diff", "x"]]) {
+            const hint = await diagnoseAtlasFailure({
+                domain: "migrate", args, stderr: "Error: checksum mismatch\n",
+                migrations: { url: "file://drizzle/migrations/analytics", read: () => null, validate: async () => CHECKSUM }
+            });
+            expect(hint).toContain("drizzle/migrations/analytics/20260102000000_two.sql was changed after it was generated");
+            expect(hint).toContain("atlas migrate hash --dir file://drizzle/migrations/analytics");
+        }
+    });
+
+    it("gives the command where the edit is still to run, and where it is run from", () => {
+        const text = banner("edited", false);
+        expect(text).toContain(HASH);
+        expect(text).toContain("in backend/");
+        expect(text).toContain("another database has already run it");
+        expect(text).not.toContain("This database has already run it");
+    });
+
+    it("says first to put the file back where this database has already run it", () => {
+        const text = banner("edited", true);
+        expect(text).toContain("This database has already run it");
+        expect(text.indexOf("Put the file back")).toBeGreaterThan(-1);
+        expect(text.indexOf("Put the file back")).toBeLessThan(text.indexOf(HASH));
+        expect(text).toContain("pnpm exec cora db generate <name>");
+        expect(banner("removed", true)).toContain("Put the file back");
+    });
+
+    it("says it does not know when the database could not be asked", () => {
+        expect(banner("edited", null)).toContain("a database has already run it");
     });
 });
 

@@ -3,7 +3,7 @@ import { outWarn, outError } from "./cli-output";
 import { extractCauseMessage } from "./utils/error-cause";
 import { redactConnectionPasswords } from "./utils/connection-string";
 import { explainRefusedView } from "./schema/server-version";
-import { detectProjectPackageManager, withAppClient, type ProjectPackageManager } from "./cli-helpers";
+import { detectProjectPackageManager, withAppClient, workspaceMemberDir, type ProjectPackageManager } from "./cli-helpers";
 
 /**
  * Detect whether an error (or AggregateError wrapping multiple attempts)
@@ -530,6 +530,101 @@ export function formatBlockedMigrationBanner(options: {
         `\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
     );
+}
+
+/** The first migration whose file is not the one `atlas.sum` lists: Atlas stops there and names no other. */
+export interface ChangedMigration {
+    name: string;
+    version: string;
+    change: "edited" | "added" | "removed";
+}
+
+/** `\tL3: 20260102000000_two.sql was edited`, as `atlas migrate validate` says it. */
+export function parseChangedMigration(text: string): ChangedMigration | null {
+    const match = /^\s*L\d+: (.+\.sql) was (edited|added|removed)\s*$/m.exec(text);
+    if (!match) return null;
+    const change = match[2] === "added" ? "added" : match[2] === "removed" ? "removed" : "edited";
+    return { name: match[1], version: match[1].replace(/\.sql$/, "").split("_")[0], change };
+}
+
+/**
+ * What to do about a migration edited after `cora db generate` wrote it, which
+ * the docs ask for to rename a column: Atlas says only `checksum mismatch`.
+ *
+ * The command is printed and never run. `atlas.sum` is what stops an edit to a
+ * migration a database has already run, and Atlas asks nothing further once the
+ * checksums agree: that database would keep the old change, unsaid.
+ */
+export function formatChangedMigrationBanner(options: {
+    /** Path of the migration file, relative to where the command runs. */
+    file: string;
+    change: ChangedMigration["change"];
+    /** Whether this database is past the migration; null when it could not be asked. */
+    passed: boolean | null;
+    /** `file://…`, as Atlas takes it. */
+    migrationsUrl: string;
+    manager?: ProjectPackageManager;
+    /** The workspace member the command runs in ({@link workspaceMemberDir}). */
+    member?: string | null;
+}): string {
+    const cora = projectCorabaseCommand(options.manager ?? detectProjectPackageManager());
+    const member = options.member === undefined ? workspaceMemberDir() : options.member;
+    const where = member ? `, in ${member}/` : "";
+    const hash = `    ${chalk.bold.green(`${cora.replace(/cora$/, "atlas")} migrate hash --dir ${options.migrationsUrl}`)}\n`;
+    const happened = {
+        edited: "was changed after it was generated.",
+        added: "was added, and atlas.sum does not list it.",
+        removed: "is listed in atlas.sum and is not there."
+    }[options.change];
+    const putBack =
+        `  Put the file back as it was, and write the change as a new migration:\n` +
+        `\n` +
+        `    ${chalk.bold.green(`${cora} db generate <name>`)}\n`;
+    // One that was added has run nowhere under this name, as far as its file says.
+    const advice = options.passed && options.change !== "added"
+        ? `  This database has already run it and does not run it again, so the change\n` +
+          `  would never arrive here.\n` +
+          `\n` +
+          putBack +
+          `\n` +
+          `  Only where no database has to run the change, such as a new comment,\n` +
+          `  record the files as they are instead${where}:\n` +
+          `\n` +
+          hash
+        : `  If you meant to, record the files as they are now${where}, and run\n` +
+          `  the same command again:\n` +
+          `\n` +
+          hash +
+          (options.change === "added" ? "" :
+              `\n` +
+              `  Not if ${options.passed === null ? "a" : "another"} database has already run it: that one does not run it again.\n` +
+              putBack);
+    return (
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `  ❌  ${options.file} ${happened}\n` +
+        `      No migration was run or written.\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `\n` +
+        advice +
+        `\n` +
+        `  The command records every file of the directory, and this is only the\n` +
+        `  first that differs: look at the ones after it too.\n` +
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
+    );
+}
+
+/** Whether the database has recorded `version` or a later one; null when it cannot be read. */
+async function isPastMigration(databaseUrl: string | undefined, version: string): Promise<boolean | null> {
+    if (!databaseUrl) return null;
+    try {
+        const { compareMigrationVersions, latestRecordedMigration } = await import("./schema/migrate-baseline");
+        const latest = await latestRecordedMigration(databaseUrl);
+        return latest !== null && compareMigrationVersions(version, latest) <= 0;
+    } catch {
+        return null;
+    }
 }
 
 /** The URLs whose unknown failure was said: a command that asks twice repeats nothing. */
@@ -1336,7 +1431,12 @@ export async function diagnoseAtlasFailure(context: {
     /** DATABASE_URL is the managed development database (PGlite). */
     managedDatabase?: boolean;
     /** The migrations directory, and a migration's file and text by version. */
-    migrations?: { url: string; read(version: string): { file: string; sql: string } | null };
+    migrations?: {
+        url: string;
+        read(version: string): { file: string; sql: string } | null;
+        /** What `atlas migrate validate` says of the directory. */
+        validate(): Promise<string>;
+    };
 }): Promise<string | null> {
     const { domain, args, stderr, databaseUrl } = context;
 
@@ -1353,6 +1453,18 @@ export async function diagnoseAtlasFailure(context: {
         if (version && context.migrations && migration && !migration.sql.includes("$cora_release$")) {
             return formatBlockedMigrationBanner({ version, file: migration.file, migrationsUrl: context.migrations.url });
         }
+    }
+
+    const changed = domain === "migrate" && context.migrations && stderr.includes("checksum mismatch")
+        ? parseChangedMigration(await context.migrations.validate())
+        : null;
+    if (changed && context.migrations) {
+        return formatChangedMigrationBanner({
+            file: `${context.migrations.url.replace(/^file:\/\//, "")}/${changed.name}`,
+            change: changed.change,
+            passed: await isPastMigration(databaseUrl, changed.version),
+            migrationsUrl: context.migrations.url
+        });
     }
 
     if (domain === "migrate" && args.includes("apply")) {

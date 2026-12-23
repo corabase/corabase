@@ -3529,7 +3529,12 @@ async function runAtlas(
             databaseUrl,
             latestMigrationVersion: latestMigrationVersion(),
             managedDatabase: managedDatabase(),
-            migrations: { url: migrationsDirArg(), read: readMigration }
+            migrations: {
+                url: migrationsDirArg(),
+                read: readMigration,
+                // Which file it was went to stdout, which is the terminal's here.
+                validate: async () => (await execa(atlasBin, ["migrate", "validate", "--dir", migrationsDirArg()], { cwd: process.cwd(), reject: false, all: true })).all ?? ""
+            }
         });
         const hint = atlasHint ?? diagnoseDbError({ message: stderrText }, databaseUrl);
         if (hint) {
