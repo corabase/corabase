@@ -345,7 +345,7 @@ The `details` field is optional and only present when additional context is avai
 | `503` | `SERVICE_UNAVAILABLE` | A service the request depends on could not be reached: an S3/MinIO bucket, or a host a function `fetch()`es (0.25+; on 0.24 a `500` whose code is the socket error, such as `ECONNREFUSED`, or `INTERNAL_ERROR`). The host is in the server log only |
 | `503` | `DATABASE_UNAVAILABLE` | The database could not be reached (0.25+). Sent with `Retry-After: 5`, by every route and the realtime socket. A write that gets it was not stored |
 | `503` | `DATABASE_READ_ONLY`, `DATABASE_DISK_FULL`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_DEADLOCK`, `DATABASE_SERIALIZATION_FAILURE` | The database answered, and could not do it now. Nothing was stored; retry after `Retry-After` |
-| `504` | `WRITE_OUTCOME_UNKNOWN` | The connection was lost while the write was being committed: it may have been stored. Send it again only with the same `Idempotency-Key`, or look first |
+| `504` | `WRITE_OUTCOME_UNKNOWN` | The connection was lost while the write was being committed: it may have been stored. If the error has `details.idempotencyKey`, send the same request again with that `Idempotency-Key`; if not, look first |
 
 ### ApiError Factory Methods
 

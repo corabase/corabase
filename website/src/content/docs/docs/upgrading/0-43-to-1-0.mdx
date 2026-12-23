@@ -355,8 +355,9 @@ A database that is read-only, full, or gave up on a lock, a statement or a deadl
 503 with a `DATABASE_…` code and `Retry-After`. Most of these were a 500. Try again later.
 
 When the connection is lost while a write is being committed, the answer is `504
-WRITE_OUTCOME_UNKNOWN`: the write may have been stored. Send it again only with the same
-`Idempotency-Key`, or look first. The codes are in [Error codes](/docs/backend/errors/).
+WRITE_OUTCOME_UNKNOWN`: the write may have been stored. If the error has
+`details.idempotencyKey`, send the same request again with that `Idempotency-Key`. If not,
+look first. The codes are in [Error codes](/docs/backend/errors/).
 
 ### A `bigint` past 2^53 is a string
 
