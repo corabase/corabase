@@ -20,7 +20,7 @@
  */
 
 import type { Context, MiddlewareHandler } from "hono";
-import { intersectScopes, scopesForRoles, scopeGrants, scopeGrantsAny, type CallerCredential, type DataDriver } from "@corabase/types";
+import { intersectScopes, isReservedUserId, scopesForRoles, scopeGrants, scopeGrantsAny, type CallerCredential, type DataDriver } from "@corabase/types";
 import type { HonoEnv } from "../../api/types";
 import type { ApiKeyStore } from "./api-key-store";
 import type { ApiKeyMasked } from "./api-key-types";
@@ -127,6 +127,9 @@ export async function identityOfKey(
         const resolveOwner = access.resolveKeyOwner;
         if (!resolveOwner || !apiKey.owner_uid) {
             return { message: "Personal API keys are switched off on this backend" };
+        }
+        if (isReservedUserId(apiKey.owner_uid)) {
+            return { message: `The account this API key acts as has the reserved id "${apiKey.owner_uid}", which no account may use` };
         }
         const owner = await resolveOwner(apiKey.owner_uid);
         if (!owner) return { message: "The account this API key acts as no longer exists" };

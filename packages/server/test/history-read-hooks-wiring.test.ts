@@ -64,6 +64,7 @@ async function boot(hooks?: TableHooks) {
         cronPersistence: false,
         history: true,
         auth: createCustomAuthAdapter({
+            serviceKey: "service",
             verifyRequest: async request => ACCOUNTS[request.headers.get("authorization")?.slice("Bearer ".length) ?? ""] ?? null
         }),
         ...(hooks ? { hooks } : {})

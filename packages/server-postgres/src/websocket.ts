@@ -15,7 +15,7 @@ import { deserializeFilter, redactSqlLiterals, relationOf, UnknownFilterOperator
 import { budgetSendBuffers, reapSilentSockets, terminateIfBacklogged } from "./services/socket-liveness";
 import { closerOf, noteServerClose, socketStats } from "./services/socket-stats";
 import { DEFAULT_HEARTBEAT_INTERVAL_MS, HEARTBEAT_FRAME, LEGACY_SOCKET_OPT_IN_PARAM, SOCKET_OPT_IN_PARAM, helloFrame, requestedOptIns, startHeartbeats, type SocketOptIn } from "./socket-opt-ins";
-import { ANONYMOUS_USER_ID, hasAdminRole, isSQLAdmin, isSchemaAdmin, resolveClientListLimit, ListLimitError, scopeGrants, scopesForRoles, type AccessModel, type AdminScope } from "@corabase/types";
+import { ANONYMOUS_USER_ID, hasAdminRole, isReservedUserId, isSQLAdmin, isSchemaAdmin, resolveClientListLimit, ListLimitError, scopeGrants, scopesForRoles, type AccessModel, type AdminScope } from "@corabase/types";
 import type { CallerCredential, User } from "@corabase/types";
 
 import { WebSocketServer, WebSocket, type RawData } from "ws";
@@ -189,8 +189,8 @@ function assertFrameAddressed(type: string, payload: unknown): void {
 
 /**
  * The uid the service key authenticates as, here and through the built-in
- * auth adapter — which is how the socket tells that credential apart from a
- * person's session.
+ * auth adapter. The socket tells that credential apart by the key itself:
+ * nobody else is let in under this uid.
  */
 const SERVICE_KEY_UID = "service";
 
@@ -857,10 +857,12 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
                 throw error;
             }
             if (!adapterUser) return { refused: "Invalid or expired token" };
+            const isServiceKey = adapterUser.uid === SERVICE_KEY_UID
+                && Boolean(authAdapter.serviceKey) && safeCompare(token, authAdapter.serviceKey ?? "");
+            // As the HTTP routes answer (`admittedAdapterUser` in the server).
+            if (isReservedUserId(adapterUser.uid) && !isServiceKey) return { refused: "Invalid or expired token" };
             return {
-                // The built-in adapter verifies the service key as its own
-                // identity rather than as a person.
-                credential: adapterUser.uid === SERVICE_KEY_UID ? "service-key" : "session",
+                credential: isServiceKey ? "service-key" : "session",
                 user: {
                     uid: adapterUser.uid,
                     roles: adapterUser.roles,
@@ -896,7 +898,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
         // there is no account store on this path to ask. Verified with the
         // backend's own keys when the server handed them over.
         const jwtPayload = await verifySessionToken(token);
-        if (!jwtPayload) return { refused: "Invalid or expired token" };
+        if (!jwtPayload || isReservedUserId(jwtPayload.uid)) return { refused: "Invalid or expired token" };
         return {
             credential: "session",
             user: {

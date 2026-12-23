@@ -1,6 +1,6 @@
 import { MiddlewareHandler, Context } from "hono";
 import { accessTokenRefusalError, judgeAccessToken, type AccessJudgeRepository } from "./token-revocation";
-import { ANONYMOUS_USER_ID, DataDriver, isPublicStorageKey } from "@corabase/types";
+import { ANONYMOUS_USER_ID, DataDriver, isAnonymousUid, isPublicStorageKey, isReservedUserId } from "@corabase/types";
 import { jwtOf, processJwtService, AccessTokenPayload, type DownloadTokenPayload, type JwtService } from "./jwt";
 import type { HonoEnv } from "../api/types";
 import { ApiError, isDatabaseUnreachable } from "../api/errors";
@@ -9,7 +9,7 @@ import { refuse } from "../api/refuse";
 import { installCallerVerifier, type CallerVerifier } from "../functions/caller-verifier";
 import { requireAuth, requireAdmin } from "../functions/guards";
 import { warnIfDatabaseClosed } from "../api/closed-database";
-import { scopeDataDriver } from "./rls-scope";
+import { markServiceKeyCaller, scopeDataDriver } from "./rls-scope";
 import { safeCompare } from "./crypto-utils";
 import { isApiKeyToken, validateApiKey } from "./api-keys/api-key-middleware";
 import type { ApiKeyStore } from "./api-keys/api-key-store";
@@ -213,6 +213,7 @@ export function createRequireAuth(options?: {
         if (key !== undefined && safeCompare(token, key)) {
             c.set("user", { uid: "service",
 roles: ["admin"] } as AccessTokenPayload);
+            markServiceKeyCaller(c);
             return next();
         }
 
@@ -354,7 +355,10 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions): Middleware
                     // again — so the `userId` the type advertised had already
                     // stopped working here while still being documented.
                     const id = "uid" in authResult ? authResult.uid : undefined;
-                    if (id) {
+                    if (isReservedUserId(id) && !isAnonymousUid(id)) {
+                        return refuse(c, ApiError.unauthorized(`The user id "${id}" is reserved, so no session can act as it.`));
+                    }
+                    if (id && !isAnonymousUid(id)) {
                         const roles = authResult.roles || [];
                         credential = "session";
                         c.set("user", { uid: id,
@@ -400,6 +404,7 @@ roles: ["anon"] }));
                     };
                     credential = "service-key";
                     c.set("user", serviceUser);
+                    markServiceKeyCaller(c);
                     try {
                         c.set("driver", await scopeDataDriver(driver, {
                             uid: "service",

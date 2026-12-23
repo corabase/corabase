@@ -3,6 +3,8 @@ import type { HonoEnv } from "../api/types";
 import { decodeProtectedHeader, isExpiredJwtError, jwtRefusal, signJwt, verifyJwt } from "./jwt-crypto";
 import { hashString } from "@corabase/utils";
 import { randomHex, sha256Hex } from "../utils/portable-crypto";
+import { isReservedUserId } from "@corabase/types";
+import { ApiError } from "../api/errors";
 import { logger } from "../utils/logger";
 // A leaf module (node:path and `@corabase/types` only), so this does not close
 // an import cycle. Same reason the key canonicalizer lives there: the value a
@@ -545,6 +547,19 @@ type DecodedAccessToken = Record<string, unknown> & {
 /** Fallback when `refreshExpiresIn` is unset. {@link createJwtService} refuses an unparseable one. */
 const DEFAULT_REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+/**
+ * No token names a reserved id: `service` is the service key, which is not a
+ * token. Reached by an account stored under one (written with SQL, or before
+ * the id was refused), so it answers as a disabled account does.
+ */
+function refuseReservedSubject(uid: string): void {
+    if (!isReservedUserId(uid)) return;
+    throw ApiError.forbidden(
+        `This account cannot sign in: its id, "${uid}", is reserved. Give it another id.`,
+        "ACCOUNT_DISABLED"
+    );
+}
+
 function jwtServiceFrom(state: JwtState): JwtService {
     const { secret, signingKeys, activeSigningKey } = state;
 
@@ -577,6 +592,7 @@ function jwtServiceFrom(state: JwtState): JwtService {
 
         async generateAccessToken(uid, roles, aal = "aal1", customClaims, isAnonymous = false, sessionId) {
             const key = requireSecret();
+            refuseReservedSubject(uid);
 
             // The identity claims are written AFTER the custom ones, not before.
             //
@@ -657,6 +673,10 @@ function jwtServiceFrom(state: JwtState): JwtService {
                     return null;
                 }
                 const id = decoded.uid || decoded.sub;
+                if (isReservedUserId(id)) {
+                    logger.warn("[JWT] Access token refused: its subject is a reserved user id", { uid: id });
+                    return null;
+                }
                 if (!id) {
                     logger.error("[JWT] Verification failed: missing id in payload", { detail: decoded });
                     return null;
@@ -819,6 +839,7 @@ function jwtServiceFrom(state: JwtState): JwtService {
 
         async generateMcpAccessToken(payload, expiresInSeconds) {
             const key = requireSecret();
+            refuseReservedSubject(payload.uid);
 
             // `uid` and `roles` are written by this function and come from a
             // redeemed authorization code, never from anything the client sent.
@@ -846,7 +867,7 @@ function jwtServiceFrom(state: JwtState): JwtService {
             try {
                 const decoded = await verifyJwt(token, key, { algorithms: ["HS256"] }) as Record<string, unknown> | undefined;
                 if (!decoded || decoded.purpose !== MCP_ACCESS_PURPOSE) return null;
-                if (typeof decoded.uid !== "string" || !decoded.uid) return null;
+                if (typeof decoded.uid !== "string" || !decoded.uid || isReservedUserId(decoded.uid)) return null;
                 const allowed: readonly string[] = typeof expectedAudience === "string" ? [expectedAudience] : expectedAudience;
                 if (typeof decoded.aud !== "string" || !allowed.includes(decoded.aud)) {
                     logger.error("[JWT] MCP token rejected: audience mismatch", {

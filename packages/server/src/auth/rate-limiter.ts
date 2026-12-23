@@ -7,7 +7,7 @@ import { MemoryRateLimitStore, RateLimitDecision, RateLimitStore } from "./rate-
 import { extractBearerToken } from "./bearer-token";
 import { jwtOf } from "./jwt";
 import { safeCompare } from "./crypto-utils";
-import { SERVICE_IDENTITY } from "./rls-scope";
+import { isServiceKeyCaller, SERVICE_IDENTITY } from "./rls-scope";
 import { logger } from "../utils/logger";
 
 /**
@@ -784,8 +784,7 @@ export function createDataRateLimiter(
         // auth middleware has run yet, off the request itself. It is not a JWT,
         // so verifying it as one bucketed `corabase.storage` from cron by address
         // and logged a refusal per call.
-        const serviceIdentity = c.get("user") as { uid?: string } | undefined;
-        if (serviceIdentity?.uid === SERVICE_IDENTITY.uid) return null;
+        if (isServiceKeyCaller(c)) return null;
         if (isServiceKey(c)) return null;
         // Simulation and impersonation put the target in `user` (and a
         // simulated key in `apiKey`), but the administrator sent the request:

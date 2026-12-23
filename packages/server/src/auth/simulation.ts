@@ -46,6 +46,7 @@ import {
     ANONYMOUS_USER_ID,
     formatSimulatedContext,
     hasAdminRole,
+    isReservedUserId,
     IMPERSONATE_HEADER,
     SIMULATE_API_KEY_ID_HEADER,
     SIMULATE_ROLE_HEADER,
@@ -203,6 +204,16 @@ export async function decideSimulation(request: SimulationRequest): Promise<Simu
     const self = await resolveUser(caller.uid);
     if (!self || !hasAdminRole(self.roles)) {
         return refuse("not-admin", ApiError.forbidden(ADMIN_ONLY, "SIMULATION_FORBIDDEN"));
+    }
+
+    // `service` is trusted by its name in hooks and in the server, so naming it
+    // would read what only the service key may.
+    if (isReservedUserId(userId)) {
+        return refuse("reserved-target", ApiError.badRequest(
+            `"${userId ?? ""}" is not a user: the id is reserved. To simulate a caller who is not signed in, send ` +
+            `${SIMULATE_ROLE_HEADER}: anon and no user id.`,
+            "SIMULATION_INVALID"
+        ));
     }
 
     let identity: SimulatedIdentity;

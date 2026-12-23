@@ -1476,9 +1476,11 @@ async function buildCorabaseBackend(
     // creation below): expose the internal key so the adapter and the
     // websocket auth path recognize the singleton's control-plane requests —
     // on this backend's own view of the adapter, never written onto the
-    // caller's instance, which another backend may share.
-    if (authAdapter && !authAdapter.serviceKey) {
-        authAdapter = withBackendServiceKey(authAdapter, internalServiceKey);
+    // caller's instance, which another backend may share. The view also refuses
+    // a reserved uid the adapter answers with, so it is taken with a key of the
+    // adapter's own too.
+    if (authAdapter) {
+        authAdapter = withBackendServiceKey(authAdapter, authAdapter.serviceKey || internalServiceKey);
     }
 
     // ─── Zero-Code BaaS System Catalog (`rebase.*`) ──────────────────────

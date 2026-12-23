@@ -40,7 +40,7 @@ import { isBootstrapWindowOpen, isOnlyUser, isSteadyStateRegistrationOpen, isUse
 import { decideOAuthAutoLink, isRedirectUriAllowed } from "./oauth-signin-policy";
 import { apiKeysOf, confirmAddressOwnership, identityProfileData, identityVouchesForAddress } from "./address-ownership";
 import type { AuthResponsePayload, TransformAuthResponseContext } from "@corabase/types";
-import { ADMIN_ROLE, isAdminScope, parseScope } from "@corabase/types";
+import { ADMIN_ROLE, isAdminScope, isReservedUserId, parseScope } from "@corabase/types";
 import { processAccessControl, type AccessControl } from "./access";
 import type { Context, MiddlewareHandler } from "hono";
 import { presentedRefreshToken, redactRefreshToken, clearRefreshCookie, refuseForgedSignIn } from "./cookie-utils";
@@ -1996,7 +1996,8 @@ message: "Verification email sent" });
 
         // A disabled account keeps no session: refresh is how a session lives
         // past its access token, so it ends here too.
-        if (user?.disabled) {
+        // So does one under a reserved id, which no token may name.
+        if (user?.disabled || isReservedUserId(storedToken.uid)) {
             await authRepo.deleteRefreshToken(tokenHash);
             clearRefreshCookie(c, config.cookieAuth);
             throw ApiError.unauthorized("This account has been disabled", "ACCOUNT_DISABLED");

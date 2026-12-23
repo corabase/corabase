@@ -19,8 +19,15 @@
  * fields, which only the instance itself can read, so its methods run with
  * `this` as the instance; a method of one that reads `this.serviceKey` sees the
  * value the caller configured on it.
+ *
+ * The view is also where a reserved uid is turned away: every door that asks
+ * the adapter who is calling (the data API, storage, MCP, the socket) asks this
+ * view, so its `verifyRequest` and `verifyToken` answer only with users
+ * {@link admittedAdapterUser} lets through.
  */
 import type { AuthAdapter } from "@corabase/types";
+import { extractBearerToken } from "./bearer-token";
+import { admittedAdapterUser, admittedTokenUser } from "./reserved-identity";
 
 export function withBackendServiceKey(adapter: AuthAdapter, serviceKey: string): AuthAdapter {
     let key = serviceKey;
@@ -30,9 +37,26 @@ export function withBackendServiceKey(adapter: AuthAdapter, serviceKey: string):
     // caller comparing or unsubscribing by identity keeps working.
     const bound = new Map<PropertyKey, { original: (...args: unknown[]) => unknown; bound: (...args: unknown[]) => unknown }>();
 
-    return new Proxy(adapter, {
+    const verifyRequest: AuthAdapter["verifyRequest"] = async request => admittedAdapterUser(
+        view,
+        await adapter.verifyRequest.call(plainObject ? view : adapter, request),
+        extractBearerToken(request.headers.get("authorization"))
+    );
+    const verifyToken: NonNullable<AuthAdapter["verifyToken"]> = async token => {
+        const self = plainObject ? view : adapter;
+        // An adapter that verifies requests only is asked with one that carries
+        // nothing but the token.
+        const user = adapter.verifyToken
+            ? await adapter.verifyToken.call(self, token)
+            : await adapter.verifyRequest.call(self, new Request("http://localhost/", { headers: { Authorization: `Bearer ${token}` } }));
+        return admittedTokenUser(view, user, token);
+    };
+
+    const view: AuthAdapter = new Proxy(adapter, {
         get(target, property, receiver) {
             if (property === "serviceKey") return key;
+            if (property === "verifyRequest") return verifyRequest;
+            if (property === "verifyToken") return verifyToken;
             if (plainObject) return Reflect.get(target, property, receiver);
             const value: unknown = Reflect.get(target, property, target);
             if (typeof value !== "function") return value;
@@ -53,7 +77,8 @@ export function withBackendServiceKey(adapter: AuthAdapter, serviceKey: string):
             return plainObject ? Reflect.set(target, property, value, receiver) : Reflect.set(target, property, value, target);
         },
         has(target, property) {
-            return property === "serviceKey" || Reflect.has(target, property);
+            return property === "serviceKey" || property === "verifyToken" || Reflect.has(target, property);
         }
     });
+    return view;
 }

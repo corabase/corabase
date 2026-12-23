@@ -28,7 +28,7 @@
  */
 
 import type { Context, MiddlewareHandler } from "hono";
-import { hasAdminRole, IMPERSONATE_HEADER, intersectScopes, scopesForRoles, type AccessModel, type AuthenticatedUser, type DataDriver } from "@corabase/types";
+import { hasAdminRole, IMPERSONATE_HEADER, intersectScopes, isReservedUserId, scopesForRoles, type AccessModel, type AuthenticatedUser, type DataDriver } from "@corabase/types";
 import type { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
 import { requestUserOf, scopeDataDriver } from "./rls-scope";
@@ -164,7 +164,8 @@ export async function decideImpersonation(request: ImpersonationRequest): Promis
     }
 
     const target = await resolveUser(targetUid);
-    if (!target) {
+    // An account stored under a reserved id signs in nowhere, so nothing runs as it.
+    if (!target || isReservedUserId(target.uid)) {
         return refuse("unknown-target", ApiError.notFound(
             `No active user has the id "${targetUid}", so there is nobody to run this request as.`,
             "IMPERSONATION_TARGET_NOT_FOUND"

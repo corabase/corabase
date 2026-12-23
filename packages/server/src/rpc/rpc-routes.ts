@@ -28,6 +28,7 @@ import { ApiError, errorHandler } from "../api/errors";
 import { recordMountPath } from "../api/mount-path";
 import { getSql, getUser } from "../functions/context";
 import { checkRateLimit } from "../functions/rate-limit";
+import { isServiceKeyCaller } from "../auth/rls-scope";
 import { refuseSimulatedWrite } from "../auth/simulation-read-only";
 import { validateRpcArgs } from "./rpc-args";
 import {
@@ -133,8 +134,8 @@ function limitOf(def: AnyRpcDef): RpcRateLimit | undefined {
 async function overLimit(c: Context<HonoEnv>, def: AnyRpcDef): Promise<Response | undefined> {
     const limit = limitOf(def);
     if (!limit) return undefined;
+    if (isServiceKeyCaller(c)) return undefined;
     const user = getUser(c);
-    if (user?.uid === "service") return undefined;
     const decision = await checkRateLimit(c, {
         name: `rpc:${def.name}`,
         limit: limit.limit,
