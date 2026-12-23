@@ -146,7 +146,7 @@ this list, in this order.
 | `check:surfaces:exports` | The exports of `@corabase/cms`, `app`, `ui`, `studio` and `server-postgres`, every entry point, read from the built `.d.ts` into `contracts/surfaces/exports.txt` the way `check:api-surface` renders its own; and every JavaScript export of the packages the runtime image supplies, the names hidden from their types included, in `runtime-exports.txt`. Enforced, like `check:surfaces`. Refuses to run on a stale `dist`. | `pnpm write:surfaces` |
 | `check:docs-imports` | Every identifier the docs import exists in the API-surface baseline. | `pnpm write:api-surface` |
 | `check:legacy-rls` | Whether the legacy RLS path is finally removable, so it does not outlive its reason. | — |
-| `check:generated` | `llms.txt`, `sitemap.md` and the per-locale changelog mirrors are current. | `pnpm -C website generate-all` |
+| `check:generated` | `llms.txt`, `sitemap.md` and every page mirrored from a repository document are current: the changelog in all six locales, the compatibility pages and troubleshooting. | `pnpm -C website generate-all` |
 | `check:llms-coverage` | Every English docs page is *in* those mirrors — the direction the regenerate-and-diff above cannot see. Runs inside `check:generated`. | — |
 | `check:package-contents` | What each published tarball actually contains — tests shipped by accident (a build's `.test.d.ts` included), sources shipped on purpose. Reads `dist`, so it runs after the build. | — |
 | `test:gates` | The gate scripts' own unit tests. | — |
