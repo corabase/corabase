@@ -34,6 +34,7 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 - **An RPC answers `numeric` as a number,** as `/api/data` does: `12.5`, not `"12.50"`. Arrays of numbers and dates are arrays, where they were text. Remove any string parsing, and return `text` from a function where every digit matters. `NaN` and values too large for a double are `null`. `getSql(c)` is unchanged and keeps the text.
 
 - **In `cora api` and `cora functions invoke`, `--field` sends a typed value and `--raw-field` a string,** as in `gh api`. They were the other way round. The short flags are unchanged: `-F` is typed, `-f` is a string. Swap the long names in your scripts; the command prints a note on stderr for each long flag whose value is now sent as another type.
+- **`cora db push --yes` no longer approves a change that destroys data.** Pass `--allow-destructive`, also for `--prune-policies`. A script that relied on `--yes` now stops with exit 1 and nothing applied. `--yes` is still accepted.
 
 ### Added
 
@@ -88,7 +89,9 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 - **`VirtualTable` calls `onEndReached` without a scroll when its rows do not fill the view,** so that a short first page is followed by the next.
 - **The Markdown editor writes code fences with backticks** when a text is edited, whichever fence it was opened with.
 - **`corabase_project_switch` and `corabase_project_remove` answer an unknown project as an MCP error** (`isError`), where they answered a success.
-- **An app built with Vite that does not use offline no longer downloads the offline store.** It used to come with the client, although nothing ran it. The exports of `@corabase/client` are the same.
+- **An app built with Vite or webpack no longer downloads the offline store it does not use.** It used to come with the client, although nothing ran it. The exports of `@corabase/client` are the same.
+- **`cora db push` stops when its plan would drop or change something your project does not declare.** No flag approves it.
+- **`cora upgrade` lists what 1.0 leaves to you:** `onEntityClick`, calls that now need the current password, `linkAnonymous()` and scripts with `--field`. Its next step is to type-check the backend and the frontend.
 
 ### Deprecated
 
@@ -200,15 +203,15 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 - **People in one room see each other when their servers share a channel bus.** Two who joined at the same moment, or people on a server that had stood still for over 30 seconds, could stay invisible to the others. Clients of a server that shuts down leave the rosters at once.
 - **The client reconnects on Node 22's built-in WebSocket.** After a server restart it tried once and stayed disconnected, and a process that only listens ended with exit code 0. An attempt that nothing answers is given up after 30 seconds, and the next one follows.
 - **Closing a client that is still connecting no longer ends the process** when it uses the `ws` package.
-- **Subscriptions and channels an app still holds are opened again after a sign-in,** also one that follows a sign-out, and a subscription the server turned away for a moment is asked for again. When the account changes, a channel drops its tracked presence, its roster and the messages it held back: call `track()` again after signing in.
+- **Subscriptions and channels an app still holds are opened again after a sign-in,** also one that follows a sign-out, and a subscription the server turned away for a moment is asked for again. When the account changes, a channel drops its tracked presence, also one announced while the socket was down, its roster and the messages it held back: call `track()` again after signing in.
 - **Subscribing to a row by an upper-case or unhyphenated UUID receives its updates.**
 - **An `unsubscribe` sent right after its `subscribe` always ends it.**
 - **Stopping the server while a realtime listener is reconnecting leaves no database connection or replication slot open.**
 - **Writes queued offline are sent once the connection is back,** also when a read succeeds first, when the tab that queued them was closed, when their author signs in again at that moment, or when nobody is signed in.
 - **An offline client recovers by itself when the server is back.** A page loaded with `keepLastUser` while the API was down confirms its session and sends what was queued. A list on screen whose read failed is read again. Requests that fail together count as one failure, so a queued write no longer waits longer the more lists are open.
 - **With `offline`, an older answer no longer replaces a newer change on screen,** and `LiveResult.error` clears once realtime has delivered the rows. A write the server confirmed stays on screen and in counts until a later read has it. A row created and deleted before realtime could report it leaves the screen.
-- **`count()` offline moves with queued writes for `<`, `<=`, `>` and `>=`** over numbers, booleans, timestamps and dates. A limited page that may miss a row after a local write says `partial: true`.
-- **A row created offline in a table that numbers its own rows is stored.** It was refused, or stored under a negative key where the key is a `bigint`. The [upgrade guide](https://corabase.dev/docs/upgrading/0-43-to-1-0/) says how to find such keys.
+- **`count()` offline moves with queued writes for `<`, `<=`, `>` and `>=`** over numbers, booleans, timestamps and dates. A limited page that may miss a row after a local write says `partial: true`, until it is read again.
+- **A row created offline in a table that numbers its own rows is stored.** It was refused, or stored under a negative key where the key is a `bigint`. The [upgrade guide](https://corabase.dev/docs/upgrading/0-43-to-1-0-smaller/#offline-rows-stored-under-a-temporary-key) says how to find such keys.
 - **A write the app sends again under its own `Idempotency-Key` keeps that key when it has to be queued offline.** It was sent under a new one and could be done twice.
 - **A temporary id your app still holds goes on working after the row is sent,** in open queries, edits, deletes and references. An offline edit that sets a column to its own row's id is sent with the real id.
 - **A queued write that the database times out on no longer holds up the writes that do not depend on it.**
@@ -253,6 +256,12 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 - **In `@corabase/ui`:** `BooleanSwitchWithLabel` and `VirtualTable` render on a server; a disabled `Button` drawn as a link is not followed; `TextField` and `DebouncedTextField` show their `defaultValue`, and the second reports no change when it is left without typing; `VirtualTableSelect` is empty for a missing value and shows the label of a numeric option; a `Slider`'s `aria-label` names the slider; picking with Enter does not reorder an open `MultiSelect`; `FileUpload` does not call `onFilesAdded` when every file is refused.
 - **A table column at the left edge of the window can be resized, and a click on a column's edge changes nothing.** Cards that arrive while a board column is dragged appear when it is dropped.
 - **The SQL rls-check prints as a fix runs for every command and column type,** and closes the hole it is printed for.
+- **`cora db push` no longer plans to drop another application's table that your login has no grant on.** With `--allow-destructive`, or `--yes` until now, it dropped it. An enum no table uses is left alone too.
+- **`cora schema introspect` names a table or column your login was not granted,** where it wrote a table without columns or left the column out.
+- **A boot and `cora doctor` no longer report as missing what the login was not granted.**
+- **A boot no longer adds columns to another application's `refresh_tokens` table.**
+- **`cora db push --dry-run` names the grants a push takes back and the tables it cannot close.** It said "No changes".
+- **`cora upgrade` leaves comments that name the old runtime image as they are.**
 
 ### Security
 
