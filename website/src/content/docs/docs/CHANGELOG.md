@@ -108,7 +108,6 @@ description: Every released change to Corabase — new features, fixes, and the 
 - **Reverting a user to an older version follows the rules of any other edit of a user.** The last administrator stays one, and an address in use is refused.
 - **Saving a profile, or signing in through a provider, keeps the account's `metadata`.** Every update of another field emptied it.
 - **A provider identity linked by two accounts at once goes to one of them;** the other gets a 409.
-- **A guest whose upgrade is cancelled is cleaned up like any other guest.**
 - **A profile without a photo can be saved, and clearing the photo removes it.**
 - **The notice that an email change is waiting survives a session refresh.** `POST /api/auth/refresh` reports `pendingEmail` as `/api/auth/me` does.
 - **`transformAuthResponse` also runs after a password change and when a guest links a provider,** with the methods `login` and `oauth`.
@@ -153,7 +152,6 @@ description: Every released change to Corabase — new features, fixes, and the 
 - **An existing integer key that becomes identity or serial continues from its highest value,** where inserts failed on ids already taken.
 - **Tables that use `citext`, another extension's type or a domain can be pushed.** One partitioned table no longer blocks a push: it is left alone, and the push says so.
 - **An edited search block stops a push, and its dry run, before anything is applied,** and a push that fails says what stays applied.
-- **Adopting a database Corabase built, with `cora schema introspect` and then `cora db push`, no longer plans to replace the link-table policies** of a many-to-many whose update rule is for admins.
 - **`cora db branch diff` reads every table,** also one with a column named `t`, and so does the merge.
 - **`cora doctor` and `cora db push` report no drift for raw SQL with comments, dollar quotes or escape strings,** and they notice a partitioned table with row-level security off.
 - **`cora doctor` and `cora db push` say to change a rule that itself says `uid() IS NOT NULL`,** where they advised another push, which wrote the same policy again.
@@ -223,7 +221,6 @@ description: Every released change to Corabase — new features, fixes, and the 
 - **A request is authorised when its body has arrived,** so a slow one no longer outlives a sign-out or a lost role. Storage uploads and your own functions stream their body and are judged at the start.
 - **A stranger can no longer use up the mails or code attempts somebody needs to sign in or reset a password.** The limit for an address was five in 15 minutes from everybody together. It is now five per sender and twenty for the address. Someone who sends from several networks still can; a captcha stops that.
 - **A wrong password is refused after the same time whether the account exists, was imported or neither.** Checking an imported password no longer holds up other requests.
-- **A session dated in the future does not count as a recent sign-in.**
 - **A push killed halfway no longer leaves a new table without row-level security.**
 - **A policy changed by hand in the database is no longer passed over.** `cora doctor` shows it beside what its rule makes, a server that provisions nothing warns about it, and one that puts it back says so and prints what it was.
 - **With cookie sessions, a tab still open as one account no longer sends that account's requests as another that signed in from a second tab.** The request is rejected, the tab switches with a `SIGNED_IN` event, and writes queued offline stay with the account that made them.
