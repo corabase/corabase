@@ -626,11 +626,13 @@ export class CorabaseWebSocketClient {
     public onChannelMessage(channel: string, handler: (message: ChannelMessage) => void): () => void {
         if (!this.channelHandlers.has(channel)) this.channelHandlers.set(channel, new Set());
         this.channelHandlers.get(channel)!.add(handler);
+        this.holdProcess();
         return () => {
             const handlers = this.channelHandlers.get(channel);
             if (!handlers) return;
             handlers.delete(handler);
             if (handlers.size === 0) this.channelHandlers.delete(channel);
+            this.holdProcess();
         };
     }
 
@@ -1142,15 +1144,31 @@ export class CorabaseWebSocketClient {
     /**
      * Give up on the current socket if it says nothing more in `withinMs`.
      * `null`: it has.
+     *
+     * A socket that is dialling holds a Node process by itself. One that
+     * failed does not, and on Node 22 never closes: `holds`, since this wait is
+     * then all that brings the next dial.
      */
-    private expectSocketEvent(withinMs: number | null, reason?: string): void {
+    private expectSocketEvent(withinMs: number | null, reason?: string, holds = false): void {
         if (this.socketEventTimer) clearTimeout(this.socketEventTimer);
         this.socketEventTimer = withinMs === null ? null : setTimeout(() => {
             this.socketEventTimer = null;
             this.dropSocket?.("server", reason);
         }, withinMs);
-        // The socket holds the process while it is dialling; this need not.
-        if (this.socketEventTimer) unref(this.socketEventTimer);
+        if (!holds) unref(this.socketEventTimer);
+    }
+
+    /**
+     * Have the wait for the next dial keep a Node process alive while anything
+     * is listened to or joined, and not when nothing is. Called wherever
+     * either can have changed.
+     */
+    private holdProcess(): void {
+        const timer: unknown = this.reconnectTimeout;
+        // A browser's handle is a number, and holds nothing.
+        if (!timer || typeof timer !== "object" || !("ref" in timer) || typeof timer.ref !== "function") return;
+        if (this.hasRegistrations()) timer.ref();
+        else unref(timer);
     }
 
     /** Answer every request written to a socket that is gone: its outcome is unknown. */
@@ -1360,7 +1378,7 @@ export class CorabaseWebSocketClient {
                 if (this.ws !== socket) return;
                 console.error("WebSocket error:", error);
                 this.isConnected = false;
-                this.expectSocketEvent(CLOSE_AFTER_ERROR_MS, "The socket failed");
+                this.expectSocketEvent(CLOSE_AFTER_ERROR_MS, "The socket failed", true);
                 this.emit("error", error);
             };
         } catch (error) {
@@ -1527,6 +1545,8 @@ export class CorabaseWebSocketClient {
                 this.outageTimer = null;
                 this.reportConnectionLost();
             }, OUTAGE_REPORT_AFTER_MS);
+            // The wait for the next dial is what holds the process, if anything does.
+            unref(this.outageTimer);
         }
 
         // Giving up is only for a client nothing depends on. While anything is
@@ -1565,17 +1585,20 @@ export class CorabaseWebSocketClient {
             this.reconnectTimeout = null;
             this.initWebSocket();
         }, delay);
+        this.holdProcess();
     }
 
     /**
      * Whether anything depends on the socket coming back: a subscription, a
      * joined channel, or a request whose caller is still waiting for a socket.
-     * Not a refused subscription, which waits for a session.
+     * Not a refused subscription, which waits for a session, nor the queued
+     * frames of a subscription or membership, which may have ended since.
      */
     private hasRegistrations(): boolean {
         return [...this.collectionSubscriptions.values(), ...this.singleSubscriptions.values()].some(sub => !sub.refusedTo)
             || this.channelHandlers.size > 0
-            || this.messageQueue.some(frame => typeof frame._queuedReject === "function");
+            || this.messageQueue.some(frame => typeof frame._queuedReject === "function"
+                && (this.expectsResponse(frame) || frame.type === "broadcast"));
     }
 
     /**
@@ -2671,6 +2694,7 @@ onError });
                     if (this.collectionSubscriptions.get(subscriptionKey) !== existingSubscription) return;
                     if (existingSubscription.subscribeTimeout) clearTimeout(existingSubscription.subscribeTimeout);
                     this.collectionSubscriptions.delete(subscriptionKey);
+                    this.holdProcess();
                     this.backendToCollectionKey.delete(existingSubscription.backendSubscriptionId);
                     if (this.isConnected && this.ws && !existingSubscription.refusedTo) {
                         this.sendMessage({
@@ -2697,6 +2721,7 @@ onError });
             callbacks: callbackMap,
             props
         });
+        this.holdProcess();
 
         // Add reverse lookup
         this.backendToCollectionKey.set(backendSubscriptionId, subscriptionKey);
@@ -2714,6 +2739,7 @@ onError });
                 if (callbacks.size === 0) {
                     if (subscription.subscribeTimeout) clearTimeout(subscription.subscribeTimeout);
                     this.collectionSubscriptions.delete(subscriptionKey);
+                    this.holdProcess();
                     this.backendToCollectionKey.delete(subscription.backendSubscriptionId);
                     if (this.isConnected && this.ws && !subscription.refusedTo) {
                         this.sendMessage({
@@ -2773,6 +2799,7 @@ onError });
                     if (existingSubscription.subscribeTimeout) clearTimeout(existingSubscription.subscribeTimeout);
                     // No more callbacks, unsubscribe from backend
                     this.singleSubscriptions.delete(subscriptionKey);
+                    this.holdProcess();
                     this.backendToEntityKey.delete(existingSubscription.backendSubscriptionId);
                     if (this.isConnected && this.ws && !existingSubscription.refusedTo) {
                         this.sendMessage({
@@ -2799,6 +2826,7 @@ onError });
             callbacks: callbackMap,
             props
         });
+        this.holdProcess();
 
         // Add reverse lookup
         this.backendToEntityKey.set(backendSubscriptionId, subscriptionKey);
@@ -2814,6 +2842,7 @@ onError });
                 callbacks.delete(callbackId);
                 if (callbacks.size === 0) {
                     this.singleSubscriptions.delete(subscriptionKey);
+                    this.holdProcess();
                     this.backendToEntityKey.delete(subscription.backendSubscriptionId);
                     if (this.isConnected && this.ws && !subscription.refusedTo) {
                         this.sendMessage({
