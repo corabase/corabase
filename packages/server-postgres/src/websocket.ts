@@ -679,6 +679,8 @@ function withDecodedFilter(request: FetchCollectionProps): FetchCollectionProps 
 export type SocketDataDriver = DataDriver & {
     readonly registry?: PostgresTableRegistry;
     withAuth?(user: User): Promise<DataDriver>;
+    /** The driver of the database a path's table is in, when there are several. */
+    driverServing?(path: string): SocketDataDriver;
 };
 
 /**
@@ -706,7 +708,9 @@ export interface PostgresWebSocketOptions extends RealtimeSocketOptions {
  * per connection, which a caller multiplied by opening more.
  */
 export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
-    const { server, realtimeService, driver, auth: authConfig, authAdapter, ...options } = socket;
+    const { server, realtimeService, driver: socketDriver, auth: authConfig, authAdapter, ...options } = socket;
+    const driverOf = (path: unknown): SocketDataDriver =>
+        typeof path === "string" && socketDriver.driverServing ? socketDriver.driverServing(path) : socketDriver;
     // Session map scoped to this factory invocation — prevents stale sessions
     // leaking across hot reloads or multiple factory calls.
     const clientSessions = new Map<string, ClientSession>();
@@ -964,7 +968,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
         frame: (Partial<Pick<FetchCollectionProps, "path" | "filter" | "logical" | "orderBy" | "include">> & { values?: unknown; name?: unknown }) | undefined
     ): void => {
         if (typeof frame !== "object" || frame === null || typeof frame.path !== "string") return;
-        const registry = driver.registry;
+        const registry = driverOf(frame.path).registry;
         if (!registry) return;
         let table: TableDescriptor | undefined;
         try {
@@ -1670,6 +1674,10 @@ roles: verifiedUser.roles }
                     }
                 }
                 if (earlier) await earlier;
+
+                const driver = PUBLIC_TYPES.has(type)
+                    ? driverOf(type === "DELETE" ? payload?.row?.path : payload?.path)
+                    : socketDriver;
 
                 /**
                  * Apply the REST layer's write checks to a socket payload.

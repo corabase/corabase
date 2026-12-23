@@ -86,7 +86,8 @@ import {
 } from "../boot/provision";
 import { enforceSchemaStamp, resolveSchemaMismatchPolicy } from "../boot/schema-stamp";
 import { DEFAULT_DRIVER_ID, DefaultDriverRegistry, DriverRegistry } from "../services/driver-registry";
-import { createRequestDriverResolver } from "../services/request-driver";
+import { createRequestDriverResolver, driverForDatabaseKey } from "../services/request-driver";
+import { routeByTable } from "../services/routed-driver";
 import { createRoutedRealtimeService } from "../services/routed-realtime-service";
 
 import { RestApiGenerator } from "../api/rest/api-generator";
@@ -1181,6 +1182,16 @@ async function buildCorabaseBackend(
         return resolveDataSource({ dataSource: table.database }, dataSourceRegistry).key;
     };
 
+    // For the doors that learn their table from a body or a call (`_batch`,
+    // MCP, `getDriver(c)`, a socket frame): one driver over all of them.
+    const defaultOrRouted = driverRegistry.list().length > 1
+        ? routeByTable({
+            defaultDriver,
+            all: [...new Set([defaultDriver, ...driverRegistry.list().flatMap(key => driverRegistry.get(key) ?? [])])],
+            serving: path => driverForDatabaseKey(driverRegistry, defaultDriver, keyForCollectionPath(path))
+        })
+        : defaultDriver;
+
     // ── Data-source misconfiguration check ────────────────────────────────
     // A table whose database has no registered driver is never served by the
     // default driver in its place — that would put its rows in the wrong
@@ -2099,7 +2110,7 @@ async function buildCorabaseBackend(
             publicUrlAliases,
             mcpPath,
             oauthBasePath,
-            getDriver: () => defaultDriver,
+            getDriver: () => defaultOrRouted,
             // What the tools describe and show, redacted per caller by the
             // serializer `GET /schema/tables` serves; the registry, so a
             // schema change after boot reaches the next call.
@@ -2208,7 +2219,7 @@ async function buildCorabaseBackend(
             publicUrl: process.env.CORABASE_PUBLIC_URL || "http://localhost",
             mcpPath,
             oauthBasePath: `${basePath}/oauth`,
-            getDriver: () => defaultDriver,
+            getDriver: () => defaultOrRouted,
             getTables: () => tableRegistry.list(),
             getAuthAdapter: () => authAdapter,
             // The storage tools read the sources the storage routes serve,
@@ -2243,7 +2254,7 @@ async function buildCorabaseBackend(
             publicUrl: process.env.CORABASE_PUBLIC_URL || "http://localhost",
             mcpPath,
             oauthBasePath: `${basePath}/oauth`,
-            getDriver: () => defaultDriver,
+            getDriver: () => defaultOrRouted,
             getTables: () => tableRegistry.list(),
             getAuthAdapter: () => authAdapter,
             serverInfo: {
@@ -3228,7 +3239,8 @@ async function buildCorabaseBackend(
         const resolveDriver = createRequestDriverResolver({
             registry: driverRegistry,
             defaultDriver,
-            keyForCollectionPath
+            keyForCollectionPath,
+            batchDriver: defaultOrRouted
         });
 
         dataRouter.use("/*", bodyFirst);
@@ -3360,8 +3372,8 @@ async function buildCorabaseBackend(
         // `requireAuth: false`: an anonymous caller reaches the router as the
         // anonymous identity, and each RPC's `access` decides who may call it.
         const rpcAuth = authAdapter
-            ? createAdapterAuthMiddleware({ adapter: authAdapter, driver: defaultDriver, requireAuth: false, apiKeyStore })
-            : createAuthMiddleware({ driver: defaultDriver, requireAuth: false, serviceKey: internalServiceKey, apiKeyStore });
+            ? createAdapterAuthMiddleware({ adapter: authAdapter, driver: defaultOrRouted, requireAuth: false, apiKeyStore })
+            : createAuthMiddleware({ driver: defaultOrRouted, requireAuth: false, serviceKey: internalServiceKey, apiKeyStore });
         rpcSurface = createRpcRouter({
             rpc: declaredRpc,
             auth: rpcAuth,
@@ -3993,13 +4005,13 @@ async function buildCorabaseBackend(
         if (authAdapter) {
             functionsRouter.use("/*", createAdapterAuthMiddleware({
                 adapter: authAdapter,
-                driver: defaultDriver,
+                driver: defaultOrRouted,
                 requireAuth: functionsRequireAuth,
                 apiKeyStore
             }));
         } else {
             functionsRouter.use("/*", createAuthMiddleware({
-                driver: defaultDriver,
+                driver: defaultOrRouted,
                 requireAuth: functionsRequireAuth,
                 serviceKey: internalServiceKey,
                 apiKeyStore
@@ -5190,7 +5202,7 @@ async function buildCorabaseBackend(
         // The adapter as this backend sees it, in the place of the caller's
         // instance: the socket reads the service key off its auth config.
         const socketAuthConfig = config.auth && isAuthAdapter(config.auth) ? authAdapter : config.auth;
-        await defaultBootstrapper.initializeWebsockets(server, effectiveRealtimeService, defaultDriver, socketAuthConfig, authAdapter, {
+        await defaultBootstrapper.initializeWebsockets(server, effectiveRealtimeService, defaultOrRouted, socketAuthConfig, authAdapter, {
             // The socket is another door into the rows the data router serves,
             // and not under `${basePath}/*` where that router's body limit and
             // rate limiter are registered: it carries both itself — the same

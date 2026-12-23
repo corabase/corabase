@@ -31,6 +31,7 @@ import type { AuthAdapter, CallerCredential, DataDriver, OrderBySpec, TableDescr
 import { ALL_WHERE_FILTER_OPS, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, mergeUiTablePreferences, scopeGrants, scopeGrantsAny } from "@corabase/types";
 import { type FieldViewer, OrderBySpecError, canWriteColumn, canWriteRelation, columnByKey, isSoftDeleteRestore, relationOf, serializeOrderBy } from "@corabase/common";
 import { scopeDataDriver } from "../auth/rls-scope.js";
+import { driverServing } from "../services/routed-driver.js";
 import { callerClaims } from "./mcp-caller-claims.js";
 import { ApiError } from "../api/errors.js";
 import { assertWriteRequestValid } from "../api/rest/write-validation.js";
@@ -334,14 +335,17 @@ export class McpToolError extends Error {}
  * data tool reads and writes through this instead, and a tool of an app's own
  * (`mcp.tools`, `mcp.extraTools`) should too, unless it means to act with the
  * backend's authority and checks `ctx.caller` itself first.
+ *
+ * With several databases, `table` picks the one it is in; without it, each
+ * operation goes where its own table is.
  */
-export async function mcpCallerDriver(ctx: McpToolContext): Promise<DataDriver> {
+export async function mcpCallerDriver(ctx: McpToolContext, table?: TableDescriptor): Promise<DataDriver> {
     // `isAnonymous` is deliberately false rather than absent. An MCP grant
     // always comes from a real sign-in and a consent screen — there is no
     // anonymous path to one — so a policy asking `cora.is_anonymous()` should
     // see an account.
     const claims = await callerClaims(ctx.caller);
-    return scopeDataDriver(ctx.driver, {
+    return scopeDataDriver(table ? driverServing(ctx.driver, table.slug) : ctx.driver, {
         uid: ctx.caller.uid,
         roles: ctx.caller.roles,
         isAnonymous: false,
@@ -447,7 +451,7 @@ async function createUser(
         assertUserCreationBodyValid(adapter, served, body, viewerOf(ctx), undefined, relatedTablesOf(ctx));
         assertNoFieldOpsOnCreate(body, "A create", served.table);
     });
-    const driver = await mcpCallerDriver(ctx);
+    const driver = await mcpCallerDriver(ctx, served.table);
     const created = await createUserThroughAuthTable(adapter, served, body, viewerOf(ctx), values => driver.save({
         path: served.table.slug,
         values,
@@ -671,7 +675,7 @@ async function readPage(
     ctx: McpToolContext
 ): Promise<{ data: unknown[]; meta: unknown }> {
     const options = readOptions(args, served.table, ctx);
-    const driver = await mcpCallerDriver(ctx);
+    const driver = await mcpCallerDriver(ctx, served.table);
     // REST's own listing, so a row here is the row `GET` serves — not
     // the admin panel's view model (`{ __type: "date" }`, a relation
     // as an embedded row), which no write door accepts back.
@@ -862,7 +866,7 @@ async function recordBlock(args: Record<string, unknown>, ctx: McpToolContext): 
         throw new McpToolError("`values` start a new row; with `id`, show_record opens an existing one.");
     }
     if (id !== undefined) {
-        const driver = await mcpCallerDriver(ctx);
+        const driver = await mcpCallerDriver(ctx, served.table);
         const read = await RestApiGenerator.readRow(driver, ownRow(served), id, {});
         if (!read) throw notFound(resolved, id);
         return {
@@ -1346,7 +1350,7 @@ const TOOLS: McpToolDefinition[] = [
         async run(args, ctx) {
             const { served } = resolveTable(ctx, args.table, "data:read");
             const options = readOptions(args, served.table, ctx);
-            const driver = await mcpCallerDriver(ctx);
+            const driver = await mcpCallerDriver(ctx, served.table);
             const count = await RestApiGenerator.countRawEntities(driver, served, options, searchStringOf(args));
             return { count };
         }
@@ -1410,7 +1414,7 @@ const TOOLS: McpToolDefinition[] = [
             if (!select) throw new McpToolError("`select` is required, e.g. [\"count()\"] or [\"sum(total)\"].");
             const groupBy = restList(args.groupBy, "`groupBy`");
             const options = readOptions(args, served.table, ctx);
-            const driver = await mcpCallerDriver(ctx);
+            const driver = await mcpCallerDriver(ctx, served.table);
             if (!driver.restFetchService?.aggregate) {
                 throw new McpToolError("Aggregates are not available on this project's database. "
                     + "Use count_rows to count, or query_table to read the rows.");
@@ -1444,7 +1448,7 @@ const TOOLS: McpToolDefinition[] = [
         async run(args, ctx) {
             const resolved = resolveTable(ctx, args.table, "data:read");
             const id = String(args.id);
-            const driver = await mcpCallerDriver(ctx);
+            const driver = await mcpCallerDriver(ctx, resolved.served.table);
             const read = await RestApiGenerator.readRow(driver, ownRow(resolved.served), id, {});
             if (!read) throw notFound(resolved, id);
             return read.row;
@@ -1478,7 +1482,7 @@ const TOOLS: McpToolDefinition[] = [
                 return user;
             }
             const values = writableValues(args.data, served.table, ctx, "new");
-            const driver = await mcpCallerDriver(ctx);
+            const driver = await mcpCallerDriver(ctx, served.table);
             const saved = await driver.save({
                 path: served.table.slug,
                 values,
@@ -1515,7 +1519,7 @@ const TOOLS: McpToolDefinition[] = [
             const { descriptor, served } = resolved;
             const id = String(args.id);
             const body = writableValues(args.data, served.table, ctx, "existing");
-            const driver = await mcpCallerDriver(ctx);
+            const driver = await mcpCallerDriver(ctx, served.table);
             await assertRowExists(driver, resolved, id, isSoftDeleteRestore(served.table, body) ? true : undefined);
             // On the auth table, the adapter's check and stored form: no
             // demoting the last administrator, the email as sign-in looks it up.
@@ -1557,7 +1561,7 @@ const TOOLS: McpToolDefinition[] = [
             const resolved = resolveTable(ctx, args.table, "data:delete");
             const { descriptor, served } = resolved;
             const id = String(args.id);
-            const driver = await mcpCallerDriver(ctx);
+            const driver = await mcpCallerDriver(ctx, served.table);
             await assertRowExists(driver, resolved, id);
             // On the auth table: the last administrator stays, and
             // `beforeUserDelete` may veto; after, the sessions end and

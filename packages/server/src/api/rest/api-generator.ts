@@ -1,6 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { AuthAdapter, DataDriver, JUNCTION_PIVOT_KEY, scopeGrants, type RelationDescriptor, type RowPrecondition, type TableDescriptor, type UserCreationFinalizeResult, type UserCreationPrepareResult } from "@corabase/types";
 import { QueryOptions, HonoEnv } from "../types";
+import { driverServingAll } from "../../services/routed-driver";
 import { ApiError, declaredErrorAnswer, isDatabaseUnreachable } from "../errors";
 import { hostEnv } from "../../utils/host";
 import { parseQueryOptions, orderByEntriesToTuples, parseAggregateSelect, parseGroupBy, parseWriteFilter, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, type ListLimitOptions } from "./query-parser";
@@ -410,7 +411,6 @@ export class RestApiGenerator {
         const knownTables = new Set(bySlug.keys());
 
         this.router.post("/_batch", async (c) => {
-            const driver = this.getScopedDriver(c);
             const body = await parseJsonBody(c) as { operations?: unknown };
 
             const operations = parseBatchBody(body, {
@@ -425,6 +425,7 @@ export class RestApiGenerator {
             }
             assertRefsResolvable(operations);
 
+            const driver = driverServingAll(this.getScopedDriver(c), operations.map(operation => operation.table));
             if (!driver.batchWrite) {
                 throw ApiError.badRequest(
                     "This backend's data driver does not support cross-table batches. " +
