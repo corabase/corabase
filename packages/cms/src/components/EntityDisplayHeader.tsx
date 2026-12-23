@@ -65,7 +65,7 @@ export function EntityDisplayHeader<M extends Record<string, unknown>>({
 
     const display = useEntityDisplayValues<M>({
         collection,
-        row: entity
+        adminRow: entity
     });
 
     const title = showTitle ? asText(display.title.value) : undefined;

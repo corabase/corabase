@@ -71,9 +71,11 @@ export interface UseRowDisplayParams<M extends Record<string, unknown>> {
      * The record. A resolver is handed the whole entity — its id and path are
      * how it reaches anything the record does not carry — so a computed value is
      * only available once there is an entity to compute it from.
+     *
+     * The record as the admin holds it, `{ id, path, values }`, not the row the server sends.
      */
-    row?: AdminRow<M>;
-    /** @deprecated Use `row` instead. */
+    adminRow?: AdminRow<M>;
+    /** @deprecated Use `adminRow` instead. */
     entity?: AdminRow<M>;
     /**
      * Values to read a declared path from when they are newer than the entity:
@@ -108,7 +110,7 @@ export function useEntityDisplay<T = unknown, M extends Record<string, unknown> 
     role: RowDisplayRole,
     {
         collection,
-        row: entity,
+        adminRow: entity,
         values: valuesProp,
         enabled = true
     }: UseRowDisplayParams<M>

@@ -74,8 +74,9 @@ export function readOnlyFieldKeys(
  * @group Components
  */
 export interface RowViewBindingProps<M extends Record<string, unknown>> {
-    row: AdminRow<M>;
-    /** @deprecated Use `row` instead. */
+    /** The record as the admin holds it, `{ id, path, values }`, not the row the server sends. */
+    adminRow: AdminRow<M>;
+    /** @deprecated Use `adminRow` instead. */
     entity?: AdminRow<M>;
     collection: AdminCollection<M>;
     path: string;
@@ -130,7 +131,7 @@ export interface RowViewBindingProps<M extends Record<string, unknown>> {
  */
 export function RowViewBinding<M extends Record<string, unknown>>(given: OrOldNames<RowViewBindingProps<M>, typeof ROW>) {
     const {
-        row: entity,
+        adminRow: entity,
         collection,
         path,
         className,
@@ -149,7 +150,7 @@ export function RowViewBinding<M extends Record<string, unknown>>(given: OrOldNa
     // renders have to come *out* of the layout, and the layout is resolved here.
     const display = useEntityDisplayValues<M>({
         collection,
-        row: entity
+        adminRow: entity
     });
 
     // A view showing some fields shows only those, so no header: it draws

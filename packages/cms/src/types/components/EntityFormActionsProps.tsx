@@ -7,8 +7,9 @@ import type { AdminCollection } from "@corabase/cms-types";
 export interface RowFormActionsProps {
     path: string;
     collection: AdminCollection;
-    row?: AdminRow;
-    /** @deprecated Use `row` instead. */
+    /** The record as the admin holds it, `{ id, path, values }`, not the row the server sends. */
+    adminRow?: AdminRow;
+    /** @deprecated Use `adminRow` instead. */
     entity?: AdminRow;
     savingError?: Error;
     formex: FormexController<Record<string, unknown>>;

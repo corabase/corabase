@@ -34,7 +34,7 @@ export function EntityFormActions(given: RowFormActionsProps) {
     const {
         path,
         collection,
-        row: entity,
+        adminRow: entity,
         savingError,
         formex,
         disabled,

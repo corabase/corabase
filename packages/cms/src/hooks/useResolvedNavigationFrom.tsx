@@ -23,8 +23,9 @@ export type ResolvedNavigationEntry<M extends Record<string, unknown>> =
  */
 export interface ResolvedNavigationRow<M extends Record<string, unknown>> {
     type: "entity";
-    row: AdminRow<M>;
-    /** @deprecated Use `row` instead. */
+    /** The record as the admin holds it, `{ id, path, values }`, not the row the server sends. */
+    adminRow: AdminRow<M>;
+    /** @deprecated Use `adminRow` instead. */
     entity: AdminRow<M>;
     rowId: string | number;
     /** @deprecated Use `rowId` instead. */
@@ -114,7 +115,7 @@ export function resolveNavigationFrom<M extends Record<string, unknown>, USER ex
                         if (!row) return undefined;
                         return withOldNames("resolveNavigationFrom", {
                             ...entry,
-                            row: { id: entry.rowId, path: entry.slug, values: row }
+                            adminRow: { id: entry.rowId, path: entry.slug, values: row }
                         }, { ...ROW, ...ROW_ID });
                     });
             } else if (entry.type === "custom_view") {

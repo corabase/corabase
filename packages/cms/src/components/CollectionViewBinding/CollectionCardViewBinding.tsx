@@ -9,18 +9,20 @@ import {
     Typography,
     CardView
 } from "@corabase/ui";
-import { useSlotComponent } from "@corabase/app";
+import { rowOfAdminRow, useRowClick, useSlotComponent } from "@corabase/app";
 import { readRenamedProps } from "@corabase/cms-types";
-import { CLICKED_AND_HIGHLIGHTED } from "../../util/old_names";
+import { HIGHLIGHTED } from "../../util/old_names";
 
 export type CollectionCardViewBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     collection: AdminCollection<M>;
     tableController: AdminTableController<M>;
-    onRowClick?: (entity: AdminRow<M>) => void;
-    /** @deprecated Use `onRowClick` instead. */
+    /** A card was clicked: handed the row as the server sends it, and its id. */
+    onRowClick?: (row: Record<string, unknown>, id: string) => void;
+    /** @deprecated Use `onRowClick` instead: it is handed the row and its id, where this is handed the admin's view model of the record. */
     onEntityClick?: (entity: AdminRow<M>) => void;
     selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
+    /** The records drawn as selected, each as the admin holds it: `{ id, path, values }`. */
     highlightedRows?: AdminRow<M>[];
     /** @deprecated Use `highlightedRows` instead. */
     highlightedEntities?: AdminRow<M>[];
@@ -52,7 +54,6 @@ export function CollectionCardViewBinding<M extends Record<string, unknown> = Re
     const {
         collection,
         tableController,
-        onRowClick,
         selectionController,
         selectionEnabled = true,
         highlightedRows,
@@ -61,7 +62,11 @@ export function CollectionCardViewBinding<M extends Record<string, unknown> = Re
         initialScroll,
         size = "m",
         renderActions
-    } = readRenamedProps<CollectionCardViewBindingProps<M>>("CollectionCardViewBinding", given, CLICKED_AND_HIGHLIGHTED);
+    } = readRenamedProps<CollectionCardViewBindingProps<M>>("CollectionCardViewBinding", given, HIGHLIGHTED);
+    const rowClick = useRowClick("CollectionCardViewBinding", given, collection);
+    const onRowClick = useMemo(
+        () => rowClick && ((adminRow: AdminRow<M>) => rowClick(rowOfAdminRow(adminRow, collection), String(adminRow.id))),
+        [rowClick, collection]);
 
     const ResolvedEntityCard = useSlotComponent("collection.card", RowCardBinding) as typeof RowCardBinding;
 
@@ -156,7 +161,7 @@ export function CollectionCardViewBinding<M extends Record<string, unknown> = Re
             renderCard={useCallback((entity, { selected, highlighted }) => (
                 <MemoisedCard
                     key={`${entity.path}_${entity.id}`}
-                    row={entity}
+                    adminRow={entity}
                     collection={collection}
                     searchString={tableController.searchString}
                     onClick={handleCardClick}
@@ -183,12 +188,12 @@ function areCardPropsEqual<M extends Record<string, unknown>>(
 ): boolean {
     const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof RowCardBindingProps<M>>;
     for (const key of keys) {
-        if (key === "row") continue;
+        if (key === "adminRow") continue;
         if (a[key] !== b[key]) return false;
     }
-    return a.row === b.row || (
-        a.row.id === b.row.id &&
-        a.row.path === b.row.path &&
-        equal(a.row.values, b.row.values)
+    return a.adminRow === b.adminRow || (
+        a.adminRow.id === b.adminRow.id &&
+        a.adminRow.path === b.adminRow.path &&
+        equal(a.adminRow.values, b.adminRow.values)
     );
 }

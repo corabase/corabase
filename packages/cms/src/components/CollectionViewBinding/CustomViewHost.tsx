@@ -8,7 +8,7 @@ import type {
     ViewMode,
     AdminRow
 } from "@corabase/cms-types";
-import { adminRowOfRow, idOfRow, selectionControllerOf, tableControllerOf } from "@corabase/app";
+import { idOfRow, selectionControllerOf, tableControllerOf } from "@corabase/app";
 import { renderBuilder } from "../../util/render_builder";
 
 const NO_IDS: string[] = [];
@@ -21,7 +21,7 @@ export interface CustomViewHostProps<M extends Record<string, unknown>> {
     path: string;
     parentCollectionSlugs?: string[];
     parentRowIds?: string[];
-    onRowClick?: (entity: AdminRow<M>) => void;
+    onRowClick?: (row: Record<string, unknown>, id: string) => void;
     onNewClick?: () => void;
     canCreate?: boolean;
     selectionController?: AdminSelectionController<M>;
@@ -68,14 +68,13 @@ export function CustomViewHost<M extends Record<string, unknown>>({
         [deletedEntities]);
 
     // Through a ref, so the view is not redrawn when the handler is.
-    const latest = useRef({ onRowClick, collection, path });
-    latest.current = { onRowClick, collection, path };
+    const latest = useRef({ onRowClick, collection });
+    latest.current = { onRowClick, collection };
     const hasClick = onRowClick !== undefined;
     const callRowClick = useCallback((row: Record<string, unknown>) => {
-        const { onRowClick, collection, path } = latest.current;
+        const { onRowClick, collection } = latest.current;
         const id = idOfRow(row, collection);
-        if (id === undefined) return;
-        onRowClick?.(adminRowOfRow(row, id, path, collection) as AdminRow<M>);
+        if (id !== undefined) onRowClick?.(row, id);
     }, []);
 
     return renderBuilder(Builder, {

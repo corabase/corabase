@@ -1,10 +1,11 @@
 import type React from "react";
 import { jsx } from "react/jsx-runtime";
 import { withOldNames } from "@corabase/cms-types";
+import { adminRowClickOf, type RowClickHandler } from "../util/entity_row";
 
 const PARENTS = { parentEntityIds: "parentRowIds" } as const;
 const ACTIONS = { ...PARENTS, collectionEntitiesCount: "rowCount" } as const;
-const ROW = { entity: "row" } as const;
+const ROW = { entity: "adminRow" } as const;
 
 /**
  * The names a slot's props had before, by slot. A contribution written against
@@ -37,6 +38,8 @@ export const SLOT_OLD_NAMES = {
 
 const BY_SLOT: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map(Object.entries(SLOT_OLD_NAMES));
 
+const isRowClick = (value: unknown): value is RowClickHandler => typeof value === "function";
+
 /** One contribution to `slot`, rendered with the slot's props under their names and the ones they had before. */
 export function renderContribution(
     slot: string,
@@ -44,5 +47,7 @@ export function renderContribution(
     props: Record<string, unknown>
 ): React.ReactElement {
     // Not `<Component {...props}/>`: a spread in JSX is copied, and leaves the old names as plain values.
-    return jsx(Component, withOldNames(slot, props, BY_SLOT.get(slot) ?? {}));
+    return jsx(Component, withOldNames(slot, props, BY_SLOT.get(slot) ?? {}, {
+        ...(isRowClick(props.onRowClick) && { onEntityClick: adminRowClickOf(props.onRowClick) })
+    }));
 }

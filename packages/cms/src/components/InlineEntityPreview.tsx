@@ -62,7 +62,7 @@ export function InlineEntityPreview({
     // which record it points at. A page heading makes the opposite choice.
     const { value: title } = useRowTitle({
         collection: collection as AdminCollection,
-        row: entity,
+        adminRow: entity,
         enabled: Boolean(collection)
     });
     const resolvedLabel = label ?? title ?? String(entity.id);

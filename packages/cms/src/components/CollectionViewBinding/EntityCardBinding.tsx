@@ -22,13 +22,14 @@ import { SlotValue, TagChips } from "./SlotValue";
 import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
 
 /** The names its props had before. */
-const ROW = { entity: "row" } as const;
+const ROW = { entity: "adminRow" } as const;
 
 export type RowCardBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     /** The active search, so a card can mark the hit and say where it was. */
     searchString?: string;
-    row: AdminRow<M>;
-    /** @deprecated Use `row` instead. */
+    /** The record as the admin holds it, `{ id, path, values }`, not the row the server sends. */
+    adminRow: AdminRow<M>;
+    /** @deprecated Use `adminRow` instead. */
     entity?: AdminRow<M>;
     collection: AdminCollection<M>;
     /**
@@ -64,7 +65,7 @@ export type RowCardBindingProps<M extends Record<string, unknown> = Record<strin
  */
 export function RowCardBinding<M extends Record<string, unknown> = Record<string, unknown>>(given: OrOldNames<RowCardBindingProps<M>, typeof ROW>) {
     const {
-        row: entity,
+        adminRow: entity,
         collection,
         onClick,
         selected,

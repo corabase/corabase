@@ -1158,7 +1158,7 @@ export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowF
     const formActionsProps: RowFormActionsProps = {
         collection,
         path,
-        row: entity,
+        adminRow: entity,
         savingError,
         formex: formex as FormexController<Record<string, unknown>>,
         disabled: actionsDisabled,

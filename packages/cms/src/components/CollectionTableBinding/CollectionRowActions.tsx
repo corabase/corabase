@@ -27,8 +27,9 @@ import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
 import { ROW } from "../../util/old_names";
 
 type CollectionRowActionsProps = {
-    row: AdminRow<any>,
-    /** @deprecated Use `row` instead. */
+    /** The record as the admin holds it, `{ id, path, values }`, not the row the server sends. */
+    adminRow: AdminRow<any>,
+    /** @deprecated Use `adminRow` instead. */
     entity?: AdminRow<any>,
     collection?: AdminCollection<any>,
     path?: string,
@@ -67,7 +68,7 @@ type CollectionRowActionsProps = {
  */
 export const CollectionRowActions = function CollectionRowActions(given: OrOldNames<CollectionRowActionsProps, typeof ROW>) {
     const {
-        row: entity,
+        adminRow: entity,
         collection,
         path,
         width,

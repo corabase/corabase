@@ -1,6 +1,6 @@
 import type { AdditionalFieldDelegate, AdminCollection } from "@corabase/cms-types";
 import { AdditionalFieldValue } from "../AdditionalFieldValue";
-import { rowOfAdminRow, useTranslation } from "@corabase/app";
+import { rowOfAdminRow, useRowClick, useTranslation } from "@corabase/app";
 import React, { useCallback, useContext, useMemo, useRef } from "react";
 import { User } from "@corabase/types";
 import { CollectionSize, CorabaseContext, Property, AdminRow } from "@corabase/cms-types";
@@ -25,8 +25,8 @@ import { deepEqual as equal } from "fast-equals";
 import { readRenamedProps, withOldNames } from "@corabase/cms-types";
 
 /** The names its props had before. */
-const ROW = { entity: "row" } as const;
-const CLICKED_AND_HIGHLIGHTED = { onEntityClick: "onRowClick", highlightedEntities: "highlightedRows" } as const;
+const ROW = { entity: "adminRow" } as const;
+const HIGHLIGHTED = { highlightedEntities: "highlightedRows" } as const;
 
 /**
  * This component is in charge of rendering a collection table with a high
@@ -68,7 +68,6 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
         onValueChange,
         selectionController,
         highlightedRows,
-        onRowClick,
         onColumnResize,
         initialScroll,
         onScroll,
@@ -93,7 +92,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
         openRowMode = "side_panel",
         onColumnsOrderChange,
         hideToolbar = false
-    } = readRenamedProps<CollectionTableBindingProps<M>>("CollectionTableBinding", given, CLICKED_AND_HIGHLIGHTED);
+    } = readRenamedProps<CollectionTableBindingProps<M>>("CollectionTableBinding", given, HIGHLIGHTED);
     const { t } = useTranslation();
 
     const ref = useRef<HTMLDivElement>(null);
@@ -178,7 +177,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
         let disabled: boolean = columnCustom?.disabled ?? false;
         const property = getPropertyFor?.(withOldNames("getPropertyFor", {
             propertyKey,
-            row: entity
+            adminRow: entity
         }, ROW)) ?? columnCustom?.resolvedProperty;
         if (!property || !isDisabled(property)) {
             disabled = false;
@@ -202,7 +201,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
                         columnIndex={columnIndex}
                         width={column.width}
                         height={getRowHeight(size)}
-                        row={entity}
+                        adminRow={entity}
                         disabled={disabled}
                         enablePopupIcon={enablePopupIcon}
                         path={entity.path}
@@ -221,6 +220,7 @@ export const CollectionTableBinding = function CollectionTableBinding<M extends 
     // The collection the rows are converted by when an additional field is
     // handed one: the table itself is given only its properties.
     const scopedCollection = useCollectionScope();
+    const onRowClick = useRowClick("CollectionTableBinding", given, scopedCollection);
     // Same source the filter fields read their engine from, so the header's
     // filter control and the field it opens cannot disagree about what the
     // collection's driver can answer.
@@ -493,12 +493,12 @@ function TableRowActions<M extends Record<string, unknown>>({
     const { tableRowActionsBuilder, openRowMode } = useContext(RowActionsContext) as RowActionsContextValue<M>;
     if (tableRowActionsBuilder)
         return <>{tableRowActionsBuilder(withOldNames("tableRowActionsBuilder", {
-            row: entity,
+            adminRow: entity,
             size,
             width,
             frozen
         }, ROW))}</>;
-    return <CollectionRowActions row={entity}
+    return <CollectionRowActions adminRow={entity}
         width={width}
         frozen={frozen}
         isSelected={false}

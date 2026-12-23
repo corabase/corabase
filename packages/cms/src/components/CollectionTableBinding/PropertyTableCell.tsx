@@ -35,8 +35,9 @@ export interface PropertyTableCellProps<T> {
     property: Property;
     height: number;
     width: number;
-    row: AdminRow<any>;
-    /** @deprecated Use `row` instead. */
+    /** The record as the admin holds it, `{ id, path, values }`, not the row the server sends. */
+    adminRow: AdminRow<any>;
+    /** @deprecated Use `adminRow` instead. */
     entity?: AdminRow<any>;
     path: string;
     disabled: boolean;
@@ -102,7 +103,7 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
             width,
             height,
             path,
-            row: entity,
+            adminRow: entity,
             readonly,
             disabled: disabledProp,
             enablePopupIcon = true,
@@ -501,9 +502,9 @@ function areEqual(prevGiven: OrOldNames<PropertyTableCellProps<any>, typeof ROW>
         prevProps.path === nextProps.path &&
         equal(prevProps.property, nextProps.property) &&
         equal(prevProps.value, nextProps.value) &&
-        prevProps.row.id === nextProps.row.id &&
-        prevProps.row.path === nextProps.row.path &&
-        (prevProps.row === nextProps.row || equal(prevProps.row.values, nextProps.row.values)) &&
+        prevProps.adminRow.id === nextProps.adminRow.id &&
+        prevProps.adminRow.path === nextProps.adminRow.path &&
+        (prevProps.adminRow === nextProps.adminRow || equal(prevProps.adminRow.values, nextProps.adminRow.values)) &&
         prevProps.isDragging === nextProps.isDragging &&
         prevProps.isDraggable === nextProps.isDraggable &&
         prevProps.frozen === nextProps.frozen &&

@@ -223,6 +223,7 @@ export { deleteRowWithCallbacks } from "./hooks/data/delete";
 // Between the admin's view model and the rows an app's code is handed.
 export { toWireRow, fromWireRow, copyRow } from "./util/wire_row";
 export { rowOfAdminRow, adminRowOfRow, idOfRow } from "./util/entity_row";
+export { useRowClick } from "./hooks/useRowClick";
 // A collection view's table and selection, as an app's code is handed them.
 export { tableControllerOf, selectionControllerOf, adminSelectionControllerOf } from "./util/controller_rows";
 export { useUnsavedChangesDialog } from "./hooks/useUnsavedChangesDialog";

@@ -418,8 +418,9 @@ export function useCollectionViewState<M extends Record<string, unknown>>({
         tableController.setPopupCell?.(undefined);
     }, [tableController.setPopupCell]);
 
-    const onRowClick = useCallback((clickedEntity: AdminRow<M>) => {
+    const onRowClick = useCallback((clickedRow: Record<string, unknown>, id: string, rowPath: string = path) => {
         const collection = collectionRef.current;
+        const clickedEntity = adminRowOfRow(clickedRow, id, rowPath, collection) as AdminRow<M>;
         setHighlightedId(clickedEntity.id);
         // The caller's handler takes the row instead of the view opening it.
         if (onRowClickProp) {
@@ -722,7 +723,7 @@ parentRowIds: parentRowIds ?? EMPTY_ARRAY,
 
     const getPropertyFor = useCallback(({
         propertyKey,
-        row: entity
+        adminRow: entity
     }: GetPropertyForProps<M>) => {
         let property: Property | undefined = getPropertyInPath(collection.properties, propertyKey);
 
@@ -854,10 +855,10 @@ parentRowIds: parentRowIds ?? EMPTY_ARRAY,
         ? {
             ...editRowAction,
             onClick: ({ row, id, path: rowPath }) => {
-                if (row && id !== undefined) onRowClick(adminRowOfRow(row, id, rowPath ?? path, collection) as AdminRow<M>);
+                if (row && id !== undefined) onRowClick(row, String(id), rowPath);
             }
         }
-        : editRowAction, [onRowClickProp, onRowClick, path, collection]);
+        : editRowAction, [onRowClickProp, onRowClick]);
 
     const getActionsForEntity = useCallback(({
         entity,
@@ -900,12 +901,12 @@ parentRowIds: parentRowIds ?? EMPTY_ARRAY,
         .filter(Boolean) as RowAction<M>[], [collection.rowActions, customizationController.rowActions]);
 
     const tableRowActionsBuilder = useCallback(({
-        row: entity,
+        adminRow: entity,
         size,
         width,
         frozen
     }: {
-        row: AdminRow<any>,
+        adminRow: AdminRow<any>,
         size: CollectionSize,
         width: number,
         frozen?: boolean
@@ -920,7 +921,7 @@ parentRowIds: parentRowIds ?? EMPTY_ARRAY,
 
         return (
             <CollectionRowActions
-                row={entity}
+                adminRow={entity}
                 width={width}
                 frozen={frozen}
                 isSelected={isSelected}

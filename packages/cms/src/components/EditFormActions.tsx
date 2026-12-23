@@ -26,7 +26,7 @@ import { useChildViewSource } from "../hooks/useChildViewSource";
 import { readRenamedProps } from "@corabase/cms-types";
 
 /** The names its props had before. */
-const ROW = { entity: "row" } as const;
+const ROW = { entity: "adminRow" } as const;
 
 /**
  * The entity form's footer.
@@ -43,7 +43,7 @@ export function EditFormActions(given: RowFormActionsProps) {
     const {
         collection,
         path,
-        row: entity,
+        adminRow: entity,
         savingError,
         formex,
         disabled,

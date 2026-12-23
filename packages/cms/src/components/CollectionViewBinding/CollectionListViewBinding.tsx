@@ -44,7 +44,7 @@ import { getResolvedPropertyInPath } from "../../util/property_utils";
 export type CollectionListViewBindingProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     collection: AdminCollection<M>;
     tableController: AdminTableController<M>;
-    onRowClick?: (entity: AdminRow<M>) => void;
+    onRowClick?: (row: Record<string, unknown>, id: string) => void;
     selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
     highlightedRows?: AdminRow<M>[];
@@ -792,8 +792,8 @@ customEntityActions });
             path: entity.path,
             entityId: entity.id
         });
-        onRowClick?.(entity);
-    }, [onRowClick, analyticsController]);
+        onRowClick?.(rowOfAdminRow(entity, collection), String(entity.id));
+    }, [onRowClick, analyticsController, collection]);
 
     // The same function for the life of the list: the selection controller is
     // a new object with every selection, and a handler that followed it drew

@@ -123,7 +123,7 @@ export function EntityViewBody<M extends Record<string, unknown>>({
     }
 
     return <RowViewBinding
-        row={entity}
+        adminRow={entity}
         collection={collection}
         path={path}
         asPage

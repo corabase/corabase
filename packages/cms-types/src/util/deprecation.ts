@@ -103,17 +103,21 @@ export function readRenamedProps<T extends object>(owner: string, given: object,
  * React copies the props of a spread in JSX, which leaves plain values behind.
  * Hand the object over whole: `jsx(Component, withOldNames(…))`, from
  * `react/jsx-runtime`.
+ *
+ * `was` is what an old name holds where that is not what the new one does: a
+ * handler that was called with something else.
  */
 export function withOldNames<T extends object, const R extends RenamedMembers<T>>(
     owner: string,
     target: T,
-    renamed: R
+    renamed: R,
+    was: { readonly [Old in keyof R]?: unknown } = {}
 ): WithOldNames<T, R> {
     const olds = Object.entries(renamed).filter(([, now]) => now in target);
     // An optional member that is not there has no old name either: its type says it may be missing.
     if (olds.length === 0) return target as WithOldNames<T, R>;
     const members = { ...target };
-    for (const [old, now] of olds) Reflect.set(members, old, Reflect.get(members, now));
+    for (const [old, now] of olds) Reflect.set(members, old, was[old] ?? Reflect.get(members, now));
     const nowOf = new Map<string | symbol, string>(olds);
     const enumerated = new Set<string | symbol>();
     return new Proxy(members, {

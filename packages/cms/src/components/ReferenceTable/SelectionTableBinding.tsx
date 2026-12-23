@@ -339,7 +339,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
         }
     };
 
-    const onRowClick = useCallback((entity: AdminRow<any>) => {
+    const pick = useCallback((entity: AdminRow<any>) => {
         if (!multiselect && onSingleEntitySelected) {
             analyticsController.onAnalyticsEvent?.("reference_selected_single", {
                 path,
@@ -366,6 +366,10 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
         }
     }, [multiselect, onSingleEntitySelected, analyticsController, path, sideDialogContext, selectionController, selectedEntities, maxSelection]);
 
+    const onRowClick = useCallback(
+        (row: Record<string, unknown>, id: string) => pick(adminRowOfRow(row, id, path, collection)),
+        [pick, path, collection]);
+
     // create a new entity from within the reference dialog
     const onNewClick = () => {
         analyticsController.onAnalyticsEvent?.("reference_selection_new_entity", {
@@ -387,19 +391,19 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
             onSaved: ({ row, id }) => {
                 const entity = adminRowOfRow(row, id, path, collection);
                 setEntitiesDisplayedFirst([entity, ...rowsDisplayedFirst]);
-                onRowClick(entity);
+                pick(entity);
             },
             closeOnSave: true
         });
     };
 
     const tableRowActionsBuilder = ({
-        row: entity,
+        adminRow: entity,
         size,
         width,
         frozen
     }: {
-        row: AdminRow<any>,
+        adminRow: AdminRow<any>,
         size: CollectionSize,
         width: number,
         frozen?: boolean
@@ -408,7 +412,7 @@ function SelectionTableBindingInternal<M extends Record<string, unknown>>(
         return <CollectionRowActions
             width={width}
             frozen={frozen}
-            row={entity}
+            adminRow={entity}
             size={size}
             isSelected={isSelected}
             selectionEnabled={multiselect}

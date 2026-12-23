@@ -41,7 +41,8 @@ export type DataTableControllerProps<M extends Record<string, any> = any> = {
      */
     collection: AdminCollection<M>;
     /**
-     * List of entities that will be displayed on top, no matter the ordering.
+     * The records displayed on top, no matter the ordering, each as the admin
+     * holds it: `{ id, path, values }`.
      * This is used for reference fields selection
      */
     rowsDisplayedFirst?: AdminRow<M>[];

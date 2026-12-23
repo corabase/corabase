@@ -36,7 +36,7 @@ import {
     useTranslation,
     useSlot
 } from "@corabase/app";
-import { useAnalyticsController } from "@corabase/app";
+import { rowOfAdminRow, useAnalyticsController } from "@corabase/app";
 import { setIn } from "@corabase/forms";
 import { useBoardDataController } from "./useBoardDataController";
 import { isValidOrderKey, ORDER_KEY_DIGITS, useKanbanDragAndDrop } from "./hooks/useKanbanDragAndDrop";
@@ -51,7 +51,7 @@ export type CollectionBoardViewBindingProps<M extends Record<string, unknown> = 
     fullPath: string;
     parentCollectionSlugs?: string[], parentRowIds?: string[];
     columnProperty: string;
-    onRowClick?: (entity: AdminRow<M>) => void;
+    onRowClick?: (row: Record<string, unknown>, id: string) => void;
     selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
     highlightedRows?: AdminRow<M>[];
@@ -478,8 +478,8 @@ export function CollectionBoardViewBinding<M extends Record<string, unknown> = R
     }, [orderProperty, fullPath, collection, dataClient, context, boardDataController, analyticsController, snackbarController, t]);
 
     const handleEntityClick = useCallback((entity: AdminRow<M>) => {
-        onRowClick?.(entity);
-    }, [onRowClick]);
+        onRowClick?.(rowOfAdminRow(entity, collection), String(entity.id));
+    }, [onRowClick, collection]);
 
     const handleSelectionChange = useCallback((entity: AdminRow<M>, selected: boolean) => {
         selectionController?.toggleEntitySelection(entity, selected);

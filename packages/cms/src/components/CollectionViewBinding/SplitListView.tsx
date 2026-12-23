@@ -9,7 +9,7 @@ import {
     isKeyHandled,
     SplitView
 } from "@corabase/ui";
-import { UnsavedChangesDialog, useNavigationBlocker, useTranslation } from "@corabase/app";
+import { rowOfAdminRow, UnsavedChangesDialog, useNavigationBlocker, useTranslation } from "@corabase/app";
 import { useCollectionRegistryController } from "../../hooks/navigation/contexts/CollectionRegistryContext";
 import { useNavigate, useLocation } from "react-router";
 import { useUrlController } from "../../hooks/navigation/contexts/UrlContext";
@@ -21,7 +21,7 @@ import { adoptLegacyStoredValue } from "@corabase/utils";
 export type SplitListViewProps<M extends Record<string, unknown> = Record<string, unknown>> = {
     collection: AdminCollection<M>;
     tableController: AdminTableController<M>;
-    onRowClick?: (entity: AdminRow<M>) => void;
+    onRowClick?: (row: Record<string, unknown>, id: string) => void;
     onNewClick?: () => void;
     selectionController?: AdminSelectionController<M>;
     selectionEnabled?: boolean;
@@ -141,7 +141,7 @@ const MIN_LIST_WIDTH = 240;
 export function SplitListView<M extends Record<string, unknown> = Record<string, unknown>>({
     collection,
     tableController,
-    onRowClick: externalOnEntityClick,
+    onRowClick,
     onNewClick: externalOnNewClick,
     selectionController,
     selectionEnabled = true,
@@ -293,6 +293,7 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
     );
 
     useEffect(() => {
+        const open = (entity: AdminRow<M>) => onRowClick?.(rowOfAdminRow(entity, collection), String(entity.id));
         const handleKeyDown = (e: KeyboardEvent) => {
             const target = e.target as HTMLElement | null;
 
@@ -331,12 +332,12 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
 
                 if (selectedRowId === undefined) {
                     const firstEntity = tableController.data[0];
-                    if (firstEntity) externalOnEntityClick?.(firstEntity);
+                    if (firstEntity) open(firstEntity);
                 } else {
                     const currentIndex = entityIds.indexOf(selectedRowId);
                     if (currentIndex >= 0 && currentIndex < entityIds.length - 1) {
                         const nextEntity = tableController.data[currentIndex + 1];
-                        if (nextEntity) externalOnEntityClick?.(nextEntity);
+                        if (nextEntity) open(nextEntity);
                     }
                 }
                 return;
@@ -349,12 +350,12 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
 
                 if (selectedRowId === undefined) {
                     const lastEntity = tableController.data[tableController.data.length - 1];
-                    if (lastEntity) externalOnEntityClick?.(lastEntity);
+                    if (lastEntity) open(lastEntity);
                 } else {
                     const currentIndex = entityIds.indexOf(selectedRowId);
                     if (currentIndex > 0) {
                         const prevEntity = tableController.data[currentIndex - 1];
-                        if (prevEntity) externalOnEntityClick?.(prevEntity);
+                        if (prevEntity) open(prevEntity);
                     }
                 }
                 return;
@@ -370,7 +371,7 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
 
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [selectedRowId, handleCloseDetail, externalOnEntityClick, externalOnNewClick, entityIds, tableController.data]);
+    }, [selectedRowId, handleCloseDetail, onRowClick, collection, externalOnNewClick, entityIds, tableController.data]);
 
     const usedParentCollectionIds = parentCollectionSlugs ?? collectionRegistryController.getParentCollectionSlugs(path);
     const usedParentEntityIds = parentRowIds ?? collectionRegistryController.getParentEntityIds(path);

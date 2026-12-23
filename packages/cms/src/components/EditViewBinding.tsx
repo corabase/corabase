@@ -827,7 +827,7 @@ parentRowIds,
             </div>
             : <RowViewBinding
                 className={cls((canEdit || !mainViewVisible || selectedSecondaryForm) ? "hidden" : "")}
-                row={entity}
+                adminRow={entity}
                 path={path}
                 collection={collection}
                 asPage

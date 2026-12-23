@@ -684,7 +684,7 @@ export function useRowSlots(
         [entity, collection, slotKeys, relativeTimeLabels]
     );
 
-    const params = { collection, row: entity };
+    const params = { collection, adminRow: entity };
     const title = useEntityDisplay<string>("title", params);
     const subtitle = useEntityDisplay<string>("subtitle", params);
     const image = useEntityDisplay<string>("image", params);

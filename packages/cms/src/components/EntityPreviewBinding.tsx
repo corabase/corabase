@@ -37,7 +37,7 @@ import type { AdminCollection, Property } from "@corabase/cms-types";
 import { readRenamedProps, type OrOldNames } from "@corabase/cms-types";
 
 /** The names its props had before. */
-const ROW = { entity: "row" } as const;
+const ROW = { entity: "adminRow" } as const;
 
 export type RowPreviewBindingProps = {
     size?: PreviewSize,
@@ -46,8 +46,9 @@ export type RowPreviewBindingProps = {
     hover?: boolean;
     previewKeys?: string[],
     disabled?: boolean,
-    row: AdminRow<any>,
-    /** @deprecated Use `row` instead. */
+    /** The record as the admin holds it, `{ id, path, values }`, not the row the server sends. */
+    adminRow: AdminRow<any>,
+    /** @deprecated Use `adminRow` instead. */
     entity?: AdminRow<any>,
     includeId?: boolean,
     includeTitle?: boolean,
@@ -106,7 +107,7 @@ export function EntityPreviewBindingData({
     // tolerates a missing collection for exactly this reason.
     const title = useRowTitle({
         collection,
-        row: entity
+        adminRow: entity
     });
 
     // What the card says under the title: see `usePreviewCardKeys`.
@@ -584,7 +585,7 @@ export function RowPreviewBinding(given: OrOldNames<RowPreviewBindingProps, type
         includeRowLink = true,
         includeImage = true,
         onSidePanelClick,
-        row: entity
+        adminRow: entity
     } = readRenamedProps<RowPreviewBindingProps>("RowPreviewBinding", given, ROW);
 
     return (

@@ -41,7 +41,7 @@ export function useEntityDisplayTitle<M extends Record<string, unknown>>({
 
     const { value: title } = useRowTitle<M>({
         collection,
-        row: entity,
+        adminRow: entity,
         values,
         enabled: !isNew
     });
