@@ -3543,11 +3543,18 @@ data: u.data as AnyRow })),
             if (row && row.id !== undefined && row.id !== null) rows.set(String(row.id), { row: hydrateRow(row), cachedAt });
         }
         const put = (key: string, row: AnyRow | undefined, op: PendingMutation) => {
-            if (row) rows.set(key, { row, cachedAt: rows.get(key)?.cachedAt ?? op.queuedAt });
+            const id = this.currentId(slug, key);
+            // Created by a replay that was cut short: still queued, and there
+            // already under the id the server gave it.
+            if (String(id) !== key) {
+                rows.delete(key);
+                if (row && !rows.has(String(id))) rows.set(String(id), { row: { ...row, id }, cachedAt: op.queuedAt });
+            } else if (row) rows.set(key, { row, cachedAt: rows.get(key)?.cachedAt ?? op.queuedAt });
             else rows.delete(key);
         };
-        for (const op of this.queue) {
-            if (op.collection !== slug) continue;
+        for (const queued of this.queue) {
+            if (queued.collection !== slug) continue;
+            const op = this.withServerIds(queued);
             if (op.type === "createMany") {
                 for (const row of (op.data as AnyRow[] | undefined) ?? []) put(String(row.id), { ...row }, op);
                 continue;
@@ -4881,8 +4888,27 @@ data: u.data as AnyRow })),
         const stale = entries.filter((entry) => entry.cachedAt < Date.now() - RENUMBERED_KEPT_MS);
         if (stale.length > 0) void this.deleteCache(stale.map((entry) => entry.key));
         for (const entry of entries) {
-            if (!stale.includes(entry)) this.noteRenumbered(entry.value as RenumberedRow);
+            if (stale.includes(entry)) continue;
+            const moved = entry.value as RenumberedRow;
+            this.noteRenumbered(moved);
+            this.moveRow(moved);
         }
+    }
+
+    /**
+     * A row another tab had numbered, held here under its temporary id. That
+     * tab says so at the end of its replay, unless it was closed before.
+     */
+    private moveRow({ collection, from, to }: RenumberedRow): void {
+        const state = this.collections.get(collection);
+        const held = state?.rows.get(String(from));
+        if (!state || !held) return;
+        state.rows.delete(String(from));
+        state.freshRows.delete(String(from));
+        if (!state.rows.has(String(to)) && !state.absent.has(String(to))) {
+            state.rows.set(String(to), { ...held, row: { ...held.row, id: to }, rev: ++this.revCounter });
+        }
+        this.notifyCollection(collection, false);
     }
 
     private noteRenumbered(moved: RenumberedRow): void {
@@ -5119,7 +5145,6 @@ data: u.data as AnyRow })),
         if (localId !== undefined && serverId !== undefined && String(serverId) !== String(localId)) {
             const oldKey = String(localId);
             const shown = this.isCurrent(ticket) ? this.rawLocalRow(slug, localId) : undefined;
-            this.removeLocalRow(slug, localId, ticket);
             // A minted id names nothing but this row, so wherever another
             // queued write carries it — a post's `author_id`, in any
             // table — it is a reference to this row, and has to follow it.
@@ -5128,13 +5153,17 @@ data: u.data as AnyRow })),
             // post replayed pointing at an author that never existed.
             const minted = mintedIdsOf(op).some((id) => String(id) === oldKey);
             const moved = { collection: slug, from: localId, to: serverId, minted };
+            // Before the row itself: were this tab closed between the two, the
+            // others would take them for two rows.
+            const noted = minted ? this.writeCache(`${ticket.scope}|alias|${slug}|${oldKey}`, moved) : undefined;
+            this.removeLocalRow(slug, localId, ticket);
             if (minted) {
                 // Before the queue is moved: a write that misses that joins
                 // the queue later, and is sent later.
                 if (this.isCurrent(ticket)) this.noteRenumbered(moved);
                 // On screen until the queue has been moved as well.
                 if (shown) this.setLocalRow(slug, serverId, { ...row, ...shown, id: serverId }, ticket);
-                await this.writeCache(`${ticket.scope}|alias|${slug}|${oldKey}`, moved);
+                await noted;
             }
             await this.changeQueueAnyway(ticket, undefined, (entries) => ({
                 put: entries.filter((queued) => queued.mutationId !== op.mutationId)
