@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 import { policy } from "@corabase/types";
-import type { PolicyCompareOperator } from "@corabase/types";
+import type { PolicyCompareOperator, PolicyExpression, PolicyOperand } from "@corabase/types";
 
 import { evaluatePolicy, type PolicyEvalContext } from "../src/util/policy/evaluatePolicy";
 
@@ -170,5 +170,19 @@ describe("equality still short-circuits ahead of the type dispatch", () => {
     ] as const)("eq/neq on %s", (_label, a, b) => {
         expect(compare(a, "eq", b)).toBe(true);
         expect(compare(a, "neq", b)).toBe(false);
+    });
+});
+
+describe("an expression of a newer server", () => {
+    // From JSON, as a server sends it: this build has no such kind.
+    const newer: PolicyExpression = JSON.parse("{\"kind\":\"withinHours\",\"from\":9,\"to\":17}");
+
+    it("is unknown, and never read as if it were not there", () => {
+        const context = ctx({ owner: "u1" });
+        expect(evaluatePolicy(newer, context)).toBe("unknown");
+        expect(evaluatePolicy(policy.and(policy.true(), newer), context)).toBe("unknown");
+        expect(evaluatePolicy(policy.not(newer), context)).toBe("unknown");
+        const operand: PolicyOperand = JSON.parse("{\"kind\":\"requestCountry\"}");
+        expect(evaluatePolicy(policy.compare(operand, "eq", policy.literal("ES")), context)).toBe("unknown");
     });
 });
