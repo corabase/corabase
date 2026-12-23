@@ -75,7 +75,6 @@ export const CollectionRowActions = function CollectionRowActions(given: OrOldNa
         frozen,
         isSelected,
         selectionEnabled,
-        size,
         highlightRow,
         onCollectionChange,
         unhighlightRow,
@@ -85,9 +84,7 @@ export const CollectionRowActions = function CollectionRowActions(given: OrOldNa
         openRowMode,
         sortableNodeRef,
         sortableStyle,
-        sortableAttributes,
-        isDragging,
-        isDraggable
+        sortableAttributes
     } = readRenamedProps<CollectionRowActionsProps>("CollectionRowActions", given, ROW);
 
     const context = useAdminContext();

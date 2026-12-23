@@ -62,7 +62,6 @@ export function CollectionViewActions<M extends Record<string, unknown>>(given: 
         onAddExistingClick,
         onMultipleDeleteClick,
         removeUnlinks,
-        selectionEnabled,
         path,
         selectionController,
         tableController,
