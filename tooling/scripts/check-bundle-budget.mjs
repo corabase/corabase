@@ -191,6 +191,12 @@ export const FORBIDDEN_IN_EAGER = [
         why: "CorabaseI18nProvider fetches the other six when their language is picked"
     },
     {
+        test: /packages\/client\/src\/offline(-store)?\.ts$/,
+        label: "the client's offline engine or its store",
+        why: "createCorabaseClient fetches them when offline is on; the store needs a chunk of its own, or it travels " +
+            "with the modules the engine shares with the client"
+    },
+    {
         test: /packages\/app\/src\/debug\//,
         label: "the /debug/ui design reference",
         why: "a hidden dev route; the app lazy-loads @corabase/app/debug"
@@ -312,6 +318,12 @@ export const PROBES = {
                 label: "json-logic-js",
                 why: "only the panel's condition evaluator (@corabase/cms-types) uses it; nothing a client SDK bundle " +
                     "reaches may import it"
+            },
+            {
+                test: /packages\/client\/dist\/offline-(?:store-)?[\w-]{8}\.js$/,
+                label: "the client's offline engine or its store",
+                why: "a client without `offline` never runs them; packages/client/vite.config.ts builds the store as a " +
+                    "chunk of its own, or it comes with the modules the engine shares with the client"
             }
         ]
     },
