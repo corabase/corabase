@@ -92,7 +92,10 @@ describe("a dial that fails", () => {
         Dial.ending = "error, close";
         Dial.all[0].onclose?.({ code: 1012 });
         await jest.advanceTimersByTimeAsync(2_100);
-        expect(codes).toEqual([expect.objectContaining({ code: 1012 }), expect.objectContaining({ code: 1006 })]);
+        // The wait is random: there may have been a second dial.
+        expect(codes.length).toBeGreaterThanOrEqual(2);
+        expect(codes[0]).toMatchObject({ code: 1012 });
+        for (const failed of codes.slice(1)) expect(failed).toMatchObject({ code: 1006 });
     });
 
     it("does nothing to the socket that took its place, whatever it still says", async () => {

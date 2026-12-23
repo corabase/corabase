@@ -1118,6 +1118,8 @@ export class CorabaseWebSocketClient {
             this.socketEventTimer = null;
             this.dropSocket?.("server", reason);
         }, withinMs);
+        // The socket holds the process while it is dialling; this need not.
+        if (this.socketEventTimer) unref(this.socketEventTimer);
     }
 
     /** Answer every request written to a socket that is gone: its outcome is unknown. */
