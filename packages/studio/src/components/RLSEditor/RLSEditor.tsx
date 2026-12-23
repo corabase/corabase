@@ -12,7 +12,6 @@ import {
     iconSize,
     LockIcon,
     RefreshCwIcon,
-    ResizablePanels,
     ShieldIcon,
     Tab,
     Tabs,
@@ -21,6 +20,7 @@ import {
 } from "@corabase/ui";
 import { useCorabaseContext, ErrorView, useTranslation } from "@corabase/app";
 import { CORABASE_INTERNAL_SCHEMAS, JUNCTION_TABLES_SQL } from "@corabase/common";
+import { SidebarPanels } from "../SidebarPanels";
 import { readPolicyRoles } from "./policyListing";
 import { DirectRlsPoliciesPanel } from "./DirectRlsPoliciesPanel";
 import { classifyTableClient, mapsTable, servedJunctionsOf, TablePolicies, type TableCategory } from "./TablePolicies";
@@ -174,6 +174,12 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
     // again because a table was picked.
     const setSelectedTableRef = useRef(setSelectedTable);
     setSelectedTableRef.current = setSelectedTable;
+
+    const [sidebarOpen, setSidebarOpen] = useState(false);
+    const pickTable = (key: string) => {
+        setSelectedTable(key);
+        setSidebarOpen(false);
+    };
 
     const [sidebarSize, setSidebarSize] = useState(() => {
         try {
@@ -357,13 +363,14 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
 
     return (
         <div className="flex h-full w-full bg-surface-card overflow-hidden text-text-primary dark:text-text-primary-dark">
-            <ResizablePanels
-                dividerAriaLabel={t("resize_sidebar")}
-                orientation="horizontal"
-                panelSizePercent={sidebarSize}
-                onPanelSizeChange={setSidebarSize}
-                minPanelSizePx={220}
-                firstPanel={
+            <SidebarPanels
+                sidebarLabel={t("studio_rls_sidebar_tables")}
+                sidebarOpen={sidebarOpen}
+                onSidebarOpenChange={setSidebarOpen}
+                sizePercent={sidebarSize}
+                onSizeChange={setSidebarSize}
+                minSizePx={220}
+                sidebar={
                     <div className={cls("flex flex-col h-full w-full bg-surface-card border-r", defaultBorderMixin)}>
                         <div className={cls("flex items-center justify-between pl-2 pr-2 border-b bg-surface-sheet shrink-0", defaultBorderMixin)}>
                             <Tabs value={sidebarTab} onValueChange={(v) => setSidebarTab(v as "tables" | "info")} variant="boxy" className="w-[unset] flex-shrink-0">
@@ -402,7 +409,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                             key={`${table.schemaName}.${table.tableName}`}
                                                             table={table}
                                                             isSelected={selectedTable === `${table.schemaName}.${table.tableName}`}
-                                                            onSelect={() => setSelectedTable(`${table.schemaName}.${table.tableName}`)}
+                                                            onSelect={() => pickTable(`${table.schemaName}.${table.tableName}`)}
                                                             t={t}
                                                         />
                                                     ))}
@@ -411,7 +418,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                             key={`${table.schemaName}.${table.tableName}`}
                                                             table={table}
                                                             isSelected={selectedTable === `${table.schemaName}.${table.tableName}`}
-                                                            onSelect={() => setSelectedTable(`${table.schemaName}.${table.tableName}`)}
+                                                            onSelect={() => pickTable(`${table.schemaName}.${table.tableName}`)}
                                                             badge="Junction"
                                                             dimmed
                                                             t={t}
@@ -435,7 +442,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                             key={`${table.schemaName}.${table.tableName}`}
                                                             table={table}
                                                             isSelected={selectedTable === `${table.schemaName}.${table.tableName}`}
-                                                            onSelect={() => setSelectedTable(`${table.schemaName}.${table.tableName}`)}
+                                                            onSelect={() => pickTable(`${table.schemaName}.${table.tableName}`)}
                                                             t={t}
                                                         />
                                                     ))}
@@ -456,7 +463,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                                             key={`${table.schemaName}.${table.tableName}`}
                                                             table={table}
                                                             isSelected={selectedTable === `${table.schemaName}.${table.tableName}`}
-                                                            onSelect={() => setSelectedTable(`${table.schemaName}.${table.tableName}`)}
+                                                            onSelect={() => pickTable(`${table.schemaName}.${table.tableName}`)}
                                                             dimmed
                                                             t={t}
                                                         />
@@ -538,7 +545,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                         </div>
                     </div>
                 }
-                secondPanel={
+                content={
                     <div className="flex-grow flex flex-col min-w-0 h-full w-full bg-surface-card">
                         <div className={cls("flex items-center justify-between pr-2 border-b bg-surface-sheet h-[42px] shrink-0", defaultBorderMixin)}>
                             <div className="flex items-center flex-grow overflow-hidden px-4 gap-3">

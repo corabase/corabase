@@ -454,7 +454,7 @@ export function DataTab({ table }: DataTabProps) {
                         <Typography variant="caption" color="secondary">{t("studio_tables_view_as_hint")}</Typography>
                     )}
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2">
                     {table.served && (
                         <div className="flex items-center gap-2">
                             <ToggleButtonGroup

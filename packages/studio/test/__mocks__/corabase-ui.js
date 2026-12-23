@@ -149,6 +149,9 @@ large: 32 },
     MenuItem: ({ children, onClick, disabled, dense: _dense, className: _c }) =>
         React.createElement("div", { role: "menuitem", "aria-disabled": disabled || undefined, onClick: disabled ? undefined : onClick }, children),
     useIsDarkMode: () => false,
+    // The real hook: jsdom lays nothing out, so it reads 0 unless a test gives
+    // the elements a width.
+    ...require("../../../ui/src/hooks/useElementWidth"),
     // The real one adds retry and chunk-error handling around React.lazy. A test
     // that renders a Studio view is not exercising any of that, and the loader
     // is never called unless the route is visited.

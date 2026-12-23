@@ -34,6 +34,7 @@ import {
     VirtualTableColumn
 } from "@corabase/ui";
 import { ClosableTab } from "../ClosableTab";
+import { SidebarPanels } from "../SidebarPanels";
 import { useStudioUrlController, useStudioCollectionRegistry, useStudioSidePanelController, useStudioCapabilities, useTableDescriptors } from "@corabase/app";
 import { useCorabaseContext, useCorabaseClient, useSnackbarController, useApiConfig, useTranslation, useModeController, ErrorView, SelectableUser, IconForView } from "@corabase/app";
 
@@ -286,6 +287,7 @@ code: DEFAULT_CODE }])
     const selectedUser = serviceIdentity ? null : chosenUser;
     const authMode = serviceIdentity ? "jwt" : chosenAuthMode;
 
+    const [sidebarOpen, setSidebarOpen] = useState(false);
     const [sidebarSize, setSidebarSize] = useState<number>(() => {
         try {
             adoptLegacyStoredValue(STORAGE_PREFIX + "sidebar_size", localStorage);
@@ -352,6 +354,11 @@ code: seeded } : tab));
         setTabs(prev => prev.map(t => t.id === activeTabId ? { ...t,
 code: code ?? "" } : t));
     }, [activeTabId]);
+
+    const pickCode = useCallback((code: string) => {
+        updateActiveCode(code);
+        setSidebarOpen(false);
+    }, [updateActiveCode]);
 
     const addTab = useCallback(() => {
         const id = String(Date.now());
@@ -780,23 +787,24 @@ message: t("studio_sql_markdown_copy_failed") });
         <div className="flex flex-col h-full w-full">
             {/* Main content */}
             <div className="flex-grow overflow-hidden">
-                <ResizablePanels
-                    dividerAriaLabel={t("resize_sidebar")}
-                    orientation="horizontal"
-                    panelSizePercent={sidebarSize}
-                    onPanelSizeChange={setSidebarSize}
-                    minPanelSizePx={200}
-                    firstPanel={
+                <SidebarPanels
+                    sidebarLabel={t("studio_js_tables_tab")}
+                    sidebarOpen={sidebarOpen}
+                    onSidebarOpenChange={setSidebarOpen}
+                    sizePercent={sidebarSize}
+                    onSizeChange={setSidebarSize}
+                    minSizePx={200}
+                    sidebar={
                         <JSEditorSidebar
                             tables={tableInfos}
                             snippets={snippets}
                             history={history}
-                            onSelectSnippet={(code) => updateActiveCode(code)}
+                            onSelectSnippet={pickCode}
                             onDeleteSnippet={deleteSnippet}
-                            onInsertCode={(code) => updateActiveCode(code)}
+                            onInsertCode={pickCode}
                         />
                     }
-                    secondPanel={
+                    content={
                         <div className="flex flex-col h-full overflow-hidden">
                             {/* Toolbar: matching SQL Editor layout */}
                             <div className={cls("flex items-center justify-between pl-2 pr-2 border-b bg-surface-sheet shrink-0", defaultBorderMixin)}>
@@ -869,7 +877,7 @@ message: t("studio_sql_markdown_copy_failed") });
                                     firstPanel={
                                         <div className="h-full w-full overflow-hidden flex flex-col">
                                             {/* Auth Simulation UI */}
-                                            <div className="h-10 px-3 border-b border-hairline bg-surface-sheet flex items-center shrink-0">
+                                            <div className="min-h-10 px-3 py-1 border-b border-hairline bg-surface-sheet flex items-center shrink-0">
                                                 <AuthSimulationSelector
                                                     authMode={authMode}
                                                     setAuthMode={setAuthMode}

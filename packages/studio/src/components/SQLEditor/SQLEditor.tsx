@@ -46,6 +46,7 @@ import {
     VirtualTableColumn
 } from "@corabase/ui";
 import { ClosableTab } from "../ClosableTab";
+import { SidebarPanels } from "../SidebarPanels";
 
 import { useApiBase, useApiConfig, useCorabaseContext, useSnackbarController, ConfirmationDialog, ErrorView, useTranslation } from "@corabase/app";
 import { isArrayValue, isRecordValue, readStoredJson, readStoredString, writeStoredJson, writeStoredString } from "@corabase/utils";
@@ -360,6 +361,11 @@ export const SQLEditor = ({ incomingDraft, onDraftConsumed, snippetRemote }: SQL
     const resultSql = activeTab.lastExecutedSql ?? "";
 
     const setSql = (newSql: string) => updateActiveTab({ sql: newSql });
+    const [sidebarOpen, setSidebarOpen] = useState(false);
+    const pickSql = (newSql: string) => {
+        setSql(newSql);
+        setSidebarOpen(false);
+    };
     const setResults = (newResults: Record<string, unknown>[] | null) => updateActiveTab({ results: newResults });
     const setLoading = (newLoading: boolean) => updateActiveTab({ loading: newLoading });
     const setError = (newError: string | null) => updateActiveTab({ error: newError });
@@ -1644,18 +1650,19 @@ id: String(ra.entityId) })}
 
     return (
         <div className="flex h-full w-full bg-surface-card overflow-hidden text-text-primary dark:text-text-primary-dark">
-            <ResizablePanels
-                dividerAriaLabel={t("resize_sidebar")}
-                orientation="horizontal"
-                panelSizePercent={sidebarSize}
-                onPanelSizeChange={setSidebarSize}
-                minPanelSizePx={220}
-                firstPanel={
+            <SidebarPanels
+                sidebarLabel={t("studio_sql_sidebar_schema")}
+                sidebarOpen={sidebarOpen}
+                onSidebarOpenChange={setSidebarOpen}
+                sizePercent={sidebarSize}
+                onSizeChange={setSidebarSize}
+                minSizePx={220}
+                sidebar={
                     <SQLEditorSidebar
                         snippets={snippets}
                         history={history}
-                        onSelectSnippet={setSql}
-                        onTableClick={setSql}
+                        onSelectSnippet={pickSql}
+                        onTableClick={pickSql}
                         onDeleteSnippet={handleDeleteSnippet}
                         onToggleFavorite={handleToggleFavorite}
                         schemas={schemas}
@@ -1664,11 +1671,13 @@ id: String(ra.entityId) })}
                         onRetrySchema={fetchSchema}
                     />
                 }
-                secondPanel={
+                content={
                     <div className="flex-grow flex flex-col min-w-0 h-full w-full">
                         {/* Toolbar */}
-                        <div className={cls("flex items-center justify-between pl-2 pr-2 border-b bg-surface-sheet shrink-0", defaultBorderMixin)}>
-                            <div className="flex items-center flex-grow overflow-hidden mr-4">
+                        <div className={cls("flex flex-wrap items-center justify-between pl-2 pr-2 border-b bg-surface-sheet shrink-0", defaultBorderMixin)}>
+                            {/* The tabs give way down to one tab's width; narrower than that, the
+                                controls take a row of their own, so Run is never pushed out of sight. */}
+                            <div className="flex items-center flex-1 basis-40 min-w-0 overflow-hidden mr-4">
                                 <div className="flex items-center no-scrollbar overflow-x-auto min-w-0">
                                     <Tabs value={activeTabId} onValueChange={handleTabChange} variant="boxy" className="w-[unset] flex-shrink-0">
                                         {tabs.map(tab => (
@@ -1694,7 +1703,7 @@ id: String(ra.entityId) })}
                                     </IconButton>
                                 </div>
                             </div>
-                            <div className="flex shrink-0 items-center justify-end pr-2 gap-1.5">
+                            <div className="flex flex-wrap items-center justify-end ml-auto max-w-full pr-2 py-1 gap-1.5">
                                 <Tooltip title={t("studio_sql_format_sql")}>
                                     <IconButton size="small" onClick={handlePrettify} aria-label={t("studio_sql_format_sql")}>
                                         <MenuIcon size={iconSize.smallest}/>

@@ -39,6 +39,7 @@ import { SettingsTab } from "./tabs/SettingsTab";
 import { SIGNED_IN_SQL } from "../RLSEditor/policy-presets";
 import { classifyLoadFailure, type LoadFailure } from "../load-failure";
 import { LoadFailureView } from "../load-failure-view";
+import { SidebarToggle, useNarrowView } from "../SidebarPanels";
 import {
     isInspectorTab,
     notServedReasonKey,
@@ -79,6 +80,7 @@ export function TableEditorView() {
     const [details, setDetails] = useState<{ key: string; value: TableDetails } | null>(null);
     const [detailsLoading, setDetailsLoading] = useState(false);
     const [detailsVersion, setDetailsVersion] = useState(0);
+    const [viewRef, narrow] = useNarrowView();
 
     const linkedKey = searchParams.get(TABLE_PARAM);
     const rawTab = searchParams.get(TABLE_TAB_PARAM);
@@ -116,13 +118,15 @@ export function TableEditorView() {
         void loadTables();
     }, [loadTables]);
 
-    // With nothing linked, the first table is selected.
+    // With nothing linked, the first table is selected — beside the list. In a
+    // narrow view a selected table covers the list, so there the list is what
+    // nothing linked opens.
     useEffect(() => {
         if (loading || diagramMode) return;
         if (linkedKey && tables.some(table => table.key === linkedKey)) return;
-        const first = tables[0]?.key ?? null;
+        const first = narrow ? null : tables[0]?.key ?? null;
         if (first !== linkedKey) updateParams({ [TABLE_PARAM]: first });
-    }, [loading, diagramMode, linkedKey, tables, updateParams]);
+    }, [loading, diagramMode, narrow, linkedKey, tables, updateParams]);
 
     const selectedTable = useMemo(() => tables.find(table => table.key === linkedKey) ?? null, [tables, linkedKey]);
 
@@ -234,9 +238,17 @@ export function TableEditorView() {
         );
     }
 
+    // A narrow view shows the list or what is open from it, never both.
+    const contentOpen = diagramMode || linkedKey !== null;
+
     return (
-        <div className="flex h-full w-full overflow-hidden bg-surface-card">
-            <aside className={cls("w-60 shrink-0 flex flex-col border-r bg-surface-sheet", defaultBorderMixin)}>
+        <div ref={viewRef} className="flex h-full w-full overflow-hidden bg-surface-card">
+            <aside className={cls(
+                "shrink-0 flex flex-col bg-surface-sheet",
+                narrow ? "w-full" : "w-60 border-r",
+                narrow && contentOpen && "hidden",
+                defaultBorderMixin
+            )}>
                 <div className={cls("h-[42px] px-3 border-b bg-surface-sheet flex items-center justify-between gap-2 shrink-0", defaultBorderMixin)}>
                     <div className="flex items-center gap-2 min-w-0">
                         <DatabaseIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark shrink-0"/>
@@ -255,6 +267,9 @@ export function TableEditorView() {
                         </Button>
                     </div>
                 </div>
+
+                {/* Beside the list, the content says it. */}
+                {narrow && failure && <div className="px-2 pt-2"><Alert color="error">{failure.detail}</Alert></div>}
 
                 <div className="px-2 pt-2">
                     <ToggleButtonGroup
@@ -319,7 +334,14 @@ export function TableEditorView() {
                 </div>
             </aside>
 
-            <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            <main className={cls("flex-1 flex flex-col min-w-0 overflow-hidden", narrow && !contentOpen && "hidden")}>
+                {narrow && (
+                    <SidebarToggle
+                        label={t("studio_tool_tables")}
+                        open={false}
+                        onOpenChange={() => updateParams({ [TABLE_PARAM]: null, [TABLES_VIEW_PARAM]: null, [TABLE_FILTER_PARAM]: null })}
+                    />
+                )}
                 {failure && <div className="p-4"><Alert color="error">{failure.detail}</Alert></div>}
 
                 {diagramMode ? (
@@ -347,9 +369,9 @@ export function TableEditorView() {
                     </div>
                 ) : (
                     <>
-                        <div className="h-[42px] px-4 flex items-center justify-between gap-4 bg-surface-sheet shrink-0">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                                <Typography variant="subtitle2" className="font-mono font-semibold truncate">
+                        <div className="min-h-[42px] px-4 py-1 flex items-center justify-between gap-4 bg-surface-sheet shrink-0">
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+                                <Typography variant="subtitle2" className="font-mono font-semibold truncate max-w-full">
                                     {selectedTable.schema}.{selectedTable.name}
                                 </Typography>
                                 <Chip size="smallest" colorScheme={selectedTable.served ? "greenLight" : "orangeLight"}>
