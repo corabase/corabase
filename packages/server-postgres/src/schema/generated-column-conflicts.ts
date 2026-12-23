@@ -130,7 +130,8 @@ export function parseTableDrops(planSql: string): { schema?: string; table: stri
 
 /**
  * The generated columns that block a plan: those reading a column it retypes
- * or drops.
+ * or drops. Not one the plan drops itself: Atlas puts that drop first, and
+ * Postgres runs every drop of a statement before its retypes.
  *
  * A mutation with no schema matches on table name alone. That is deliberately
  * loose — a bare `ALTER TABLE posts` resolves through `search_path` at
@@ -143,11 +144,13 @@ export function findGeneratedColumnConflicts(
     dependencies: GeneratedColumnDependency[]
 ): GeneratedColumnConflict[] {
     const conflicts = new Map<string, GeneratedColumnConflict>();
+    const onTableOf = (mutation: ColumnMutation, dependency: GeneratedColumnDependency): boolean =>
+        mutation.table === dependency.table && (mutation.schema === undefined || mutation.schema === dependency.schema);
 
     for (const dependency of dependencies) {
+        if (mutations.some(m => m.kind === "drop" && m.column === dependency.column && onTableOf(m, dependency))) continue;
         for (const mutation of mutations) {
-            if (mutation.table !== dependency.table) continue;
-            if (mutation.schema !== undefined && mutation.schema !== dependency.schema) continue;
+            if (!onTableOf(mutation, dependency)) continue;
             if (mutation.column !== dependency.dependsOn) continue;
 
             const key = `${dependency.schema}.${dependency.table}.${dependency.column}`;

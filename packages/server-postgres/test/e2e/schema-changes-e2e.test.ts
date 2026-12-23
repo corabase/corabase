@@ -67,6 +67,19 @@ describe.each(DOORS)("through db %s", (door, apply) => {
     });
 });
 
+it.each(DOORS)("removes a generated column with the column it reads, through db %s", async (door, apply) => {
+    const project = await projects.create(`generated_gone_${door}`);
+    const lower = (of: string) => `col.text().generatedAlwaysAs(sql\`lower(${of})\`)`;
+    project.schema(items(`${ID}, y: ${lower("b")}, a: col.text(), b: col.varchar({ length: 9 }), x: ${lower("a")}`, `"admin-only"`));
+    await apply(project, "init");
+    // One goes with a column that is dropped, one with a column that is retyped.
+    project.schema(items(`${ID}, b: col.text()`, `"admin-only"`));
+    await apply(project, "gone");
+    expect((await project.client.query("SELECT string_agg(attname, ',' ORDER BY attname) AS columns FROM pg_attribute WHERE attrelid = 'items'::regclass AND attnum > 0 AND NOT attisdropped")).rows).toEqual([{ columns: "b,id" }]);
+    expect(await project.cora("db", "push", "--dry-run")).toContain("No changes");
+    if (door === "migrate") await project.cora("db", "generate", "again");
+});
+
 it.each(DOORS)("adds a label to an enum and uses it at once, through db %s", async (door, apply) => {
     const project = await projects.create(`label_${door}`, { login: `label_${door}_app` });
     const orders = (labels: string, more: string, rls = `"admin-only"`) => items(`${ID}, state: col.enum([${labels}])${more}`, rls);
