@@ -75,7 +75,7 @@ Writes replay in the order you made them, across tables — so a create in one t
 
 A write made online while an earlier one to the same row, or to a row it refers to, is still queued does not go out ahead of it. It is queued behind it, and the call returns the local row, which may still have a temporary id.
 
-Each queued write is one request by default, so 500 rows typed offline take 500 round trips to drain. With `replayBatchSize` set (up to 1 000), a run of consecutive offline creates in one table replays as one `createMany` instead. Only creates with an id the SDK generated as a string are folded, and never one that references another row of the same run. If the server refuses or defers the run for any reason other than a lost connection, nothing is written (a bulk write is one transaction), and the run replays one write at a time, as it would by default.
+Each queued write is one request by default, so 500 rows typed offline take 500 round trips to drain. With `replayBatchSize` set (up to 1 000), a run of consecutive offline creates in one table replays as one `createMany` instead. Only creates with an id the SDK generated as a string are folded, and never one that references another row of the same run. If the server refuses the run or is too busy for it, nothing was written (a bulk write is one transaction), and the run replays one write at a time, as it would by default. If the answer is lost, or a proxy answers for the server (a 502 or 504), nobody knows whether it was written, so the same batch is sent again whole, under the same key. A batch that times out `maxRetries` times is then sent one write at a time.
 
 ### Writes queued by an earlier version
 
@@ -160,7 +160,7 @@ const client = createCorabaseClient({
     baseUrl: API_URL,
     offline: {
         onSyncError: (error, mutation) => {
-            toast(`Couldn't save your change to ${mutation.collection}: ${error.message}`);
+            toast(`Couldn't save your change to ${mutation.table}: ${error.message}`);
         }
     }
 });
@@ -181,7 +181,7 @@ const client = createCorabaseClient({
     baseUrl: API_URL,
     offline: {
         onConflict: async (error, mutation) =>
-            (await askUser(`${mutation.collection} changed while you were offline. Keep your edit?`))
+            (await askUser(`${mutation.table} changed while you were offline. Keep your edit?`))
                 ? "overwrite"
                 : "discard"
     }
@@ -195,13 +195,27 @@ The queue waits while `onConflict` runs, so it can ask the user. If it throws, t
 
 The version an edit is made against is the one the row's last read reported: `findById()`, a `listenById()` frame, or the answer to an earlier `update()`. A row last read in a `find()` or `listen()` list has no version, and neither has an edit made on top of another queued write to the same row. Those replay without a precondition. An `ifMatch` you pass to `update()` or `delete()` yourself is kept when the write queues, with or without `onConflict`, and `findById()` on an offline-enabled client returns the row with its version, so `etagOf(row)` works as it does online. Without `onConflict`, a queued write refused over your own `ifMatch` is rolled back and reported to `onSyncError` with a 412 `PRECONDITION_FAILED`.
 
-A failure that is merely temporary — a 429, a 503, a dropped connection — is not a rejection. Those stay queued and are retried; only after `maxRetries` deferrals does a write get rolled back.
+### When the server cannot say
+
+A server that is unavailable has not said no. After a dropped connection, a 408, 425, 429, 502, 503 or 504, a database that is read-only for a while, or a page that is not the API's (a hotel's sign-in page, a proxy's error), a write stays queued for as long as it takes, across reloads. It is tried again with a growing wait of up to a minute, or when `Retry-After` says. Meanwhile, writes that do not depend on it are sent. Those to the same row, or that refer to it, wait.
+
+These answers do not reject a write either:
+
+| Answer | What happens to the write |
+|--------|---------------------------|
+| A 500 | It counts against the write only if the server answers something else properly right after it. After `maxRetries` of those, the write is rolled back and reported |
+| `DATABASE_SCHEMA_STALE`, `DB_PERMISSION_DENIED` | The server is not set up right. The write waits until it is |
+| A 401 | It stays in `pending()` with the reason in `lastError`. It is sent again when its author signs in, you set another token or call `sync()`, or the page is loaded again |
+| `TABLE_NOT_FOUND` | The server does not serve the table, as after a rollback. The write waits, with the reason in `lastError`. If the table is still gone a week after the first such answer, the write is rolled back and reported |
+| `CSRF_REFUSED`, `SIMULATION_READ_ONLY` | It waits until it is sent from an allowed origin, or the simulation ends |
 
 ## Multiple tabs
 
 Tabs of the same app share one IndexedDB database, so they share the local rows and the outbox. A write in one appears in the others, and only one tab at a time replays the queue. Editing or deleting a row in one tab while another sends its queued write loses neither. Nothing to configure.
 
 That last guarantee comes from the browser's [Web Locks API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API), which exists only in a secure context (HTTPS, or `localhost`) and not in Safari before 15.4 or in some embedded webviews. Without it, every open tab replays the queue when it syncs. Creates, bulk writes, updates and deletes all replay under an idempotency key, so a server that stores keys applies each of them once; what you can see is the same write sent from two tabs. Without it, two tabs that edit the same queued write at the same moment can also lose one of the edits.
+
+A tab still running 0.43 shares the queue with newer ones and keeps its own rules: it gives up on a write after five answers of 429 or 503, and on a 401. Reload old tabs after upgrading.
 
 ## Users
 
@@ -231,6 +245,8 @@ client.auth.onAuthStateChange(async (event) => {
 ```
 
 `clear({ orphaned: true })` discards them, with the local rows they were applied to; the signed-in user's own outbox is left alone. If the app does nothing with them, they replay the next time nobody is signed in. While nobody is signed in they are simply the current outbox, and `pending({ orphaned: true })` lists nothing.
+
+If the server answers one of them with a 401, it is kept, and tried again the next time the page loads with nobody signed in, or when you call `sync()`. Writes to other tables are still sent. A write made signed out is never sent as the person who signs in, even if they do so while it is on its way.
 
 ### Offline reloads in cookie mode
 
@@ -277,7 +293,7 @@ createCorabaseClient({
         maxCachedRowsPerTable: 5000,          // rows with unsent writes are never evicted
         maxCachedQueriesPerTable: 50,         // remembered server page compositions
         syncIntervalMs: 60_000,               // ceiling for the retry backoff; 0 disables auto-retry
-        maxRetries: 5,                        // deferrals before a write is given up on
+        maxRetries: 5,                        // 500s for one write, while the server answers others, before it is given up on
         crossTab: true,                       // default: on for IndexedDB, off for memory
         keepLastUser: false,                  // open the last user's data on an offline reload (cookie mode)
         replayBatchSize: 1,                   // queued creates sent per request on replay (max 1000)
@@ -302,7 +318,7 @@ class AsyncStorageOfflineStore implements OfflineStore {
 }
 ```
 
-The only contract beyond the obvious is that prefix listings come back in lexicographic key order — that is what makes the outbox a FIFO.
+The only contract beyond the obvious is that prefix listings come back in lexicographic key order — that is what makes the outbox a FIFO. A member added to `OfflineStore` before 2.0 is optional, so your implementation keeps compiling.
 
 ## Limits
 
@@ -314,7 +330,8 @@ The client is not a replica of your database, and it does not pretend to be:
 - **`searchString` is approximated** as a case-insensitive substring scan over cached string fields. The server runs real full-text search over the table's configured columns.
 - **`include`d relations cannot be evaluated locally** — the related rows live in tables the query never loaded. Such a query is always marked `partial` when answered from the cache.
 - **Conflicts are last-writer-wins, per field, unless you pass `onConflict`.** A replayed `update` sends the fields the user changed and nothing else, so fields they did not touch keep whatever the server has. For a field they *did* change, a change someone else made on the server while they were offline is overwritten when the queue replays, and neither user is told. With [`onConflict`](#conflicts), an edit whose row version is known is checked against the server's, and the app decides. Creates, deletes and bulk writes are never checked.
-- **Replay is at-least-once.** A write that reaches the server but whose response is lost may be sent again. Prefer idempotent writes (`createMany` with `upsert`) where duplicates would matter.
+- **Replay is at-least-once.** A write whose answer was lost is sent again under the same idempotency key, and the server applies it once if it still has the key: for 24 hours, and only for signed-in callers. After that, or for a write made signed out, a create in a table that numbers its own rows can be saved twice. Where duplicates would matter, use ids made on the client, or `createMany` with `upsert`.
+- **The browser can delete what is stored.** Safari deletes a site's stored data, unsent writes included, after seven days of use without a visit to the site. Other browsers may do so when the device runs out of space. `status().persisted` says whether the browser agreed to keep it. Show people how much is unsent, and ask them to open the app online before a long break.
 - **The trash needs the server.** The local database holds live rows only, so `trash.find()`, `trash.count()`, `trash.restore()` and `trash.purge()` (see [soft delete](/docs/collections/soft-delete#from-the-sdk)) are never answered locally or queued: offline they fail with the `OFFLINE` error. A restore or purge of a row with a write still queued syncs the queue first, and is refused with `TRASH_PENDING_WRITE` if the write cannot be sent yet.
 - **An upsert on a natural key needs the server.** Which row an `onConflict` target names is the server's to find, so `upsert()` on a natural key (or without the row's id), and a `createMany()` with `onConflict` that was never sent, are refused while offline with `OFFLINE_UPSERT_UNSUPPORTED`. Online, one waits for the queue ahead of it and is refused the same way if that cannot be sent. One that was sent and whose answer was lost is queued and tried again. An upsert on the primary key, with the key in each row, is queued.
 - **Local reads apply Postgres semantics, not the database's data.** Filters are evaluated the way SQL would — comparisons against `NULL` are unknown, `ORDER BY` puts nulls last ascending and breaks the remaining ties on the row id descending, exactly as the server does — but against the client's copy of the rows, which may be stale.

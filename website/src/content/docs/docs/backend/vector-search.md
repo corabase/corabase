@@ -33,15 +33,14 @@ written as a `number[]`. It gets an approximate-nearest-neighbour index unless
 | `index` option | Default | What it does |
 |---|---|---|
 | `method` | `"hnsw"` | `"hnsw"` or `"ivfflat"`. |
-| `metric` | `"cosine"` | `"cosine"`, `"l2"` or `"ip"` (inner product), or a list: one index is built per metric. |
+| `metric` | `"cosine"` | `"cosine"`, `"l2"` or `"inner_product"`, or a list: one index is built per metric. `"ip"` is accepted too. |
 | `m` | pgvector's | HNSW: connections per layer. |
 | `efConstruction` | pgvector's | HNSW: size of the candidate list while building. |
 | `lists` | pgvector's | IVFFlat: number of lists. |
 
 `index: false` creates no index, so every vector search is an exact scan. A
 search by a distance that has no index of its own is an exact scan too, so
-index each metric you query with. The query parameter spells the inner product
-`inner_product`; the column option spells it `ip`.
+index each metric you query with.
 
 
 ## Query parameters
@@ -50,7 +49,7 @@ index each metric you query with. The query parameter spells the inner product
 |-----------|------|-------------|
 | `vectorSearch` | `string` | The key of the vector column to query against. |
 | `vector` | `string` | A JSON-serialized array of floats representing the query vector. |
-| `vectorDistance` | `string` | The distance metric to evaluate. Supported values: `cosine` (default, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). |
+| `vectorDistance` | `string` | The distance metric to evaluate. Supported values: `cosine` (default, `<=>`), `l2` (`<->`), `inner_product` (`<#>`). `ip` is accepted too. |
 | `vectorThreshold` | `number` | Maximum distance threshold. Only records with distance less than this threshold are returned. |
 
 The parameters were spelt in snake_case before 0.43 (`vector_search`,

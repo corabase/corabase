@@ -73,6 +73,8 @@ const maybe = await client.data.products.findById(42);
 // Row | undefined
 ```
 
+`undefined` means the row is not there. A table the server does not serve throws `TABLE_NOT_FOUND`.
+
 `findById` takes the relations to load, as `find` does:
 `findById(1, { include: ["tags"] })`.
 

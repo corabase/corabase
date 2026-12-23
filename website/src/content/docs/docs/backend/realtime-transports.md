@@ -164,6 +164,9 @@ export class MyChannelBus implements ChannelBus {
 }
 ```
 
+A member added to `ChannelBus` before 2.0 is optional, so your implementation
+keeps compiling.
+
 Pass the instance where a built-in name would go:
 
 ```typescript
