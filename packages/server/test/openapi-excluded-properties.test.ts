@@ -119,7 +119,7 @@ describe("relation properties", () => {
 
         expect(Object.keys(post)).toEqual(["id", "title", "authorId", "author"]);
         expect(post.authorId.type).toBe("string");
-        expect(post.author).toEqual({ $ref: "#/components/schemas/Author" });
+        expect(post.author).toEqual({ type: "object", nullable: true, allOf: [{ $ref: "#/components/schemas/Author" }] });
     });
 
     it("reach the write schemas as the two keys the server accepts", () => {

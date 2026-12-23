@@ -382,7 +382,7 @@ describe("relations and foreign keys", () => {
         });
         const ts = generateTypedefs(compiledOnly([posts, uuidAuthors], ["posts"]));
         expect(block(ts, "Row", "posts")).toContain("authorId?: string | null;");
-        expect(block(ts, "Row", "posts")).toContain("author?: Record<string, unknown>;");
+        expect(block(ts, "Row", "posts")).toContain("author?: Record<string, unknown> | null;");
         expect(block(ts, "Relations", "posts")).toContain("author: never;");
     });
 

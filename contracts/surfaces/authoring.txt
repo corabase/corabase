@@ -2279,7 +2279,7 @@ IncludableNames = { [N in Names<R>]: RelationUnreadable<R[N]> extends true ? nev
 IncludableNames<C, R>
 IncludeArgOf = Inc extends readonly (infer E)[] ? E | Inc : Inc
 IncludeArgOf<Inc>
-IncludedOf = D extends { readonly kind: "belongsTo" | "hasOne" } ? IncludedRow : D extends { readonly kind: "via"; readonly cardinality: "one" } ? IncludedRow : D extends { readonly kind: "via"; readonly cardinality: "many" } ? IncludedRow[] : D extends { readonly kind: "via" } ? IncludedRow | IncludedRow[] : keyof PivotOf<D> extends never ? IncludedRow[] : Array<IncludedRow & { _pivot?: PivotRow<PivotOf<D>> }>
+IncludedOf = D extends { readonly kind: "belongsTo" | "hasOne" } ? IncludedRow | null : D extends { readonly kind: "via"; readonly cardinality: "one" } ? IncludedRow | null : D extends { readonly kind: "via"; readonly cardinality: "many" } ? IncludedRow[] : D extends { readonly kind: "via" } ? IncludedRow | null | IncludedRow[] : keyof PivotOf<D> extends never ? IncludedRow[] : Array<IncludedRow & { _pivot?: PivotRow<PivotOf<D>> }>
 IncludedOf<D>
 IncludedRow[string]: unknown
 IncludeOf = Entry extends { Relations: infer R } ? IncludeSpecFor<DB, R> : IncludeSpec

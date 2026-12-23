@@ -143,6 +143,14 @@ export async function slugProbes(): Promise<string> {
 export async function includeProbes(): Promise<void> {
     await posts.find({ include: ["author", "tags"] });
     await posts.find({ include: ["author.posts"] });
+    // An included to-one is null where the caller may not see the row it points at.
+    const { data: [listed] } = await posts.find({ include: ["author"] });
+    const author: string | undefined = listed.author?.name;
+    if (listed.author !== undefined) {
+        // @ts-expect-error — it may still be null
+        void listed.author.name;
+    }
+    void author;
     await posts.find({ include: { tags: { limit: 5 }, author: { include: { posts: true } } } });
     await posts.include("author").where("views", ">", 1).find();
     await posts.where("views", ">", 1).include("tags").find();

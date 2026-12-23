@@ -409,7 +409,8 @@ export interface FindParams<M extends Record<string, unknown> = Record<string, u
      * table's actual relation keys, recursively — see
      * {@link IncludeSpecFor}. The row a read returns still types each relation
      * as optional; the generated `RowWith<A, I>` names the row with the
-     * included ones required.
+     * included ones required. A relation to one row is `null` where there is
+     * none to serve: nothing linked, or a row this caller may not see.
      *
      * An unknown name is a 400 `UNKNOWN_RELATION`. It used to be ignored.
      */

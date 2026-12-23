@@ -171,7 +171,7 @@ describe("the primary key", () => {
 
 describe("a relation in the document", () => {
     it("points a to-one at the target's component", () => {
-        expect(propertiesOf(spec, "Post").author).toEqual({ $ref: "#/components/schemas/Author" });
+        expect(propertiesOf(spec, "Post").author).toEqual({ type: "object", nullable: true, allOf: [{ $ref: "#/components/schemas/Author" }] });
     });
 
     it("makes a to-many an array of the target's component", () => {

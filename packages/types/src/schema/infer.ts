@@ -271,12 +271,16 @@ type PivotOf<D> = D extends { readonly kind: "manyToMany"; readonly pivot?: infe
 type PivotRow<P> = SdkRowColumns<P>;
 type PivotWrite<P> = Simplify<{ [K in keyof P as PWritable<P[K]> extends true ? K : never]?: PInsertValue<P[K]> }>;
 
-/** One or many, as the relation's kind says; a `via` whose cardinality the type does not carry is either. */
+/**
+ * One or many, as the relation's kind says; a `via` whose cardinality the type
+ * does not carry is either. One may be null, a required link's too: the row it
+ * points at may be hidden from the caller, or soft-deleted.
+ */
 type IncludedOf<D> =
-    D extends { readonly kind: "belongsTo" | "hasOne" } ? IncludedRow :
-    D extends { readonly kind: "via"; readonly cardinality: "one" } ? IncludedRow :
+    D extends { readonly kind: "belongsTo" | "hasOne" } ? IncludedRow | null :
+    D extends { readonly kind: "via"; readonly cardinality: "one" } ? IncludedRow | null :
     D extends { readonly kind: "via"; readonly cardinality: "many" } ? IncludedRow[] :
-    D extends { readonly kind: "via" } ? IncludedRow | IncludedRow[] :
+    D extends { readonly kind: "via" } ? IncludedRow | null | IncludedRow[] :
     keyof PivotOf<D> extends never ? IncludedRow[] : Array<IncludedRow & { _pivot?: PivotRow<PivotOf<D>> }>;
 
 /** The foreign keys relations derive (a key column declared in `columns` is typed there). */

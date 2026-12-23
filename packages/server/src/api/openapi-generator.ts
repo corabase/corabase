@@ -1463,6 +1463,9 @@ function isImplicitIdColumn(table: TableDescriptor, column: ColumnDescriptor): b
  * open object when it is not — a dangling pointer makes Swagger UI render an
  * empty model and makes a strict generator abort, which is worse than a vague
  * one.
+ *
+ * A to-one may be null, a required link's too: the row it points at may be
+ * hidden from the caller by its policies, or soft-deleted.
  */
 function includedRelationSchema(
     relation: RelationDescriptor,
@@ -1472,7 +1475,9 @@ function includedRelationSchema(
     const item: Record<string, unknown> = registeredSchemas.has(targetSchema)
         ? { $ref: `#/components/schemas/${targetSchema}` }
         : { type: "object" };
-    return relation.cardinality === "many" ? { type: "array", items: item } : item;
+    if (relation.cardinality === "many") return { type: "array", items: item };
+    // OpenAPI 3.0 ignores whatever stands beside a `$ref`, `nullable` too.
+    return "$ref" in item ? { type: "object", nullable: true, allOf: [item] } : { ...item, nullable: true };
 }
 
 /**

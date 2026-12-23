@@ -42,7 +42,7 @@ describe("a relation that cannot be resolved", () => {
         try {
             const ts = generateTypedefs(compiledOnly([posts, users], ["posts"]));
             expect(block(ts, "Row", "posts")).toContain("authorId?: string | null;");
-            expect(block(ts, "Row", "posts")).toContain("author?: Record<string, unknown>;");
+            expect(block(ts, "Row", "posts")).toContain("author?: Record<string, unknown> | null;");
             expect(warn).not.toHaveBeenCalled();
         } finally {
             warn.mockRestore();

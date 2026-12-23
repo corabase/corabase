@@ -20,7 +20,7 @@ export interface Database {
       deletedAt?: string | null;
       __order?: string | null;
       authorId: string;
-      author?: Database["users"]["Row"];
+      author?: Database["users"]["Row"] | null;
       tags?: Array<Database["tags"]["Row"] & { _pivot?: { addedBy?: string | null; sortOrder?: number | null; } }>;
     };
     Insert: {
@@ -158,9 +158,9 @@ type IncludedKeys<A extends TableName, I> =
  * relation made **required**.
  *
  * `Row` types a relation as optional because it is absent from every read
- * that did not name it. Once a read has named it, it is there — and having
- * to write `row.author?.name` after asking for the author is the type
- * describing a possibility the query already ruled out.
+ * that did not name it. Once a read has named it, it is there. A relation to
+ * one row may still be `null`: nothing is linked, or the row it points at is
+ * hidden from the caller or deleted — a required link's too.
  */
 export type RowWith<A extends TableName, I> =
   Database[A]["Row"] & Required<Pick<Database[A]["Row"], IncludedKeys<A, I> & keyof Database[A]["Row"]>>;

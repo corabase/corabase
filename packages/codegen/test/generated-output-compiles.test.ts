@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as ts from "typescript";
 import { compileTables } from "@corabase/common";
-import { col, defineTable, json, rel, type TableDescriptor } from "@corabase/types";
+import { type AnyTableDef, col, defineTable, json, rel, type TableDescriptor } from "@corabase/types";
 import { generateTypedefs, CodegenError } from "../src/generate-types";
 import { rawTable } from "./helpers/tables";
 
@@ -362,9 +362,14 @@ describe("the generated include types", () => {
             import type { IncludeFor, RowWith } from "./database.types";
             declare function find<I extends IncludeFor<"posts">>(include: I): RowWith<"posts", I>;
 
-            // Present: no '?.' after asking for it.
+            // Present, and null where there is no author to serve.
             const withAuthor = find(["author"] as const);
-            const name: string = withAuthor.author.name;
+            const name: string | undefined = withAuthor.author?.name;
+            const absent: null | { name: string } = withAuthor.author;
+            // @ts-expect-error the author may be null
+            const unchecked: string = withAuthor.author.name;
+            // @ts-expect-error it was asked for, so it is not undefined
+            const missing: undefined extends typeof withAuthor.author ? true : false = true;
 
             const withComments = find({ comments: true });
             const body: string = withComments.comments[0].body;
@@ -375,7 +380,33 @@ describe("the generated include types", () => {
 
             // Columns are untouched either way.
             const title: string = withAuthor.title;
-            export { name, body, bodies, title };
+            export { name, absent, unchecked, missing, body, bodies, title };
+        `)).toEqual([]);
+    });
+
+    // The server answers `null` for a required link too, when the row it points
+    // at is hidden from the caller or soft-deleted
+    // (`server-postgres/test/included-to-one-null-pglite.test.ts`).
+    it("types every included to-one as nullable, a required link's too, and no to-many", () => {
+        const badges = defineTable("badges", {
+            columns: { id: col.uuid().primaryKey() },
+            relations: {
+                owner: rel.belongsTo(() => people, { notNull: true }),
+                maker: rel.via(() => people, { cardinality: "one", steps: [{ table: "people", on: { from: "id", to: "badge_id" } }] })
+            },
+            rls: "admin-only"
+        });
+        const people: AnyTableDef = defineTable("people", {
+            columns: { id: col.uuid().primaryKey(), badge_id: col.uuid() },
+            relations: { badge: rel.hasOne(() => badges, { foreignKey: "owner_id" }), badges: rel.hasMany(() => badges, { foreignKey: "owner_id" }) },
+            rls: "admin-only"
+        });
+        expect(compileWithConsumer(generateTypedefs(compileTables([badges, people])), `
+            import type { RowWith } from "./database.types";
+            type Nullable<T> = null extends T ? true : false;
+            const toOne: [Nullable<RowWith<"badges", ["owner"]>["owner"]>, Nullable<RowWith<"badges", ["maker"]>["maker"]>, Nullable<RowWith<"people", ["badge"]>["badge"]>] = [true, true, true];
+            const toMany: Nullable<RowWith<"people", ["badges"]>["badges"]> = false;
+            export { toOne, toMany };
         `)).toEqual([]);
     });
 });
