@@ -42,15 +42,28 @@ export class CliProjects {
         fs.rmSync(this.base, { recursive: true, force: true });
     }
 
-    async create(name: string): Promise<CliProject> {
+    /**
+     * `login`: the CLI connects as this role, which owns the database and may
+     * create roles, and is no superuser. `client` stays the superuser.
+     */
+    async create(name: string, { login }: { login?: string } = {}): Promise<CliProject> {
         const admin = new pg.Client({ connectionString: this.container.connectionString });
         await admin.connect();
         await admin.query(`CREATE DATABASE ${name}`);
+        if (login) {
+            await admin.query(`CREATE ROLE ${login} LOGIN PASSWORD 'x' CREATEROLE CREATEDB`);
+            await admin.query(`ALTER DATABASE ${name} OWNER TO ${login}`);
+        }
         await admin.end();
-        const url = this.container.connectionString.replace("/rebase?", `/${name}?`);
-        const client = new pg.Client({ connectionString: url });
+        const owner = new URL(this.container.connectionString.replace("/rebase?", `/${name}?`));
+        const client = new pg.Client({ connectionString: owner.href });
         await client.connect();
         this.clients.push(client);
+        if (login) {
+            owner.username = login;
+            owner.password = "x";
+        }
+        const url = owner.href;
 
         const dir = path.join(this.base, name, "backend");
         fs.mkdirSync(path.join(dir, "schema"), { recursive: true });

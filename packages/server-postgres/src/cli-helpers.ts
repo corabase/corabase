@@ -1225,25 +1225,32 @@ export async function readPartitionedTables(databaseUrl: string, schemaDir: stri
         .map(t => `${t.schema}.${t.table}`);
 }
 
+/**
+ * Every table, view, materialized view and foreign table outside Postgres's
+ * own schemas, whoever owns it.
+ *
+ * From `pg_class`, not `information_schema.tables`, which lists only what this
+ * role holds a privilege on. Atlas lists every one, so another application's
+ * table this login was never granted was missing from the exclude list, and a
+ * push planned `DROP TABLE` for it.
+ */
 export async function queryExistingTables(databaseUrl: string): Promise<ExistingTable[]> {
     return withAppClient(databaseUrl, async client => {
         const res = await client.query<ExistingTable>(`
-            SELECT t.table_schema AS "schema", t.table_name AS "table", COALESCE(used.types, '[]'::json) AS "types",
-                   COALESCE((SELECT p.relkind = 'p' FROM pg_class p JOIN pg_namespace pn ON pn.oid = p.relnamespace
-                             WHERE pn.nspname = t.table_schema AND p.relname = t.table_name), false) AS "partitioned"
-            FROM information_schema.tables t
+            SELECT n.nspname AS "schema", c.relname AS "table", COALESCE(used.types, '[]'::json) AS "types",
+                   c.relkind = 'p' AS "partitioned"
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
             LEFT JOIN LATERAL (
                 SELECT json_agg(DISTINCT jsonb_build_object('schema', tn.nspname, 'name', ty.typname)) AS types
-                FROM pg_class c
-                JOIN pg_namespace n ON n.oid = c.relnamespace
-                JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                FROM pg_attribute a
                 JOIN pg_type col ON col.oid = a.atttypid
                 JOIN pg_type ty ON ty.oid = CASE WHEN col.typcategory = 'A' AND col.typelem <> 0 THEN col.typelem ELSE col.oid END
                 JOIN pg_namespace tn ON tn.oid = ty.typnamespace
-                WHERE n.nspname = t.table_schema AND c.relname = t.table_name AND ty.typtype IN ('e', 'd', 'r')
+                WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND ty.typtype IN ('e', 'd', 'r')
             ) used ON true
-            WHERE t.table_schema NOT IN ('pg_catalog', 'information_schema')
-              AND t.table_type IN ('BASE TABLE', 'VIEW');
+            WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
+              AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%';
         `);
         return res.rows;
     });
