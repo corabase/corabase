@@ -691,13 +691,13 @@ parentRowIds,
             id: String(usedEntity.id),
             path,
             collection: collection as AdminCollection,
-            context,
+            context: adminContext,
             sidePanelController: adminContext.sidePanelController,
             openRowMode: layout,
             navigateBack: leaveRecord,
             formContext: formContext as FormContext<Record<string, unknown>> | undefined
         }
-        : undefined, [usedEntity, usedRow, path, collection, context, adminContext.sidePanelController, layout, leaveRecord, formContext]);
+        : undefined, [usedEntity, usedRow, path, collection, adminContext, layout, leaveRecord, formContext]);
 
     const recordActions = useRecordActions({
         collection,

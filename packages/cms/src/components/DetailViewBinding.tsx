@@ -324,12 +324,12 @@ function DetailViewBindingInner<M extends Record<string, unknown>>({
             id: String(usedEntity.id),
             path,
             collection: collection as AdminCollection,
-            context,
+            context: adminContext,
             sidePanelController: adminContext.sidePanelController,
             openRowMode: layout,
             navigateBack: leaveRecord
         }
-        : undefined, [usedEntity, usedRow, path, collection, context, adminContext.sidePanelController, layout, leaveRecord]);
+        : undefined, [usedEntity, usedRow, path, collection, adminContext, layout, leaveRecord]);
     const recordActions = useRecordActions({
         collection,
         path,

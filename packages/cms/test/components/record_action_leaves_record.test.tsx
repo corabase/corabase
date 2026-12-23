@@ -80,10 +80,16 @@ import { DetailViewBinding } from "../../src/components/DetailViewBinding";
 import { UrlContext } from "../../src/hooks/navigation/contexts/UrlContext";
 import { fakeAuthController, fakeUser } from "../helpers/fakes";
 
+/** The context each run of the action below was given. */
+const contexts: Parameters<RowAction["onClick"]>[0]["context"][] = [];
+
 const archive: RowAction = {
     key: "archive",
     name: "Archive",
-    onClick: ({ navigateBack }) => navigateBack?.()
+    onClick: ({ navigateBack, context }) => {
+        contexts.push(context);
+        navigateBack?.();
+    }
 };
 
 const collection: AdminCollection = {
@@ -174,6 +180,19 @@ describe("a record action that navigates back", () => {
         expect(sideDialogClose).toHaveBeenCalledTimes(1);
         expect(sideDialogClose).toHaveBeenCalledWith(true);
         expect(navigateBack).not.toHaveBeenCalled();
+    });
+});
+
+describe("a record action's context", () => {
+
+    // The row menu hands an action the panel's own context; the record's menu
+    // handed it the app's, which has no router, and Copy threw.
+    it.each(["edit", "detail"] as const)("has the panel's controllers, on the %s view", (view) => {
+        contexts.length = 0;
+        renderRecord("side_panel", {}, view);
+        fireEvent.click(screen.getByText("Archive"));
+        expect(contexts).toHaveLength(1);
+        expect(contexts[0]?.urlController).toBe(urlController);
     });
 });
 
