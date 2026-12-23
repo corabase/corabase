@@ -146,7 +146,7 @@ the ID you got. Read the response header.
 | `404` | No such route, table or row — or a row that row-level security hides. |
 | `409` | A conflict with existing state: a duplicate, or a concurrent write. |
 | `413` `415` `422` | The body is too large, the wrong media type, or semantically rejected. |
-| `429` | Rate limited. Back off; the message says for how long. |
+| `429` | Rate limited. Back off for the seconds in `Retry-After`. |
 | `500` | The server or its database is wrong, not the caller. Check the logs. |
 | `501` | The route exists, and this deployment cannot serve it — a feature that is off or unconfigured. |
 | `502` `503` `504` | A dependency was unreachable, unconfigured, or too slow. |
@@ -221,7 +221,7 @@ the ID you got. Read the response header.
 | `PERSONAL_KEY_NEEDS_ACCOUNT` | 403 | The service key or a guest session tried to use the personal-key routes. Neither has an account for a key to act as. | Sign in to an account, or create a service key under `/api/admin/api-keys`. |
 | `PLATFORM_TOKENS_OFF` | 401 | An `rpt_` platform token reached a server that does not accept them: `CORABASE_PLATFORM_TOKEN_KEY` and `CORABASE_PLATFORM_TOKEN_AUDIENCE` are not set. | The platform hosting the app sets both when it deploys; redeploy, or sign in to the app another way. |
 | `REAUTHENTICATION_REQUIRED` | 403 | What was asked outlasts the session, so the person shows again who they are: a change of email address, the first second factor, a linked provider, a personal API key, a device approval. `details.needs` is `password` or `recent_sign_in` (within the last 10 minutes). | Send the current `password` with the request, or have the person sign in again. See [Auth endpoints](/docs/backend/auth-endpoints/). |
-| `RATE_LIMITED` | 429 | Too many attempts from this caller, or too many imported passwords are waiting to be checked. | Back off; the message says for how long. |
+| `RATE_LIMITED` | 429 | Too many attempts from this caller, or too many imported passwords are waiting to be checked. | Back off for the seconds in `Retry-After`. |
 | `REDIRECT_URI_NOT_ALLOWED` | 400 | The redirect target is not on the allow-list. | Add it to the provider configuration. |
 | `REGISTRATION_DISABLED` | 403 | Self-service sign-up is off. | Have an admin create the account. |
 | `ROLE_EXCEEDS_CALLER` | 403 | The roles being granted hold a scope, or `admin`, that the caller does not. `details.beyond` names them. | Have someone who holds them grant the role. |
@@ -374,7 +374,7 @@ the ID you got. Read the response header.
 | `VECTOR_CURSOR_UNSUPPORTED` | 400 | A cursor (`after` / `startAfter`) was combined with a vector search. Rows are ordered by a distance computed per query, which cannot key a cursor, so a vector listing carries no `nextCursor`. | Page nearest rows with `limit`/`offset`. |
 | `WRITES_WAIT_FOR_EACH_OTHER` | 500 | A hook started two writes together, and a hook of the first waits for the second. Writes started together on one transaction run one after the other, so neither could end. After a minute the second is refused and the whole write is rolled back. The message names both. | Start the second write inside the first one's hook, or await the first before you start it. |
 | `WRITE_DENIED` | 403 | A security rule or row-level-security policy refused the write, or an insert would have to return a row the caller may not read. | Check the table's `rls`. Where callers may add rows and not read them, send [`Prefer: return=minimal`](/docs/backend/writes/#tables-a-caller-may-add-to-and-not-read). |
-| `WRITE_OUTCOME_UNKNOWN` | 504 | The connection to the database was lost while a write was being committed, so nobody knows whether it was stored. Sent with `Retry-After`. | If the error has `details.idempotencyKey`, send the same request again with that `Idempotency-Key`: it is done once. If it has none, look whether the write was stored before sending it again. |
+| `WRITE_OUTCOME_UNKNOWN` | 504 | The connection to the database was lost while a write was being committed, so nobody knows whether it was stored. Sent with `Retry-After`. | If `details.idempotencyKey` is there, send the write again with that key: it is done once. If it is not, look whether the write was stored before sending it again: no key was sent, or it was not kept, as for a caller who is not signed in and for a write that creates users. |
 
 ## `PG_<SQLSTATE>` — a constraint the database refused
 

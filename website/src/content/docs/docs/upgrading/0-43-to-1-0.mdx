@@ -15,6 +15,9 @@ No import stops working and no route moves. What changes is behaviour, most of i
 accounts and hooks. The numbered sections ask something of you, or change what your app
 does. The smaller changes follow after them.
 
+Upgrade the servers before the apps. The new SDK loses nothing with a 0.43 server, but a write
+that it sends again can still be made twice there.
+
 ## 198. With provisioning off, a server may refuse to start until you push
 
 **Who this hits:** a deployment that sets `CORABASE_PROVISION=false` (or `provision: false`)
@@ -184,8 +187,8 @@ address that already has an account gets the same answer, so a guest can no long
 which addresses do.
 
 **The symptom you would see:** reading `user.uid` of the result fails because `user` is
-`null`. Signing in with the new address before the link is followed answers
-`INVALID_CREDENTIALS`.
+`null`, and TypeScript reports such code. Signing in with the new address before the link is
+followed answers `INVALID_CREDENTIALS`.
 
 **What to do:** check `confirmationRequired` first:
 
@@ -285,7 +288,7 @@ visitor in to an account of its own.
 - **A sign-in of your own from another origin** has to send `Content-Type:
   application/json`, or it answers `403 CSRF_REFUSED`. The SDK does.
 - **`cookieAuth.domain` and `secure: false`** mean there is no second cookie. Leave `domain`
-  unset unless you trust every app under that domain. Turning either off, or changing
+  unset unless you trust every app under that domain. Removing either, or changing
   `cookieAuth.path`, signs browsers out once.
 - **A browser that has only the old cookie** gets one or two `307`s from `POST
   /api/auth/refresh`, to the same address. Browsers follow them by themselves.
@@ -355,9 +358,9 @@ A database that is read-only, full, or gave up on a lock, a statement or a deadl
 503 with a `DATABASE_…` code and `Retry-After`. Most of these were a 500. Try again later.
 
 When the connection is lost while a write is being committed, the answer is `504
-WRITE_OUTCOME_UNKNOWN`: the write may have been stored. If the error has
-`details.idempotencyKey`, send the same request again with that `Idempotency-Key`. If not,
-look first. The codes are in [Error codes](/docs/backend/errors/).
+WRITE_OUTCOME_UNKNOWN`: the write may have been stored. Send it again with the
+key in `details.idempotencyKey`. If there is none, look first. The codes are in
+[Error codes](/docs/backend/errors/).
 
 ### A `bigint` past 2^53 is a string
 
@@ -404,8 +407,8 @@ key. Find them with this, where `made_at` is when the row was made:
 select id, to_timestamp(-id / 1e6) as made_at from orders where id < -1e15;
 ```
 
-An `integer` key cannot hold such a value. Negative keys of your own are far smaller: leave
-those alone.
+An `integer` key cannot hold such a value. Negative keys of your own, such as -1 or -500, are not found by the query: leave those
+alone.
 
 In one transaction, give each row a number from
 `nextval(pg_get_serial_sequence('orders', 'id'))`: insert a copy under the new key, point the
@@ -492,6 +495,9 @@ one exception.
   `highlightedRows`. The [changelog](/docs/changelog/) lists the rest.
 - `onEntityClick(entity)` is `onRowClick(row, id)`. **This one is yours to change**, because
   the arguments differ.
+- If you annotate your own code with `RowViewBindingProps`, `DetailViewBindingProps` or
+  `EditViewBindingProps`, run `cora upgrade`: the types now require `adminRow`, `rowId` and
+  `parentRowIds`.
 - A wrapper that overrides only the old name, such as `<OriginalComponent {...props}
   entity={x} />`, no longer has an effect. Override the new one.
 

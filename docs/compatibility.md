@@ -368,7 +368,8 @@ The `Rebase*` code aliases (`RebaseClient`, the `rebase` singleton and the rest)
 are removed: import the `Corabase*` names. The CHANGELOG lists each one with its
 replacement.
 Names a database already holds (the `rebase` compatibility schema, stamps in
-existing rows, derived names) are never renamed: see contract 6 below.
+existing rows, derived names) are never renamed: see
+[contract 6](/docs/compatibility-contracts/#6--derived-database-identifiers).
 
 ### Decided as they are
 

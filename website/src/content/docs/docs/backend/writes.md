@@ -72,10 +72,11 @@ earlier soft delete is a different request, not a replay. The order of its
 parameters does not matter.
 
 Honoured on `POST`, `PATCH`, `DELETE`, all three `/bulk` routes and `/_batch`.
-Send the same key again after `504 WRITE_OUTCOME_UNKNOWN`, or when no answer came:
-the write is done once, whichever way its answer was lost. The error names the key in
-`details.idempotencyKey`, also when the SDK made it for you. A 504 without it is not safe to
-send again before you have looked. (A table in
+When no answer came, send the same key again: the write is done once. After
+`504 WRITE_OUTCOME_UNKNOWN`, send it again with the key in `details.idempotencyKey`, which is
+there also when the SDK made it for you. If it is not there, look whether the write was
+stored before sending it again: no key was sent, or it was not kept, as for a caller who is
+not signed in and for a write that creates users. (A table in
 [another database](/docs/backend/multiple-sources/#what-a-second-database-does-not-share)
 has one gap.)
 Keys live for 24 hours and are scoped to the signed-in caller; an
