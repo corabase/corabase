@@ -53,7 +53,7 @@ import { buildBaasSchema, readCatalogueSchema } from "./schema/catalogue-schema"
 import { diffGeneratedSchemaAgainstCatalogue, warnOnGeneratedSchemaDrift } from "./schema/generated-schema-diff";
 import type { TableMeta } from "./schema/introspect-db-logic";
 import { describeSuperseded, describeUnconfirmed, findServedTableProtection, warnNarrowedTables, warnServedUnprotectedTables, withholdNamesakes, withholdUnprotectedTables } from "./security/served-table-protection";
-import { assertAppRoleRestricted, assertRecordedRequestRoles, detectConnectionPosture, ensureAppRole, ensureAppRoleGrants, describeOpenFrameworkTables, ensureConnectionInheritsAdminRole, findExposedInternalTables, findOpenFrameworkTables, findOtherRoleMembers, findUngrantableTables, proveRoleSwitch, readRecordedRequestRoles, recordRequestRoles, revokeUserRoleSql, roleHoldsTableGrants, settleAdminSwitch, validatePolicyPgRoles, warnOnAnonymousGrants, warnOnLegacyRlsFunctions, warnOnRoleSchemaCollision, CORABASE_USER_ROLE, type ManagedTable, type RawSqlRunner, type UnprotectedTable } from "./security/rls-enforcement";
+import { assertAppRoleRestricted, assertRecordedRequestRoles, detectConnectionPosture, ensureAppRole, ensureAppRoleGrants, ensureConnectionInheritsAdminRole, findExposedGrants, findExposedInternalTables, findOtherRoleMembers, findUngrantableTables, openFrameworkTablesSql, proveRoleSwitch, readRecordedRequestRoles, recordRequestRoles, revokeUserRoleSql, roleHoldsTableGrants, settleAdminSwitch, validatePolicyPgRoles, warnOnAnonymousGrants, warnOnLegacyRlsFunctions, warnOnRoleSchemaCollision, CORABASE_USER_ROLE, type ManagedTable, type RawSqlRunner, type UnprotectedTable } from "./security/rls-enforcement";
 import { planTablePolicies } from "./schema/generate-postgres-ddl-logic";
 import { resolveRlsSettings, rlsConfigFromEnv, rlsHandoverNotes, type PostgresRlsConfig, type RlsSettings } from "./security/rls-settings";
 import { CDC_CHANNEL, installedCdcChannel, provisionTriggerCdc, settleInstalledCapture, type CdcTableRef } from "./services/cdc/trigger-cdc";
@@ -1388,12 +1388,13 @@ async function openDriver(
                             `${err instanceof Error ? err.message : String(err)}`
                         );
                     }
+                    const authSchema = resolveAuthSchema(registry.tables().find(({ descriptor }) => descriptor.auth !== undefined)?.descriptor);
                     for (const role of rls.roles) {
-                        const exposed = await findExposedInternalTables(runSql, managedSchemas, role, managedTables());
+                        const exposed = await findExposedInternalTables(runSql, managedSchemas, role, managedTables(), authSchema);
                         if (exposed.length === 0) continue;
                         exposedInternalTables = [...(exposedInternalTables ?? []), ...exposed];
-                        const open = (await findOpenFrameworkTables(runSql, managedSchemas, role, managedTables())).filter(({ name }) => exposed.includes(name));
-                        exposedInternalRevokes = [...(exposedInternalRevokes ?? []), ...describeOpenFrameworkTables(open, role, rls.grants).flatMap(({ statements }) => statements)];
+                        const open = await findExposedGrants(runSql, exposed, role, authSchema);
+                        exposedInternalRevokes = [...(exposedInternalRevokes ?? []), ...openFrameworkTablesSql(open, role, rls.grants)];
                         logger.warn(
                             `⚠️ RLS enforcement: the request role "${role}" can reach framework tables no ` +
                             `user should: ${exposed.join(", ")}. A provisioning boot revokes this; ` +

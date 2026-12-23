@@ -83,13 +83,13 @@ describe("the request role and the framework's tables", () => {
             const { exitCode, output } = await tryCli(url, ...args);
             expect(exitCode, output).toBe(0);
         };
-        const boot = async (mode: "ensure" | "none" | "off") => {
-            const connection = createPostgresDatabaseConnection({ connectionString: url });
+        const boot = async (mode: "ensure" | "none" | "off", as = url) => {
+            const connection = createPostgresDatabaseConnection({ connectionString: as });
             if (mode === "off") vi.stubEnv("CORABASE_PROVISION", "false");
             try {
                 const backend = await initializeCorabaseBackend({
                     app: new Hono(), server: createServer(), tables: [notes],
-                    database: createPostgresAdapter({ connection: connection.db, connectionString: url }),
+                    database: createPostgresAdapter({ connection: connection.db, connectionString: as }),
                     auth: { jwtSecret: "withheld-e2e-secret-withheld-e2e-secret" },
                     ...(mode === "none" ? { provisionSchema: false } : {})
                 });
@@ -185,6 +185,48 @@ describe("the request role and the framework's tables", () => {
         const last = left.output.trim().split("\n").at(-1)?.trim() ?? "";
         expect(last).toBe("REVOKE ALL ON cora.sql_files FROM reporting;");
         await client.query(last);
+        expect(await held()).toEqual([]);
+    });
+
+    /** A database other applications share: `jobs`, `branches` and `api_keys` are common names, and PUBLIC may read theirs. */
+    it.each(["superuser", "plain"])("leaves another application's tables of the same names alone, connected as a %s role", async (kind) => {
+        const name = `withheld_shared_${kind}`;
+        const { client, url, tryCli, boot, held } = await project(name);
+        const as = new URL(url);
+        if (kind === "plain") {
+            await client.query(`CREATE ROLE tenant LOGIN PASSWORD 'x' CREATEROLE CREATEDB; ALTER DATABASE ${name} OWNER TO tenant`);
+            // The request roles belong to the server, and another test's push may have made them.
+            for (const { rolname } of (await client.query("SELECT rolname FROM pg_roles WHERE rolname IN ('cora_user', 'cora_admin', 'cora_user_admin')")).rows) {
+                await client.query(`GRANT ${rolname} TO tenant WITH ADMIN TRUE, SET TRUE, INHERIT FALSE`);
+            }
+            as.username = "tenant";
+            as.password = "x";
+        }
+        await client.query(`CREATE ROLE shop_${kind}; CREATE ROLE shop_reader_${kind};
+            CREATE TABLE public.jobs (id int); CREATE TABLE public.branches (id int); CREATE TABLE public.api_keys (id int, label text);
+            GRANT SELECT ON public.jobs, public.branches TO PUBLIC; GRANT REFERENCES, SELECT (id) ON public.api_keys TO PUBLIC;
+            ALTER TABLE public.jobs OWNER TO shop_${kind}; ALTER TABLE public.branches OWNER TO shop_${kind}; ALTER TABLE public.api_keys OWNER TO shop_${kind}`);
+        const theirs = async () => (await client.query(`
+            SELECT c.relname, c.relacl::text, (SELECT string_agg(attacl::text, ' ') FROM pg_attribute WHERE attrelid = c.oid) AS columns
+            FROM pg_class c WHERE c.relname IN ('jobs', 'branches', 'api_keys') AND c.relnamespace = 'public'::regnamespace ORDER BY 1`)).rows;
+        const before = await theirs();
+        expect(before.map(({ relacl }) => relacl)).not.toContain(null);
+
+        const succeeds = async (...args: string[]) => {
+            const { exitCode, output } = await tryCli(as.href, ...args);
+            expect(exitCode, output).toBe(0);
+            expect(output).not.toMatch(/REVOKE ALL|framework tables|are Corabase's own/i);
+            expect(await theirs()).toEqual(before);
+        };
+        await succeeds("db", "push");
+        await boot("ensure", as.href);
+        expect(await theirs()).toEqual(before);
+        await succeeds("db", "push");
+        await boot("off", as.href);
+        await succeeds("doctor", "--database");
+        await succeeds("db", "generate", "init");
+        const version = fs.readdirSync(path.join(base, name, "backend", "drizzle", "migrations"))[0].split("_")[0];
+        await succeeds("db", "migrate", "--baseline", version);
         expect(await held()).toEqual([]);
     });
 

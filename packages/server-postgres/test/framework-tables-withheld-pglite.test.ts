@@ -128,6 +128,76 @@ describe("framework tables an older release left open", () => {
         expect(await findOpenFrameworkTables(run, ["cora"], "cora_user")).toEqual([]);
     });
 
+    /** `op` holds SELECT on the webhooks with the right to pass it on, and did. */
+    const passedOn = (op: string): string => `
+        CREATE ROLE ${op}; GRANT USAGE ON SCHEMA cora TO ${op};
+        GRANT SELECT ON cora.webhooks TO ${op} WITH GRANT OPTION;
+        SET ROLE ${op}; GRANT SELECT ON cora.webhooks TO PUBLIC, rep; RESET ROLE;`;
+
+    it.each([
+        ["the request role passed its grant on", "GRANT SELECT ON cora.webhooks TO cora_user WITH GRANT OPTION; SET ROLE cora_user; GRANT SELECT ON cora.webhooks TO rep; RESET ROLE;",
+            /"cora_user" passed its grant on/, ["REVOKE ALL ON cora.webhooks FROM cora_user CASCADE;"], ["rep"]],
+        ["the grantor may not use the schema any more", `${passedOn("op")} REVOKE USAGE ON SCHEMA cora FROM op;`,
+            /"op" made the grant and may not use the schema any more/, ["REVOKE GRANT OPTION FOR ALL ON cora.webhooks FROM op CASCADE;"], ["rep"]],
+        ["the grantor became a superuser", `${passedOn("op")} ALTER ROLE op SUPERUSER;`,
+            /"op" made the grant and counts as the owner by now/, ["BEGIN; ALTER TABLE cora.webhooks OWNER TO op; ALTER TABLE cora.webhooks OWNER TO postgres; REVOKE ALL ON cora.webhooks FROM PUBLIC; COMMIT;"], []],
+        ["the grantor became a member of the owner", `CREATE ROLE own; GRANT USAGE ON SCHEMA cora TO own; ALTER TABLE cora.webhooks OWNER TO own; ${passedOn("op")} GRANT own TO op;`,
+            /"op" made the grant and counts as the owner by now/, ["BEGIN; ALTER TABLE cora.webhooks OWNER TO op; ALTER TABLE cora.webhooks OWNER TO own; REVOKE ALL ON cora.webhooks FROM PUBLIC; COMMIT;"], []],
+        ["the grantor that cannot had it from another", `CREATE ROLE first; GRANT USAGE ON SCHEMA cora TO first; GRANT SELECT ON cora.webhooks TO first WITH GRANT OPTION;
+            CREATE ROLE op; SET ROLE first; GRANT SELECT ON cora.webhooks TO op WITH GRANT OPTION; RESET ROLE; GRANT USAGE ON SCHEMA cora TO op;
+            SET ROLE op; GRANT SELECT ON cora.webhooks TO PUBLIC; RESET ROLE; REVOKE USAGE ON SCHEMA cora FROM op;`,
+            /"op" made the grant and may not use/, ["REVOKE GRANT OPTION FOR ALL ON cora.webhooks FROM first CASCADE;"], ["op"]]
+    ])("print SQL that closes it, and what that takes away, where %s", async (_why, open, reason, statements, takes) => {
+        const { run, pg } = await openedDatabase();
+        await ensureAppRoleGrants(run, ["cora"], { role: "cora_user" });
+        await pg.exec(`CREATE ROLE rep; GRANT USAGE ON SCHEMA cora TO rep; ${open}`);
+        const warn = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
+        try {
+            await ensureAppRoleGrants(run, ["cora"], { role: "cora_user" });
+            expect(warn.mock.calls.map(([message]) => String(message)).join("\n")).toContain(statements[0]);
+        } finally {
+            warn.mockRestore();
+        }
+        const can = async (role: string) => (await run(`SELECT has_table_privilege('${role}', 'cora.webhooks', 'SELECT') AS ok`))[0].ok;
+        // Theirs is not taken without somebody deciding to.
+        for (const role of takes) expect(await can(role)).toBe(true);
+        const said = describeOpenFrameworkTables(await findOpenFrameworkTables(run, ["cora"], "cora_user"), "cora_user", "schema");
+        expect(said).toHaveLength(1);
+        expect(said[0].reason).toMatch(reason);
+        for (const role of takes) expect(said[0].reason).toContain(`takes away what "${role}" got that way`);
+        if (takes.length === 0) expect(said[0].reason).not.toContain("takes away");
+        expect(said[0].statements).toEqual(statements);
+        await pg.exec(said[0].statements.join("\n"));
+        expect(await findOpenFrameworkTables(run, ["cora"], "cora_user")).toEqual([]);
+        for (const role of takes) expect(await can(role)).toBe(false);
+        if (takes.length === 0) expect(await can("rep")).toBe(true);
+    });
+
+    it.each([["\"a%b\""], ["\"%s %I\""], ["\"Op's \"\"x\"\"\""]])("are closed, and named with SQL that runs, when the grantor is called %s", async (op) => {
+        const { run, pg } = await openedDatabase();
+        await ensureAppRoleGrants(run, ["cora"], { role: "cora_user" });
+        await pg.exec(`CREATE ROLE rep; CREATE ROLE few_rights; GRANT USAGE ON SCHEMA cora TO few_rights; ${passedOn(op)}`);
+        const [{ grants: [grant] }] = await findOpenFrameworkTables(run, ["cora"], "cora_user");
+        expect(grant.statement).toBe(`SET ROLE ${op}; REVOKE ALL ON cora.webhooks FROM PUBLIC; RESET ROLE;`);
+        await ensureAppRoleGrants(run, ["cora"], { role: "cora_user" });
+        expect(await findOpenFrameworkTables(run, ["cora"], "cora_user")).toEqual([]);
+    });
+
+    it("say how a role without a superuser gives itself the switch to the grantor", async () => {
+        const { run, pg } = await openedDatabase();
+        await ensureAppRoleGrants(run, ["cora"], { role: "cora_user" });
+        // As on RDS and Neon: the admin made the role and may grant it, and is not a member with SET.
+        await pg.exec(`CREATE ROLE rep; CREATE ROLE managed CREATEROLE; GRANT USAGE ON SCHEMA cora TO managed; ${passedOn("op")} GRANT op TO managed WITH ADMIN TRUE, SET FALSE, INHERIT FALSE; SET ROLE managed;`);
+        await ensureAppRoleGrants(run, ["cora"], { role: "cora_user" });
+        const [said] = describeOpenFrameworkTables(await findOpenFrameworkTables(run, ["cora"], "cora_user"), "cora_user", "schema");
+        const give = "GRANT op TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;";
+        expect(said.reason).toBe(`This connection may not take that back. Run this as a superuser or a role that may switch to "op" (one with ADMIN on it gets that with ${give}):`);
+        await pg.exec(give);
+        await ensureAppRoleGrants(run, ["cora"], { role: "cora_user" });
+        await pg.exec("RESET ROLE");
+        expect(await findOpenFrameworkTables(run, ["cora"], "cora_user")).toEqual([]);
+    });
+
     it("are left to the operator, in those words, where the operator makes the grants", async () => {
         const { run } = await openedDatabase();
         await ensureAppRoleGrants(run, ["cora"], { role: "cora_user", mode: "none" });

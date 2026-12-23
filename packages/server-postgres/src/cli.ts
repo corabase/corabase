@@ -792,17 +792,15 @@ async function dbCommand(subcommand: string, rawArgs: string[]): Promise<void> {
 const leftOpen: { database: string; names: string[]; reasons: { reason: string; statements: string[] }[] }[] = [];
 
 /** Adds to {@link leftOpen} what the request roles can still reach in this database; answers whether that is anything. */
-async function noteTablesLeftOpen(target: DatabaseTarget, databaseUrl: string, schemaDir: string): Promise<boolean> {
+async function noteTablesLeftOpen(target: DatabaseTarget, databaseUrl: string): Promise<boolean> {
     const { describeOpenFrameworkTables, findOpenFrameworkTables, readRecordedRequestRoles } = await import("./security/rls-enforcement");
     const { cliRlsSettings } = await import("./security/rls-settings");
-    const { loadTables } = await import("./schema/load-tables");
-    const declared = (await loadTables(schemaDir)).map(({ descriptor }) => ({ schema: descriptor.schema, table: descriptor.table }));
     return withAppClient(databaseUrl, async client => {
         const run = async (text: string) => (await client.query(text)).rows as Record<string, unknown>[];
         const settings = cliRlsSettings(await readRecordedRequestRoles(run));
         let found = false;
         for (const role of settings.roles) {
-            const open = await findOpenFrameworkTables(run, ["public", "cora"], role, declared);
+            const open = await findOpenFrameworkTables(run, ["public", "cora"], role);
             if (open.length === 0) continue;
             found = true;
             leftOpen.push({ database: target.key, names: open.map(({ name }) => name), reasons: describeOpenFrameworkTables(open, role, settings.grants) });
@@ -1680,7 +1678,7 @@ async function dbSchemaCommand(
 
         // Everything is applied: a non-zero exit from here on is not a push that did not finish.
         committedByPush.length = 0;
-        if (target.url && argsList["--dry-run"] !== true && await noteTablesLeftOpen(target, target.url, schemaDir)) return;
+        if (target.url && argsList["--dry-run"] !== true && await noteTablesLeftOpen(target, target.url)) return;
 
         out("");
         out(chalk.green(`  ✓ cora db ${subcommand}${target.commandSuffix} completed successfully.`));

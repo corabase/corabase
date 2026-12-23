@@ -9,6 +9,7 @@
 import chalk from "chalk";
 import type { TableDescriptor } from "@corabase/types";
 import { resolveTableJunctions } from "@corabase/common";
+import { resolveAuthSchema } from "../auth/schema-version";
 import type { PreflightFinding } from "../security/database-preflight";
 import type { ManagedTable, RawSqlRunner } from "../security/rls-enforcement";
 import type { RlsSettings } from "../security/rls-settings";
@@ -133,7 +134,9 @@ export async function runDatabasePreflight(schemaDir: string, databaseUrl?: stri
             console.log(chalk.gray("  No declared tables: every table in public is treated as served, as an introspected project serves them."));
         }
 
-        const findings = await preflightDatabase(run, settings, { schemas, managedTables });
+        const findings = await preflightDatabase(run, settings, {
+            schemas, managedTables, authSchema: resolveAuthSchema(descriptors.find(({ auth }) => auth !== undefined))
+        });
         for (const line of renderPreflightFindings(findings, settings)) console.log(line);
         console.log("");
         return preflightStatus(findings);

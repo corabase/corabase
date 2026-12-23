@@ -99,6 +99,23 @@ export function resolveAuthSchema(table?: TableDescriptor): string {
 }
 
 /**
+ * The tables `ensureAuthTablesExist` creates in {@link resolveAuthSchema}'s
+ * schema beside the users table. In a schema other than `cora` these are the
+ * only names that say a table is Corabase's: its other tables are always in `cora`.
+ */
+export const AUTH_SCHEMA_TABLES: readonly string[] = [
+    "user_identities",
+    "refresh_tokens",
+    "password_reset_tokens",
+    "magic_link_tokens",
+    "mfa_factors",
+    "mfa_challenges",
+    "recovery_codes",
+    "app_config",
+    "schema_meta"
+];
+
+/**
  * Read the stamped version, or `null` when the database has never been stamped.
  *
  * `null` is not an error and must not be treated as one: every database
