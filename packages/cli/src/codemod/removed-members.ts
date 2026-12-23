@@ -25,6 +25,9 @@ import type { TsMorph } from "./row-names";
  * `@options a b c` takes one object of those keys where it took them in order.
  * `@since version` is the release with the new name: a project moving to an
  * older one keeps the old name.
+ *
+ * `onEntityClick` of a table is in none of them: `onRowClick` is handed the row
+ * and its id, so what the project wrote is not the same under the new name.
  */
 const AMBIENT = `
 interface Array<T> { [index: number]: T; length: number; forEach(each: (value: T, index: number) => void): void; map<U>(each: (value: T, index: number) => U): U[]; filter(each: (value: T, index: number) => unknown): T[]; }
@@ -157,11 +160,11 @@ declare module "corabase:members" {
         parentRowIds?: any;
         [member: string]: any;
     }
-    interface HasRow {
-        /** @now row
+    interface HasAdminRow {
+        /** @now adminRow
          * @since 0.44.0 */
         entity?: any;
-        row?: any;
+        adminRow?: any;
         [member: string]: any;
     }
     interface HasRowsId {
@@ -169,13 +172,6 @@ declare module "corabase:members" {
          * @since 0.44.0 */
         entityId?: any;
         rowId?: any;
-        [member: string]: any;
-    }
-    interface HasRowClick {
-        /** @now onRowClick
-         * @since 0.44.0 */
-        onEntityClick?: (row: any) => any;
-        onRowClick?: (row: any) => any;
         [member: string]: any;
     }
     interface HasHighlights {
@@ -201,9 +197,9 @@ declare module "corabase:members" {
     export type KanbanSetupProps = HasParents;
     export type KanbanAddColumnProps = HasParents;
     export type PluginFormActionProps = HasParents;
-    export type RowFormActionsProps = HasRow;
+    export type RowFormActionsProps = HasAdminRow;
     export type RowPreviewSlots = HasRowsId;
-    export type GetPropertyForProps = HasRow;
+    export type GetPropertyForProps = HasAdminRow;
 
     interface ViewsOfRow {
         /** @now selectedRowId
@@ -238,28 +234,29 @@ declare module "corabase:members" {
     export function AdminRowForm(props: RowFormOfTheAdmin): JSX.Element;
     export function RowFormBinding(props: RowFormOfTheAdmin): JSX.Element;
 
-    export type RowViewBindingProps = HasRow;
-    export type RowCardBindingProps = HasRow;
-    export type RowPreviewBindingProps = HasRow;
-    export type PropertyTableCellProps = HasRow;
-    export type UseRowDisplayParams = HasRow;
-    export function RowViewBinding(props: HasRow): JSX.Element;
-    export function RowCardBinding(props: HasRow): JSX.Element;
-    export function RowPreviewBinding(props: HasRow): JSX.Element;
-    export function PropertyTableCell(props: HasRow): JSX.Element;
-    export function CollectionRowActions(props: HasRow): JSX.Element;
-    export function useRowTitle(params: HasRow): any;
+    export type RowViewBindingProps = HasAdminRow;
+    export type RowCardBindingProps = HasAdminRow;
+    export type RowPreviewBindingProps = HasAdminRow;
+    export type PropertyTableCellProps = HasAdminRow;
+    export type UseRowDisplayParams = HasAdminRow;
+    export function RowViewBinding(props: HasAdminRow): JSX.Element;
+    export function RowCardBinding(props: HasAdminRow): JSX.Element;
+    export function RowPreviewBinding(props: HasAdminRow): JSX.Element;
+    export function PropertyTableCell(props: HasAdminRow): JSX.Element;
+    export function CollectionRowActions(props: HasAdminRow): JSX.Element;
+    export function useRowTitle(params: HasAdminRow): any;
     export function useRowSlots(...args: any[]): HasRowsId;
     export function useHistory(params: HasRowsId): any;
 
-    export interface SelectableTableProps extends HasRowClick {
-        tableRowActionsBuilder?: (params: HasRow) => any;
+    export interface SelectableTableProps {
+        [member: string]: any;
+        tableRowActionsBuilder?: (params: HasAdminRow) => any;
     }
     export interface CollectionTableBindingProps extends SelectableTableProps, HasHighlights {
-        getPropertyFor?: (params: HasRow) => any;
+        getPropertyFor?: (params: HasAdminRow) => any;
         uniqueFieldValidator?: (params: HasRowsId) => any;
     }
-    export interface CollectionCardViewBindingProps extends HasRowClick, HasHighlights {}
+    export interface CollectionCardViewBindingProps extends HasHighlights {}
     export function SelectableTable(props: SelectableTableProps): JSX.Element;
     export function CollectionTableBinding(props: CollectionTableBindingProps): JSX.Element;
     export function CollectionCardViewBinding(props: CollectionCardViewBindingProps): JSX.Element;
@@ -277,7 +274,7 @@ declare module "corabase:members" {
     export type DataTableControllerProps = TableControllerOptions;
     export function useDataTableController(options: TableControllerOptions): any;
 
-    interface SlotOfRow extends HasRow { OriginalComponent: (props: HasRow) => any }
+    interface SlotOfRow extends HasAdminRow { OriginalComponent: (props: HasAdminRow) => any }
     interface SlotOfRowsId extends HasParents, HasRowsId { OriginalComponent: (props: RecordViewProps) => any }
     interface SlotOfTable extends CollectionTableBindingProps { OriginalComponent: (props: CollectionTableBindingProps) => any }
     interface SlotOfForm extends RowFormOfTheAdmin { OriginalComponent: (props: RowFormOfTheAdmin) => any }

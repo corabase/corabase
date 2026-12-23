@@ -318,7 +318,7 @@ describe("what 0.44 renamed and keeps, deprecated", () => {
             "    Actions: [({ rowCount, parentRowIds: parents }) => <i>{rowCount}{parents.join()}</i>],",
             "    rowViews: [{ key: \"a\", name: \"A\", Builder: (props) => <i>{props.parentRowIds}</i> }],",
             "    formView: { Builder: ({ parentRowIds }) => <Mine parentEntityIds={parentRowIds}/> },",
-            "    slots: [{ slot: \"collection.card\", Component: ({ row, OriginalComponent, ...rest }) => <OriginalComponent {...rest} row={row}/> }]",
+            "    slots: [{ slot: \"collection.card\", Component: ({ adminRow, OriginalComponent, ...rest }) => <OriginalComponent {...rest} adminRow={adminRow}/> }]",
             "});",
             "const Mine = (props: { parentEntityIds?: string[] }) => <i>{props.parentEntityIds}</i>;"
         ]);
@@ -326,8 +326,8 @@ describe("what 0.44 renamed and keeps, deprecated", () => {
             "import type { RowStatus } from \"@corabase/types\";",
             "export const status: RowStatus = \"new\";",
             "export const A = ({ entityId, entity }: any) => <DetailViewBinding rowId={entityId} parentRowIds={[]} barActions={({ rowId }) => rowId}/>;",
-            "export const B = ({ entity }: { entity: any }) => <RowViewBinding row={entity}>{useRowTitle({ row: entity }).value}</RowViewBinding>;",
-            "export const C = () => <CollectionTableBinding onRowClick={(entity) => entity.id} highlightedRows={[]} getPropertyFor={({ row }) => row}/>;",
+            "export const B = ({ entity }: { entity: any }) => <RowViewBinding adminRow={entity}>{useRowTitle({ adminRow: entity }).value}</RowViewBinding>;",
+            "export const C = () => <CollectionTableBinding onEntityClick={(entity) => entity.id} highlightedRows={[]} getPropertyFor={({ adminRow }) => adminRow}/>;",
             "export const D = () => <ListView selectedRowId=\"1\"/>;",
             "export const E = ({ rowId, OriginalComponent, ...rest }: SlotComponentProps<\"row.detail\">) => <OriginalComponent {...rest} rowId={rowId}/>;"
         ]);
