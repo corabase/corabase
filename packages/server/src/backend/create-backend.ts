@@ -3606,7 +3606,8 @@ async function buildCorabaseBackend(
             dbRouter.route("/insights", createDbInsightsRoutes({
                 admin: defaultSqlAdmin,
                 sources: dbSqlSources,
-                getServedTables: () => tableRegistry.list()
+                getServedTables: () => tableRegistry.list(),
+                authRequired: resolveRequireAuth(config.auth)
             }));
             dbRouter.route("/catalog", createDbCatalogRoutes({
                 admin: defaultSqlAdmin,

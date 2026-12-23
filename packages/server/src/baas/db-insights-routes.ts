@@ -3,6 +3,7 @@ import { isIlikeSearchable } from "@corabase/common";
 import type { DatabaseHealthSample, SQLAdmin, TableDescriptor } from "@corabase/types";
 import { ApiError, errorHandler, extractDbError } from "../api/errors";
 import type { HonoEnv } from "../api/types";
+import { regradeFinding, type GradingContext } from "./advisor-grade";
 import { ddlRefusal, PROTECTED_SCHEMAS, quoteIdent } from "./db-sql-guards";
 import { createSourceResolver, DEFAULT_SOURCE_KEY, type DbSqlSource } from "./db-sources";
 
@@ -61,8 +62,22 @@ export interface RlsCheckModule {
     remediationFor(snapshot: RlsSnapshot, finding: RlsFinding): { apply: string; sql: string | null };
 }
 
-/** Opaque to this module: only handed back to the checker. */
-export type RlsSnapshot = object;
+/**
+ * Handed back to the checker. The fields the advisor reads itself, to grade a
+ * finding by what this server lets through (`advisor-grade.ts`), are optional:
+ * without one, the checker's own grade stands.
+ */
+export interface RlsSnapshot {
+    /** The role the server's connection is. */
+    currentRole?: string;
+    /** Roles an untrusted caller plausibly arrives as. */
+    exposedRoles?: string[];
+    /** Roles this server runs its requests as. */
+    requestRoles?: string[];
+    relations?: { schema: string; name: string; owner: string }[];
+    policies?: { schema: string; table: string; name: string; command: string }[];
+    roles?: { name: string; canLogin: boolean; superuser: boolean; memberOf: string[] }[];
+}
 
 export interface RlsFinding {
     id: string;
@@ -79,8 +94,13 @@ export interface DbInsightsRoutesOptions {
     admin: SQLAdmin;
     /** The other SQL databases the backend serves, by data-source key. */
     sources?: () => readonly DbSqlSource[];
-    /** The tables the server serves, for the unindexed-search advisor. */
+    /** The tables the server serves: what the advisors hold the database against. */
     getServedTables: () => readonly TableDescriptor[];
+    /**
+     * Whether the API refuses a request without a token. Decides who an open
+     * read policy is open to. Defaults to `true`, as `auth.requireAuth` does.
+     */
+    authRequired?: boolean;
     /** Loads the RLS checker. Defaults to `import("@corabase/rls-check")`. */
     loadRlsCheck?: () => Promise<RlsCheckModule>;
 }
@@ -409,24 +429,26 @@ async function unindexedSearches(admin: SQLAdmin, tables: readonly TableDescript
 
 async function securityFindings(
     admin: SQLAdmin,
-    loadRlsCheck: () => Promise<RlsCheckModule>
+    loadRlsCheck: () => Promise<RlsCheckModule>,
+    context: GradingContext
 ): Promise<{ findings: AdvisorFinding[]; degraded: string[] }> {
     const rlsCheck = await loadRlsCheck();
     const { snapshot, diagnostics } = await rlsCheck.introspectWith((text, values) =>
         admin.executeSql(text, values && values.length > 0 ? { params: values } : undefined));
     const findings = rlsCheck.runChecks(snapshot).map((finding, index): AdvisorFinding => {
         const remediation = rlsCheck.remediationFor(snapshot, finding);
+        const regrade = regradeFinding(snapshot, finding, context);
         const target = finding.target;
         const object = target.policy ?? target.view ?? target.routine ?? "";
         return {
             id: `${finding.id}:${target.schema}.${target.table ?? target.view ?? target.routine ?? ""}:${object}:${index}`,
             check: finding.id,
             category: "security",
-            severity: finding.severity,
-            title: finding.title,
-            detail: finding.impact ? `${finding.detail} ${finding.impact}` : finding.detail,
+            severity: regrade?.severity ?? finding.severity,
+            title: regrade?.title ?? finding.title,
+            detail: regrade ? regrade.detail : finding.impact ? `${finding.detail} ${finding.impact}` : finding.detail,
             ...(target.table ? { table: `${target.schema}.${target.table}` } : {}),
-            ...(remediation.apply === "sql" && remediation.sql ? { remediationSql: remediation.sql } : {}),
+            ...(remediation.apply === "sql" && remediation.sql && !regrade?.withoutRemediation ? { remediationSql: remediation.sql } : {}),
             ...(finding.docs ? { docs: finding.docs } : {})
         };
     });
@@ -457,6 +479,7 @@ export function createDbInsightsRoutes({
     admin: defaultAdmin,
     sources,
     getServedTables,
+    authRequired = true,
     loadRlsCheck = () => import("@corabase/rls-check")
 }: DbInsightsRoutesOptions): Hono<HonoEnv> {
     const router = new Hono<HonoEnv>();
@@ -506,7 +529,7 @@ export function createDbInsightsRoutes({
             unindexedSearches(admin, servedHere)
         ];
         const [[security], performance] = await Promise.all([
-            Promise.allSettled([securityFindings(admin, loadRlsCheck)]),
+            Promise.allSettled([securityFindings(admin, loadRlsCheck, { served: servedHere, authRequired })]),
             Promise.allSettled(performanceChecks)
         ]);
 
