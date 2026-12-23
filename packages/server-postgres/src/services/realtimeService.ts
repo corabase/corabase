@@ -1258,6 +1258,14 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     }
 
     /**
+     * Whether a read that ended in `error` is given up — see
+     * {@link isFinalRefetchFailure}.
+     */
+    private isFinalFailure(error: unknown, group: SubscriptionGroup | undefined): boolean {
+        return isFinalRefetchFailure(error, group?.failures ?? 0);
+    }
+
+    /**
      * Read `group` again for `keys`, whose read failed for a reason that may
      * pass, unless they have left. Nothing else would: a change asks once.
      */
@@ -1349,7 +1357,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             group.failures = 0;
             return "answered";
         } catch (error) {
-            const final = delivering || isFinalRefetchFailure(error);
+            const final = delivering || this.isFinalFailure(error, group);
             const waiting = targets.filter((target) => !target.canDeliver.isMoot()).map((target) => target.key);
             for (const target of targets) {
                 if (target.callback) {
@@ -1456,7 +1464,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             delivering = true;
             if (canDeliver()) callback(data);
         } catch (error) {
-            const final = delivering || isFinalRefetchFailure(error);
+            const final = delivering || this.isFinalFailure(error, this.groups.get(subscription.groupKey));
             this.reportDriverFetchFailure(subscription, canDeliver, error, final);
             this.retryFirstRead(key, subscription, canDeliver, final);
         }
@@ -1901,7 +1909,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             if (collectionRequest.countOnly && meta?.partial) this.retryFirstRead(key, subscription, canDeliver, false);
 
         } catch (error) {
-            const final = delivering || isFinalRefetchFailure(error);
+            const final = delivering || this.isFinalFailure(error, registered && this.groups.get(registered.groupKey));
             this.reportSocketFetchFailure(clientId, subscriptionId, request.path, error, canDeliver, registered ?? this._subscriptions.get(key), final);
             if (registered && canDeliver) this.retryFirstRead(key, registered, canDeliver, final);
         }
@@ -1992,7 +2000,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             }
 
         } catch (error) {
-            const final = delivering || isFinalRefetchFailure(error);
+            const final = delivering || this.isFinalFailure(error, registered && this.groups.get(registered.groupKey));
             this.reportSocketFetchFailure(clientId, subscriptionId, request.path, error, canDeliver, registered ?? this._subscriptions.get(key), final);
             if (registered && canDeliver) this.retryFirstRead(key, registered, canDeliver, final);
         }

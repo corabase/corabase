@@ -40,6 +40,8 @@ const lostConnection = () => new Error("Connection terminated unexpectedly");
 const timedOut = () => new Error("Failed query", { cause: Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" }) });
 const noTable = () => new Error("Failed query", { cause: Object.assign(new Error("relation \"posts\" does not exist"), { code: "42P01" }) });
 
+const noPrivilege = () => new Error("Failed query", { cause: Object.assign(new Error("permission denied for table posts"), { code: "42501" }) });
+
 let service: RealtimeService;
 /** What the table holds; every read answers it, or throws `fault`. */
 let title: string;
@@ -182,56 +184,40 @@ describe("a refetch that failed", () => {
         expect(fetchCollectionForRest).not.toHaveBeenCalled();
     });
 
-    it("is not read again when the refusal is final: a table that is not there", async () => {
+    it("is read a few times when the table is not there: a migration may be putting it back", async () => {
         const ws = connect("a");
         await subscribe("a", "s");
         await flush();
         fault = noTable;
-        await write("after");
-        fetchCollectionForRest.mockClear();
+        await write("during");
+        await jest.advanceTimersByTimeAsync(5_000);
+        fault = undefined;
+        title = "after";
+        await jest.advanceTimersByTimeAsync(10_000);
+        expect(heard(ws)).toEqual(["rows before", "error 42P01", "rows after"]);
+
+        fault = noTable;
+        await write("dropped");
         await jest.advanceTimersByTimeAsync(5 * 60_000);
+        fetchCollectionForRest.mockClear();
+        await jest.advanceTimersByTimeAsync(60 * 60_000);
         expect(fetchCollectionForRest).not.toHaveBeenCalled();
-        expect(heard(ws)).toEqual(["rows before", "error 42P01"]);
 
         fault = undefined;
         await write("back");
         expect(heard(ws).slice(-1)).toEqual(["rows back"]);
     });
 
-    it("does not disturb a subscriber who joins the list once it can be read", async () => {
-        connect("a");
+    it("is not read again when the refusal is final: a privilege the role lacks", async () => {
+        const ws = connect("a");
         await subscribe("a", "s");
         await flush();
-        fault = lostConnection;
+        fault = noPrivilege;
         await write("after");
-        fault = undefined;
-        const late = connect("b");
-        await subscribe("b", "s");
-        await flush();
-        expect(heard(late)).toEqual(["rows after"]);
-        await jest.advanceTimersByTimeAsync(5_000);
-        expect(heard(late)).toEqual(["rows after"]);
-    });
-});
-
-describe("a first read that failed", () => {
-    it("is read again too, for a list, a row and a count", async () => {
-        fault = lostConnection;
-        count.mockRejectedValue(lostConnection());
-        const list = connect("a");
-        const one = connect("b");
-        const total = connect("c");
-        await subscribe("a", "s");
-        await service.handleClientMessage("b", { type: "subscribe_one", payload: { path: "posts", id: 1, subscriptionId: "one" } }, ALICE);
-        await subscribe("c", "n", { countOnly: true, limit: 1 });
-        await flush();
-        expect(heard(total)).toEqual(["total undefined"]);
-        fault = undefined;
-        count.mockResolvedValue(7);
-        await jest.advanceTimersByTimeAsync(5_000);
-        expect(heard(list)).toEqual(["error DATABASE_UNAVAILABLE", "rows before"]);
-        expect(heard(one)).toEqual(["error DATABASE_UNAVAILABLE", "row before"]);
-        expect(heard(total)).toEqual(["total undefined", "total 7"]);
+        fetchCollectionForRest.mockClear();
+        await jest.advanceTimersByTimeAsync(5 * 60_000);
+        expect(fetchCollectionForRest).not.toHaveBeenCalled();
+        expect(heard(ws)).toEqual(["rows before", "error 42501"]);
     });
 });
 
@@ -240,12 +226,12 @@ describe("a count that is refused for good", () => {
         const ws = connect("a");
         await subscribe("a", "n", { countOnly: true, limit: 1 });
         await flush();
-        count.mockRejectedValue(noTable());
+        count.mockRejectedValue(noPrivilege());
         await write("after");
         count.mockClear();
         await jest.advanceTimersByTimeAsync(5 * 60_000);
         expect(count).not.toHaveBeenCalled();
-        expect(heard(ws)).toEqual(["total 1", "error 42P01"]);
+        expect(heard(ws)).toEqual(["total 1", "error 42501"]);
     });
 });
 

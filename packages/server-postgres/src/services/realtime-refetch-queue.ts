@@ -28,6 +28,9 @@ const RETRY_MAX_MS = 30_000;
 /** A group that has failed fewer times than this is still read by every change. */
 const FEW_FAILURES = 3;
 
+/** How often a read of a table that is not there may fail before that is taken as final. */
+const MISSING_TABLE_TRIES = 6;
+
 /** A read running longer than this is waiting on something, and lets other tables pass. */
 const STUCK_AFTER_MS = 1_000;
 
@@ -49,11 +52,16 @@ export function refetchRetryDelayMs(attempt: number, tookMs = 0, random: () => n
  * from a hook), a table or column that is not there, a privilege the role
  * lacks, a value its column cannot hold, a hook that writes during a read.
  * Anything else may pass, and is read again.
+ *
+ * A table that is not there may be one a migration is putting back: with
+ * `failures`, how often the read has failed before this, the first few are not
+ * final.
  */
-export function isFinalRefetchFailure(error: unknown): boolean {
+export function isFinalRefetchFailure(error: unknown, failures = Infinity): boolean {
     const declared = clientFacingStatus(error);
     if (declared !== undefined) return declared !== 408 && declared !== 425 && declared !== 429;
     const code = extractPgError(error)?.code;
+    if (code === "42P01") return failures + 1 >= MISSING_TABLE_TRIES;
     return code !== undefined && (code.startsWith("42") || code.startsWith("22") || code === "25006");
 }
 
