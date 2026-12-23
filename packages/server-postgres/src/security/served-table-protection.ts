@@ -51,7 +51,7 @@
 import { getTableConfig } from "drizzle-orm/pg-core";
 import type { CompiledTable, TableDescriptor } from "@corabase/types";
 import { DEFAULT_DATA_SOURCE_KEY, declaredDatabaseRls } from "@corabase/types";
-import { viaJoinTableNames } from "@corabase/common";
+import { compileTableDescriptors, viaJoinTableNames } from "@corabase/common";
 import { toPostgresIdentifier } from "@corabase/utils";
 import { logger } from "@corabase/server";
 import { planTablePolicies, quoteSqlLiteral, type TablePolicyPlan } from "../schema/generate-postgres-ddl-logic";
@@ -379,6 +379,50 @@ export async function findServedTableProtection(
         unconfirmed,
         ungranted: failing.map(({ qualified }) => names.get(qualified)).filter(table => table !== undefined)
     };
+}
+
+/** The policies of each set of descriptors, `TO cora_admin` and `TO public`: a process asks about the same few sets. */
+const plansOf = new WeakMap<readonly TableDescriptor[], TablePolicyPlan[][]>();
+
+/**
+ * Whether the policies the database has on `table` are exactly those its rules
+ * make, so that the rules say what a caller reads. No for a policy somebody
+ * wrote, changed or dropped in SQL, for one without Corabase's stamp, and for a
+ * table that is not there. A table with row-level security off narrows nobody.
+ *
+ * Read from the catalogue at each call: a policy can be written at any time.
+ * `tables` is the schema the table is of.
+ */
+export async function holdsOnlyDeclaredPolicies(
+    run: RawSqlRunner,
+    table: TableDescriptor,
+    tables: readonly TableDescriptor[]
+): Promise<boolean> {
+    const [row] = await run(
+        `SELECT c.relrowsecurity AS rls,
+                (SELECT coalesce(jsonb_agg(jsonb_build_object('name', p.polname::text, 'permissive', p.polpermissive,
+                                                       'comment', obj_description(p.oid, 'pg_policy'), 'live', ${LIVE_POLICY_HASH_SQL})), '[]'::jsonb)
+                   FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
+           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = ${quoteSqlLiteral(table.schema)} AND c.relname = ${quoteSqlLiteral(table.table)} AND c.relkind IN ('r', 'p')`
+    );
+    if (!row) return false;
+    if (row.rls !== true) return true;
+    const existing = existingPolicies(row.policies);
+    if ([...existing.values()].some(({ comment }) => !isPolicyStamp(comment))) return false;
+    let variants = plansOf.get(tables);
+    if (!variants) {
+        const compiled = compileTableDescriptors(tables);
+        // Which of the two a boot wrote follows from its login.
+        variants = [true, false].map(adminRoleAvailable => planTablePolicies(compiled, { adminRoleAvailable, adminRequestRoleAvailable: true }));
+        plansOf.set(tables, variants);
+    }
+    const plans = variants.flatMap(plan => plan.filter(({ qualified }) => qualified === `${table.schema}.${table.table}`));
+    if (plans.length === 0) return false;
+    const current = new Set(plans.flatMap(plan =>
+        [...policyStampStates(plan, existing)].filter(([, state]) => state === "current").map(([name]) => name)));
+    return [...existing.keys()].every(name => current.has(name))
+        && plans[0].policies.every(policy => policy.adminRequestTarget || current.has(toPostgresIdentifier(policy.name)));
 }
 
 /** A table a `via` of `owner` passes through, by `schema.table`. */

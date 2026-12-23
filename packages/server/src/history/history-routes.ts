@@ -321,9 +321,10 @@ function isPlainValues(value: unknown): value is Record<string, unknown> {
  * table whose policies are not Corabase's, and a `beforeQuery` hook, which can
  * narrow any read, all leave the caller with the history of the row they can
  * see. The descriptor tells of a hook the table declares; `hooked` says that
- * one the descriptor does not know of runs.
+ * one the descriptor does not know of runs. The rules count only while the
+ * database has no other policies than theirs, which `asDeclared` asks it.
  */
-function readsEveryRow(c: Context<HonoEnv>, table: TableDescriptor, hooked: boolean): boolean {
+async function readsEveryRow(c: Context<HonoEnv>, table: TableDescriptor, hooked: boolean, asDeclared: () => Promise<boolean>): Promise<boolean> {
     const user = c.get("user");
     if (!user || typeof user !== "object" || !hasAdminRole(user.roles)) return false;
     if (user.uid === SERVICE_IDENTITY.uid && !c.get("scopes")) return true;
@@ -338,7 +339,8 @@ function readsEveryRow(c: Context<HonoEnv>, table: TableDescriptor, hooked: bool
         return operations.includes("select") || operations.includes("all");
     });
     return ofReads.some(rule => rule.mode !== "restrictive" && admits(rule))
-        && ofReads.every(rule => rule.mode !== "restrictive" || admits(rule));
+        && ofReads.every(rule => rule.mode !== "restrictive" || admits(rule))
+        && await asDeclared();
 }
 
 /**
@@ -369,6 +371,13 @@ export interface HistoryService {
     fetchHistory(tableName: string, id: string, options: { limit: number, offset: number, life?: RowLife }): Promise<{ data: RowHistoryEntry[], total: number }>;
     /** One entry by its id, of any row, or `null` — with `life`, also when it belongs to an earlier row under the key. */
     fetchHistoryEntry(historyId: string, life?: RowLife): Promise<RowHistoryEntry | null>;
+    /**
+     * Whether the database holds the table to its declared rules and no other
+     * policy. An administrator is served the entries of earlier rows under a
+     * key only then. A service without it is taken to say yes: its database
+     * has no policies of its own.
+     */
+    holdsOnlyDeclaredPolicies?(table: TableDescriptor, tables: readonly TableDescriptor[]): Promise<boolean>;
     /**
      * Delete every entry past the retention period, of every row; resolves to
      * how many went. Run hourly by the backend — see `retention-sweep.ts`. A
@@ -516,7 +525,8 @@ export function createHistoryRoutes(params: {
             }
         }
 
-        if (readsEveryRow(c, served.table, params.hasBeforeQuery?.(slug) ?? false)) return { row, id, life: undefined, scoped };
+        const asDeclared = async () => await historyService.holdsOnlyDeclaredPolicies?.(served.table, params.tables().descriptors) ?? true;
+        if (await readsEveryRow(c, served.table, params.hasBeforeQuery?.(slug) ?? false, asDeclared)) return { row, id, life: undefined, scoped };
         const softDeleteField = served.table.softDelete?.field;
         if (softDeleteField === undefined) return { row, id, life: { inTrash: false }, scoped };
         // Asked of the read that leaves the trash out, never of `row`: that is

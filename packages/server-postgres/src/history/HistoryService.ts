@@ -1,6 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import { ApiError, logger } from "@corabase/server";
-import type { RowHistoryEntry } from "@corabase/types";
+import type { RowHistoryEntry, TableDescriptor } from "@corabase/types";
 
 export type {
     RecordHistoryParams,
@@ -9,6 +9,7 @@ export type {
 } from "@corabase/types";
 import type { RecordHistoryParams, FetchHistoryOptions, HistoryRetentionConfig } from "@corabase/types";
 import { firstSqlRow, sqlRows } from "@corabase/common";
+import { holdsOnlyDeclaredPolicies } from "../security/served-table-protection";
 import { currentWriteScope } from "../services/write-transaction-scope";
 import { RECORD_HISTORY_FUNCTION, historyStampSql, type HistoryDb, type HistoryTableState } from "./ensure-history-table";
 
@@ -313,6 +314,15 @@ export class HistoryService {
             SELECT 1 WHERE ${historyId} IN (${lifeEntryIds(entry.table_name, entry.entity_id, life)})
         `);
         return firstSqlRow(inLife) ? entry : null;
+    }
+
+    /**
+     * Whether the database holds the table to its declared rules and nothing
+     * else, so that they say which rows an administrator reads. `tables` is
+     * every table served.
+     */
+    async holdsOnlyDeclaredPolicies(table: TableDescriptor, tables: readonly TableDescriptor[]): Promise<boolean> {
+        return holdsOnlyDeclaredPolicies(async text => sqlRows<Record<string, unknown>>(await this.db.execute(sql.raw(text))), table, tables);
     }
 
     /**

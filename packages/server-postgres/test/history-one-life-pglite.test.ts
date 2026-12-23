@@ -17,6 +17,8 @@ import { compileSchema } from "@corabase/common";
 import { createHistoryRoutes, type HonoEnv } from "@corabase/server";
 
 import { HistoryService, PRUNE_BATCH_SIZE } from "../src/history/HistoryService";
+import { policyStampSql } from "../src/schema/ensure-policies";
+import { planTablePolicies } from "../src/schema/generate-postgres-ddl-logic";
 import { pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
 import { testUser } from "./helpers/spg-b-fixtures";
 
@@ -55,8 +57,10 @@ const scoped = defineTable("scoped", {
     columns: text, history: true, rls: own,
     hooks: { beforeQuery: () => undefined }
 });
+/** Three like `notes`, each of whose policies in the database a test changes by hand. */
+const [added, altered, dropped] = ["added", "altered", "dropped"].map(name => defineTable(name, { columns: text, history: true, rls: own }));
 
-const DEFS = [notes, bins, cleared, stamped, diaries, papers, pairs, numbers, scoped];
+const DEFS = [notes, bins, cleared, stamped, diaries, papers, pairs, numbers, scoped, added, altered, dropped];
 const DESCRIPTORS = compileSchema(DEFS).map(table => table.descriptor);
 
 const ANN = testUser({ uid: "ann", roles: ["user"] });
@@ -71,6 +75,8 @@ beforeAll(async () => {
     // The stand has one request role: the admin baseline is written for it too.
     process.env.CORABASE_RLS_ADMIN_POLICIES = "public";
     s = await pgliteStand(DEFS, "", { policies: true });
+    // As a boot, a push and a migrate leave the policies they wrote.
+    for (const plan of planTablePolicies(compileSchema(DEFS))) await s.db.exec(policyStampSql(plan) ?? "");
     const service = s.driver.historyService;
     if (!service) throw new Error("the stand has no history service");
     history = service;
@@ -289,6 +295,19 @@ describe("who is served every life", () => {
         await annsLife("scoped");
         await create(ROOT, "scoped", { slug: "salary", owner: "root", body: "root 1" });
         expect(await seen(ROOT, "scoped/salary")).toEqual(["create root 1"]);
+    });
+
+    it.each([
+        ["added", "CREATE POLICY by_hand ON added AS RESTRICTIVE FOR SELECT USING (owner = cora.uid())"],
+        ["altered", "ALTER POLICY altered_default_admin_read ON altered USING (owner = cora.uid())"],
+        ["dropped", "DROP POLICY dropped_default_admin_read ON dropped"]
+    ])("not an admin held to some rows by a policy %s in the database", async (table, change) => {
+        await twoLives(table);
+        expect(await seen(ROOT, `${table}/salary`)).toEqual(whole);
+        await remove(BOB, table, "salary");
+        await s.db.exec(change);
+        await create(ROOT, table, { slug: "salary", owner: "root", body: "root 1" });
+        expect(await seen(ROOT, `${table}/salary`)).toEqual(["create root 1"]);
     });
 
     it("not an admin of another tenant", async () => {
