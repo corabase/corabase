@@ -103,11 +103,12 @@ function aliasedValue(query: Record<string, unknown>, camel: string, snake: stri
  * also parses via the shared dialect).
  */
 function parseLogicalGroup(type: "or" | "and" | "not", raw: unknown): LogicalCondition | undefined {
-    let inner = String(raw).trim();
-    if (inner.startsWith("(") && inner.endsWith(")")) {
-        inner = inner.slice(1, -1);
-    }
-    inner = inner.trim();
+    // Only the space around the group and before its first column is the
+    // caller's formatting. What stands before the closing paren belongs to the
+    // last value: trimmed, `(status.eq.a )` asked about `"a"`.
+    const text = String(raw);
+    const wrapped = /^\s*\((.*)\)\s*$/s.exec(text);
+    const inner = (wrapped ? wrapped[1] : text).trimStart();
     if (!inner) return undefined;
     let parsed;
     try {
@@ -127,7 +128,12 @@ function parseLogicalGroup(type: "or" | "and" | "not", raw: unknown): LogicalCon
             "INVALID_LOGICAL_GROUP"
         );
     }
-    return "type" in parsed ? parsed : undefined;
+    // Never "no condition": a group that was sent and is not applied answers
+    // every row the caller meant to leave out, and a filtered write takes them.
+    if (!("type" in parsed)) {
+        throw invalidParam(`Invalid \`${type}\` parameter: it is not a group of conditions.`, "INVALID_LOGICAL_GROUP");
+    }
+    return parsed;
 }
 
 /**
@@ -205,6 +211,14 @@ export function parseWriteFilter(
             throw invalidParam("`logical` must be an `or(...)`, `and(...)` or `not(...)` group.", "INVALID_LOGICAL_GROUP");
         }
         logical = parseLogicalGroup(match[1] as "or" | "and" | "not", match[2]);
+        // `or(...ids.map(…))` with no ids: `where` alone would take the rows
+        // the group was written to choose among.
+        if (!logical) {
+            throw invalidParam(
+                "`logical` is a group with no condition in it. Leave it out to filter by `where` alone.",
+                "FILTER_REQUIRED"
+            );
+        }
     }
     if ((!filter || Object.keys(filter).length === 0) && !logical) {
         throw invalidParam(
@@ -732,6 +746,7 @@ export function parseQueryOptions(
             if (e instanceof OrderBySpecError) {
                 throw invalidParam(`Invalid \`include\`: ${e.message}`, "INVALID_INCLUDE");
             }
+            if (e instanceof UnknownFilterOperatorError) throw invalidParam(e.message, e.code, e.details);
             throw e;
         }
     }

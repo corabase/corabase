@@ -179,6 +179,46 @@ function splitListItems(inner: string): string[] {
 }
 
 /**
+ * Where a group body holds an empty list, `(\)`: the index of each one's `(`.
+ *
+ * `(\)` reads two ways. Inside a group the backslash looks like the escape of
+ * the `)` after it, and that is what it is in `t.in.(\),x)`, the list
+ * `[")", "x"]`. Read as an escape where it was an empty list, the list never
+ * closes and swallows every condition after it: `and(t.nin.(\),n.eq.1)` came
+ * back without its `n = 1`, and a filtered delete took every row.
+ *
+ * The parentheses of the whole body tell the two apart. Read as escapes, each
+ * empty list leaves one `(` without its `)`; so as many of them as there are
+ * parens left open are empty lists. Only a body that has some of both cannot
+ * be told, and it is refused rather than guessed at.
+ */
+function emptyListsIn(inner: string): ReadonlySet<number> {
+    const candidates: number[] = [];
+    let open = 0;
+    for (let i = 0; i < inner.length; i++) {
+        const ch = inner[i];
+        if (ch === "\\") { i++; continue; }
+        if (ch === ")") open--;
+        else if (ch === "(") {
+            open++;
+            const after = inner[i + 3];
+            if (inner[i - 1] === "." && inner[i + 1] === EMPTY_LIST_TOKEN && inner[i + 2] === ")"
+                && (after === undefined || after === "," || after === ")")) {
+                candidates.push(i);
+            }
+        }
+    }
+    if (candidates.length === 0 || open <= 0) return new Set();
+    if (open !== candidates.length) {
+        throw new Error(
+            "it holds an empty list beside a list that starts with \")\", and the two cannot be told apart. "
+            + "Leave the empty list out, or move that condition out of the group."
+        );
+    }
+    return new Set(candidates);
+}
+
+/**
  * Split a group body on commas at paren depth 0, honouring escapes.
  *
  * The escape-awareness is the point. The splitter used to track only paren
@@ -187,20 +227,42 @@ function splitListItems(inner: string): string[] {
  * one a fabricated `" John" == true`. On an `or` that widens the result set,
  * and nothing anywhere reports an error — the query simply stops meaning what
  * the caller wrote.
+ *
+ * A comma past a paren that has no partner is refused: what follows it may be
+ * a condition of its own, and read as part of the one before it is lost.
  */
 function splitGroupItems(inner: string): string[] {
+    const emptyLists = emptyListsIn(inner);
     const parts: string[] = [];
     let depth = 0;
     let start = 0;
+    let doubtful = false;
     for (let i = 0; i < inner.length; i++) {
         const ch = inner[i];
+        if (emptyLists.has(i)) { i += 2; continue; }
         if (ch === "\\" && i + 1 < inner.length) { i++; continue; }
         if (ch === "(") depth++;
-        else if (ch === ")") depth--;
-        else if (ch === "," && depth === 0) {
-            parts.push(inner.slice(start, i));
-            start = i + 1;
+        else if (ch === ")") {
+            depth--;
+            // A list or a group that closes takes its own commas with it.
+            if (depth === 0) doubtful = false;
+        } else if (ch === ",") {
+            if (depth === 0) {
+                parts.push(inner.slice(start, i));
+                start = i + 1;
+            } else if (depth < 0) {
+                doubtful = true;
+                break;
+            } else {
+                doubtful = true;
+            }
         }
+    }
+    if (doubtful) {
+        throw new Error(
+            "its parentheses do not match, so where one condition ends and the next begins cannot be told. "
+            + "A parenthesis inside a value is written \\( or \\)."
+        );
     }
     parts.push(inner.slice(start));
     return parts;
@@ -880,7 +942,12 @@ export function deserializeFilter(
         }
 
         if (Array.isArray(raw)) {
-            if (raw.length === 0) continue;
+            // A list of values for an implicit `in`, as below, that is empty:
+            // it matches no row. Skipped, the field was not filtered at all.
+            if (raw.length === 0) {
+                result[field] = ["in", []];
+                continue;
+            }
 
             // An array of tuples: several conditions on the same field. Every
             // element is checked, not just the first — the old test read
@@ -1095,7 +1162,8 @@ export function deserializeLogicalCondition(
         );
     }
     // Check for logical group: "and(...)", "or(...)" or "not(...)"
-    const logicalMatch = str.match(/^(and|or|not)\((.+)\)$/);
+    // `s`: a value may hold a line break, and a group that does is still a group.
+    const logicalMatch = str.match(/^(and|or|not)\((.+)\)$/s);
     if (logicalMatch) {
         const type = logicalMatch[1] as "and" | "or" | "not";
         const innerStr = logicalMatch[2];

@@ -1,5 +1,6 @@
 import { MAX_INCLUDE_DEPTH } from "@corabase/types";
 import type { FilterValues, IncludeOptions, IncludeSpec, LogicalCondition, OrderByTuple } from "@corabase/types";
+import { deserializeFilter } from "./filter-dialect";
 import { deserializeOrderByList, normalizeOrderBy } from "./sort-dialect";
 
 /**
@@ -115,7 +116,10 @@ function normalizeOptions(key: string, options: IncludeOptions, depth: number): 
     const node: IncludeNode = { children: {} };
     if (options.limit !== undefined) node.limit = options.limit;
     if (options.count) node.count = true;
-    if (options.where) node.where = options.where;
+    // Read as the top-level `where` is, in every spelling it takes there. Kept
+    // as it came, `{ status: "eq.draft" }` was no tuple to the driver, which
+    // added no condition for it: the include loaded every related row.
+    if (options.where) node.where = deserializeFilter(options.where);
     if (options.logical) node.logical = options.logical;
     if (options.fields && options.fields.length > 0) node.fields = [...options.fields];
     // The same two spellings the top-level `?orderBy=` accepts: the
