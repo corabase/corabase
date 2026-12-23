@@ -1,5 +1,5 @@
 ---
-sourceHash: af73e6e0349c0147
+sourceHash: 506b571ca2559878
 title: Génération de schéma
 sidebar_label: Génération de schéma
 description: Générez des schémas Drizzle ORM à partir des tables dans backend/schema, créez des migrations SQL, introspectez une base de données existante dans des fichiers defineTable, et maintenez votre base de données synchronisée avec la CLI Corabase.
@@ -22,10 +22,10 @@ Cette page couvre chaque commande CLI impliquée dans ce pipeline.
 Une modification de table atteint PostgreSQL de trois manières :
 
 - **Au démarrage (boot), automatiquement.** Le backend applique la partie additive à chaque démarrage (`CORABASE_MIGRATE_ON_BOOT=ensure`, par défaut) : tables, colonnes, types enum et politiques de sécurité au niveau des lignes (RLS) manquants. Sous `cora dev`, une table ou une colonne ajoutée ne nécessite rien d'autre. Le démarrage ne supprime, ne renomme ni ne rétrécit jamais rien.
-- **`cora db push`, en développement.** Il synchronise le schéma directement avec la base de données, suppressions et renommages inclus, protégé par son [garde-fou contre les modifications destructives](#cora-db-push). Utilisez-le sur une base de données que vous ne migrez pas.
+- **`cora db push`, en développement.** Il synchronise le schéma directement avec la base de données, suppressions incluses, protégé par son [garde-fou contre les modifications destructives](#cora-db-push). Utilisez-le sur une base de données que vous ne migrez pas.
 - **`cora db generate` + `cora db migrate`, en production.** Chaque modification est un fichier SQL revu dans le contrôle de version, appliqué dans l'ordre.
 
-Faire passer sur des migrations une base de données que le démarrage ou `db push` a déjà initialisée nécessite un point de référence (baseline), car elle contient déjà les tables créées par la première migration. `cora db migrate` lit cela avant d'exécuter quoi que ce soit, s'arrête, et affiche la commande `cora db migrate --baseline <version>` à exécuter avec la version renseignée ; voir [Définir un point de référence pour une base de données déjà initialisée par Corabase](#définir-un-point-de-référence-pour-une-base-de-données-déjà-initialisée-par-corabase). À l'inverse, `db push` sur une base de données qui enregistre des migrations le signale en une ligne : la prochaine migration qui effectue la même modification s'arrêtera sur `already exists`.
+Faire passer sur des migrations une base de données que le démarrage ou `db push` a déjà initialisée nécessite un point de référence (baseline), car elle contient déjà les tables créées par la première migration. `cora db migrate` lit cela avant d'exécuter quoi que ce soit, s'arrête, et affiche la commande `cora db migrate --baseline <version>` à exécuter avec la version renseignée ; voir [Définir un point de référence pour une base de données déjà initialisée par Corabase](/docs/cli/migrations/#baselining-a-database-corabase-has-already-booted). À l'inverse, `db push` sur une base de données qui enregistre des migrations le signale en une ligne : la prochaine migration qui effectue la même modification s'arrêtera sur `already exists`.
 
 ## Le pipeline
 
@@ -205,9 +205,9 @@ cora db push
   avant la suppression d'une contrainte CHECK ou EXCLUDE présente dans la base de données : aucune ligne
   n'est perdue, mais à partir de là, la base de données accepte les lignes qu'elle refusait.
   Elle demande confirmation dans un terminal, où Ctrl-C ou Ctrl-D répond non, et refuse
-  sinon ; `--allow-destructive` l'applique tout de même. `--yes` le fait encore dans
-  cette version, avec un avertissement de dépréciation ; à partir de la prochaine version, elle n'approuvera
-  que les pushs qui ne détruisent rien. Un push qui
+  sinon ; `--allow-destructive` l'applique tout de même. `--yes` ne le fait pas.
+  Un plan qui supprime ou change quelque chose que le projet ne déclare pas arrête le push,
+  et aucune option ne l'approuve. Un push qui
   s'arrête là supprime sa base temporaire `<db>_dev_diff` en quittant
 - Active la sécurité au niveau des lignes pour chaque table déclarée, jointures incluses, juste après la
   modification du schéma et avant toute étape susceptible d'échouer, de sorte qu'un push interrompu en cours de route laisse une nouvelle table
@@ -304,92 +304,10 @@ Pour auditer une base de données sur laquelle un push a été effectué avant l
 `db push` modifie directement la base de données et ne laisse aucun fichier de migration à relire. Pour les changements de vos propres tables en production, utilisez `db generate` + `db migrate`. Un guide de mise à niveau peut tout de même demander `cora db push` en production : avec `CORABASE_PROVISION=false`, c'est cette commande qui met à jour les tables, les rôles et les droits propres à Corabase. Elle applique aussi tous les changements encore en attente sur vos propres tables : exécutez-la donc d'abord avec `--dry-run`. Si vous travaillez avec des migrations, `cora db migrate` met aussi à jour la partie de Corabase.
 :::
 
-### `cora db generate`
+### `cora db generate` et `cora db migrate`
 
-Générer des fichiers de migration SQL à partir des modifications de schéma :
-
-```bash
-cora db generate
-```
-
-**Ce qu'elle fait :**
-- Compare le schéma Drizzle à l'état construit par les migrations dans `drizzle/migrations/`, et non à votre base de données
-- Produit des fichiers de migration SQL horodatés dans `backend/drizzle/migrations/`
-- Les fichiers peuvent être examinés, modifiés et commités dans le contrôle de version
-- Nomme chaque
-  instruction de la nouvelle migration qui détruit des données, à l'aide de la même vérification que `db push`
-  exécute avant d'appliquer les modifications : suppression d'une table, colonne, schéma, vue ou type, un
-  `TRUNCATE`, un changement de type de colonne pouvant perdre des valeurs, un changement de clé
-  primaire, ou la suppression d'une contrainte CHECK ou EXCLUDE que la base de données possède. Elle
-  écrit tout de même le fichier et se termine avec le code 0 : elle avertit donc sans refuser.
-- Indique pour terminer les
-  étapes suivantes : `cora db migrate`, et pour la première migration d'un projet, le
-  `--baseline <version>` requis à la place par une base de données déjà initialisée par le démarrage. Une
-  migration ultérieure ne reçoit aucune ligne de baseline, car définir un point de référence sur une migration destructive sauterait
-  son `DROP`, et une exécution qui n'écrit aucune migration se contente de le mentionner.
-
-**Un CHECK ajouté par l'une de vos migrations est supprimé par la suivante.** `db generate`
-calcule le diff entre vos fichiers de migration, pas avec la base de données, et Atlas n'a aucun moyen d'exclure un
-objet de ce diff. Par conséquent, une contrainte CHECK ou EXCLUDE que vous avez rédigée à la main dans une
-migration, et qu'aucune table ne peut déclarer, réapparaît sous la forme
-`ALTER TABLE … DROP CONSTRAINT …` dans la migration suivante qu'il écrit, intégrée dans
-la même instruction que le changement réel. Le rapport ci-dessus mentionne cette suppression lorsque
-la base de données contient déjà la contrainte ; il ne la retire pas du
-fichier. Supprimez la clause avant `cora db migrate`, ou laissez
-`cora db migrate --refuse-destructive` s'interrompre dessus. `db push` lit la
-base de données et conserve la contrainte.
-
-Les migrations générées sont de simples fichiers SQL — vous pouvez les inspecter et les modifier avant de les appliquer.
-
-### `cora db migrate`
-
-Exécuter toutes les migrations en attente :
-
-```bash
-cora db migrate
-```
-
-**Ce qu'elle fait :**
-- Lit `drizzle/migrations/` à la recherche des migrations non appliquées
-- Les applique dans l'ordre à la base de données
-- Suit les migrations qui ont été appliquées
-- Estampille les
-  politiques de sécurité au niveau des lignes comme le font `db push` et le démarrage du serveur, afin
-  que le premier démarrage après une migration les laisse intactes au lieu de recréer chacune
-  d'elles. Une migration ayant été rédigée à partir des tables de son époque, une politique n'est
-  estampillée que lorsqu'elle correspond exactement à ce que sa règle produit actuellement : migrate la recrée
-  à partir de sa règle sous un autre nom, dans une transaction qu'elle annule (rollback), et
-  compare ce que Postgres a stocké, à la manière de `db push --dry-run`. Une politique qui
-  diffère ne reçoit aucune estampille, et le démarrage suivant réapplique sa table
-
-`--refuse-destructive`
-la force plutôt à refuser. Elle effectue d'abord une simulation à blanc des migrations en attente. Si une
-instruction détruit des données, selon la même vérification que celle employée par `db push` et `db generate`, elle
-liste ces instructions et quitte avec le code 1. Elle n'applique rien, pas même les fichiers
-précédant cette instruction. Sans ce flag, `db migrate` se comporte comme d'habitude et
-applique chaque fichier en attente :
-
-```bash
-cora db migrate --refuse-destructive
-```
-
-Une migration qui reconstruit une colonne de recherche la supprime d'abord, ce flag refusera
-donc également cette migration. Lisez la liste affichée, puis exécutez `cora db migrate`
-sans le flag pour l'appliquer.
-
-#### Définir un point de référence pour une base de données déjà initialisée par Corabase
-
-Chaque démarrage de Corabase s'assure du schéma, et `cora db push` l'applique directement. Ainsi, une base de données qui a déjà exécuté l'un ou l'autre possède déjà les tables et les types que la première migration créerait. Sur une telle base de données sans historique de migration, `cora db migrate` n'exécute rien : il nomme les tables déjà présentes ainsi que la commande à exécuter, avec la version de la migration la plus récente préremplie. Il n'enregistre pas la baseline automatiquement.
-
-La migration ne présente aucune anomalie — la base de données a simplement été approvisionnée par un autre moyen. Enregistrez son état actuel une seule fois ; la même commande exécutera les migrations postérieures, et chaque appel ultérieur à `cora db migrate` fonctionnera normalement :
-
-```bash
-cora db migrate --baseline 20260906101530
-```
-
-La version correspond au préfixe numérique du fichier de migration qui décrit ce qui se trouve *actuellement* dans la base de données. Cette migration et tout ce qui la précède sont marqués comme appliqués ; tout ce qui suit est exécuté. Le démarrage ne supprimant ni ne renommant jamais rien, si l'une de ces migrations effectue de telles opérations, définissez la baseline à la version précédant celle-ci. Sur une base de données sur laquelle rien n'a jamais démarré, aucune baseline n'est nécessaire — migrez directement.
-
-La même chose se produit plus tard dans le cycle habituel : modifiez une table pendant que `cora dev` tourne, et le démarrage ajoute la colonne avant que `cora db generate` n'écrive la migration qui l'ajoute, de sorte que `cora db migrate` s'arrête sur `column … already exists (42701)`. Définissez la baseline pour cette migration de la même manière. `--baseline` fonctionne sur une base de données qui enregistre déjà des migrations : elle marque tout jusqu'à la version spécifiée comme appliqué avec `atlas migrate set` et l'indique, ou signale qu'il n'y a rien à enregistrer si l'historique l'atteint déjà. Une version absente de `drizzle/migrations` est refusée avant toute exécution, en affichant les versions existantes.
+Elles écrivent un changement dans un fichier SQL et appliquent les fichiers dans l'ordre. Elles ont leur propre
+page, avec le point de référence et la façon de renommer une colonne : [Migrations](/docs/cli/migrations/).
 
 ### `cora db branch`
 
@@ -550,27 +468,7 @@ cora schema generate
 cora db push
 ```
 
-## Flux de travail en production
-
-Le flux de travail sécurisé et examinable pour la production :
-
-```bash
-# 1. Edit a table in backend/schema/
-# 2. Generate the Drizzle schema
-cora schema generate
-
-# 3. Generate SQL migration files
-cora db generate
-
-# 4. Review the generated SQL in backend/drizzle/migrations/
-# 5. Commit the migration to version control
-git add backend/drizzle/migrations/
-
-# 6. Apply in production
-#    A database Corabase has already booted needs a baseline the first time —
-#    see "Baselining a database Corabase has already booted" above.
-cora db migrate
-```
+Pour la production, voir [Migrations](/docs/cli/migrations/#production-workflow).
 
 ## Dépannage
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: fab8ad2e0fdf9201
+sourceHash: 577da85f3d431b83
 title: Datenbank-Befehle
 sidebar_label: Datenbank-Befehle
 description: Die cora db-Befehle – push, generate und migrate, Backups und Wiederherstellungen, Abrufen einer Kopie, der Connection-String, die verwaltete Entwicklungsdatenbank und Branches.
@@ -94,7 +94,7 @@ cora db migrate --baseline <version>
 
 Die Version ist das numerische Präfix der Migrationsdatei; `db generate` gibt den
 Befehl bereits mit ausgefüllter Version aus. Siehe
-[`--baseline`](/docs/cli/schema/#cora-db-migrate) für eine Datenbank, die bereits
+[`--baseline`](/docs/cli/migrations/#cora-db-migrate) für eine Datenbank, die bereits
 Migrationen erfasst.
 
 Danach wendet `db migrate` an, was der Boot noch nicht angewendet hat – und auf einer Datenbank,

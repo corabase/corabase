@@ -1,5 +1,5 @@
 ---
-sourceHash: fab8ad2e0fdf9201
+sourceHash: 577da85f3d431b83
 title: Comandi database
 sidebar_label: Comandi database
 description: I comandi cora db — push, generate e migrate, backup e ripristini, estrazione di una copia, stringa di connessione, database di sviluppo gestito e branch.
@@ -94,7 +94,7 @@ cora db migrate --baseline <version>
 
 La versione corrisponde al prefisso numerico del file di migrazione; `db generate` stampa il
 comando con tale valore già inserito. Consulta
-[`--baseline`](/docs/cli/schema/#cora-db-migrate) per un database che
+[`--baseline`](/docs/cli/migrations/#cora-db-migrate) per un database che
 registra già le migrazioni.
 
 Dopodiché, `db migrate` applica ciò che l'avvio non ha applicato, e su un database gestito da

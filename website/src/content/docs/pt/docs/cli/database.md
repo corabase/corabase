@@ -1,5 +1,5 @@
 ---
-sourceHash: fab8ad2e0fdf9201
+sourceHash: 577da85f3d431b83
 title: Comandos de Banco de Dados
 sidebar_label: Comandos de Banco de Dados
 description: Os comandos cora db — push, generate e migrate, backups e restaurações, puxando uma cópia, a string de conexão, o banco de dados de desenvolvimento gerenciado e branches.
@@ -95,7 +95,7 @@ cora db migrate --baseline <version>
 
 A versão é o prefixo numérico do arquivo de migração; o `db generate` imprime o
 comando com ela preenchida. Consulte
-[`--baseline`](/docs/cli/schema/#cora-db-migrate) para um banco de dados que já
+[`--baseline`](/docs/cli/migrations/#cora-db-migrate) para um banco de dados que já
 registra migrações.
 
 Depois disso, o `db migrate` aplica o que a inicialização não aplicou, e em um banco de dados

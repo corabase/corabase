@@ -94,7 +94,7 @@ cora db migrate --baseline <version>
 
 The version is the numeric prefix of the migration file; `db generate` prints the
 command with it filled in. See
-[`--baseline`](/docs/cli/schema/#cora-db-migrate) for a database that already
+[`--baseline`](/docs/cli/migrations/#cora-db-migrate) for a database that already
 records migrations.
 
 After that, `db migrate` applies what boot has not, and on a database

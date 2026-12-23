@@ -1,5 +1,5 @@
 ---
-sourceHash: fab8ad2e0fdf9201
+sourceHash: 577da85f3d431b83
 title: Commandes de base de données
 sidebar_label: Commandes de base de données
 description: Les commandes cora db — push, generate et migrate, sauvegardes et restaurations, extraction d'une copie, chaîne de connexion, base de données de développement gérée et branches.
@@ -61,7 +61,7 @@ Sur une base de données qui a déjà démarré, la première migration crée de
 cora db migrate --baseline <version>
 ```
 
-La version correspond au préfixe numérique du fichier de migration ; `db generate` affiche la commande avec cette valeur déjà renseignée. Consultez [`--baseline`](/docs/cli/schema/#cora-db-migrate) pour une base de données qui enregistre déjà des migrations.
+La version correspond au préfixe numérique du fichier de migration ; `db generate` affiche la commande avec cette valeur déjà renseignée. Consultez [`--baseline`](/docs/cli/migrations/#cora-db-migrate) pour une base de données qui enregistre déjà des migrations.
 
 Ensuite, `db migrate` applique ce que le démarrage n'a pas appliqué, et sur une base de données gérée par `cora dev`, cela représente moins qu'il n'y paraît. Le démarrage ajoute chaque nouvelle table, colonne et valeur d'énumération dès que la déclaration d'une table change. Ainsi, au moment où `db generate` écrit la migration qui ajoute une colonne, la colonne s'y trouve déjà : ce `db migrate` s'arrête à nouveau sur `already exists` et indique le `--baseline <version>` qui l'enregistre. Chaque nouvelle propriété implique une nouvelle baseline. N'enregistrez une migration comme appliquée que lorsque le démarrage a déjà effectué chaque modification qu'elle contient. Une migration qui supprime, renomme ou restreint un élément contient des instructions que le démarrage n'exécute jamais, et l'enregistrer revient à les ignorer. En développement, `cora db push` est la commande qui modifie le schéma ; réservez `db generate` et `db migrate` pour une base de données que le démarrage n'a pas déjà modifiée.
 

@@ -135,7 +135,7 @@ A project on a prerelease, such as a canary, stays on its channel unless `latest
 `--to` is applied, and flagged as a downgrade. A `--dry-run` of an upgrade the
 real run would refuse shows what would move and exits 0, and under `--json` its
 document carries the refusal as `wouldRefuse` (`{ code, message, hint }`).
-It also renames in your source what the release removed. The result starts with `✓` when nothing is left and with `⚠` when something is, and its last lines then list each place as `file:line` with what to write; the exit code is 0 in both cases. Under `--json` these are `removedNames` and `nameLeftovers`.
+It also renames in your source what the release removed. The result starts with `✓` when nothing is left and with `⚠` when something is, and its last lines then list each place as `file:line` with what to write; the exit code is 0 in both cases. On the move to 1.0 it also lists calls and scripts that keep their name and now do something else. Under `--json` these are `removedNames` and `nameLeftovers`.
 Once installed, it also refreshes the project's [agent skills](/docs/ai/skills/#updating-the-skills) from the new CLI (`skills` in the `--json` document). Other commands end with a line on stderr when a newer release is out; [`CORABASE_NO_UPDATE_CHECK=1`](/docs/getting-started/configuration/) hides it.
 
 ### `cora start`
@@ -593,6 +593,6 @@ the other two change it. If you never ran `init`, nothing was ever collected.
 
 ## Next Steps
 
-- **[Schema Generation](/docs/cli/schema/#production-workflow)** — The migration workflow, from a table edit to production
+- **[Schema Generation](/docs/cli/migrations/#production-workflow)** — The migration workflow, from a table edit to production
 - **[Schema as Code](/docs/architecture/schema-as-code)** — How schema generation works
 - **[Quickstart](/docs/getting-started/quickstart)** — Get started

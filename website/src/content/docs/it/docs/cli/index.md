@@ -1,5 +1,5 @@
 ---
-sourceHash: c59ea7132ab09554
+sourceHash: 12e6b8aad13159bf
 title: Riferimento CLI di Corabase
 sidebar_label: CLI
 description: cora, la CLI di Corabase — comandi per l'inizializzazione del progetto, la generazione degli schemi, le migrazioni del database e la generazione dell'SDK.
@@ -95,7 +95,7 @@ Ogni app statica inclusa nel bundle ottiene una copia brotli (`.br`) e gzip (`.g
 
 Aggiorna ogni pacchetto `@corabase/*` vincolato nel progetto a un'unica release, quindi installa con il package manager specificato nel file di lock. `cora upgrade` seleziona l'ultima versione; `--to 0.21.0` una versione esatta, senza lookup nel registry; `--to canary` un dist-tag. Ogni vincolo in `dependencies`, `devDependencies` e `optionalDependencies`, in ogni `package.json` del progetto, mantiene il suo `^` o `~`, e nient'altro nel file viene modificato. `peerDependencies` e le specifiche `workspace:`, `link:`, `file:`, git e tag vengono elencate e lasciate invariate. Anche gli override in `pnpm-workspace.yaml` e `package.json` vengono aggiornati, ma un override `link:` o `file:` ha la precedenza su ogni vincolo: viene segnalato e `--drop-local-overrides` lo rimuove. `--dry-run` non scrive nulla, `--no-install` salta l'installazione e `--json` stampa un unico documento.
 
-Un progetto su una versione di pre-release, come una canary, rimane sul suo canale a meno che `latest` non sia più recente. Un dist-tag che sposterebbe un vincolo a una versione precedente viene rifiutato (`downgrade_refused` con `--json`), a meno che non si passi `--allow-downgrade`; un `--to` esatto viene applicato e contrassegnato come downgrade. Un `--dry-run` di un aggiornamento che l'esecuzione reale rifiuterebbe mostra cosa verrebbe aggiornato ed esce con 0; con `--json` il suo documento include il rifiuto come `wouldRefuse` (`{ code, message, hint }`). Rinomina anche nel tuo codice ciò che la release ha rimosso. Il risultato inizia con `✓` quando non resta nulla e con `⚠` quando resta qualcosa, e le ultime righe elencano allora ogni punto come `file:riga` con ciò che va scritto; il codice di uscita è 0 in entrambi i casi. Con `--json` sono `removedNames` e `nameLeftovers`. Una volta installato, aggiorna anche le [skill dell'agente](/docs/ai/skills/#updating-the-skills) del progetto dalla nuova CLI (`skills` nel documento `--json`). Gli altri comandi terminano con una riga su stderr quando è disponibile una release più recente; [`CORABASE_NO_UPDATE_CHECK=1`](/docs/getting-started/configuration/) la nasconde.
+Un progetto su una versione di pre-release, come una canary, rimane sul suo canale a meno che `latest` non sia più recente. Un dist-tag che sposterebbe un vincolo a una versione precedente viene rifiutato (`downgrade_refused` con `--json`), a meno che non si passi `--allow-downgrade`; un `--to` esatto viene applicato e contrassegnato come downgrade. Un `--dry-run` di un aggiornamento che l'esecuzione reale rifiuterebbe mostra cosa verrebbe aggiornato ed esce con 0; con `--json` il suo documento include il rifiuto come `wouldRefuse` (`{ code, message, hint }`). Rinomina anche nel tuo codice ciò che la release ha rimosso. Il risultato inizia con `✓` quando non resta nulla e con `⚠` quando resta qualcosa, e le ultime righe elencano allora ogni punto come `file:riga` con ciò che va scritto; il codice di uscita è 0 in entrambi i casi. Nel passaggio alla 1.0 elenca anche le chiamate e gli script che mantengono il loro nome e ora fanno altro. Con `--json` sono `removedNames` e `nameLeftovers`. Una volta installato, aggiorna anche le [skill dell'agente](/docs/ai/skills/#updating-the-skills) del progetto dalla nuova CLI (`skills` nel documento `--json`). Gli altri comandi terminano con una riga su stderr quando è disponibile una release più recente; [`CORABASE_NO_UPDATE_CHECK=1`](/docs/getting-started/configuration/) la nasconde.
 
 ### `cora start`
 
@@ -405,6 +405,6 @@ cora telemetry disable
 
 ## Passaggi successivi
 
-- **[Generazione dello schema](/docs/cli/schema/#production-workflow)** — Il flusso di lavoro delle migrazioni, dalla modifica di una tabella alla produzione
+- **[Generazione dello schema](/docs/cli/migrations/#production-workflow)** — Il flusso di lavoro delle migrazioni, dalla modifica di una tabella alla produzione
 - **[Schema as Code](/docs/architecture/schema-as-code)** — Come funziona la generazione dello schema
 - **[Guida rapida](/docs/getting-started/quickstart)** — Inizia subito
