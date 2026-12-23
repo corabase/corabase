@@ -316,6 +316,13 @@ export const SDK_ALLOWED_DIFFERENCES: AllowedDifference[] = [
             "marked), but the collection generator typed it as an ordinary nullable, updatable column.",
         explains: (d, c) => d.key === "id" && c.column?.primaryKey === true && c.column.default === undefined
             && (d.kind === "removed" ? d.block === "Update" : d.kind === "changed" && sameButNullability(d.golden, d.generated))
+    },
+    {
+        id: "via-read-only",
+        reason: "A `via` through a table with content of its own was offered as a write. Writing it would delete that table's rows, so " +
+            "the server refuses it (`RELATION_NOT_WRITABLE`), and `Insert` and `Update` leave it out.",
+        explains: (d, c) => d.kind === "removed" && (d.block === "Insert" || d.block === "Update")
+            && c.table?.relations.some(relation => relation.kind === "via" && relation.name === d.key && !relation.writable) === true
     }
 ];
 
