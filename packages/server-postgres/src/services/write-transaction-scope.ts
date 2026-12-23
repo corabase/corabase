@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { ApiError, logger, type AmbientTransaction } from "@corabase/server";
 import type { TableHookContext, DataDriver } from "@corabase/types";
 import type { DrizzleClient } from "../interfaces";
-import { extractPgError } from "../utils/pg-error-utils";
+import { databaseStateRefusal, extractPgError } from "../utils/pg-error-utils";
 import { currentWriteFrame, type WriteFrame } from "./write-depth";
 
 type RunSql = (sqlText: string, params?: unknown[]) => Promise<Record<string, unknown>[]>;
@@ -156,6 +156,8 @@ export class WriteTransactionScope implements AmbientTransaction {
                 "[transaction] A statement on this write's transaction failed and its error was caught; the write was rolled back",
                 { error: this.failure ?? error }
             );
+            // Not something a hook did: the database could not take the statement.
+            if (databaseStateRefusal(this.failure)) throw this.failure;
             const refusal = new ApiError(
                 500,
                 "TRANSACTION_ABORTED",

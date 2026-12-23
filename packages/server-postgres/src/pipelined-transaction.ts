@@ -47,10 +47,12 @@ import { prepareValue } from "pg/lib/utils.js";
 import { NodePgDatabase, NodePgSession, NodePgTransaction } from "drizzle-orm/node-postgres";
 import { PgDialect, type PgTransactionConfig } from "drizzle-orm/pg-core";
 import type { ExtractTablesWithRelations, RelationalSchemaConfig, TablesRelationalConfig } from "drizzle-orm";
+import { declaredErrorAnswer } from "@corabase/server";
 import { isPooledPool, VALUE_FORMATS_LOCAL } from "./connection";
 import type { DrizzleClient } from "./interfaces";
 import { connectionLossOf, outcomeUnknownBeside, SQLSTATE, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
 import { isWaiting } from "./transaction-clients";
+import { extractPgError } from "./utils/pg-error-utils";
 
 /** A statement and its values, as the extended protocol sends it. */
 export interface PipelineStatement {
@@ -294,6 +296,11 @@ export function runsStatementByStatement(config: PgTransactionConfig | undefined
 const DEFERRABLE = /^\s*(?:savepoint|release(?:\s+savepoint)?)\s+[A-Za-z_][A-Za-z0-9_]*\s*;?\s*$/i;
 
 const SAVEPOINT = /^\s*(savepoint|release)\s+(?:savepoint\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*;?\s*$/i;
+/**
+ * How a statement fails for want of another: the transaction was aborted, or
+ * the savepoint to go back to was refused with it.
+ */
+const FOLLOWS_A_FAILURE = new Set(["25P02", "3B001"]);
 const ROLLBACK_TO = /^\s*rollback\s+to\s+(?:savepoint\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*;?\s*$/i;
 
 function settledWithoutSending(text: string): Promise<QueryResult> {
@@ -370,6 +377,24 @@ class TransactionOpening {
     private lost = false;
     /** Set when it was lost with the `COMMIT` sent and unanswered: the transaction may have committed. */
     private unknown = false;
+    /** What aborted the transaction, until it goes back to a savepoint. */
+    private abortedBy: { error: unknown } | undefined;
+    /** The failures that only follow from an earlier one, with that one. */
+    private readonly followed = new WeakMap<object, { error: unknown }>();
+
+    private failed(error: unknown): void {
+        const refused = extractPgError(error);
+        if (this.abortedBy && refused?.code && FOLLOWS_A_FAILURE.has(refused.code)) this.followed.set(refused, this.abortedBy);
+        this.abortedBy ??= { error };
+    }
+
+    /** What to tell of a failure: the one that aborted the transaction, where this one only follows from it. */
+    told(error: unknown): unknown {
+        const refused = extractPgError(error);
+        // An answer the application chose stays.
+        const first = refused && !declaredErrorAnswer(error) ? this.followed.get(refused) : undefined;
+        return first ? first.error : error;
+    }
 
     /** Whether the `COMMIT` was sent and its answer lost, so nobody can say what became of the transaction. */
     get outcomeUnknown(): boolean {
@@ -428,8 +453,12 @@ class TransactionOpening {
             this.pending.push({ text: statement.text });
             return settledWithoutSending(statement.text);
         }
-        return this.send(statement, pipelinable).catch((error: unknown) => {
+        return this.send(statement, pipelinable).then((result) => {
+            if (rollbackTo) this.abortedBy = undefined;
+            return result;
+        }, (error: unknown) => {
             if (connectionLossOf(error)) this.lost = true;
+            this.failed(error);
             throw error;
         });
     }
@@ -665,7 +694,7 @@ export async function runPipelinedTransaction<T, TSchema extends Record<string, 
         const beside = outcomeUnknownBeside(error);
         if (beside) throw beside;
         if (writes && transaction.undoneByLoss && connectionLossOf(error)) throw writeNotServed(error);
-        throw error;
+        throw transaction.told(error);
     } finally {
         client.release(broken || isWaiting(client));
     }
