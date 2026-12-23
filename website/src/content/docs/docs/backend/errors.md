@@ -221,7 +221,7 @@ the ID you got. Read the response header.
 | `PERSONAL_KEY_NEEDS_ACCOUNT` | 403 | The service key or a guest session tried to use the personal-key routes. Neither has an account for a key to act as. | Sign in to an account, or create a service key under `/api/admin/api-keys`. |
 | `PLATFORM_TOKENS_OFF` | 401 | An `rpt_` platform token reached a server that does not accept them: `CORABASE_PLATFORM_TOKEN_KEY` and `CORABASE_PLATFORM_TOKEN_AUDIENCE` are not set. | The platform hosting the app sets both when it deploys; redeploy, or sign in to the app another way. |
 | `REAUTHENTICATION_REQUIRED` | 403 | What was asked outlasts the session, so the person shows again who they are: a change of email address, the first second factor, a linked provider, a personal API key, a device approval. `details.needs` is `password` or `recent_sign_in` (within the last 10 minutes). | Send the current `password` with the request, or have the person sign in again. See [Auth endpoints](/docs/backend/auth-endpoints/). |
-| `RATE_LIMITED` | 429 | Too many attempts from this caller. | Back off; the message says for how long. |
+| `RATE_LIMITED` | 429 | Too many attempts from this caller, or too many imported passwords are waiting to be checked. | Back off; the message says for how long. |
 | `REDIRECT_URI_NOT_ALLOWED` | 400 | The redirect target is not on the allow-list. | Add it to the provider configuration. |
 | `REGISTRATION_DISABLED` | 403 | Self-service sign-up is off. | Have an admin create the account. |
 | `ROLE_EXCEEDS_CALLER` | 403 | The roles being granted hold a scope, or `admin`, that the caller does not. `details.beyond` names them. | Have someone who holds them grant the role. |

@@ -178,7 +178,10 @@ status the error carries: an `ApiError`, or any error with a 4xx `status`.
 Rate limiting bounds one caller. A thousand addresses sending one request each
 never touch a per-IP window — and `/auth/register`, `/auth/forgot-password` and
 `/auth/magic-link` all send mail, so the bill for an unprotected form is paid in
-reputation on your sending domain.
+reputation on your sending domain. One sender can have five mails sent to an address in
+15 minutes, and the address takes twenty from everybody. So without a captcha, someone
+sending from several networks can use up the mails a person needs to sign in or reset
+a password.
 
 ```ts
 auth: {
@@ -314,9 +317,8 @@ which is what a code-only lookup would make of a million possibilities.
 The rest of what keeps six digits sufficient:
 
 - **Ten minutes**, and single use.
-- **Five verification attempts per address per window**, keyed on the address
-  rather than the caller's IP: an IP is the attacker's to rotate and the account
-  under attack is not. Counts live wherever the deployment's rate-limit store
+- **Five attempts per 15 minutes** from one sender for one address, and twenty for
+  that address from everybody. An IPv6 /64 is one sender. Counts live wherever the deployment's rate-limit store
   does — per replica by default, shared with `CORABASE_RATE_LIMIT_STORE=sql`.
 - **Uniform digits**, from `randomInt` rather than a modulo of random bytes.
 - `POST /auth/otp` answers identically for an address with no account, so it

@@ -124,7 +124,9 @@ With password hashes:
   password it had, and its first sign-in replaces the hash with Corabase's own
   scrypt, without ending other sessions. A hash with no `passwordHashAlgorithm`,
   or one that is not that format, fails that account (`INVALID_INPUT`,
-  `INVALID_PASSWORD_HASH`); the hash is never echoed back. A project with its
+  `INVALID_PASSWORD_HASH`); the hash is never echoed back. A wrong password is
+  refused after the same time for a hash up to cost 12 as for any other account;
+  a higher cost can take longer, and so show. A project with its
   own `hashPassword` or `verifyPassword` hooks keeps the hash as imported, and
   its `verifyPassword` decides what it accepts.
 - **Nothing is updated.** An account whose id is taken is `skipped` with
