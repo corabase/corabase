@@ -1,3 +1,5 @@
+import { logger } from "@corabase/server";
+import { CORABASE_SCHEMA, LEGACY_CORABASE_SCHEMA } from "@corabase/types";
 import { AUTH_SCHEMA_VERSION } from "../auth/schema-version";
 import { assertCoraRequestRoleReachable } from "../security/legacy-roles";
 import type { RawSqlRunner } from "../security/rls-enforcement";
@@ -35,7 +37,7 @@ export async function onOneConnection<T>(client: unknown, fn: (session: RawSqlRu
  * database: move a pre-0.40 one from `rebase` to `cora`, before anything else
  * reads either schema. A process that may not change the database refuses a
  * database that still has to move; a database holding both schemas is refused
- * either way. Before the rename, the request role the moved database will need
+ * either way. A `rebase` that is another application's is neither. Before the rename, the request role the moved database will need
  * is checked to be reachable, so a refusal changes nothing.
  *
  * Also, for now: a database an unreleased build left with its tables in a
@@ -52,6 +54,13 @@ export async function prepareCoraSchema(
             if (!options.provision) throw new TablesInAbandonedSchemaError();
             await moveTablesBackToCora(session);
             return;
+        }
+        // Said once, when `cora` is about to be made beside it.
+        if (facts.state === "fresh" && facts.foreign && options.provision) {
+            logger.info(
+                `This database has a "${LEGACY_CORABASE_SCHEMA}" schema with none of Corabase's tables or functions in it, so it is ` +
+                `taken for another application's and left as it is. Corabase's own schema is "${CORABASE_SCHEMA}".`
+            );
         }
         if (facts.state !== "legacy") return;
         if (!options.provision) throw new LegacySchemaNotMovedError();
