@@ -88,6 +88,7 @@ import { foldLinkSpellings } from "./data-transformer";
 import { generateSchemaCommit } from "./schema/generate-schema-commit";
 import { readSchemaFactsFor, type Queryable } from "./schema/ensure-tables";
 import { readReconcileFacts } from "./schema/reconcile-schema";
+import { undeclaredColumnsOf } from "./schema/undeclared-columns";
 import { syncCompatSchema, withCompatViewsLifted } from "./schema/legacy-schema";
 import { openSqlFilesSession } from "./schema/sql-files-apply";
 import { describeUnmappedTables } from "./schema/introspect-tables";
@@ -4379,7 +4380,11 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                 { roles: this.user?.roles ?? [] },
                 this.delegate.registry?.tables().map(table => table.descriptor) ?? [],
                 this.delegate.columnOrigins,
-                (text, params) => delegate.dataService.executeSql(text, params)
+                (text, params) => delegate.dataService.executeSql(text, params),
+                new Map((this.delegate.registry?.tables() ?? []).flatMap(({ descriptor, pg }) => {
+                    const columns = undeclaredColumnsOf(pg);
+                    return columns.size > 0 ? [[`${descriptor.schema || "public"}.${descriptor.table}`, columns.values()]] : [];
+                }))
             );
         }, { accessMode: options?.write ? "read write" : "read only" });
     }

@@ -13,7 +13,8 @@
  * plain reference to one, aliased or not, `RETURNING` included. A column whose
  * origin is a table column this caller cannot read (or the foreign key of a
  * to-one relation they cannot read) is dropped from every row, the way the API
- * drops it.
+ * drops it. So is a column the table does not declare, for the same reason:
+ * the API serves none, and `SELECT *` returns every one.
  *
  * What it cannot see is a value computed from such a column — `md5(hash)`,
  * `hash || ''` — whose origin Postgres reports as none. That is the query
@@ -21,7 +22,7 @@
  * `caller-sql.ts`).
  *
  * A driver that reports no origins at all (PGlite) has its result columns
- * matched by name instead, against every restricted column of every
+ * matched by name instead, against every such column of every
  * table: it may drop a column of the same name from another table, never
  * keep one it should drop.
  */
@@ -108,10 +109,12 @@ export async function withoutUnreadableColumns(
     /** Every table the driver serves, as described: the rules are read off their columns and relations. */
     tables: readonly TableDescriptor[],
     origins: ColumnOrigins,
-    run: CatalogueRunner
+    run: CatalogueRunner,
+    /** The columns each table has and does not declare, by `schema.table`: SQL names. */
+    undeclared: ReadonlyMap<string, Iterable<string>> = new Map()
 ): Promise<Record<string, unknown>[]> {
     const restricted = tables.filter(hasColumnAccessRules);
-    if (restricted.length === 0 || rows.length === 0 || fields.length === 0) return rows;
+    if ((restricted.length === 0 && undeclared.size === 0) || rows.length === 0 || fields.length === 0) return rows;
 
     const refusedBy = new Map<string, Set<string>>();
     for (const table of restricted) {
@@ -120,6 +123,7 @@ export async function withoutUnreadableColumns(
         const { refused } = restrictedKeys(table, viewer, "read");
         if (refused.size > 0) refusedBy.set(`${table.schema || "public"}.${table.table}`, refused);
     }
+    for (const [table, columns] of undeclared) refusedBy.set(table, new Set([...refusedBy.get(table) ?? [], ...columns]));
     if (refusedBy.size === 0) return rows;
 
     const drop = new Set<string>();

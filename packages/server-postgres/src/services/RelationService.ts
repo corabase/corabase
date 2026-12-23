@@ -29,6 +29,7 @@ import {
 import type { RuntimeTable } from "../model/runtime-table";
 import { stripUnreadable, toRestRow } from "./row-pipeline";
 import { hiddenColumnsOption } from "./hidden-columns";
+import { undeclaredColumnsOf } from "../schema/undeclared-columns";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { NestedPathHop } from "./nested-path";
 import { bindThroughJunction, readPivotColumns } from "./junction-writes";
@@ -511,7 +512,7 @@ export class RelationService {
         target: RuntimeTable,
         targetTable: PgTable
     ): (row: Record<string, unknown>) => Record<string, unknown> {
-        const hidden = Object.keys(hiddenColumnsOption(getTableColumns(targetTable), target.descriptor) ?? {});
+        const hidden = Object.keys(hiddenColumnsOption(getTableColumns(targetTable), target.descriptor, undeclaredColumnsOf(targetTable)) ?? {});
         return (row) => {
             if (hidden.length === 0) return toRestRow(row, target, this.registry);
             const visible = { ...row };

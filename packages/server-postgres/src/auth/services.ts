@@ -26,6 +26,8 @@ import {
 } from "@corabase/server";
 import { reservedUserIdProblem, roleNameProblem } from "@corabase/types";
 import { toSnakeCase, camelCase } from "@corabase/utils";
+import { authUsersColumnDefinition } from "../schema/auth-users-columns";
+import { undeclaredColumnsOf } from "../schema/undeclared-columns";
 import { escapeLikePattern } from "../utils/drizzle-conditions";
 import { extractPgError } from "../utils/pg-error-utils";
 import { instantFor, instantOf, isAhead, isPast, readInstant, readOptionalInstant } from "./instants";
@@ -120,6 +122,12 @@ export class UserService implements UserRepository {
     private userIdentitiesTable: CorabasePgTable;
     /** Read by `getAccountAccessState`, to say whether one sign-in is still live. */
     private refreshTokensTable: CorabasePgTable;
+    /**
+     * The columns of the users table, by row key and by SQL name, that neither
+     * the project declares nor auth makes. A user's metadata is served to the
+     * user, so such a column is no part of it.
+     */
+    private undeclared: ReadonlySet<string> = new Set();
 
     constructor(
         private db: PgSqlDatabase,
@@ -136,6 +144,15 @@ export class UserService implements UserRepository {
             this.userIdentitiesTable = asCorabasePgTable(userIdentities);
             this.refreshTokensTable = asCorabasePgTable(refreshTokens);
         }
+        this.useUsersTable(this.usersTable);
+    }
+
+    /** Read and write the users table as this one describes it from now on: the database's changed. */
+    useUsersTable(table: CorabasePgTable): void {
+        this.usersTable = table;
+        this.undeclared = new Set([...undeclaredColumnsOf(table)]
+            .filter(([, column]) => authUsersColumnDefinition(column) === undefined)
+            .flat());
     }
 
     private getQualifiedUsersTableName(): string {
@@ -212,7 +229,7 @@ export class UserService implements UserRepository {
         ]);
 
         for (const [key, val] of Object.entries(row)) {
-            if (!knownKeys.has(key)) {
+            if (!knownKeys.has(key) && !this.undeclared.has(key)) {
                 const camelKey = camelCase(key);
                 metadata[camelKey] = val;
             }
@@ -1641,6 +1658,11 @@ export class PostgresAuthRepository implements AuthRepository {
         this.userService = new UserService(db, tableOrTables);
         this.tokenRepository = new PostgresTokenRepository(db, tableOrTables);
         this.authSchema = authSchemaOf(tableOrTables);
+    }
+
+    /** @see UserService.useUsersTable */
+    useUsersTable(table: CorabasePgTable): void {
+        this.userService.useUsersTable(table);
     }
 
     // User operations (delegate to UserService)

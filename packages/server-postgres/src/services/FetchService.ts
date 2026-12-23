@@ -34,6 +34,7 @@ import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import { toRestRow, canReadRelation } from "./row-pipeline";
 import { visibleColumnProjection } from "./hidden-columns";
 import { serializeBytes } from "../data-transformer";
+import { storedTableOf, undeclaredColumnsOf } from "../schema/undeclared-columns";
 import type { RuntimeTable } from "../model/runtime-table";
 import { isNestedPath, resolveNestedPath, type NestedPathHop } from "./nested-path";
 import { assertEveryRowVisible, keyTexts } from "./other-tables-scan";
@@ -1131,7 +1132,7 @@ target });
         idInfoArray: { fieldName: string; type: "string" | "number" }[],
         distinct?: boolean
     ): Record<string, AnyPgColumn> | undefined {
-        const visible = visibleColumnProjection<AnyPgColumn>(getTableColumns(table), runtime.descriptor);
+        const visible = visibleColumnProjection<AnyPgColumn>(getTableColumns(table), runtime.descriptor, undeclaredColumnsOf(table));
         if (!fields || fields.length === 0) return visible;
 
         let tableColumns: Record<string, AnyPgColumn>;
@@ -1154,7 +1155,7 @@ target });
             if (column !== undefined) { projection[name] = column; continue; }
             // Present on the table but not in `available` means it was excluded
             // — hidden, and staying hidden. Absent from both is a typo.
-            if (tableColumns[name] !== undefined) continue;
+            if (tableColumns[name] !== undefined && !undeclaredColumnsOf(table).has(name)) continue;
             // A relation is not a column: `include` loads it, and naming it in
             // `fields` too is how a caller says to return it. Read as a typo,
             // `fields=title,author&include=author` was a 400 on every door.
@@ -1667,7 +1668,7 @@ target });
                     sql`${column} > ${cursor[i]}`
                 )))
                 : undefined;
-            const query = this.db.select({ row: getTableColumns(table), key: keyTexts(keys) }).from(table);
+            const query = this.db.select({ row: getTableColumns(storedTableOf(table)), key: keyTexts(keys) }).from(table);
             const page: { row: Record<string, unknown>; key: string[] }[] = await (past ? query.where(past) : query)
                 .orderBy(...keys.map(column => asc(column)))
                 .limit(limit);
@@ -1813,7 +1814,6 @@ target });
         this.assertCallerMayRead(runtime.slug, { filter: options.filter, logical: options.logical });
         for (const { filter } of options.aggregates) if (filter) this.assertCallerMayRead(runtime.slug, { filter });
         const table = pgTableOf(runtime, this.registry);
-        const columns = getTableColumns(table);
         const hidden: ReadonlySet<string> = currentFieldViewer() === undefined
             ? new Set()
             : apiHiddenKeys(runtime.descriptor);
@@ -1828,7 +1828,7 @@ target });
             // A private column is a column the API does not have: an API
             // caller naming one gets the typo's answer, which lists no
             // private column — the REST check answers with the same function.
-            const column = hidden.has(field) ? undefined : columns[field as keyof typeof columns] as AnyPgColumn | undefined;
+            const column = hidden.has(field) ? undefined : columnAtKey(table, field);
             if (!column) {
                 const answer = unknownAggregateField(field, forWhat, listedColumnKeys(table, runtime.descriptor));
                 throw ApiError.badRequest(answer.message, "UNKNOWN_AGGREGATE_FIELD", answer.details);
@@ -2204,7 +2204,7 @@ target });
         this.assertCallerMayRead(runtime.slug, { filter: { [fieldName]: ["==", value] } });
         const table = pgTableOf(runtime, this.registry);
         const idInfoArray = requirePrimaryKeys(runtime, this.registry);
-        const field = table[fieldName as keyof typeof table] as AnyPgColumn;
+        const field = columnAtKey(table, fieldName);
 
         if (!field) return true;
 

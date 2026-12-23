@@ -12,6 +12,7 @@ import type { TableDescriptor } from "@corabase/types";
 import { columnBySqlName, keyForColumn, uncodedConnectionFailure } from "@corabase/common";
 import { toWireKey } from "@corabase/utils";
 import { extractCauseMessage } from "./error-cause";
+import { authUsersColumnDefinition } from "../schema/auth-users-columns";
 
 /**
  * Shape of a deliberate client-facing error — `ApiError` from
@@ -404,10 +405,15 @@ export function pgFieldViolations(
     if (!table) return [];
     const columns = offendingColumns(pgError, table);
     if (columns.length === 0) return [];
-    return columns.map(column => ({
+    return columns.filter(column => !isUndeclared(pgError, table, column)).map(column => ({
         field: keyForColumn(table, column) ?? toWireKey(column),
         code
     }));
+}
+
+/** Whether `column` is one the failing table has and its definition does not declare: no field a caller could send. */
+function isUndeclared(pgError: PostgresError, table: TableDescriptor, column: string): boolean {
+    return pgError.table === table.table && columnBySqlName(table, column) === undefined && authUsersColumnDefinition(column) === undefined;
 }
 
 /**
@@ -513,6 +519,16 @@ export function pgErrorToFriendlyMessage(
             // collection is known, because that is the key the caller sent and
             // the only one they can act on: told `author_id` is missing, they go
             // looking for a key their generated client has never mentioned.
+            if (column && options.table && isUndeclared(pgError, options.table, column)) {
+                // Not the caller's to fill in, and its name is not theirs to know.
+                return {
+                    message: `The database requires a column${verbose ? ` "${column}"` : ""} that "${tableRef}" does not declare, ` +
+                        "so a write cannot fill it. Declare the column in backend/schema, or stop requiring it with " +
+                        `\`cora schema reconcile\` (it keeps the data).${suffix}`,
+                    code,
+                    violations
+                };
+            }
             const named = violations[0]?.field ?? column ?? "unknown";
             return {
                 message: `Missing required field: "${named}" in "${tableRef}" cannot be empty.${suffix}`,

@@ -39,6 +39,7 @@ import { ApiError, logger, splitFieldOps } from "@corabase/server";
 import { brokenFieldOpBounds, compileFieldOpBounds, compileFieldOps, fieldOpBoundsError } from "./field-op-sql";
 import { extractPgError, extractCauseMessage, pgErrorToFriendlyMessage, isRowLevelSecurityDenial } from "../utils/pg-error-utils";
 import { dataRefusal } from "../utils/data-refusal";
+import { tableToWrite } from "../schema/undeclared-columns";
 import { deletePolicyCondition, explainZeroRowWrite } from "./write-denial";
 import { planUnreadableInsert } from "./unreadable-insert";
 import { writeIsUndoneWhole } from "./write-transaction-scope";
@@ -694,7 +695,7 @@ export class PersistService {
         const runtime = requireTableAt(effectiveCollectionPath, this.registry);
         // Before anything is written or even planned: see the function.
         assertNoReadOnlyRelationValues(effectiveValues as Record<string, unknown>, runtime);
-        const table = pgTableOf(runtime, this.registry);
+        const table = tableToWrite(pgTableOf(runtime, this.registry), [effectiveValues]);
         const idInfoArray = getPrimaryKeys(runtime, this.registry);
         const primaryKeyFields = idInfoArray.map(info => info.fieldName);
 
@@ -1197,7 +1198,7 @@ export class PersistService {
         const runtime = requireTableAt(collectionPath, this.registry);
         const returning = this.fetchService.insertReturning(runtime.slug);
         if (!returning) return undefined;
-        const table = pgTableOf(runtime, this.registry);
+        const table = tableToWrite(pgTableOf(runtime, this.registry), rows.map(({ values }) => values));
         const idInfoArray = getPrimaryKeys(runtime, this.registry);
         const manyRelationKeys = [...runtime.relations.values()].filter(relation => relation.cardinality === "many").map(relation => relation.name);
         const upsert = options?.upsert === true;
@@ -1377,7 +1378,7 @@ export class PersistService {
         if (resolveSoftDelete(runtime)) return undefined;
         const returning = this.fetchService.insertReturning(runtime.slug);
         if (!returning) return undefined;
-        const table = pgTableOf(runtime, this.registry);
+        const table = tableToWrite(pgTableOf(runtime, this.registry), updates.map(({ values }) => values));
         const idInfoArray = requirePrimaryKeys(runtime, this.registry);
         const manyRelationKeys = [...runtime.relations.values()].filter(relation => relation.cardinality === "many").map(relation => relation.name);
         const columnOf = (field: string): AnyPgColumn => table[field as keyof typeof table] as AnyPgColumn;
@@ -1499,7 +1500,7 @@ export class PersistService {
         const returning = this.fetchService.insertReturning(runtime.slug);
         if (!returning) return undefined;
         assertNoReadOnlyRelationValues(values, runtime);
-        const table = pgTableOf(runtime, this.registry);
+        const table = tableToWrite(pgTableOf(runtime, this.registry), [values]);
         const { values: plainValues, fieldOps } = splitFieldOps(values, runtime.descriptor);
         if ([...runtime.relations.values()].some(relation => relation.cardinality === "many"
             && Object.prototype.hasOwnProperty.call(plainValues, relation.name))) return undefined;

@@ -15,6 +15,8 @@ import chalk from "chalk";
 import { DEFAULT_DATA_SOURCE_KEY, LEGACY_SCHEMA_VERSION_PREFIX, type ColumnDescriptor, type ColumnType, type CompiledTable, type TableDescriptor } from "@corabase/types";
 import { CATALOGUE_COLUMNS, CATALOGUE_FOREIGN_KEYS } from "./catalogue-columns";
 import { generateSchema } from "./generate-drizzle-schema-logic";
+import { readCatalogueSchema } from "./catalogue-schema";
+import { DECLARE_TO_SERVE } from "./undeclared-columns";
 import { compareGeneratedDeclarations, describeDeclarationDifferences } from "./generated-schema-staleness";
 import { describeSchemaDifference, readGeneratedSchemaDrift, type SchemaDifference } from "./generated-schema-diff";
 import { pgTypeOf, planSchema } from "./plan/plan-schema";
@@ -571,6 +573,9 @@ const COVERING_CATEGORY: Record<SchemaDifference["kind"], DoctorIssue["category"
     "extra-column": "extra_column"
 };
 
+const EXTRA_COLUMN_DROP = "Boot never drops a column, so its data is still there. `cora db push` removes it (it asks first, "
+    + "since that deletes the data), or a migration does (`cora db generate`).";
+
 /** What to do about one boot difference, said the way the boot warning says it. */
 function generatedDriftFix(difference: SchemaDifference): string {
     const regenerate = " If backend/schema changed since schema.generated.ts was written, run `cora schema generate` first.";
@@ -582,9 +587,7 @@ function generatedDriftFix(difference: SchemaDifference): string {
                 : "`cora db push` drops the NOT NULL, which boot never does. If the column should stay required, "
                     + "mark the column `.notNull()`." + regenerate;
         case "extra-column":
-            return "Boot never drops a column, so its data is still there. `cora db push` removes it (it asks first, "
-                + "since that deletes the data), or a migration does (`cora db generate`). If a property should still "
-                + "read it, declare it again." + regenerate;
+            return `The API does not serve it. ${DECLARE_TO_SERVE} ${EXTRA_COLUMN_DROP}` + regenerate;
         case "type":
             return "`cora db push` converts it (it asks first when values may not convert), or a migration does." + regenerate;
         case "missing-column":
@@ -1028,6 +1031,28 @@ export async function checkTablesVsDatabase(
                 defaultSchema: "public"
             });
             issues.push(...generatedSchemaDriftIssues(differences, issues, descriptors));
+        }
+
+        // What a declared table holds and does not declare, as boot reads it:
+        // not served, and still in the database.
+        const { undeclared } = await readCatalogueSchema({ client: pool, tables: descriptors, defaultSchema: "public" });
+        for (const { slug, table, columns, view } of undeclared) {
+            const displayName = table.startsWith("public.") ? table.slice("public.".length) : table;
+            for (const column of columns) {
+                // The old name of a foreign key a push renames is not one to declare or drop.
+                if (tablePlans.get(table)?.columns.some(planned => planned.legacyColumn === column)) continue;
+                if (issues.some(issue => issue.category === "extra_column" && issue.table === displayName && issue.column === column)) continue;
+                issues.push({
+                    severity: "warning",
+                    category: "extra_column",
+                    table: displayName,
+                    column,
+                    message: `Column "${column}" is in ${view ? "view" : "table"} "${displayName}" but "${slug}" does not declare it, so the API does not serve it.`,
+                    fix: view
+                        ? `${DECLARE_TO_SERVE} Otherwise leave it out of the view's query.`
+                        : `${DECLARE_TO_SERVE} ${EXTRA_COLUMN_DROP}`
+                });
+            }
         }
     } finally {
         await pool.end();

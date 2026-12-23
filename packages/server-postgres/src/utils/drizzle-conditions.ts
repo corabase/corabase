@@ -41,7 +41,8 @@ import { ApiError, logger } from "@corabase/server";
 import { columnAtKey, columnNamed, getColumnMeta } from "../services/collection-helpers";
 import { softDeleteCondition } from "../services/soft-delete";
 import { serializeBytes } from "../data-transformer";
-import { columnOfTable, pointsBack, type PointsBackRelation } from "../services/relation-tables";
+import { columnKeyOf, columnOfTable, pointsBack, type PointsBackRelation } from "../services/relation-tables";
+import { undeclaredColumnsOf } from "../schema/undeclared-columns";
 import type { RuntimeTable } from "../model/runtime-table";
 import { parseRelationFieldPath } from "./relation-filter-key";
 
@@ -158,6 +159,10 @@ const relationColumn = (
     owner: RuntimeTable | undefined,
     column: string
 ): AnyPgColumn | undefined => columnOfTable(table, owner, column);
+
+/** Whether a name a request sent is that of a column `owner` does not declare, by key or by SQL name. */
+const namesUndeclared = (table: PgTable<any>, owner: RuntimeTable, name: string): boolean =>
+    undeclaredColumnsOf(table).has(columnKeyOf(owner, name));
 
 /**
  * A table's column by the name a `joinPath` step gives it — the SQL column — or
@@ -1076,6 +1081,7 @@ export class DrizzleConditionBuilder {
         // typo, as the aggregate sort over the same column is. The doors'
         // checks refuse it first; this holds for any door that skips them.
         const targetColumn = namesHiddenFromCaller(target.descriptor, registry.relatedTables()).has(path.fieldKey)
+            || namesUndeclared(targetTable, target, path.fieldKey)
             ? undefined
             : relationColumn(targetTable, target, path.fieldKey) ?? columnAtKey(targetTable, path.fieldKey);
         if (!targetColumn) {
@@ -1856,6 +1862,7 @@ export class DrizzleConditionBuilder {
         let aggregand: SQL = sql`*`;
         if (spec.field) {
             const column = namesHiddenFromCaller(target.descriptor).has(spec.field)
+                || namesUndeclared(targetTable, target, spec.field)
                 ? undefined
                 : relationColumn(targetTable, target, spec.field)
                     ?? columnAtKey(targetTable, spec.field);

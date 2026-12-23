@@ -6,7 +6,7 @@ import { ApiError } from "@corabase/server";
 
 import type { RuntimeTable } from "../model/runtime-table";
 import type { PostgresTableRegistry } from "../model/PostgresTableRegistry";
-import { columnAtKey, requireTableKeys } from "./collection-helpers";
+import { anyColumnAtKey, requireTableKeys } from "./collection-helpers";
 
 /**
  * The relation half of the driver's table model: every question the relation
@@ -82,7 +82,7 @@ export function columnKeyOf(table: RuntimeTable | undefined, sqlName: string): s
 
 /** The catalogue column `pg` holds for the SQL column `sqlName` of `table`, or `undefined`. */
 export function columnOfTable(pg: PgTable, table: RuntimeTable | undefined, sqlName: string): AnyPgColumn | undefined {
-    return columnAtKey(pg, columnKeyOf(table, sqlName));
+    return anyColumnAtKey(pg, columnKeyOf(table, sqlName));
 }
 
 /**

@@ -2,6 +2,7 @@ import { PgTable, AnyPgColumn, getTableConfig } from "drizzle-orm/pg-core";
 import { and, eq, getTableColumns, type SQL } from "drizzle-orm";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
+import { undeclaredColumnsOf } from "../schema/undeclared-columns";
 import { reservedUserIdProblem, type TableDescriptor } from "@corabase/types";
 import { keyAddressInfoOf } from "@corabase/common";
 import { ApiError, logger } from "@corabase/server";
@@ -194,7 +195,7 @@ export function assertAccountId(
  *
  * It also gives `strictWrites: false` a truthful implementation. The flag is
  * documented for "a column that really does exist which the config never
- * declared", and skipping the config check alone could not deliver that: the
+ * declared" — so the table handed in may be the stored one (`tableToWrite`) — and skipping the config check alone could not deliver that: the
  * value was dropped a layer later regardless. Skipping the config check and
  * keeping this one does exactly what the flag says — the column must exist,
  * the property need not.
@@ -471,8 +472,17 @@ export function primaryKeyColumns(
  * between two parameters — "a filter that names nothing" without the 400 —
  * and `__proto__` crashed the builder into a 500. Only an own, object-valued
  * property is a column.
+ *
+ * Nor is one the table does not declare (`undeclaredColumnsOf`): this answers
+ * for the names a request sends. A relation finds the column it joins on with
+ * {@link columnNamed} or `columnOfTable`.
  */
 export function columnAtKey(table: PgTable<any>, key: string): AnyPgColumn | undefined {
+    return undeclaredColumnsOf(table).has(key) ? undefined : anyColumnAtKey(table, key);
+}
+
+/** {@link columnAtKey}, for a name the table definitions give rather than a request. */
+export function anyColumnAtKey(table: PgTable<any>, key: string): AnyPgColumn | undefined {
     if (!Object.prototype.hasOwnProperty.call(table, key)) return undefined;
     const value: unknown = table[key as keyof typeof table];
     return typeof value === "object" && value !== null ? value as AnyPgColumn : undefined;

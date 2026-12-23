@@ -42,8 +42,10 @@ export const ADMIN = testUser({ uid: "admin", roles: ["admin"] });
 /**
  * `policies`: the tables' `rls` rendered as boot renders it, and every request
  * run as the restricted role it binds. Without it nothing narrows a caller.
+ * `beforeRead`: SQL run once the tables exist and before they are read back,
+ * for a database that is not only what the definitions made of it.
  */
-export async function pgliteStand(defs: Parameters<typeof compileSchema>[0], seed: string, options: { policies?: boolean } = {}) {
+export async function pgliteStand(defs: Parameters<typeof compileSchema>[0], seed: string, options: { policies?: boolean; beforeRead?: string } = {}) {
     const compiled = compileSchema(defs);
     const db = new PGlite();
     await db.waitReady;
@@ -54,6 +56,7 @@ export async function pgliteStand(defs: Parameters<typeof compileSchema>[0], see
     const plan = planSchema(compiled, { databaseExtensions: [] });
     await db.exec(renderPostgresDdl(plan, { includePolicies: options.policies === true, includeSearch: false, includeVector: false }));
     await db.exec(renderViewsDdl(plan));
+    if (options.beforeRead) await db.exec(options.beforeRead);
     const client = {
         query: async <T = unknown>(statement: string, values?: unknown[]) => ({ rows: (await db.query<T>(statement, values)).rows })
     };

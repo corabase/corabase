@@ -19,6 +19,12 @@
  *    from the file, while the column itself existed;
  *  - relations missing from the module were silently missing from list reads.
  *
+ * A declared table takes from it the columns it declares, and those only: one
+ * the table file does not name (`undeclared-columns.ts`) carries no `.private()`
+ * and no `.access()`, so serving it would hand every reader of the table a
+ * column nobody said who may read. The catalogue is the whole schema where no
+ * table is declared at all ({@link buildBaasSchema}).
+ *
  * The catalogue cannot drift from itself. What the generated module is still
  * good for is telling the developer their file is stale — see
  * `generated-schema-diff.ts`, which is now its only reader at boot.
@@ -30,10 +36,16 @@ import { declaredSchemaOf, keyForColumn, resolveTableJunctions } from "@corabase
 import { toWireKey } from "@corabase/utils";
 
 import { buildDrizzleRelationsFromSchema, buildDrizzleTablesFromSchema, type ColumnKeyResolver } from "./dynamic-tables";
+import { AUTH_USERS_COLUMNS } from "./auth-users-columns";
 import { bareTableName, buildDrizzleRelationsFromTables } from "./config-relations";
 import { introspectSchema, type Queryable } from "./introspect-runtime";
 import type { TableMeta } from "./introspect-db-logic";
+import { patchPgNumericToNumber } from "../utils/pg-numeric-number-patch";
 import { tableSearchColumnNames } from "./search-column";
+import { noteUndeclaredColumns } from "./undeclared-columns";
+
+/** The columns auth makes on every users table, declared or not. */
+const AUTH_COLUMNS: ReadonlySet<string> = new Set(AUTH_USERS_COLUMNS.map(spec => spec.column));
 
 /** The Postgres schema a table lives in: the one it declares, else `fallback`. */
 export function schemaOfTable(table: Pick<TableDescriptor, "schema">, fallback: string): string {
@@ -97,6 +109,80 @@ export function columnKeysFromTables(
     };
 }
 
+/**
+ * The columns each table is joined on, or a declared order sorts by, as the
+ * relations name them (by SQL name or by key), per bare table name. A relation
+ * may name a column its table does not declare (`rel.hasMany(reviews, {
+ * foreignKey: "product_ref" })`), and still has to find it.
+ */
+function columnsRelationsName(descriptors: readonly TableDescriptor[]): Map<string, Set<string>> {
+    const named = new Map<string, Set<string>>();
+    const add = (table: string, names: string | readonly string[] | undefined): void => {
+        if (names === undefined) return;
+        const known = named.get(table) ?? new Set<string>();
+        named.set(table, known);
+        // A `via` step may spell a column `table.column`.
+        for (const name of typeof names === "string" ? [names] : names) known.add(name.slice(name.lastIndexOf(".") + 1));
+    };
+    const tableOf = new Map(descriptors.map(descriptor => [descriptor.slug, bareTableName(descriptor.table)]));
+    for (const descriptor of descriptors) {
+        const own = bareTableName(descriptor.table);
+        for (const relation of descriptor.relations) {
+            const target = tableOf.get(relation.target);
+            switch (relation.kind) {
+                case "belongsTo":
+                    add(own, relation.localKey);
+                    break;
+                case "hasOne":
+                case "hasMany":
+                    add(own, relation.sourceKey);
+                    if (target) add(target, relation.foreignKey);
+                    if (target && relation.kind === "hasMany") add(target, relation.orderBy?.map(([field]) => field));
+                    break;
+                case "manyToMany":
+                    add(relation.through.table, [
+                        relation.through.sourceKey, relation.through.targetKey,
+                        ...relation.through.pivot.map(column => column.column)
+                    ]);
+                    break;
+                case "via": {
+                    let previous = own;
+                    for (const step of relation.steps) {
+                        for (const on of Array.isArray(step.on) ? step.on : [step.on]) {
+                            add(previous, on.from);
+                            add(step.table, on.to);
+                        }
+                        previous = step.table;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    return named;
+}
+
+/** The part of a table's catalogue entry made of the columns `keep` accepts. */
+function columnsOnly(meta: TableMeta, keep: (columnName: string) => boolean): TableMeta {
+    return {
+        ...meta,
+        columns: meta.columns.filter(column => keep(column.column_name)),
+        // A key is a key whole; the table's own key is the one it declares.
+        pks: meta.pks.every(keep) ? meta.pks : []
+    };
+}
+
+/** The columns of one declared table that its definition does not declare. */
+export interface UndeclaredColumns {
+    slug: string;
+    /** `schema.table`. */
+    table: string;
+    /** SQL names, in the table's order. */
+    columns: string[];
+    /** Declared with `defineView`: its columns are its query's. */
+    view: boolean;
+}
+
 export interface CatalogueSchema {
     /** Drizzle tables, keyed by bare table name. */
     tables: Record<string, PgTable>;
@@ -106,6 +192,12 @@ export interface CatalogueSchema {
     meta: Map<string, TableMeta>;
     /** Tables declared for this source that the database does not have. */
     missing: string[];
+    /**
+     * What the declared tables hold and do not declare, which is not in
+     * `tables`. The auth columns every users table has are left out: auth made
+     * them, and nobody has to do anything about them.
+     */
+    undeclared: UndeclaredColumns[];
 }
 
 /**
@@ -127,8 +219,14 @@ export async function readCatalogueSchema(options: {
     /** This data source's tables, and the targets of their relations. */
     tables: readonly TableDescriptor[];
     defaultSchema: string;
+    /**
+     * Serve every column the database has. For the users table auth declares in
+     * a project whose tables are read from the database: there is no table file
+     * to add a column to.
+     */
+    everyColumn?: boolean;
 }): Promise<CatalogueSchema> {
-    const { client, tables: descriptors, defaultSchema } = options;
+    const { client, tables: descriptors, defaultSchema, everyColumn } = options;
 
     /** schema → the tables wanted from it. */
     const wanted = new Map<string, Set<string>>();
@@ -151,6 +249,9 @@ export async function readCatalogueSchema(options: {
     const tables: Record<string, PgTable> = {};
     const meta = new Map<string, TableMeta>();
     const missing: string[] = [];
+    const undeclared: UndeclaredColumns[] = [];
+    const declaredBy = new Map(descriptors.map(descriptor => [bareTableName(descriptor.table), descriptor]));
+    const relationNames = columnsRelationsName(descriptors);
 
     for (const [schema, names] of wanted) {
         // Views too: a `defineView` reads one.
@@ -170,14 +271,50 @@ export async function readCatalogueSchema(options: {
             present.set(name, found);
             meta.set(name, found);
         }
-        Object.assign(tables, buildDrizzleTablesFromSchema(present, schema, columnKey));
+
+        // What a table holds and does not declare stays out of the table that is
+        // served; the whole one is kept beside it for `storedTableOf`.
+        const served = new Map(present);
+        const whole = new Map<string, TableMeta>();
+        const extras = new Map<string, string[]>();
+        for (const [name, found] of present) {
+            const descriptor = everyColumn ? undefined : declaredBy.get(name);
+            if (!descriptor) continue;
+            const declared = new Set([...descriptor.columns.map(column => column.column), ...tableSearchColumnNames(descriptor)]);
+            const extra = found.columns.map(column => column.column_name).filter(column => !declared.has(column));
+            if (extra.length === 0) continue;
+            const joined = relationNames.get(name);
+            served.set(name, columnsOnly(found, column =>
+                declared.has(column) || joined?.has(column) === true || joined?.has(columnKey(name, column)) === true));
+            whole.set(name, found);
+            extras.set(name, extra);
+            const unexpected = descriptor.auth ? extra.filter(column => !AUTH_COLUMNS.has(column)) : extra;
+            if (unexpected.length > 0) undeclared.push({ slug: descriptor.slug, table: `${schema}.${name}`, columns: unexpected, view: descriptor.kind === "view" });
+        }
+        Object.assign(tables, buildDrizzleTablesFromSchema(served, schema, columnKey));
+
+        const stored = buildDrizzleTablesFromSchema(whole, schema, columnKey);
+        const forAuth = buildDrizzleTablesFromSchema(new Map([...whole]
+            .filter(([name]) => declaredBy.get(name)?.auth)
+            .map(([name, found]) => [name, columnsOnly(found, column =>
+                AUTH_COLUMNS.has(column) || extras.get(name)?.includes(column) !== true)])), schema, columnKey);
+        patchPgNumericToNumber(stored);
+        patchPgNumericToNumber(forAuth);
+        for (const [name, extra] of extras) {
+            noteUndeclaredColumns(tables[name], {
+                stored: stored[name],
+                auth: forAuth[name],
+                columns: new Map(extra.map(column => [columnKey(name, column), column]))
+            });
+        }
     }
 
     return {
         tables,
         relations: buildDrizzleRelationsFromTables(descriptors, tables),
         meta,
-        missing
+        missing,
+        undeclared
     };
 }
 

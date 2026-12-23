@@ -7,7 +7,7 @@
 import { Relations, sql } from "drizzle-orm";
 import { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
-import { asCorabasePgTable, type CorabasePgTable } from "./types";
+import { asCorabasePgTable } from "./types";
 import {
     type AuthAdapter,
     BackendBootstrapper,
@@ -49,7 +49,8 @@ import { patchPgNumericToNumber } from "./utils/pg-numeric-number-patch";
 import { compileIntrospectedTables, introspectSchema } from "./schema/introspect-runtime";
 import { introspectTables } from "./schema/introspect-tables";
 import { applyTableMetaOverlays, readTableMetaOverlays } from "./schema/table-meta-overlay";
-import { buildBaasSchema, readCatalogueSchema } from "./schema/catalogue-schema";
+import { buildBaasSchema, readCatalogueSchema, type UndeclaredColumns } from "./schema/catalogue-schema";
+import { authTableOf, describeUndeclaredColumns } from "./schema/undeclared-columns";
 import { diffGeneratedSchemaAgainstCatalogue, warnOnGeneratedSchemaDrift } from "./schema/generated-schema-diff";
 import type { TableMeta } from "./schema/introspect-db-logic";
 import { describeSuperseded, describeUnconfirmed, findServedTableProtection, warnNarrowedTables, warnServedUnprotectedTables, withholdNamesakes, withholdUnprotectedTables } from "./security/served-table-protection";
@@ -800,7 +801,7 @@ async function serveBuiltInTablesBeside(
             logger.warn(builtInTableClashMessage(builtIn, clash));
             continue;
         }
-        const catalogue = await readCatalogueSchema({ client, tables: [own], defaultSchema });
+        const catalogue = await readCatalogueSchema({ client, tables: [own], defaultSchema, everyColumn: true });
         if (catalogue.missing.length > 0) {
             logger.info(
                 `[PostgresRegistry] ${catalogue.missing.join(", ")} does not exist yet; ` +
@@ -1029,6 +1030,15 @@ async function openDriver(
     let ownRelations: Record<string, Relations> | undefined;
     let ownCatalogue: Map<string, TableMeta> | undefined;
     let ownDescriptors: TableDescriptor[] = [];
+    /** Name the columns the API leaves out, each once however often the catalogue is read. */
+    const warnedUndeclared = new Set<string>();
+    const warnUndeclared = (found: readonly UndeclaredColumns[]): void => {
+        for (const entry of found) {
+            const fresh = entry.columns.filter(column => !warnedUndeclared.has(`${entry.table}.${column}`));
+            for (const column of fresh) warnedUndeclared.add(`${entry.table}.${column}`);
+            if (fresh.length > 0) logger.warn(`[PostgresRegistry] ${describeUndeclaredColumns({ ...entry, columns: fresh })}`);
+        }
+    };
     const sourceKey = config.dataSourceKey ?? DEFAULT_DATA_SOURCE_KEY;
     if (!introspectedDescriptors && declaredTables && declaredTables.length > 0) {
         ownDescriptors = declaredTables
@@ -1056,6 +1066,7 @@ async function openDriver(
             ownTables = catalogue.tables;
             ownRelations = catalogue.relations;
             ownCatalogue = catalogue.meta;
+            warnUndeclared(catalogue.undeclared);
             if (catalogue.missing.length > 0) {
                 logger.warn(
                     `[PostgresRegistry] Data source "${sourceKey}" has no table yet for: ${catalogue.missing.join(", ")}. ` +
@@ -1077,7 +1088,8 @@ async function openDriver(
                 generated: pgConfig.schema?.tables,
                 catalogue: ownCatalogue,
                 tables: ownDescriptors
-            }));
+                // A column a table does not declare is `warnUndeclared`'s to say.
+            }).filter(difference => difference.kind !== "extra-column" || !difference.slug));
         } catch (err) {
             logger.debug("[schema] Could not compare schema.generated.ts against the database", { error: err });
         }
@@ -2659,9 +2671,13 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
 
             // Resolve the Drizzle table for the internal UserService/AuthRepository.
             // These are internal Postgres-specific services that need the Drizzle table reference.
-            const usersTable = authDescriptor
-                ? registry.getPgTable(authDescriptor.table) as CorabasePgTable | undefined
-                : undefined;
+            // With the columns auth makes itself (`tokens_valid_after`,
+            // `disabled_at`), which a project's users table need not declare.
+            const currentUsersTable = () => {
+                const table = authDescriptor ? registry.getPgTable(authDescriptor.table) : undefined;
+                return table && asCorabasePgTable(authTableOf(table));
+            };
+            const usersTable = currentUsersTable();
 
             // Where auth's own tables live — the schema `ensureAuthTablesExist`
             // created them in (`resolveAuthSchema`): "cora" beside a public
@@ -2686,7 +2702,7 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
                 magicLinkTokens: asCorabasePgTable(schema.magicLinkTokens)
             };
             if (usersTable) {
-                authTables.users = usersTable as CorabasePgTable;
+                authTables.users = usersTable;
             }
 
             const userService = new UserService(db, authTables);
