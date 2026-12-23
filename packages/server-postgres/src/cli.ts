@@ -35,6 +35,7 @@ import {
     readTriggersDdl,
     getTableExcludes,
     getUnusedTypeExcludes,
+    readRemovedVectors,
     readTakenNames,
     sparingDeclaredColumns,
     readOutOfScopeStatements,
@@ -79,7 +80,7 @@ import type { GrantsMode } from "./security/rls-settings";
 import { ADMIN_POLICY_ROLE_SQL, dropLegacyAuthSchema, RLS_BOOTSTRAP_SQL, REQUEST_ROLE_FUNCTION_SQL } from "./schema/rls-bootstrap-sql";
 import { declaredRlsPolicyShape, CORABASE_ADMIN_ROLE } from "@corabase/types";
 
-import { describeDestructiveFindings, detectDestructiveStatements, decidePushSafety, extractPlanStatements, renamedColumnHint, YES_DOES_NOT_APPROVE_DESTRUCTIVE, type DestructiveStatement, type ExistingColumnType } from "./schema/destructive-sql";
+import { addToPlan, describeDestructiveFindings, detectDestructiveStatements, decidePushSafety, extractPlanStatements, renamedColumnHint, YES_DOES_NOT_APPROVE_DESTRUCTIVE, type DestructiveStatement, type ExistingColumnType } from "./schema/destructive-sql";
 import type { LegacyRename } from "./schema/push-legacy-renames";
 import { declaredIndexesIfNotExists, indexAdoptionStatement, type IndexAdoption } from "./schema/index-adoption";
 import {
@@ -654,13 +655,23 @@ const unreadablePlanLines = (finding: DestructiveStatement): string[] => [
 ];
 
 /** Stop, before anything is written, over a declared name something else in the database has. See `schema/plan-scope.ts`. */
-async function refuseTakenNames(databaseUrl: string, schemaDir: string | null): Promise<void> {
-    const taken = schemaDir ? await readTakenNames(databaseUrl, schemaDir, readDesiredSql()) : [];
+async function refuseTakenNames(databaseUrl: string, schemaDir: string): Promise<void> {
+    const taken = await readTakenNames(databaseUrl, schemaDir, readDesiredSql());
     if (taken.length === 0) return;
     outError(chalk.red("  ✗ Aborting: the database uses a name this project declares for something else. Nothing was applied."));
     for (const line of taken) outError(`    ${line}`);
     outError("    Rename or drop what is there if it is yours, or give the declared one another name.");
     throw new CommandStopped("A declared name is taken.");
+}
+
+/** Stop, before anything is written, over a vector column declared as another type. See `schema/removed-vectors.ts`. */
+async function refuseRetypedVectors(databaseUrl: string, schemaDir: string): Promise<void> {
+    const { retyped } = await readRemovedVectors(databaseUrl, schemaDir);
+    if (retyped.length === 0) return;
+    outError(chalk.red("  ✗ Aborting: a vector column is declared as another type, which a push does not convert. Nothing was applied."));
+    for (const { schema, table, column, type } of retyped) outError(`    ${schema}.${table}.${column} is a ${type} in the database.`);
+    outError("    Take it out of the table and push, which drops it with its values, then declare it again and push.");
+    throw new CommandStopped("A vector column is declared as another type.");
 }
 
 /** Search columns whose block was edited, and what to run: nothing rebuilds one unasked, because it rewrites the table. */
@@ -1267,6 +1278,7 @@ async function dbSchemaCommand(
             if (databaseUrl) await noteMigratedDatabase(databaseUrl);
             if (databaseUrl) await refuseUnsupportedViews(databaseUrl, schemaDir);
             if (databaseUrl) await refuseTakenNames(databaseUrl, schemaDir);
+            if (databaseUrl) await refuseRetypedVectors(databaseUrl, schemaDir);
             // From the first write to the last, no other push, migrate or boot
             // provisions this database. A dry run writes nothing.
             if (databaseUrl && !dryRun && !managedDatabase()) await takeProvisioningLock(databaseUrl, "db push");
@@ -1311,12 +1323,15 @@ async function dbSchemaCommand(
             // --auto-approve will silently DROP COLUMN on a field removal and
             // drop+add on a rename, so we first dry-run to obtain the planned
             // SQL and gate anything destructive.
-            const plan = await runAtlas(
+            const atlasPlan = await runAtlas(
                 "schema",
                 ["apply", "--to", DESIRED_STATE_URL, "--dry-run"],
                 schemaDir,
                 { captureStdout: true }
             );
+            // Atlas cannot plan the drop of a vector column: see `schema/removed-vectors.ts`.
+            const { removedVectorDrops } = await import("./schema/removed-vectors");
+            const plan = databaseUrl ? addToPlan(atlasPlan, removedVectorDrops((await readRemovedVectors(databaseUrl, schemaDir)).gone)) : atlasPlan;
             // The columns' current types, because an `ALTER COLUMN … TYPE`
             // loses data or does not depending on what the column is now.
             // Without them every type change is gated. And the CHECK and
@@ -3432,6 +3447,8 @@ async function runAtlas(
         // does not carry them, so an apply left to itself would drop them.
         excludes.push(...await getSearchExcludes(schemaDir));
         excludes.push(...await getVectorExcludes(schemaDir));
+        const { removedVectorExcludes } = await import("./schema/removed-vectors");
+        excludes.push(...removedVectorExcludes((await readRemovedVectors(databaseUrl, schemaDir)).gone));
         excludes.push(...await sparingDeclaredColumns(await getTriggerExcludes(schemaDir), schemaDir));
 
         // Fail CLOSED: the exclude list is the only thing shielding

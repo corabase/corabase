@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { CliProjects, type CliProject } from "./cli-project.js";
+import { PGVECTOR_IMAGE } from "./pg-setup.js";
 
 let projects: CliProjects;
 beforeAll(async () => { projects = await CliProjects.start(); }, 60_000);
@@ -132,6 +133,64 @@ it("keeps the storage parameters somebody tuned a table and its indexes with", a
     await project.cora("db", "push");
     expect(await tuned()).toEqual(before);
     expect((await client.query("SELECT 1 FROM pg_attribute WHERE attrelid = 'items'::regclass AND attname = 'c'")).rows).toHaveLength(1);
+});
+
+describe("a vector column that is no longer declared", () => {
+    let withVector: CliProjects;
+    beforeAll(async () => { withVector = await CliProjects.start({ image: PGVECTOR_IMAGE }); }, 60_000);
+    afterAll(async () => { await withVector?.stop(); }, 30_000);
+
+    const vectors = (more: string) => items(`${ID}, title: col.text()${more}`, `"admin-only"`);
+    const EMBEDDINGS = ", kept: col.vector({ dimensions: 3 }), gone: col.vector({ dimensions: 3 })";
+    const state = async ({ client }: CliProject) => (await client.query(`
+        SELECT (SELECT string_agg(attname, ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'items'::regclass AND attnum > 0 AND NOT attisdropped) AS columns,
+               (SELECT count(*)::int FROM pg_indexes WHERE tablename = 'items' AND indexdef LIKE '%hnsw%') AS ann,
+               (SELECT count(*)::int FROM items) AS rows`)).rows[0];
+
+    it.each(DOORS)("goes with the change beside it, through db %s", async (door, apply) => {
+        const project = await withVector.create(`vector_gone_${door}`,
+            // Making pgvector in the scratch database, for a migration that names it, takes a superuser. A push does not need it.
+            door === "push" ? { login: "vector_gone_app" } : {});
+        await project.client.query("CREATE EXTENSION vector");
+        project.schema(vectors(EMBEDDINGS));
+        await apply(project, "init");
+        await project.client.query("INSERT INTO items (id, kept, gone) VALUES (1, '[1,2,3]', '[1,2,3]')");
+        project.schema(vectors(", kept: col.vector({ dimensions: 3 }), note: col.text()"));
+        if (door === "push") {
+            const refused = await project.tryCora("db", "push");
+            expect(refused.exitCode).toBe(1);
+            expect(refused.output).toMatch(/DROP COLUMN "gone"/);
+            expect(await project.cora("db", "push", "--dry-run")).toMatch(/DROP COLUMN "gone"/);
+        }
+        await apply(project, "gone");
+        expect(await state(project)).toEqual({ columns: "id,title,kept,note", ann: 1, rows: 1 });
+        expect(await project.cora("db", "push", "--dry-run")).toContain("No changes");
+    });
+
+    it("does not stop the next migration, nor does a column of another of pgvector's types", async () => {
+        const project = await withVector.create("vector_again");
+        await project.client.query("CREATE EXTENSION vector");
+        const half = `, half: col.custom({ dataType: "halfvec(3)" })`;
+        project.schema(vectors(EMBEDDINGS + half));
+        await project.cora("db", "generate", "init");
+        await project.cora("db", "migrate");
+        project.schema(vectors(`${EMBEDDINGS}${half}, note: col.text()`));
+        await project.cora("db", "generate", "note");
+        await project.cora("db", "migrate");
+        expect(await state(project)).toMatchObject({ columns: expect.stringContaining("note") });
+        expect(await project.cora("db", "push", "--dry-run")).toContain("No changes");
+    });
+
+    it("and is something else now stops the push, which says how to change it", async () => {
+        const project = await withVector.create("vector_retyped");
+        await project.client.query("CREATE EXTENSION vector");
+        project.schema(vectors(EMBEDDINGS));
+        await project.cora("db", "push");
+        project.schema(vectors(", kept: col.vector({ dimensions: 3 }), gone: col.text()"));
+        const refused = await project.tryCora("db", "push", "--allow-destructive");
+        expect(refused.exitCode).toBe(1);
+        expect(refused.output).toContain("public.items.gone is a vector in the database");
+    });
 });
 
 describe("a push that cannot finish", () => {

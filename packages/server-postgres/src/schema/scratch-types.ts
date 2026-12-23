@@ -43,9 +43,11 @@ export interface RefusedScratchType {
  * Every extension and type of the live database that a column could be of. Read
  * with an empty `search_path`, for `format_type` to name each schema.
  *
- * pgvector is left out, because Atlas never sees a vector column
- * (`getVectorExcludes`), and so is an extension with a table of its own
- * (PostGIS): Atlas would take the table for one of the project's.
+ * An extension with a table of its own (PostGIS) is left out: Atlas would take
+ * the table for one of the project's. pgvector is there for a statement that
+ * names one of its types, a migration or a `col.custom("halfvec(3)")`, and has
+ * no `usedBy`: Atlas never sees a live vector column (`getVectorExcludes`,
+ * `removedVectorExcludes`), so most pushes plan without it.
  *
  * A domain is copied without its CHECK: planning reads the name and the base
  * type, and the CHECK may call a function the scratch database does not have.
@@ -64,7 +66,7 @@ export const SCRATCH_TYPES_SQL = `
         GROUP BY 1
     ), members AS (
         SELECT d.refobjid AS ext, COALESCE(t.typname, p.proname, o.opcname)::text AS name,
-               d.classid = 'pg_class'::regclass AND c.relkind = 'r' AS is_table, u.tables
+               d.classid = 'pg_class'::regclass AND c.relkind = 'r' AS is_table, t.oid IS NOT NULL AS is_type, u.tables
         FROM pg_depend d
         LEFT JOIN pg_type t ON d.classid = 'pg_type'::regclass AND t.oid = d.objid
         LEFT JOIN pg_proc p ON d.classid = 'pg_proc'::regclass AND p.oid = d.objid
@@ -74,14 +76,14 @@ export const SCRATCH_TYPES_SQL = `
         WHERE d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e'
     )
     SELECT 'extension' AS kind, n.nspname::text AS schema, e.extname::text AS name, 0::bigint AS place,
-           (SELECT array_agg(DISTINCT m.name) FROM members m WHERE m.ext = e.oid AND m.name IS NOT NULL) AS names,
-           (SELECT array_agg(DISTINCT used.t) FROM members m, unnest(m.tables) AS used(t) WHERE m.ext = e.oid) AS "usedBy",
+           (SELECT array_agg(DISTINCT m.name) FROM members m WHERE m.ext = e.oid AND m.name IS NOT NULL AND (m.is_type OR e.extname <> 'vector')) AS names,
+           (SELECT array_agg(DISTINCT used.t) FROM members m, unnest(m.tables) AS used(t) WHERE m.ext = e.oid AND e.extname <> 'vector') AS "usedBy",
            format('EXISTS (SELECT 1 FROM pg_extension WHERE extname = %L)', e.extname) AS present,
            format('CREATE EXTENSION IF NOT EXISTS %I SCHEMA %I', e.extname, n.nspname) AS create,
            n.nspname = ANY ($1::text[]) AS "onPath"
     FROM pg_extension e
     JOIN pg_namespace n ON n.oid = e.extnamespace
-    WHERE e.extname <> 'vector' AND n.nspname <> 'pg_catalog'
+    WHERE n.nspname <> 'pg_catalog'
       AND NOT EXISTS (SELECT 1 FROM members m WHERE m.ext = e.oid AND m.is_table)
     UNION ALL
     SELECT CASE t.typtype WHEN 'd' THEN 'domain' WHEN 'r' THEN 'range' WHEN 'e' THEN 'enum' ELSE 'composite' END,
@@ -166,7 +168,7 @@ export function neededScratchTypes(
     }
     return candidates
         .map(type => ({ ...type, names: [...names.get(type) ?? []], usedBy: type.usedBy.filter(table => sql.includes(table)) }))
-        .filter(type => type.usedBy.length > 0 || mentions(said, type));
+        .filter(type => type.usedBy.length > 0 || mentions(type.kind === "extension" && type.name === "vector" ? sql : said, type));
 }
 
 /**

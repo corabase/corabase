@@ -209,6 +209,23 @@ export function extractPlanStatements(plan: string): string[] {
 }
 
 /**
+ * `plan` with `statements` of Corabase's own after Atlas's, in the shape
+ * {@link readPlan} reads. A plan that could not be read in full stays as it
+ * is, for the gate to say so.
+ */
+export function addToPlan(plan: string, statements: readonly string[]): string {
+    const read = readPlan(plan);
+    if (statements.length === 0 || (read.announced !== undefined && read.announced !== read.statements.length)) return plan;
+    const all = [...read.statements, ...statements];
+    return [
+        `Planning migration statements (${all.length} in total):`,
+        "",
+        ...all.map(statement => `    -> ${statement.split("\n").join("\n       ")};`),
+        ""
+    ].join("\n");
+}
+
+/**
  * Whether Atlas answered the dry-run with "Schema is synced" and nothing else.
  *
  * Positive evidence only: an empty or unreadable report also yields no

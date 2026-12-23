@@ -12,6 +12,7 @@ import type { ColumnDependent } from "./schema/column-dependents-sql";
 import type { LiveColumnSetting } from "./schema/plan-removals";
 import type { ChangedSearchColumn } from "./schema/search-column";
 import type { RefusedScratchType, ScratchType } from "./schema/scratch-types";
+import type { LiveVectorColumn, RemovedVectors } from "./schema/removed-vectors";
 import type { PushTransactionContext } from "./schema/push-transaction";
 import { COLUMN_TYPES_SQL, type ExistingColumnType } from "./schema/destructive-sql";
 import { UNDECLARABLE_CONSTRAINTS_SQL, undeclaredConstraintExcludes, type ExistingConstraint } from "./schema/undeclarable-constraints";
@@ -1202,6 +1203,14 @@ export async function getUnusedTypeExcludes(databaseUrl: string, schemaDir: stri
     } catch (err) {
         throw new ExcludeIntrospectionError(`Failed to introspect the database for types: ${err instanceof Error ? err.message : String(err)}`, err);
     }
+}
+
+/** The vector columns the declared tables lost: see `schema/removed-vectors.ts`. */
+export async function readRemovedVectors(databaseUrl: string, schemaDir: string): Promise<RemovedVectors> {
+    const { LIVE_VECTOR_COLUMNS_SQL, removedVectors } = await import("./schema/removed-vectors");
+    const { planSchema } = await import("./schema/plan/plan-schema");
+    const live = await withAppClient(databaseUrl, async client => (await client.query<LiveVectorColumn>(LIVE_VECTOR_COLUMNS_SQL)).rows);
+    return live.length === 0 ? { gone: [], retyped: [] } : removedVectors(live, planSchema(await tablesIn(schemaDir)));
 }
 
 /** The declared names another kind of object has: see `schema/plan-scope.ts`. */
