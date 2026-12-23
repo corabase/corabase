@@ -1,5 +1,6 @@
 import { useTranslation } from "@corabase/app";
 import { numericKeyPart } from "@corabase/common";
+import { getIn } from "@corabase/forms";
 import type { FieldProps } from "@corabase/cms-types";
 import type { NumberProperty, StringProperty } from "@corabase/cms-types";
 import React, { useCallback, useId } from "react";
@@ -38,6 +39,7 @@ export function TextFieldBinding<T extends string | number>({
                                                                 property,
                                                                 includeDescription,
                                                                 hideLabel,
+                                                                context,
                                                                 size = "large"
                                                             }: FieldProps<StringProperty | NumberProperty>) {
     const { t } = useTranslation();
@@ -69,6 +71,13 @@ export function TextFieldBinding<T extends string | number>({
 
     const onChange = (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         if (inputType === "number") {
+            // The stored number's own text, typed again, is that number. One
+            // past 2^53 arrives rounded, and its digits are not equal to it.
+            const stored: unknown = getIn(context.formex.initialValues, propertyKey);
+            if (typeof stored === "number" && String(stored) === event.target.value) {
+                setValue(stored);
+                return;
+            }
             // An integer past 2^53 stays the digits typed: as a number it is its neighbour.
             const numberValue = event.target.value ? numericKeyPart(event.target.value) ?? parseFloat(event.target.value) : undefined;
             if (numberValue !== undefined && Number.isNaN(numberValue)) {

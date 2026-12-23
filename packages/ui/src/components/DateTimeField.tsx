@@ -165,6 +165,8 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
     const labelId = `${inputId}-label`;
     const [internalValue, setInternalValue] = useState<string>("");
     const [isTyping, setIsTyping] = useState(false);
+    /** The text the field held as it was entered, and the date that text stands for. */
+    const enteredWith = useRef<{ text: string; value: Date } | undefined>(undefined);
     const invalidValue = value !== undefined && value !== null && (!(value instanceof Date) || isNaN(value.getTime()));
 
     // The calendar/clear adornments are IconButtons. Left at their default
@@ -230,6 +232,13 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
 
         if (!inputValue) {
             onChange?.(null);
+            return;
+        }
+
+        // The text says less than the date: no seconds, or no time of day. Put
+        // back as it was, it is that date and not one read from the text.
+        if (enteredWith.current?.text === inputValue) {
+            onChange?.(enteredWith.current.value);
             return;
         }
 
@@ -310,7 +319,9 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
     const handleFocus = () => {
         setFocused(true);
         setIsTyping(true);
-        setInternalValue(valueAsInputValue(value ?? null, mode, timezone));
+        const text = valueAsInputValue(value ?? null, mode, timezone);
+        setInternalValue(text);
+        enteredWith.current = value && text ? { text, value } : undefined;
     };
 
     const handleBlur = () => {

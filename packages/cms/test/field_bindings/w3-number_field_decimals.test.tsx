@@ -42,7 +42,7 @@ function Harness({ onValue, initial = null }: { onValue: (value: string | number
         hideLabel: true,
         disabled: false,
         setFieldValue: () => undefined,
-        context: fakeFormContext({})
+        context: fakeFormContext({ price: initial })
     });
     return <TextFieldBinding {...props}/>;
 }
@@ -92,5 +92,19 @@ describe("number field typing", () => {
         expect(input.value).toBe("9007199254740995");
         fireEvent.change(input, { target: { value: "12" } });
         expect(written).toEqual(["9007199254740995", 12]);
+    });
+
+    // A numeric past 2^53 arrives rounded. The digits typed back are the text
+    // the person saw, not an edit: written as text they stored the rounding.
+    it("writes the stored number back when its own text is typed again", () => {
+        const stored = 1234567890123456800;
+        const written: Array<string | number | null> = [];
+        render(<CorabaseI18nProvider locale="en">
+            <Harness initial={stored} onValue={(v) => written.push(v)}/>
+        </CorabaseI18nProvider>);
+        const input = screen.getByLabelText("Price") as HTMLInputElement;
+        fireEvent.change(input, { target: { value: "12" } });
+        fireEvent.change(input, { target: { value: String(stored) } });
+        expect(written).toEqual([12, stored]);
     });
 });
