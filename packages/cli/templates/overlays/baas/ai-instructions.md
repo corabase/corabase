@@ -1,6 +1,6 @@
 # Corabase AI Coding Rules
 
-This is a **headless** Corabase project: a REST API, auth, storage and realtime over your PostgreSQL database, with no admin panel. There is no `backend/schema/` and no generated schema — the server reads the database schema at boot and serves each table that has row-level security enabled. `README.md` shows the SQL.
+This is a **headless** Corabase project: a REST API, auth, storage and realtime over your PostgreSQL database, with no admin panel. There is no `backend/schema/` and no generated schema — the server reads the database schema and serves each table that has row-level security enabled. `README.md` shows the SQL.
 
 `.mcp.json` in this directory wires the Corabase MCP server up already — no login, no token: it reads `.corabase/state.json` while `pnpm dev` is running. For the full skills (auth, RLS, functions, storage, deployment), run `pnpm skills:install`, or `cora skills install --agent <claude|cursor|windsurf|gemini|codex|kiro|copilot>` to pick one.
 
@@ -30,7 +30,7 @@ This is a **headless** Corabase project: a REST API, auth, storage and realtime 
 
 ## Core rules
 
-1. **The database is the schema.** Change it with SQL — `cora db url` gives `psql` the connection string — or with migration files, then restart `pnpm dev`: the server reads the tables at boot. Do not create `backend/schema/` to describe a table; a project with `backend/schema/index.ts` serves the tables declared there instead of reading the database, which is a different project (`README.md`, "Declaring your tables in code").
+1. **The database is the schema.** Change it with SQL — `cora db url` gives `psql` the connection string — or with migration files, and the running server picks the change up, on the managed development database and wherever its role may create event triggers; elsewhere restart `pnpm dev`. The API spells columns in camelCase: `user_id` in SQL is `userId` in a request and a response. Do not create `backend/schema/` to describe a table; a project with `backend/schema/index.ts` serves the tables declared there instead of reading the database, which is a different project (`README.md`, "Declaring your tables in code").
 2. **A table is served only with row-level security enabled.** Until then the server skips it and logs why — deliberately, so a table is never exposed just by existing — and with RLS on but no policy it is served and returns no rows. The policy *is* the authorization model: write the rule that says whose row it is, using the `cora` schema's SQL functions `uid()`, `roles()` and `jwt()`, never a policy that admits everyone just to make rows appear.
 3. **Storage is not under row-level security.** `backend/storage.ts` exports `storageAuthorize`, the whole access model for files, and a production deployment with file storage enabled refuses to boot without one. Change the rule there to match your application; do not delete it.
 4. **Use the SDK**: server-side that is `corabase.dataAsAdmin.<table>` for work done as the service identity, or `getDriver(c)` inside a function when the read should run as the caller. The server client has no plain `data` accessor — it is omitted precisely so that the choice of identity is written down.
