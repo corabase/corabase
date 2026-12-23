@@ -3144,15 +3144,18 @@ export class PostgresBackendDriver implements DataDriver {
     ): Promise<Record<string, unknown>> {
         const { [change.relation]: links, ...columns } = values;
         let stored = row.previous;
-        if (JSON.stringify(links) !== change.links) {
-            stored = await this.dataService.save(parent.slug, values, id);
-        } else {
-            // A parent in the trash takes no edits, and its links still change.
-            const edited = Object.values(columns).some(value => value !== undefined)
-                && (!resolveSoftDelete(parent) || await this.dataService.fetchOneForRest(parent.slug, id));
-            if (edited) {
-                stored = await this.dataService.save(parent.slug, columns, id);
-            }
+        const relinked = JSON.stringify(links) !== change.links;
+        // A parent in the trash takes no edits, and its links still change.
+        // One that goes there after this look is the 404 of any update.
+        const edited = Object.values(columns).some(value => value !== undefined)
+            && (!resolveSoftDelete(parent) || Boolean(await this.dataService.fetchOneForRest(parent.slug, id)));
+        if (relinked || edited) {
+            stored = await this.dataService.save(parent.slug, {
+                ...(edited ? columns : {}),
+                ...(relinked ? { [change.relation]: links } : {})
+            }, id, undefined, { live: edited });
+        }
+        if (!relinked) {
             await change.write();
         }
         if (row.reads) {

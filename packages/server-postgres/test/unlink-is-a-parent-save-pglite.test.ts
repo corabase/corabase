@@ -51,6 +51,7 @@ const posts = defineTable("posts", {
 
 /** A parent with a trash and an update stamp, which a plain caller reads only while they are a member. */
 let membership: string[];
+let teamBeforeSave: ((values: Record<string, unknown>) => Record<string, unknown>) | undefined;
 const teams = defineTable("teams", {
     columns: {
         id: col.integer().primaryKey(),
@@ -62,6 +63,7 @@ const teams = defineTable("teams", {
     rls: "admin-only",
     hooks: {
         beforeQuery: ({ context }) => context.user ? { filter: { id: ["in", membership.map(Number)] } } : undefined,
+        beforeSave: ({ values }) => teamBeforeSave?.(values as Record<string, unknown>) ?? values,
         afterSave: ({ id }) => { log.push(`afterSave teams:${String(id)}`); }
     }
 });
@@ -83,6 +85,7 @@ const SEED = `
 async function open(): Promise<void> {
     log = [];
     postBeforeSave = undefined;
+    teamBeforeSave = undefined;
     postRefusal = undefined;
     stand = await pgliteStand([posts, tags, comments, teams], SEED);
     const columns = await stand.rows(`SELECT table_name, column_name FROM information_schema.columns
@@ -196,6 +199,29 @@ describe("a parent with an update stamp and a trash", () => {
         await stand.driver.delete({ row: { id: 5, path: "teams/2/tags" } });
         expect(await teamTags()).toEqual([{ team_id: 1 }]);
         expect(await stamped()).toEqual([]);
+    });
+
+    it("takes no edits there when a hook chooses other links either", async () => {
+        teamBeforeSave = values => ({ ...values, tags: [6] });
+        await stand.driver.delete({ row: { id: 5, path: "teams/2/tags" } });
+        expect(await stand.rows("SELECT team_id, tag_id FROM team_tags ORDER BY 1")).toEqual([{ team_id: 1, tag_id: 5 }, { team_id: 2, tag_id: 6 }]);
+        expect(await stamped()).toEqual([]);
+    });
+
+    it.each([
+        ["as asked", undefined],
+        ["as a hook chose", (values: Record<string, unknown>) => ({ ...values, tags: [6] })]
+    ])("is not edited, links %s, when it goes to the trash meanwhile", async (_name, hook) => {
+        teamBeforeSave = hook;
+        const service = DataService.prototype;
+        const save = service.save;
+        jest.spyOn(service, "save").mockImplementationOnce(async function (this: DataService, ...args: Parameters<DataService["save"]>) {
+            await this.executeSql("UPDATE teams SET deleted_at = now() WHERE id = 1");
+            return save.apply(this, args);
+        });
+        await expect(stand.driver.delete({ row: { id: 5, path: "teams/1/tags" } })).rejects.toMatchObject({ statusCode: 404 });
+        expect(await teamTags()).toEqual([{ team_id: 1 }, { team_id: 2 }]);
+        expect(log).toEqual([]);
     });
 
     it("may stop being readable by the unlink itself", async () => {
