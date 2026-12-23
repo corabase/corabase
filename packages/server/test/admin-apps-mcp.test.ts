@@ -13,6 +13,7 @@ import { describe, expect, it } from "@jest/globals";
 import { Hono } from "hono";
 import type { AuthAdapter, AuthenticatedUser } from "@corabase/types";
 import { ApiError, errorHandler } from "../src/api/errors";
+import type { HonoEnv } from "../src/api/types";
 import { createAdminAppsMcpRoutes, LEGACY_SAVED_APP_HEADER, SAVED_APP_HEADER, savedAppScopes } from "../src/mcp/admin-apps-mcp";
 import { COLLECTIONS, stubDriver, tablesOf } from "./helpers/mcp-harness";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
@@ -34,7 +35,7 @@ function adapter(users: Record<string, { uid: string; roles: string[]; isAnonymo
 }
 
 function app(auth?: AuthAdapter, driver = stubDriver().driver) {
-    const router = new Hono();
+    const router = new Hono<HonoEnv>();
     router.route("/api/admin/apps/mcp", createAdminAppsMcpRoutes({
         publicUrl: "http://localhost",
         mcpPath: "/api/admin/apps/mcp",
@@ -49,7 +50,7 @@ function app(auth?: AuthAdapter, driver = stubDriver().driver) {
 
 const SECRETS: LegacyCollectionConfig = { slug: "secrets", name: "Secrets", properties: { value: { type: "string", name: "Value" } } };
 
-async function call(router: Hono, token: string | undefined, method: string, params: Record<string, unknown> = {}, savedApp?: string, header: string = SAVED_APP_HEADER) {
+async function call(router: Hono<HonoEnv>, token: string | undefined, method: string, params: Record<string, unknown> = {}, savedApp?: string, header: string = SAVED_APP_HEADER) {
     const res = await router.request("/api/admin/apps/mcp", {
         method: "POST",
         headers: {
