@@ -10,7 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import type { CorabaseCallContext } from "@corabase/types";
 import { col, defineTable } from "@corabase/types";
-import { ADMIN, pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
+import { ADMIN, PLAIN, pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
 
 type Data = CorabaseCallContext["data"];
 /** What the next `beforeSave` does first, once. */
@@ -152,5 +152,63 @@ describe("an upsert whose key a trigger of the database rewrites", () => {
         await write("first");
         await p.rows("UPDATE people SET deleted_at = now()");
         expect(await write("second")).toMatchObject({ status: 409, body: { error: { code: "ROW_IN_TRASH" } } });
+    });
+});
+
+/**
+ * Learning which row that is asks nothing of the caller or the table that the
+ * update itself does not: the answer is the one a table without history gives.
+ */
+describe("an upsert whose key a trigger rewrites, where the table is particular about its updates", () => {
+    const mk = (name: string, history: boolean) => defineTable(name, {
+        columns: {
+            id: col.integer().primaryKey().generatedByDefaultAsIdentity(), email: col.text().unique(),
+            name: col.text(), version: col.integer(), owner: col.text()
+        },
+        rls: [
+            { operation: "select", ownerField: "owner" }, { operation: "insert", access: "authenticated" },
+            { operation: "update", ownerField: "owner" }
+        ],
+        history
+    });
+    let p: PgliteStand;
+    beforeEach(async () => {
+        p = await pgliteStand([mk("kept", true), mk("bare", false)], ["kept", "bare"].map(name => `
+            CREATE FUNCTION ${name}_lower() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.email := lower(NEW.email); RETURN NEW; END $$;
+            CREATE TRIGGER lower_email BEFORE INSERT ON ${name} FOR EACH ROW EXECUTE FUNCTION ${name}_lower();
+            INSERT INTO ${name} (email, name, version, owner) VALUES ('mine@x', 'first', 1, 'plain'), ('theirs@x', 'first', 1, 'other');
+        `).join(""), { policies: true });
+    });
+    afterEach(() => p.close());
+
+    const answers = async (row: Record<string, unknown>) => {
+        const status: number[] = [];
+        for (const name of ["kept", "bare"]) {
+            status.push((await p.rest(PLAIN, `${name}/bulk`, "POST", { rows: [row], upsert: true, onConflict: ["email"] })).status);
+        }
+        return status;
+    };
+
+    it("needs no right to update the key", async () => {
+        for (const name of ["kept", "bare"]) {
+            await p.rows(`REVOKE UPDATE ON ${name} FROM cora_user, cora_admin`);
+            await p.rows(`GRANT UPDATE (name, version, owner) ON ${name} TO cora_user, cora_admin`);
+        }
+        expect(await answers({ email: "MINE@x", name: "second", owner: "plain" })).toEqual([200, 200]);
+        expect(await answers({ email: "THEIRS@x", name: "second", owner: "plain" })).toEqual([403, 403]);
+    });
+
+    it("shows its triggers the update, not one that changes nothing", async () => {
+        await p.rows(`CREATE FUNCTION newer() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN IF NEW.version <= OLD.version THEN RAISE EXCEPTION 'stale version'; END IF; RETURN NEW; END $$`);
+        for (const name of ["kept", "bare"]) await p.rows(`CREATE TRIGGER newer BEFORE UPDATE ON ${name} FOR EACH ROW EXECUTE FUNCTION newer()`);
+        expect(await answers({ email: "MINE@x", name: "second", version: 2, owner: "plain" })).toEqual([200, 200]);
+        expect((await p.rows("SELECT action, previous_values->>'name' AS before FROM cora.entity_history")))
+            .toEqual([{ action: "update", before: "first" }]);
+    });
+
+    it("is refused onto a row the caller may not read", async () => {
+        expect(await answers({ email: "THEIRS@x", name: "second", owner: "plain" })).toEqual([403, 403]);
+        expect(await p.rows("SELECT name FROM kept WHERE email = 'theirs@x'")).toEqual([{ name: "first" }]);
     });
 });

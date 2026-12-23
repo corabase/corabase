@@ -979,7 +979,7 @@ export class PersistService {
                             result = inserted;
                         } else {
                             await onStoredRow?.(async () => updating
-                                ? this.idOfConflictingRow(tx, table, dataForInsert, target, targetFields[0], idInfoArray)
+                                ? this.idOfConflictingRow(tx, table, dataForInsert, target, set, idInfoArray)
                                 : undefined);
                             const statement = updating
                                 ? insertQuery.onConflictDoUpdate({ target, set, setWhere }).returning(columns)
@@ -1604,15 +1604,18 @@ export class PersistService {
 
     /**
      * The id of the stored row an INSERT of `values` conflicts with on
-     * `target`: what a conflict-update that changes nothing returns, undone
-     * again with what triggers made of it.
+     * `target`: what the conflict-update that sets `set` returns, undone
+     * again with what triggers made of it. The very update that follows, as
+     * any other could need rights the caller lacks, or be one that a trigger
+     * refuses. A refusal is no answer here: that update meets it too, and
+     * says it to the caller.
      */
     private async idOfConflictingRow(
         tx: DrizzleClient,
         table: PgTable,
         values: Record<string, unknown>,
         target: AnyPgColumn[],
-        targetField: string,
+        set: Record<string, unknown>,
         idInfoArray: ReturnType<typeof requirePrimaryKeys>
     ): Promise<string | undefined> {
         const keys = Object.fromEntries(idInfoArray.map(info => [info.fieldName, table[info.fieldName as keyof typeof table] as AnyPgColumn]));
@@ -1620,13 +1623,13 @@ export class PersistService {
         try {
             await tx.transaction(async attempt => {
                 const [row] = await attempt.insert(table).values(values)
-                    .onConflictDoUpdate({ target, set: { [targetField]: sql`${target[0]}` } })
+                    .onConflictDoUpdate({ target, set })
                     .returning(keys);
                 if (row) id = buildCompositeId(row, idInfoArray);
                 attempt.rollback();
             });
         } catch (error) {
-            if (!(error instanceof TransactionRollbackError)) throw error;
+            if (!(error instanceof TransactionRollbackError) && !extractPgError(error)) throw error;
         }
         return id;
     }
