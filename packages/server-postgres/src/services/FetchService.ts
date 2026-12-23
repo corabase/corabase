@@ -25,7 +25,6 @@ import {
     rowIdentityCondition,
     primaryKeyColumns,
     buildCompositeId,
-    COMPOSITE_ID_SEPARATOR,
     type PrimaryKeyInfo
 } from "./collection-helpers";
 import { RelationService } from "./RelationService";
@@ -229,6 +228,11 @@ export function rememberStoredSortValues(served: Record<string, unknown>, stored
 /** Whether a served value is the stored one, as a cursor would write both down. */
 function statesTheSame(served: unknown, stored: unknown): boolean {
     return Object.is(served, stored) || JSON.stringify(served) === JSON.stringify(stored);
+}
+
+/** Whether a row carries its key. An empty text is one; a row of a view, or one without its key columns, may have none. */
+function holdsKey(row: Record<string, unknown>, keys: readonly PrimaryKeyInfo[]): boolean {
+    return keys.some(({ fieldName }) => row[fieldName] !== undefined && row[fieldName] !== null);
 }
 
 /**
@@ -974,15 +978,10 @@ target });
         // The address the batch groups its results by. Both sides derive it the
         // same way, so they agree by construction rather than by both happening
         // to pick column zero.
-        const addressOf = (row: Record<string, unknown>): string | undefined => {
-            const address = buildCompositeId(row, idInfoArray);
-            return address && address.split(COMPOSITE_ID_SEPARATOR).some(part => part !== "")
-                ? address
-                : undefined;
-        };
-        const addressable = rows.filter(row => addressOf(row) !== undefined);
+        const addressOf = (row: Record<string, unknown>): string => buildCompositeId(row, idInfoArray);
+        const addressable = rows.filter(row => holdsKey(row, idInfoArray));
         if (addressable.length === 0) return;
-        const rowIds = addressable.map(row => addressOf(row) as string);
+        const rowIds = addressable.map(addressOf);
 
         const requested = this.resolveIncludeLevel(runtime, include.tree, include.wildcard);
         this.assertCountsAllowed(runtime, requested);
@@ -1020,7 +1019,7 @@ target });
                     collectionPath, rowIds, key, relation, narrow, { parentRows: addressable }
                 );
                 for (const row of addressable) {
-                    const related = results.get(String(addressOf(row)));
+                    const related = results.get(addressOf(row));
                     // `null`, not "absent": a to-one relation that reaches
                     // nothing is a fact about the row, and leaving the key
                     // off makes it indistinguishable from not having asked.
@@ -1041,7 +1040,7 @@ target });
                     collectionPath, rowIds, key, relation, narrow, window
                 );
                 for (const row of addressable) {
-                    const address = String(addressOf(row));
+                    const address = addressOf(row);
                     const related = results.get(address) ?? [];
                     if (totals) {
                         // Without a limit nothing was cut: the total is
@@ -1186,8 +1185,8 @@ target });
             const runtime = requireTableAt(collectionPath, this.registry);
             const pks = getPrimaryKeys(runtime, this.registry);
             if (pks.length === 0) return undefined;
+            if (!holdsKey(row, pks)) return undefined;
             const address = buildCompositeId(row, pks);
-            if (!address || !address.split(COMPOSITE_ID_SEPARATOR).some(part => part !== "")) return undefined;
             // A single key's own value, so it compares against the column as
             // it came; a composite key's whole address, because the keyset
             // comparison ends on every key column and the first alone ties

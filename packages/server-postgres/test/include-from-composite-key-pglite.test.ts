@@ -116,3 +116,45 @@ describe.each([false, true])("an include from a table with a fractional key (com
         }
     }, 60_000);
 });
+
+/** An empty text is a key like another; its row lost every relation it was asked with, and nothing said so. */
+describe.each([false, true])("an include from a row whose text key is empty (composite: %s)", (composite) => {
+    it("loads every kind of relation, and says null and [] where there is none", async () => {
+        const makers = defineTable("makers", { columns: { id: col.integer().primaryKey() }, rls: [...RLS] });
+        const tags = defineTable("tags", { columns: { id: col.integer().primaryKey() }, rls: [...RLS] });
+        const codes: AnyTableDef = defineTable("codes", {
+            columns: { code: col.text().primaryKey(), ...(composite && { area: col.text().primaryKey() }), title: col.text() },
+            relations: {
+                maker: rel.belongsTo(() => makers),
+                ...(!composite && {
+                    parts: rel.hasMany(() => parts, { foreignKey: "code_ref" }),
+                    tags: rel.manyToMany(() => tags, { through: "code_tags" })
+                })
+            },
+            rls: [...RLS]
+        });
+        const parts: AnyTableDef = defineTable("parts", { columns: { id: col.integer().primaryKey(), code_ref: col.text() }, rls: [...RLS] });
+        const own = await pgliteStand([makers, tags, codes, parts], `
+            INSERT INTO makers VALUES (1);
+            INSERT INTO tags VALUES (4);
+            INSERT INTO codes (code, ${composite ? "area, " : ""}title, maker_id) VALUES ('', ${composite ? "'', " : ""}'x', 1), ('b', ${composite ? "'', " : ""}'y', NULL);
+            INSERT INTO parts VALUES (9, '');
+            ${composite ? "" : "INSERT INTO code_tags VALUES ('', 4)"}
+        `);
+        try {
+            const { status, body } = await own.rest(ADMIN, `codes?orderBy=title:asc&fields=title&include=${composite ? "maker" : "maker,parts,tags"}`);
+            const key = composite ? { area: "" } : {};
+            expect([status, body.data]).toEqual([200, [
+                { code: "", ...key, title: "x", maker: { id: 1 }, ...(!composite && { parts: [{ id: 9, code_ref: "" }], tags: [{ id: 4 }] }) },
+                { code: "b", ...key, title: "y", maker: null, ...(!composite && { parts: [], tags: [] }) }
+            ]]);
+            // A page that ends on it goes on after it.
+            const first = (await own.rest(ADMIN, "codes?orderBy=title:asc&limit=1")).body;
+            expect(first.meta.hasMore).toBe(true);
+            const next = await own.rest(ADMIN, `codes?orderBy=title:asc&limit=1&after=${encodeURIComponent(String(first.meta.nextCursor))}`);
+            expect(next.body.data).toEqual([{ code: "b", ...key, title: "y", makerId: null }]);
+        } finally {
+            await own.close();
+        }
+    }, 60_000);
+});
