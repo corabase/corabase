@@ -2,10 +2,20 @@ import { Hono, type Context } from "hono";
 import { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
 import { resolveListLimitParam } from "../api/rest/query-parser";
-import { DataDriver, scopeGrants, type AuthAdapter, type RowHistoryEntry, type TableDescriptor } from "@corabase/types";
+import { DataDriver, hasAdminRole, scopeGrants, type AuthAdapter, type RowHistoryEntry, type SecurityRule, type TableDescriptor } from "@corabase/types";
 import { httpMethodToOperation } from "../auth/api-keys/http-operation";
 import { refuseSimulatedWrite } from "../auth/simulation-read-only";
-import { type FieldViewer, maskedColumns, restrictedKeys } from "@corabase/common";
+import {
+    buildCompositeId,
+    evaluatePolicy,
+    type FieldViewer,
+    maskedColumns,
+    policyTableFromDescriptor,
+    restrictedKeys,
+    securityRuleToConditions,
+    tableEffectiveRules
+} from "@corabase/common";
+import { SERVICE_IDENTITY } from "../auth/rls-scope";
 import { requestViewer } from "../api/rest/field-access-query";
 import { assertNoClosedFields } from "../api/rest/write-validation";
 import { updatingAuthTableUsers } from "../api/rest/auth-table-writes";
@@ -299,15 +309,65 @@ function isPlainValues(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * Whether this caller may read every row of the table, whoever's it is, so
+ * that the entries of the rows a key named before are theirs to read too.
+ *
+ * An audit needs those: the service key gets them on every table (it is the
+ * server's own credential, and can read the history table itself), and so does
+ * an administrator the table's rules admit to every row — the injected admin
+ * baseline does, and a `defaultPolicies: false` table, a restrictive rule or a
+ * tenancy that names other bypass roles may not. The rules are judged with no
+ * row in hand, and only a definite yes counts: raw SQL, a rule on a column, a
+ * table whose policies are not Corabase's, and a `beforeQuery` hook, which can
+ * narrow any read, all leave the caller with the history of the row they can
+ * see.
+ */
+function readsEveryRow(c: Context<HonoEnv>, table: TableDescriptor): boolean {
+    const user = c.get("user");
+    if (!user || typeof user !== "object" || !hasAdminRole(user.roles)) return false;
+    if (user.uid === SERVICE_IDENTITY.uid && !c.get("scopes")) return true;
+    if (table.hooks?.beforeQuery) return false;
+    const caller = { uid: user.uid, roles: [...user.roles ?? []], isAnonymous: "isAnonymous" in user && user.isAnonymous === true, row: null };
+    const admits = (rule: SecurityRule): boolean => {
+        const { usingExpr } = securityRuleToConditions(rule, { table: table.table });
+        return !rule.pgRoles && usingExpr !== null && evaluatePolicy(usingExpr, caller) === true;
+    };
+    const ofReads = tableEffectiveRules(policyTableFromDescriptor(table)).filter(rule => {
+        const operations = rule.operations?.length ? rule.operations : [rule.operation ?? "all"];
+        return operations.includes("select") || operations.includes("all");
+    });
+    return ofReads.some(rule => rule.mode !== "restrictive" && admits(rule))
+        && ofReads.every(rule => rule.mode !== "restrictive" || admits(rule));
+}
+
+/**
+ * The row stored now, as far as telling its history from that of an earlier
+ * row under the same key needs it.
+ */
+interface RowLife {
+    /** The key of the table's soft-delete column, when it has one. */
+    softDeleteField?: string;
+    /** The row is in the trash now. */
+    inTrash: boolean;
+}
+
+/**
  * What a database driver implements for the routes of row history.
  *
  * @outsidePromise Between the server and its driver.
  */
 export interface HistoryService {
-    /** A row's entries, newest first, as stored (wire rows in `values` / `previous_values`). */
-    fetchHistory(tableName: string, id: string, options: { limit: number, offset: number }): Promise<{ data: RowHistoryEntry[], total: number }>;
-    /** One entry by its id, of any row, or `null`. */
-    fetchHistoryEntry(historyId: string): Promise<RowHistoryEntry | null>;
+    /**
+     * A row's entries, newest first, as stored (wire rows in `values` / `previous_values`).
+     *
+     * Entries are kept by table and key, and a key can name another row once
+     * the first is deleted for good. With `life`, only the entries of the row
+     * stored now: an implementation that ignores it serves the caller the
+     * values of rows they were never allowed to read.
+     */
+    fetchHistory(tableName: string, id: string, options: { limit: number, offset: number, life?: RowLife }): Promise<{ data: RowHistoryEntry[], total: number }>;
+    /** One entry by its id, of any row, or `null` — with `life`, also when it belongs to an earlier row under the key. */
+    fetchHistoryEntry(historyId: string, life?: RowLife): Promise<RowHistoryEntry | null>;
     /**
      * Delete every entry past the retention period, of every row; resolves to
      * how many went. Run hourly by the backend — see `retention-sweep.ts`. A
@@ -392,6 +452,11 @@ export function createHistoryRoutes(params: {
      *    caller, and "who deleted this, and when" is the question its history
      *    exists to answer — it was a 404 exactly while it mattered most.
      *
+     * What it answers is about the row stored now, so what is served is that
+     * row's history: `life` says which entries those are, and is absent for a
+     * caller who may read every row ({@link readsEveryRow}). `id` is the row's
+     * address, which its entries are kept under: `010` finds row 10.
+     *
      * A missing scoped driver is an internal error, never a fallback to the
      * unscoped one — the same rule, and the same reason, as
      * {@link RestApiGenerator.getScopedDriver}.
@@ -399,8 +464,8 @@ export function createHistoryRoutes(params: {
     async function authorizeEntityRead(
         c: Context<HonoEnv>,
         served: ServedTable,
-        id: string
-    ): Promise<{ row: Record<string, unknown>; scoped: DataDriver }> {
+        requestedId: string
+    ): Promise<{ row: Record<string, unknown>; id: string; life: RowLife | undefined; scoped: DataDriver }> {
         const slug = served.table.slug;
         // A revert is a write: refused while simulating access.
         refuseSimulatedWrite(c, httpMethodToOperation(c.req.method));
@@ -420,13 +485,36 @@ export function createHistoryRoutes(params: {
         // declared relation of the row — every comment of a post — to answer
         // whether one row may be read. It is also the rendering a history
         // entry is stored in, which is what a revert compares it against.
-        const row = scoped.restFetchService
-            ? await scoped.restFetchService.fetchOneForRest(slug, id, undefined, undefined, { withDeleted: true }) ?? undefined
-            : await scoped.fetchOne({ path: slug, id, withDeleted: true });
+        const read = async (id: string, withDeleted: boolean): Promise<Record<string, unknown> | undefined> => scoped.restFetchService
+            ? await scoped.restFetchService.fetchOneForRest(slug, id, undefined, undefined, { withDeleted }) ?? undefined
+            : await scoped.fetchOne({ path: slug, id, withDeleted });
+        let row = await read(requestedId, true);
         if (!row) {
-            throw ApiError.notFound(`No row with id '${id}' in table '${slug}'`);
+            throw ApiError.notFound(`No row with id '${requestedId}' in table '${slug}'`);
         }
-        return { row, scoped };
+
+        // The address as the row spells it, taken only when it reads back as
+        // a row of that address: what the caller is served may be a hook's
+        // view of the key, and must not lead to a row they cannot read.
+        let id = requestedId;
+        const addressOf = (view: Record<string, unknown>) =>
+            buildCompositeId(view, served.table.primaryKey.map(fieldName => ({ fieldName, type: "string" })));
+        const address = addressOf(row);
+        if (scoped.restFetchService && address !== requestedId && served.table.primaryKey.every(key => row?.[key] != null)) {
+            const addressed = await read(address, true);
+            if (addressed && addressOf(addressed) === address) {
+                id = address;
+                row = addressed;
+            }
+        }
+
+        if (readsEveryRow(c, served.table)) return { row, id, life: undefined, scoped };
+        const softDeleteField = served.table.softDelete?.field;
+        if (softDeleteField === undefined) return { row, id, life: { inTrash: false }, scoped };
+        // A caller who is not served the column learns it from the read that
+        // leaves the trash out.
+        const inTrash = softDeleteField in row ? row[softDeleteField] != null : await read(id, false) === undefined;
+        return { row, id, life: { softDeleteField, inTrash }, scoped };
     }
 
     /**
@@ -438,7 +526,6 @@ export function createHistoryRoutes(params: {
      */
     router.get("/:slug/:id/history", async (c) => {
         const slug = c.req.param("slug");
-        const id = c.req.param("id");
         // This route has its own, tighter window (20/100), but the *rule* is
         // the shared one: an absent limit defaults, and a limit this route will
         // not serve is a 400 naming the ceiling. It used to clamp silently, so
@@ -452,7 +539,7 @@ export function createHistoryRoutes(params: {
         const offset = Number.isNaN(parsedOffset) ? 0 : parsedOffset;
 
         const served = historyTable(slug);
-        const { scoped } = await authorizeEntityRead(c, served, id);
+        const { scoped, id, life } = await authorizeEntityRead(c, served, c.req.param("id"));
 
         const tableName = served.table.slug;
 
@@ -466,7 +553,8 @@ export function createHistoryRoutes(params: {
 
         const result = await historyService.fetchHistory(tableName, id, {
             limit: appliedLimit,
-            offset: appliedOffset
+            offset: appliedOffset,
+            life
         });
 
         return c.json({
@@ -487,7 +575,6 @@ export function createHistoryRoutes(params: {
      */
     router.post("/:slug/:id/history/:historyId/revert", async (c) => {
         const slug = c.req.param("slug");
-        const id = c.req.param("id");
         const historyId = c.req.param("historyId");
 
         const served = historyTable(slug);
@@ -496,7 +583,7 @@ export function createHistoryRoutes(params: {
         // Before looking the entry up at all: the lookup is by history id alone,
         // across every table, so answering "no such entry" vs "not yours" for an
         // id the caller cannot see is itself a read of the history table.
-        const { row: current, scoped } = await authorizeEntityRead(c, served, id);
+        const { row: current, scoped, id, life } = await authorizeEntityRead(c, served, c.req.param("id"));
 
         // Fetch the history entry
         const historyEntry = await historyService.fetchHistoryEntry(historyId);
@@ -507,8 +594,14 @@ export function createHistoryRoutes(params: {
 
         // Verify the history entry belongs to this entity (prevent cross-entity revert)
         const tableName = table.slug;
-        if (historyEntry.entity_id !== String(id) || historyEntry.table_name !== tableName) {
+        if (historyEntry.entity_id !== id || historyEntry.table_name !== tableName) {
             throw ApiError.badRequest("History entry does not belong to this entity");
+        }
+
+        // A version of an earlier row under this key: not in the list this
+        // caller is served, so there is no such version for them.
+        if (life && !await historyService.fetchHistoryEntry(historyId, life)) {
+            throw ApiError.notFound(`History entry '${historyId}' not found`);
         }
 
         if (!isPlainValues(historyEntry.values)) {
@@ -539,9 +632,9 @@ export function createHistoryRoutes(params: {
         // one it returned.
         const path = table.slug;
 
-        const savedEntity = await updatingAuthTableUsers(authAdapter, table, [{ uid: String(id), values }], ([toWrite]) => scoped.save({
+        const savedEntity = await updatingAuthTableUsers(authAdapter, table, [{ uid: id, values }], ([toWrite]) => scoped.save({
             path,
-            id: String(id),
+            id,
             values: toWrite,
             status: "existing"
         }));
