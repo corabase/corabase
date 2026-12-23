@@ -334,6 +334,25 @@ describe("what 0.44 renamed and keeps, deprecated", () => {
         expect(upgrade(files).files).toEqual(files);
     });
 
+    it("is read where its type is given what its rows are", () => {
+        expect(one([
+            "import type { CollectionActionsProps, CorabaseContext, DetailViewBindingProps, RowViewBindingProps, TableRowActionProps } from \"@corabase/cms\";",
+            "export const a: RowViewBindingProps<Post> = { collection, entity, path: \"p\" };",
+            "export const b = (props: RowViewBindingProps<Post>) => props.entity.id;",
+            "export const c = ({ entityId }: DetailViewBindingProps<Post>) => entityId.toString();",
+            "export const d = (props: CollectionActionsProps<Post, User, Controller>) => props.collectionEntitiesCount;",
+            "export const e = (context: CorabaseContext<User>) => context.sidePanelController.open({ path: \"p\", entityId: \"1\" });",
+            "export const f = ({ context }: TableRowActionProps<Post>) => context.sidePanelController.open({ path: \"p\", entityId: \"1\" });"
+        ].join("\n"), "frontend/src/x.tsx").split("\n").slice(1)).toEqual([
+            "export const a: RowViewBindingProps<Post> = { collection, adminRow: entity, path: \"p\" };",
+            "export const b = (props: RowViewBindingProps<Post>) => props.adminRow.id;",
+            "export const c = ({ rowId }: DetailViewBindingProps<Post>) => rowId.toString();",
+            "export const d = (props: CollectionActionsProps<Post, User, Controller>) => props.rowCount;",
+            "export const e = (context: CorabaseContext<User>) => context.sidePanelController.open({ path: \"p\", id: \"1\" });",
+            "export const f = ({ context }: TableRowActionProps<Post>) => context.sidePanelController.open({ path: \"p\", id: \"1\" });"
+        ]);
+    });
+
     it("keeps its name on a move to a release that has only that one", () => {
         expect(upgrade(OLD, true, () => false).files).toEqual(OLD);
     });

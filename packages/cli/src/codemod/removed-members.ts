@@ -29,7 +29,7 @@ import type { TsMorph } from "./row-names";
  * `onEntityClick` of a table is in none of them: `onRowClick` is handed the row
  * and its id, so what the project wrote is not the same under the new name.
  */
-const AMBIENT = `
+const AMBIENT = takingTypeArguments(`
 interface Array<T> { [index: number]: T; length: number; forEach(each: (value: T, index: number) => void): void; map<U>(each: (value: T, index: number) => U): U[]; filter(each: (value: T, index: number) => unknown): T[]; }
 interface ReadonlyArray<T> { readonly [index: number]: T; }
 interface Promise<T> { then<U>(done: (value: T) => U | Promise<U>, failed?: (error: any) => any): Promise<U>; catch(failed: (error: any) => any): Promise<T>; }
@@ -326,7 +326,16 @@ declare module "corabase:members" {
 }
 ${["server", "server/functions", "types", "client", "server-postgres", "rls-check", "app", "cms", "cms-types", "studio", "ui"]
         .map(entry => `declare module "@corabase/${entry}" { export * from "corabase:members"; }`).join("\n")}
-`;
+`);
+
+/**
+ * `text` with every exported type taking type arguments, or none. A project
+ * writes `RowViewBindingProps<Post>`, and a type that takes no argument is an
+ * error there: the checker reads it as `any`, and nothing in it is found.
+ */
+function takingTypeArguments(text: string): string {
+    return text.replace(/^( +export (?:type|interface) \w+)(?=[ =])/gm, "$1<_A = any, _B = any, _C = any, _D = any>");
+}
 
 /** The options whose function is handed a context with the row's id: written inside `customizeTable` or a column, which nothing here types. */
 const HANDED_ROW_ID = new Set(["dynamicProps", "storagePath", "fileName"]);
