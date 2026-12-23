@@ -29,6 +29,15 @@ describe("the types Atlas's scratch database is given", () => {
         expect(neededScratchTypes([type("enum", "email")], DECLARED, [])).toEqual([]);
     });
 
+    it("are no enum that only shares its name with a column", () => {
+        const status = type("enum", "status", { schema: "shop", onPath: false });
+        const column = `CREATE TABLE "public"."items" ("status" text);`;
+        expect(neededScratchTypes([status, { ...status, usedBy: [`"shop"."sales"`] }, { ...status, onPath: true }], column, [])).toEqual([]);
+        expect(neededScratchTypes([status], `CREATE TABLE "public"."items" ("status" "shop"."status");`, [])).toHaveLength(1);
+        expect(neededScratchTypes([{ ...status, onPath: true }], `CREATE TABLE "public"."items" ("now" status);`, [])).toHaveLength(1);
+        expect(neededScratchTypes([{ ...status, usedBy: [`"public"."items"`] }], column, [])).toHaveLength(1);
+    });
+
     it("stay quoted, whatever they are called", () => {
         const sql = scratchTypesSetupSql([type("domain", "it's", { schema: "a\"b" })], false);
         expect(sql).toContain(`'CREATE SCHEMA IF NOT EXISTS "a""b"'`);

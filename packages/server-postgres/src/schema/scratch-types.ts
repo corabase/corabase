@@ -24,7 +24,7 @@ export interface ScratchType {
     name: string;
     /** What a statement that needs it says: its name, or those of an extension's types, functions and operator classes. */
     names: string[];
-    /** The tables with a column of it, each as `"schema"."table"`. */
+    /** The live tables with a column of it, each as `"schema"."table"`; of a needed one, those that are declared. */
     usedBy: string[];
     /** Whether it is there already, as an SQL condition. */
     present: string;
@@ -126,8 +126,20 @@ export const LIVE_EXPRESSIONS_SQL = `
 
 const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;
 const ident = (value: string): string => `"${value.replace(/"/g, "\"\"")}"`;
-const wordPattern = (names: readonly string[]): string => `\\y(${names.map(name => name.replace(/[^A-Za-z0-9_]/g, "\\$&")).join("|")})\\y`;
+const escaped = (name: string): string => name.replace(/[^A-Za-z0-9_]/g, "\\$&");
+const wordPattern = (names: readonly string[]): string => `\\y(${names.map(escaped).join("|")})\\y`;
 const says = (sql: string, names: readonly string[]): boolean => new RegExp(wordPattern(names).replace(/\\y/g, "\\b"), "i").test(sql);
+/**
+ * What a statement of the type says. An enum's name is an everyday word
+ * (`status`), so a column called that is no mention of it: its schema comes
+ * first, or, on the `search_path`, a column's name does.
+ */
+const mentionPattern = ({ kind, schema, name, names, onPath }: ScratchType): string => {
+    if (kind !== "enum") return wordPattern(names);
+    const either = (value: string): string => `("${escaped(value.replace(/"/g, "\"\""))}"|\\y${escaped(value)}\\y)`;
+    return `${either(schema)}\\s*\\.\\s*${either(name)}${onPath ? `|"\\s+${either(name)}` : ""}`;
+};
+const mentions = (sql: string, type: ScratchType): boolean => new RegExp(mentionPattern(type).replace(/\\y/g, "\\b"), "i").test(sql);
 
 /**
  * Those of `types` that planning from `sql` (the declared tables, and the
@@ -153,8 +165,8 @@ export function neededScratchTypes(
         }
     }
     return candidates
-        .map(type => ({ ...type, names: [...names.get(type) ?? []] }))
-        .filter(type => type.usedBy.some(table => sql.includes(table)) || says(said, type.names));
+        .map(type => ({ ...type, names: [...names.get(type) ?? []], usedBy: type.usedBy.filter(table => sql.includes(table)) }))
+        .filter(type => type.usedBy.length > 0 || mentions(said, type));
 }
 
 /**
@@ -176,10 +188,12 @@ export const SCRATCH_TYPES_TEARDOWN_SQL =
 /**
  * What makes `types` in the scratch database whenever a statement needs one.
  *
- * With `everyEnum`, an enum with the first table, needed or not. A push wants
- * that: Atlas does model an enum, and one the live tables use and the declared
- * ones no longer do was one to drop, though it is not the project's. A diff
- * does not: a migration it replays may create the enum itself.
+ * With `everyEnum`, an enum the live tables use with the first table, needed or
+ * not. A push wants that: Atlas does model an enum, and one the declared tables
+ * no longer use was one to drop, though it is not the project's. One they are
+ * about to use waits for them: Atlas creates it itself for the live tables,
+ * where it found it, and it may not be there already. A diff wants it for none:
+ * a migration it replays may create the enum itself.
  */
 export function scratchTypesSetupSql(types: readonly ScratchType[], everyEnum: boolean): string {
     const schemas = [...new Set(types.map(type => type.schema))];
@@ -188,7 +202,7 @@ export function scratchTypesSetupSql(types: readonly ScratchType[], everyEnum: b
     // comparison having a schema the other lacks is a schema to create or drop.
     const steps = [
         ...schemas.map(schema => `EXECUTE ${literal(`CREATE SCHEMA IF NOT EXISTS ${ident(schema)}`)};`),
-        ...types.map(type => `IF ${everyEnum && type.kind === "enum" ? "true" : `current_query() ~* ${literal(wordPattern(type.names))}`} AND NOT (${type.present}) THEN EXECUTE ${literal(type.create)}; END IF;`),
+        ...types.map(type => `IF ${everyEnum && type.kind === "enum" && type.usedBy.length > 0 ? "true" : `current_query() ~* ${literal(mentionPattern(type))}`} AND NOT (${type.present}) THEN EXECUTE ${literal(type.create)}; END IF;`),
         ...(onPath.length > 0
             ? [`PERFORM set_config('search_path', current_setting('search_path') || ${literal(onPath.map(schema => `, ${ident(schema)}`).join(""))}, true);`]
             : [])
@@ -242,7 +256,7 @@ export async function excludesBesideScratchTypes(
 
 /** Why Atlas met a type or function it does not know, when that is one the scratch database could not be given. */
 export function describeRefusedScratchTypes(stderr: string, refused: readonly RefusedScratchType[]): string | undefined {
-    if (refused.length === 0 || !/(type|function|operator class) .* does not exist/.test(stderr)) return undefined;
+    if (refused.length === 0 || !/(schema|type|function|operator class) .* does not exist/.test(stderr)) return undefined;
     return [
         "  Atlas plans in an empty scratch database, which could not be given everything the tables use:",
         ...refused.map(({ label, reason }) => `       ${label}: ${reason}`),

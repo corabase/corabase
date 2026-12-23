@@ -229,6 +229,23 @@ describe("what Atlas has no model of", () => {
         expect(rows).toEqual([{ kept: true }]);
     });
 
+    it("plans beside an enum of another schema named like a column, and takes it up when a column is of it", async () => {
+        const project = await projects.create("namesake_enum");
+        await project.client.query("CREATE SCHEMA shop; CREATE TYPE shop.status AS ENUM ('x'); CREATE TABLE shop.sales (s shop.status)");
+        const orders = (more = "") => items(`${ID}, status: col.text()${more}`, `"admin-only"`);
+        project.schema(orders());
+        await project.cora("db", "push");
+        project.schema(orders(", n: col.integer()"));
+        await project.cora("db", "push");
+        project.schema(orders(`, n: col.integer(), shop: ${column("shop.status")}`));
+        await project.cora("db", "push");
+        expect(await project.cora("db", "push", "--dry-run")).toContain("No changes");
+        project.schema(orders());
+        await project.cora("db", "push", "--allow-destructive");
+        const { rows } = await project.client.query("SELECT to_regtype('shop.status') IS NOT NULL AS kept, (SELECT count(*)::int FROM pg_attribute WHERE attrelid = 'items'::regclass AND attnum > 0 AND NOT attisdropped) AS columns");
+        expect(rows).toEqual([{ kept: true, columns: 2 }]);
+    });
+
     it("pushes what introspect wrote, and both say what the domain loses", async () => {
         const project = await projects.create("domain_introspected");
         await project.client.query("CREATE DOMAIN email AS text CHECK (value LIKE '%@%'); CREATE TABLE people (id int PRIMARY KEY, mail email)");
