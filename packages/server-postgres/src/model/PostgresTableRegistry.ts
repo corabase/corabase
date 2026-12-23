@@ -161,12 +161,13 @@ export class PostgresTableRegistry implements TableRegistryInterface {
     /**
      * The runtime table a root path names: its slug, the slug spelled with
      * hyphens (`blog-posts` for `blog_posts` — URLs are kebab-case), then the
-     * table's SQL name. `undefined` when none matches.
+     * table's SQL name. `undefined` when none matches. A withheld table is
+     * refused by its slug before another is found by its SQL name.
      */
     tableNamed(name: string): RuntimeTable | undefined {
-        const table = this.getTable(name)
-            ?? (name.includes("-") ? this.getTable(name.replace(/-/g, "_")) : undefined)
-            ?? this.getTableBySqlName(name);
+        const slug = name.replace(/-/g, "_");
+        const withheld = this.withheldTables.has(name) || this.withheldTables.has(slug);
+        const table = this.getTable(name) ?? this.getTable(slug) ?? (withheld ? undefined : this.getTableBySqlName(name));
         if (!table) this.refuseWithheld(name);
         return table;
     }

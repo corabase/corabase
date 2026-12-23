@@ -111,11 +111,12 @@ export function columnKeysFromTables(
 
 /**
  * The columns each table is joined on, or a declared order sorts by, as the
- * relations name them (by SQL name or by key), per bare table name. A relation
+ * relations name them (by SQL name or by key), per `schema.table`, or per bare
+ * name for what a relation names so: a junction, a step of a `via`. A relation
  * may name a column its table does not declare (`rel.hasMany(reviews, {
  * foreignKey: "product_ref" })`), and still has to find it.
  */
-function columnsRelationsName(descriptors: readonly TableDescriptor[]): Map<string, Set<string>> {
+function columnsRelationsName(descriptors: readonly TableDescriptor[], defaultSchema: string): Map<string, Set<string>> {
     const named = new Map<string, Set<string>>();
     const add = (table: string, names: string | readonly string[] | undefined): void => {
         if (names === undefined) return;
@@ -124,9 +125,10 @@ function columnsRelationsName(descriptors: readonly TableDescriptor[]): Map<stri
         // A `via` step may spell a column `table.column`.
         for (const name of typeof names === "string" ? [names] : names) known.add(name.slice(name.lastIndexOf(".") + 1));
     };
-    const tableOf = new Map(descriptors.map(descriptor => [descriptor.slug, bareTableName(descriptor.table)]));
+    const qualified = (descriptor: TableDescriptor): string => `${schemaOfTable(descriptor, defaultSchema)}.${bareTableName(descriptor.table)}`;
+    const tableOf = new Map(descriptors.map(descriptor => [descriptor.slug, qualified(descriptor)]));
     for (const descriptor of descriptors) {
-        const own = bareTableName(descriptor.table);
+        const own = qualified(descriptor);
         for (const relation of descriptor.relations) {
             const target = tableOf.get(relation.target);
             switch (relation.kind) {
@@ -245,17 +247,20 @@ export async function readCatalogueSchema(options: {
         want(junction.schema, junction.table);
     }
 
-    const columnKey = columnKeysFromTables(descriptors);
     // No prototype: a table named `constructor` read as one already there, was
     // never read back, and every request to it answered 500.
     const tables: Record<string, PgTable> = Object.create(null);
     const meta = new Map<string, TableMeta>();
     const missing: string[] = [];
     const undeclared: UndeclaredColumns[] = [];
-    const declaredBy = new Map(descriptors.map(descriptor => [bareTableName(descriptor.table), descriptor]));
-    const relationNames = columnsRelationsName(descriptors);
+    const relationNames = columnsRelationsName(descriptors, defaultSchema);
 
     for (const [schema, names] of wanted) {
+        // Each table by its own declaration: another schema's of the same name
+        // declares other columns, under other keys and rules.
+        const here = descriptors.filter(descriptor => schemaOfTable(descriptor, defaultSchema) === schema);
+        const declaredBy = new Map(here.map(descriptor => [bareTableName(descriptor.table), descriptor]));
+        const columnKey = columnKeysFromTables([...descriptors.filter(descriptor => !here.includes(descriptor)), ...here]);
         // Views too: a `defineView` reads one.
         const live = await introspectSchema(client, schema, { views: true });
         const present = new Map<string, TableMeta>();
@@ -285,9 +290,9 @@ export async function readCatalogueSchema(options: {
             const declared = new Set([...descriptor.columns.map(column => column.column), ...tableSearchColumnNames(descriptor)]);
             const extra = found.columns.map(column => column.column_name).filter(column => !declared.has(column));
             if (extra.length === 0) continue;
-            const joined = relationNames.get(name);
+            const joined = [relationNames.get(`${schema}.${name}`), relationNames.get(name)];
             served.set(name, columnsOnly(found, column =>
-                declared.has(column) || joined?.has(column) === true || joined?.has(columnKey(name, column)) === true));
+                declared.has(column) || joined.some(known => known?.has(column) === true || known?.has(columnKey(name, column)) === true)));
             whole.set(name, found);
             extras.set(name, extra);
             const unexpected = descriptor.auth ? extra.filter(column => !AUTH_COLUMNS.has(column)) : extra;
