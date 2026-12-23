@@ -42,6 +42,7 @@
         "packages/client/src/sdk_query_builder.ts",
         "packages/server/src/services/driver-registry.ts",
         "packages/server/src/services/request-driver.ts",
+        "packages/server/src/services/routed-driver.ts",
         "packages/server/src/db/**",
         "packages/server/src/driver.ts"
       ],
