@@ -1152,6 +1152,9 @@ async function dbSchemaCommand(
             // since Atlas cannot be told to leave one DEFAULT alone. See
             // `schema/push-kept-defaults.ts`.
             if (databaseUrl) await keepDatabaseOwnedDefaults(databaseUrl, schemaDir);
+            // And a table keeps the storage parameters somebody tuned it with:
+            // see `schema/push-kept-storage.ts`.
+            if (databaseUrl) await keepStorageParameters(databaseUrl, schemaDir);
 
             // Preview the plan before touching data. `atlas schema apply` with
             // --auto-approve will silently DROP COLUMN on a field removal and
@@ -1653,6 +1656,37 @@ async function dbSchemaCommand(
  *
  * @returns `schema.index` of each one missing when this started.
  */
+/**
+ * Appends to `schema.sql` the storage parameters set on the project's tables
+ * and their indexes, so Atlas plans no `RESET` for them. Fails CLOSED: without
+ * the catalogue the push would reset each of them.
+ */
+async function keepStorageParameters(databaseUrl: string, schemaDir: string): Promise<void> {
+    const { loadTables } = await import("./schema/load-tables");
+    const { planSchema } = await import("./schema/plan/plan-schema");
+    const { readKeptStorage, withKeptStorage } = await import("./schema/push-kept-storage");
+    const tables = planSchema(await loadTables(schemaDir)).tables;
+
+    let kept: Awaited<ReturnType<typeof readKeptStorage>>;
+    try {
+        kept = await withAppClient(databaseUrl, client => readKeptStorage(
+            { query: async (text) => ({ rows: (await client.query(text)).rows }) },
+            tables
+        ));
+    } catch (err) {
+        outError(chalk.red("\n✗ Aborting push: could not read the storage parameters set on the tables."));
+        outError(chalk.gray(`  ${err instanceof Error ? err.message : String(err)}`));
+        outError(chalk.gray("  Refusing to plan without them: the push would reset each of them."));
+        const hint = diagnoseDbError(err, databaseUrl);
+        if (hint) outError(hint);
+        throw new CommandStopped("Could not read the storage parameters to keep.");
+    }
+    if (kept.length === 0) return;
+
+    const desiredSqlFile = path.join(generatedSqlDir(), "schema.sql");
+    fs.writeFileSync(desiredSqlFile, withKeptStorage(fs.readFileSync(desiredSqlFile, "utf-8"), kept));
+}
+
 /**
  * Appends to `schema.sql` the live DEFAULT of every column declared
  * `databaseDefault: true`, so Atlas plans no `DROP DEFAULT` for it.

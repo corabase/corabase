@@ -109,6 +109,31 @@ it("keeps the UNIQUEs the schema does not state, asks before one it stated goes,
     expect(await uniques()).toEqual(["items_a_b_key", "items_id_excl", "one_a"]);
 });
 
+it("keeps the storage parameters somebody tuned a table and its indexes with", async () => {
+    const project = await projects.create("tuned");
+    const { client } = project;
+    const columns = "id: col.integer().primaryKey(), a: col.text().unique(), b: col.text()";
+    const table = (more: string) => `export const items = defineTable("items", { columns: { ${columns}${more} }, indexes: [{ columns: ["b"] }], rls: "admin-only" });`;
+    project.schema(table(""));
+    await project.cora("db", "push");
+    await client.query(`
+        ALTER TABLE items SET (fillfactor = 70, autovacuum_vacuum_scale_factor = 0.02, toast.autovacuum_vacuum_threshold = 77);
+        CREATE INDEX "by hand" ON items (a, b) WITH (fillfactor = 50);
+        DO $$ DECLARE i record; BEGIN
+            FOR i IN SELECT indexrelid::regclass AS name FROM pg_index WHERE indrelid = 'items'::regclass LOOP EXECUTE format('ALTER INDEX %s SET (fillfactor = 60)', i.name); END LOOP;
+        END $$;
+    `);
+    const tuned = async () => (await client.query("SELECT c.relname, c.reloptions, i.indexrelid FROM pg_class c LEFT JOIN pg_index i ON i.indexrelid = c.oid WHERE c.oid = 'items'::regclass OR i.indrelid = 'items'::regclass ORDER BY 1")).rows;
+    const before = await tuned();
+    expect(before).toHaveLength(5);
+
+    expect(await project.cora("db", "push", "--dry-run")).toContain("No changes");
+    project.schema(table(", c: col.integer()"));
+    await project.cora("db", "push");
+    expect(await tuned()).toEqual(before);
+    expect((await client.query("SELECT 1 FROM pg_attribute WHERE attrelid = 'items'::regclass AND attname = 'c'")).rows).toHaveLength(1);
+});
+
 describe("a push that cannot finish", () => {
     const docs = (columns: string, fields: string, rls: string) =>
         `export const docs = defineTable("docs", { columns: { ${ID}, owner: col.text(), ${columns} }, search: { fields: ${fields} }, rls: ${rls} });`;
