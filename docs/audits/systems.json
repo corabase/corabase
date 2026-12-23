@@ -536,6 +536,7 @@
         "packages/server-postgres/src/connection.ts",
         "packages/server-postgres/src/connection-budget.ts",
         "packages/server-postgres/src/pooled-database.ts",
+        "packages/server-postgres/src/pooled-value-formats.ts",
         "packages/server-postgres/src/read-routing.ts",
         "packages/server-postgres/src/database-health.ts",
         "packages/server-postgres/src/pool-disconnects.ts",
