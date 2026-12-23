@@ -1,5 +1,5 @@
 ---
-sourceHash: 591aba23fe9a2488
+sourceHash: 9f48a353e0e7024a
 title: Relationen
 sidebar_label: Relationen
 description: "Tabellen verknüpfen mit rel.belongsTo, hasOne, hasMany, manyToMany und via: gebundene oder abgeleitete Fremdschlüssel, Junction-Tabellen mit _pivot-Spalten, Löschregeln, Benennungsregeln und Multi-Hop-Joins."
@@ -226,6 +226,8 @@ Ein Schreibvorgang setzt die Verknüpfungen als Liste, und ein Element kann das 
 
 Pivot-Spalten akzeptieren jeden Spaltenmodifikator außer `.primaryKey()`: Der Schlüssel der Junction-Tabelle besteht aus ihren beiden Verknüpfungsspalten.
 
+Eine Verknüpfung ist eine Zeile der Junction-Tabelle. Nehmen Sie sie aus der Liste, wird diese Zeile mit allem gelöscht, was sie enthält, und wenn Sie die Junction-Tabelle als eigene Tabelle deklarieren, laufen deren Hooks nicht. Deklarieren Sie für eine Tabelle mit Inhalt, etwa die Positionen einer Bestellung, ein `hasMany` auf sie und schreiben Sie ihre Zeilen.
+
 ### `_count`: wie viele verknüpfte Zeilen
 
 Ein Include einer To-Many-Relation (`hasMany`, `manyToMany`, ein To-Many-`via`) kann neben einer limitierten Seite von Zeilen auch die Gesamtzahl anfordern, die unter `_count` der Zeile bereitgestellt wird. Sie wird in demselben Statement unter denselben Filtern und derselben Row-Level Security gezählt. Siehe [Zählen, was ein Limit auslässt](/docs/sdk/relations#counting-what-a-limit-leaves-out).
@@ -253,14 +255,14 @@ export const members = defineTable("members", {
 });
 ```
 
-Jeder Schritt verknüpft `table`, wobei `from` eine Spalte der vorherigen Tabelle benennt (für den ersten Schritt diese Tabelle) und `to` eine Spalte von `table`. Eine Liste von Spalten auf beiden Seiten verknüpft über einen zusammengesetzten Schlüssel: `on: { from: ["company_code", "region_id"], to: ["code", "region_id"] }`. Eine Liste von Bedingungen in `on` verknüpft eine Zeile, die mindestens eine davon erfüllt, und ist schreibgeschützt (read-only).
+Jeder Schritt verknüpft `table`, wobei `from` eine Spalte der vorherigen Tabelle benennt (für den ersten Schritt diese Tabelle) und `to` eine Spalte von `table`. Eine Liste von Spalten auf beiden Seiten verknüpft über einen zusammengesetzten Schlüssel: `on: { from: ["company_code", "region_id"], to: ["code", "region_id"] }`. Eine Liste von Bedingungen in `on` verknüpft eine Zeile, die mindestens eine davon erfüllt.
 
 `cardinality` ist `"many"`, sofern Sie nicht `"one"` angeben. Über zwei Arten von Ketten kann geschrieben werden, und zwar genau so, wie über die Art geschrieben wird, die sie vertreten:
 
-- eine **To-One**-Kette aus **einem Schritt**: Die Zielzeile enthält den Schlüssel, wie bei `hasOne`;
-- eine **To-Many**-Kette aus **zwei Schritten über eine Tabelle** zwischen den Endpunkten: Diese Tabelle enthält die Verknüpfungen, wie bei `manyToMany` (ohne `_pivot`).
+- eine **To-One**-Kette aus **einem Schritt** zu einer Spalte des Ziels, die nicht dessen Primärschlüssel ist: Die Zielzeile enthält den Schlüssel, wie bei `hasOne`;
+- eine **To-Many**-Kette aus **zwei Schritten über eine Tabelle, die nur Verknüpfungen enthält**, wie bei `manyToMany` (ohne `_pivot`). Diese Tabelle muss deklariert sein, den Schlüssel zu beiden Enden enthalten und daneben nur Spalten, die die Datenbank füllt, etwa eine ID oder einen Zeitstempel mit Standardwert.
 
-Jede andere Kette ist schreibgeschützt. Ein Erstell- oder Aktualisierungsvorgang, der sie benennt, wird mit `400 RELATION_NOT_WRITABLE` abgelehnt, ebenso wie ein verschachtelter Schreibvorgang über ein beliebiges `via`.
+Jede andere Kette ist schreibgeschützt: Das Schreiben von Verknüpfungen löscht und erstellt Zeilen der mittleren Tabelle, und deren Inhalt ginge damit verloren. Das gilt auch für eine Kette, die über einen zusammengesetzten Schlüssel oder eine Liste von Bedingungen verknüpft. Schreiben Sie stattdessen die Zeilen der mittleren Tabelle direkt. Ein Erstell- oder Aktualisierungsvorgang, der sie benennt, wird mit `400 RELATION_NOT_WRITABLE` abgelehnt, ebenso wie ein verschachtelter Schreibvorgang über ein beliebiges `via`.
 
 Eine Kette kann eine Tabelle durchlaufen, die der Lesevorgang bereits enthält — ein `via` von einer Tabelle zu sich selbst oder Kindeskinder, die zweimal über dieselbe Tabelle erreicht werden: Jeder Schritt wird unter seinem eigenen Alias gejoint. Ein Relationsfilter oder eine Sortierung nach einer verknüpften Anzahl akzeptiert kein `via` und weist explizit darauf hin.
 

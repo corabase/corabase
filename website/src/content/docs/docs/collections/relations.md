@@ -283,6 +283,11 @@ should hold:
 Pivot columns take every column modifier except `.primaryKey()`: the junction's
 key is its two link columns.
 
+A link is a row of the junction. Taking it out of the list deletes that row with
+everything it holds, and if you declare the junction as a table of its own, that
+table's hooks do not run. For a table with content, such as the lines of an
+order, declare `hasMany` to it and write its rows.
+
 ### `_count`: how many related rows
 
 An include of a to-many relation (`hasMany`, `manyToMany`, a to-many `via`) can
@@ -318,18 +323,22 @@ export const members = defineTable("members", {
 Each step joins `table`, with `from` naming a column of the previous table (this
 one, for the first step) and `to` a column of `table`. A list of columns on both
 sides joins on a composite key: `on: { from: ["company_code", "region_id"], to:
-["code", "region_id"] }`. A list of conditions in `on` joins a row meeting any
-one of them, and is read-only.
+["code", "region_id"] }`. A list of conditions in `on` joins a row meeting any one of them.
 
 `cardinality` is `"many"` unless you write `"one"`. Two chains can be written
 through, the way the kind they stand in for is written:
 
-- a **to-one** chain of **one step**: the target row holds the key, as with
-  `hasOne`;
-- a **to-many** chain of **two steps through one table** between the ends: that
-  table holds the links, as with `manyToMany` (with no `_pivot`).
+- a **to-one** chain of **one step** to a column of the target other than its
+  primary key: the target row holds the key, as with `hasOne`;
+- a **to-many** chain of **two steps through one table that holds only links**, as
+  with `manyToMany` (with no `_pivot`). That table must be declared, hold the
+  key to both ends, and beside them only columns the database fills, such as an
+  id or a timestamp with a default.
 
-Every other chain is read-only. A create or update naming it is refused with
+Every other chain is read-only: writing links deletes and inserts the middle
+table's rows, which would take content with it. So is one that joins on a
+composite key or on a list of conditions. Write the rows of the middle table
+directly instead. A create or update naming it is refused with
 `400 RELATION_NOT_WRITABLE`, and so is a nested write through any `via`.
 
 A chain may pass through a table the read already holds — a `via` from a table

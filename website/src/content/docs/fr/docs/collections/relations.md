@@ -1,5 +1,5 @@
 ---
-sourceHash: 591aba23fe9a2488
+sourceHash: 9f48a353e0e7024a
 title: Relations
 sidebar_label: Relations
 description: "Liez des tables avec rel.belongsTo, hasOne, hasMany, manyToMany et via : clés étrangères liées ou dérivées, tables de jonction avec colonnes _pivot, règles de suppression, règles de nommage et jointures multi-sauts."
@@ -226,6 +226,8 @@ Une écriture définit les liens sous forme de liste, et un élément peut compo
 
 Les colonnes de pivot acceptent tous les modificateurs de colonne sauf `.primaryKey()` : la clé de la jonction est constituée de ses deux colonnes de liaison.
 
+Un lien est une ligne de la table de jonction. Le retirer de la liste supprime cette ligne avec tout ce qu'elle contient et, si vous déclarez la jonction comme une table à part entière, les hooks de cette table ne s'exécutent pas. Pour une table qui a du contenu, comme les lignes d'une commande, déclarez un `hasMany` vers elle et écrivez ses lignes.
+
 ### `_count` : le nombre de lignes associées
 
 Un include d'une relation to-many (`hasMany`, `manyToMany`, un `via` to-many) peut demander le total aux côtés d'une page limitée de lignes, renvoyé sous le champ `_count` de la ligne. Ce total est calculé dans la même instruction, sous les mêmes filtres et la même sécurité au niveau des lignes. Consultez [Compter ce qu'une limite exclut](/docs/sdk/relations#counting-what-a-limit-leaves-out).
@@ -253,14 +255,14 @@ export const members = defineTable("members", {
 });
 ```
 
-Chaque étape joint `table`, `from` désignant une colonne de la table précédente (celle-ci, pour la première étape) et `to` une colonne de `table`. Une liste de colonnes des deux côtés réalise une jointure sur une clé composite : `on: { from: ["company_code", "region_id"], to: ["code", "region_id"] }`. Une liste de conditions dans `on` joint une ligne qui satisfait à n'importe laquelle d'entre elles, et est en lecture seule.
+Chaque étape joint `table`, `from` désignant une colonne de la table précédente (celle-ci, pour la première étape) et `to` une colonne de `table`. Une liste de colonnes des deux côtés réalise une jointure sur une clé composite : `on: { from: ["company_code", "region_id"], to: ["code", "region_id"] }`. Une liste de conditions dans `on` joint une ligne qui satisfait à n'importe laquelle d'entre elles.
 
 `cardinality` vaut `"many"` sauf si vous spécifiez `"one"`. Deux chaînes peuvent faire l'objet d'écritures, de la même façon que le type qu'elles remplacent :
 
-- une chaîne **to-one** d'**une seule étape** : la ligne cible contient la clé, comme avec `hasOne` ;
-- une chaîne **to-many** de **deux étapes à travers une table** intermédiaire : cette table contient les liens, comme avec `manyToMany` (sans `_pivot`).
+- une chaîne **to-one** d'**une seule étape** vers une colonne de la cible autre que sa clé primaire : la ligne cible contient la clé, comme avec `hasOne` ;
+- une chaîne **to-many** de **deux étapes à travers une table qui ne contient que des liens**, comme avec `manyToMany` (sans `_pivot`). Cette table doit être déclarée, contenir la clé vers les deux extrémités et, à côté d'elles, seulement des colonnes que la base de données remplit, comme un id ou un horodatage avec une valeur par défaut.
 
-Toute autre chaîne est en lecture seule. Une création ou une mise à jour la désignant est refusée avec l'erreur `400 RELATION_NOT_WRITABLE`, tout comme une écriture imbriquée via n'importe quel `via`.
+Toute autre chaîne est en lecture seule : écrire des liens supprime et insère des lignes de la table intermédiaire, ce qui emporterait leur contenu. C'est aussi le cas d'une chaîne qui joint sur une clé composite ou sur une liste de conditions. Écrivez plutôt directement les lignes de la table intermédiaire. Une création ou une mise à jour la désignant est refusée avec l'erreur `400 RELATION_NOT_WRITABLE`, tout comme une écriture imbriquée via n'importe quel `via`.
 
 Une chaîne peut traverser une table que la lecture contient déjà — un `via` d'une table vers elle-même, ou des petits-enfants atteints à travers la même table deux fois : chaque étape est jointe sous son propre alias. Un filtre de relation ou un tri par décompte associé n'accepte pas de `via`, et l'indique par une erreur.
 

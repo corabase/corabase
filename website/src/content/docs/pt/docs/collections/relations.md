@@ -1,5 +1,5 @@
 ---
-sourceHash: 591aba23fe9a2488
+sourceHash: 9f48a353e0e7024a
 title: Relations
 sidebar_label: Relations
 description: "Vincule tabelas com rel.belongsTo, hasOne, hasMany, manyToMany e via: chaves estrangeiras vinculadas ou derivadas, tabelas de junção com colunas _pivot, regras de exclusão, regras de nomenclatura e joins multi-hop."
@@ -279,6 +279,11 @@ vínculo deve armazenar:
 Colunas pivot aceitam todos os modificadores de coluna, exceto `.primaryKey()`: a chave
 da junção é composta por suas duas colunas de vínculo.
 
+Um vínculo é uma linha da tabela de junção. Tirá-lo da lista remove essa linha com tudo o
+que ela contém e, se você declarar a junção como uma tabela própria, os hooks dessa tabela não
+são executados. Para uma tabela com conteúdo, como os itens de um pedido, declare um
+`hasMany` para ela e grave as linhas dela.
+
 ### `_count`: quantas linhas relacionadas existem
 
 A inclusão de uma relação to-many (`hasMany`, `manyToMany`, um `via` to-many) pode
@@ -315,17 +320,22 @@ Cada etapa faz o join com `table`, onde `from` nomeia uma coluna da tabela anter
 tabela, no caso do primeiro passo) e `to` uma coluna de `table`. Uma lista de colunas em ambos
 os lados faz o join sobre uma chave composta: `on: { from: ["company_code", "region_id"], to:
 ["code", "region_id"] }`. Uma lista de condições em `on` faz o join de uma linha que atenda a qualquer
-uma delas e opera em modo somente leitura.
+uma delas.
 
 `cardinality` é `"many"`, a menos que você defina `"one"`. Duas cadeias podem receber
 operações de escrita, da mesma forma que o tipo correspondente aceita:
 
-- uma cadeia **to-one** de **uma etapa**: a linha de destino contém a chave, como em
-  `hasOne`;
-- uma cadeia **to-many** de **duas etapas através de uma tabela** intermediária: essa
-  tabela armazena os vínculos, como em `manyToMany` (sem `_pivot`).
+- uma cadeia **to-one** de **uma etapa** até uma coluna do destino que não seja a chave primária
+  dele: a linha de destino contém a chave, como em `hasOne`;
+- uma cadeia **to-many** de **duas etapas através de uma tabela que contém somente vínculos**,
+  como em `manyToMany` (sem `_pivot`). Essa tabela precisa estar declarada, conter a chave para
+  as duas pontas e, além delas, somente colunas que o banco de dados preenche, como um id ou um
+  timestamp com valor padrão.
 
-Qualquer outra cadeia opera em modo somente leitura. Uma criação ou atualização que a nomeie será recusada com
+Qualquer outra cadeia opera em modo somente leitura: gravar vínculos remove e insere linhas da
+tabela intermediária, o que levaria o conteúdo junto. O mesmo vale para uma cadeia que faz o join
+por uma chave composta ou por uma lista de condições. Em vez disso, grave diretamente as linhas da
+tabela intermediária. Uma criação ou atualização que a nomeie será recusada com
 `400 RELATION_NOT_WRITABLE`, assim como qualquer escrita aninhada através de um `via`.
 
 Uma cadeia pode passar por uma tabela que a leitura já contém — um `via` de uma tabela

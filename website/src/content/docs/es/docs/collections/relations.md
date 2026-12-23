@@ -1,5 +1,5 @@
 ---
-sourceHash: 591aba23fe9a2488
+sourceHash: 9f48a353e0e7024a
 title: Relaciones
 sidebar_label: Relaciones
 description: "Vincula tablas con rel.belongsTo, hasOne, hasMany, manyToMany y via: claves foráneas vinculadas o derivadas, tablas de unión con columnas _pivot, reglas de eliminación, reglas de nomenclatura y uniones de múltiples saltos."
@@ -226,6 +226,8 @@ Una escritura establece los enlaces como una lista, y un elemento puede incluir 
 
 Las columnas pivot admiten todos los modificadores de columna excepto `.primaryKey()`: la clave de la unión son sus dos columnas de enlace.
 
+Un enlace es una fila de la tabla de unión. Quitarlo de la lista elimina esa fila con todo lo que contiene y, si declaras la tabla de unión como una tabla propia, los hooks de esa tabla no se ejecutan. Para una tabla con contenido, como las líneas de un pedido, declara un `hasMany` hacia ella y escribe sus filas.
+
 ### `_count`: cuántas filas relacionadas hay
 
 Un include de una relación to-many (`hasMany`, `manyToMany`, un `via` to-many) puede solicitar el total junto con una página limitada de filas, servido bajo el `_count` de la fila. Se cuenta en la misma sentencia, bajo los mismos filtros y seguridad a nivel de fila. Consulta [Contar lo que un límite deja fuera](/docs/sdk/relations#counting-what-a-limit-leaves-out).
@@ -253,14 +255,14 @@ export const members = defineTable("members", {
 });
 ```
 
-Cada paso une `table`, donde `from` nombra una columna de la tabla anterior (esta misma, para el primer paso) y `to` una columna de `table`. Una lista de columnas en ambos lados realiza la unión sobre una clave compuesta: `on: { from: ["company_code", "region_id"], to: ["code", "region_id"] }`. Una lista de condiciones en `on` une una fila que cumpla cualquiera de ellas, y es de solo lectura.
+Cada paso une `table`, donde `from` nombra una columna de la tabla anterior (esta misma, para el primer paso) y `to` una columna de `table`. Una lista de columnas en ambos lados realiza la unión sobre una clave compuesta: `on: { from: ["company_code", "region_id"], to: ["code", "region_id"] }`. Una lista de condiciones en `on` une una fila que cumpla cualquiera de ellas.
 
 `cardinality` es `"many"` a menos que indiques `"one"`. Se puede escribir a través de dos cadenas, de la misma forma en que se escribe para el tipo al que sustituyen:
 
-- una cadena **to-one** de **un paso**: la fila de destino contiene la clave, como ocurre con `hasOne`;
-- una cadena **to-many** de **dos pasos a través de una tabla** intermedia: esa tabla contiene los enlaces, como ocurre con `manyToMany` (sin `_pivot`).
+- una cadena **to-one** de **un paso** hacia una columna del destino que no sea su clave primaria: la fila de destino contiene la clave, como ocurre con `hasOne`;
+- una cadena **to-many** de **dos pasos a través de una tabla que solo contiene enlaces**, como ocurre con `manyToMany` (sin `_pivot`). Esa tabla debe estar declarada, tener la clave hacia ambos extremos y, aparte de ellas, solo columnas que rellena la base de datos, como un id o una marca de tiempo con valor por defecto.
 
-Cualquier otra cadena es de solo lectura. Una creación o actualización que la especifique se rechaza con `400 RELATION_NOT_WRITABLE`, al igual que una escritura anidada a través de cualquier `via`.
+Cualquier otra cadena es de solo lectura: escribir enlaces elimina e inserta filas de la tabla intermedia, y se llevaría su contenido. También lo es la que une por una clave compuesta o por una lista de condiciones. En su lugar, escribe directamente las filas de la tabla intermedia. Una creación o actualización que la especifique se rechaza con `400 RELATION_NOT_WRITABLE`, al igual que una escritura anidada a través de cualquier `via`.
 
 Una cadena puede pasar a través de una tabla que la lectura ya contenga — un `via` de una tabla a sí misma, o nietos alcanzados a través de la misma tabla dos veces: cada paso se une bajo su propio alias. Un filtro de relación o un ordenamiento por un conteo relacionado no admite un `via`, y así lo indica.
 
