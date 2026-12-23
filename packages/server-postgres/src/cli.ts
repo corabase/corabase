@@ -791,16 +791,34 @@ async function dbCommand(subcommand: string, rawArgs: string[]): Promise<void> {
 /** Framework tables a push or a migrate could not close, over every database it acted on. */
 const leftOpen: { database: string; names: string[]; reasons: { reason: string; statements: string[] }[] }[] = [];
 
+/** The project's own tables, and where built-in auth keeps its: what tells Corabase's tables apart outside `cora`. */
+interface DeclaredForGrants {
+    declaredTables: ManagedTable[];
+    authSchema: string;
+}
+
+/** Read {@link DeclaredForGrants} from the project's schema. */
+async function declaredForGrants(schemaDir: string): Promise<DeclaredForGrants> {
+    const { loadTables } = await import("./schema/load-tables");
+    const { resolveAuthSchema } = await import("./auth/schema-version");
+    const descriptors = (await loadTables(schemaDir)).map(({ descriptor }) => descriptor);
+    return {
+        declaredTables: descriptors.filter(({ kind }) => kind !== "view").map(({ schema, table }) => ({ schema, table })),
+        authSchema: resolveAuthSchema(descriptors.find(({ auth }) => auth !== undefined))
+    };
+}
+
 /** Adds to {@link leftOpen} what the request roles can still reach in this database; answers whether that is anything. */
-async function noteTablesLeftOpen(target: DatabaseTarget, databaseUrl: string): Promise<boolean> {
+async function noteTablesLeftOpen(target: DatabaseTarget, databaseUrl: string, schemaDir: string): Promise<boolean> {
     const { describeOpenFrameworkTables, findOpenFrameworkTables, readRecordedRequestRoles } = await import("./security/rls-enforcement");
     const { cliRlsSettings } = await import("./security/rls-settings");
+    const known = await declaredForGrants(schemaDir);
     return withAppClient(databaseUrl, async client => {
         const run = async (text: string) => (await client.query(text)).rows as Record<string, unknown>[];
         const settings = cliRlsSettings(await readRecordedRequestRoles(run));
         let found = false;
         for (const role of settings.roles) {
-            const open = await findOpenFrameworkTables(run, ["public", "cora"], role);
+            const open = await findOpenFrameworkTables(run, ["public", "cora"], role, known);
             if (open.length === 0) continue;
             found = true;
             leftOpen.push({ database: target.key, names: open.map(({ name }) => name), reasons: describeOpenFrameworkTables(open, role, settings.grants) });
@@ -1678,7 +1696,7 @@ async function dbSchemaCommand(
 
         // Everything is applied: a non-zero exit from here on is not a push that did not finish.
         committedByPush.length = 0;
-        if (target.url && argsList["--dry-run"] !== true && await noteTablesLeftOpen(target, target.url)) return;
+        if (target.url && argsList["--dry-run"] !== true && await noteTablesLeftOpen(target, target.url, schemaDir)) return;
 
         out("");
         out(chalk.green(`  ✓ cora db ${subcommand}${target.commandSuffix} completed successfully.`));
@@ -2097,14 +2115,11 @@ async function ensureRlsUserRole(databaseUrl: string, schemaDir: string, leftOut
     // internal-table sweep, as at boot. Unreadable here only means the sweep
     // falls back to RLS alone to tell them apart: the push has loaded these
     // tables already, so it is not a new failure to report.
-    let declaredTables: import("./security/rls-enforcement").ManagedTable[] | undefined;
+    let known: Partial<DeclaredForGrants> = {};
     try {
-        const { loadTables } = await import("./schema/load-tables");
-        declaredTables = (await loadTables(schemaDir))
-            .filter(({ descriptor }) => descriptor.kind !== "view")
-            .map(({ descriptor }) => ({ schema: descriptor.schema, table: descriptor.table }));
+        known = await declaredForGrants(schemaDir);
     } catch {
-        declaredTables = undefined;
+        // `known` stays empty.
     }
 
     let connectionRole: string | undefined;
@@ -2132,7 +2147,7 @@ async function ensureRlsUserRole(databaseUrl: string, schemaDir: string, leftOut
                     : settings.roles.join(",") !== rls.CORABASE_USER_ROLE;
                 if (differs) await rls.recordRequestRoles(runSql, settings.roles);
                 for (const role of settings.roles) {
-                    await rls.ensureAppRole(runSql, schemas, { role, provisionRole: settings.provisionRole, grants: settings.grants, declaredTables, unprotectedTables: leftOut });
+                    await rls.ensureAppRole(runSql, schemas, { role, provisionRole: settings.provisionRole, grants: settings.grants, ...known, unprotectedTables: leftOut });
                 }
                 // The admin request roles and the connection's cora_admin, as
                 // the boot settles them (`settleAdminSwitch`), so the policies
@@ -2153,7 +2168,7 @@ async function ensureRlsUserRole(databaseUrl: string, schemaDir: string, leftOut
         outError(chalk.gray(setup ? err.instructions : rls.appRoleSetupInstructions(connectionRole, schemas, settings?.defaultRole, settings?.grants)));
         return undefined;
     }
-    return settings && { schemas, roles: settings.roles, mode: settings.grants, declaredTables };
+    return settings && { schemas, roles: settings.roles, mode: settings.grants, known };
 }
 
 /** What {@link ensureRlsUserRole} granted with, for the tables it left out. */
@@ -2161,7 +2176,7 @@ interface RequestRoleGrants {
     schemas: string[];
     roles: readonly string[];
     mode: GrantsMode;
-    declaredTables: ManagedTable[] | undefined;
+    known: Partial<DeclaredForGrants>;
 }
 
 /**
@@ -2186,13 +2201,13 @@ async function withRlsUserRole(databaseUrl: string, schemaDir: string, applyPoli
         applyPolicies,
         grantRest: async () => {
             if (!granted) return;
-            const { schemas, roles, mode, declaredTables } = granted;
+            const { schemas, roles, mode, known } = granted;
             const { ensureAppRoleGrants } = await import("./security/rls-enforcement");
             try {
                 const { retryingConcurrentDdl } = await import("./schema/boot-ddl");
                 await withAppClient(databaseUrl, async client => {
                     const runSql = retryingConcurrentDdl(async (text: string) => (await client.query(text)).rows as Record<string, unknown>[]);
-                    for (const role of roles) await ensureAppRoleGrants(runSql, schemas, { role, mode, declaredTables });
+                    for (const role of roles) await ensureAppRoleGrants(runSql, schemas, { role, mode, ...known });
                 });
             } catch (err) {
                 outError(chalk.red(

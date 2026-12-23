@@ -105,11 +105,37 @@ describe("the auth tables beside an auth table with a schema of its own", () => 
         const finding = await doctor(["public", "cora", "crm"], declared, "crm");
         expect(finding?.detail).toContain("crm.refresh_tokens");
         expect(finding?.detail).not.toContain("crm.jobs");
-        // Neither does: outside `cora` a boot takes back the request role's grant only.
-        expect(finding?.detail).not.toContain("takes that back; so does");
+        // Which is so: the next test.
+        expect(finding?.detail).toContain("`cora db push`, or a boot that provisions, takes that back; so does the SQL below.");
         await pg.exec(finding?.sql ?? "");
         expect(await doctor(["public", "cora", "crm"], declared, "crm")).toBeUndefined();
         const [jobs] = await run("SELECT has_table_privilege('cora_user', 'crm.jobs', 'SELECT') AS ok");
         expect(jobs.ok).toBe(true);
+    });
+
+    const reaches = async (table: string) => (await run(`SELECT has_table_privilege('cora_user', '${table}', 'SELECT') AS ok`))[0].ok;
+
+    // A boot names the auth table's schema among those it grants on; a push grants on `public` and `cora` alone.
+    it.each([["a boot", ["public", "cora", "crm"]], ["a push", ["public", "cora"]]])("are closed by %s, which says so, and grants nothing it did not before", async (_by, schemas) => {
+        const options = { role: "cora_user", declaredTables: [{ schema: "crm", table: "members" }], authSchema: "crm" };
+        await ensureAppRole(run, schemas, options);
+        expect(await reaches("crm.refresh_tokens")).toBe(false);
+        expect(await reaches("crm.jobs")).toBe(true);
+        expect(await reaches("crm.members")).toBe(schemas.includes("crm"));
+        expect(warn.mock.calls.map(([message]) => String(message))).toEqual([expect.stringMatching(/Took back a grant to PUBLIC.*: crm\.refresh_tokens\./)]);
+        expect(await findOpenFrameworkTables(run, schemas, "cora_user", options)).toEqual([]);
+    });
+
+    it("are named with the SQL where the connection may not close them, and left alone where the project declares one", async () => {
+        const options = { role: "cora_user", declaredTables: [{ schema: "crm", table: "members" }], authSchema: "crm" };
+        await pg.exec("SET ROLE deployer");
+        await ensureAppRole(run, ["public", "cora"], options);
+        expect(warn.mock.calls.map(([message]) => String(message)).join("\n")).toContain("REVOKE ALL ON crm.refresh_tokens FROM PUBLIC;");
+        // What a push and a migrate end with exit 1 on: not on the application's own table, whoever was granted it.
+        await pg.exec("RESET ROLE; GRANT SELECT ON crm.jobs TO cora_user");
+        expect((await findOpenFrameworkTables(run, ["public", "cora"], "cora_user", options)).map(({ name }) => name)).toEqual(["crm.refresh_tokens"]);
+
+        await ensureAppRole(run, ["public", "cora"], { ...options, declaredTables: [...options.declaredTables, { schema: "crm", table: "refresh_tokens" }] });
+        expect(await reaches("crm.refresh_tokens")).toBe(true);
     });
 });

@@ -740,6 +740,8 @@ export interface EnsureAppRoleOptions {
 export interface BootAppRoleOptions extends EnsureAppRoleOptions {
     /** See {@link AppRoleGrantOptions.unprotectedTables}. */
     unprotectedTables?: readonly UnprotectedTable[];
+    /** See {@link AppRoleGrantOptions.authSchema}. */
+    authSchema?: string;
 }
 
 /** A table Corabase serves, by schema and name. */
@@ -866,7 +868,8 @@ export async function ensureAppRole(run: RawSqlRunner, schemas: string[], option
         managedTables: options.managedTables,
         declaredTables: options.declaredTables,
         declaredTablesUnknown: options.declaredTablesUnknown,
-        unprotectedTables: options.unprotectedTables
+        unprotectedTables: options.unprotectedTables,
+        authSchema: options.authSchema
     });
 
     logger.debug(`🔐 [rls] User role "${role}" provisioned (schemas: ${uniqueSchemas.join(", ")})`);
@@ -1021,21 +1024,25 @@ function firstHoldersOf(role: string, edges: readonly AclEdge[], seen = new Set<
 }
 
 /**
- * Corabase's own tables in `cora` that the request role can reach, and the
- * stored rows of materialized views in any of `schemas` (Corabase's comment
- * marks those), each with every grant that opens it and the SQL that closes
+ * The tables known to be Corabase's ({@link isKnownToBeOurs}) that the request
+ * role can reach, auth's wherever they are, and the stored rows of materialized
+ * views in any of `schemas` (Corabase's comment marks those), each with every grant that opens it and the SQL that closes
  * it: what a push and a boot take back or complain about. Empty where there is
  * no such role.
  */
 export async function findOpenFrameworkTables(
     run: RawSqlRunner,
     schemas: string[],
-    role: string = CORABASE_USER_ROLE
+    role: string = CORABASE_USER_ROLE,
+    { declaredTables, authSchema = CORABASE_SCHEMA }: Pick<AppRoleGrantOptions, "declaredTables" | "authSchema"> = {}
 ): Promise<OpenFrameworkTable[]> {
     const [present] = await run(`SELECT to_regrole(${sqlLiteral(quoteIdent(role))}) IS NOT NULL AS present`);
     if (present?.present !== true) return [];
-    const exposed = await findExposedInternalTables(run, schemas.filter((schema) => schema === CORABASE_SCHEMA), role);
-    return readOpenings(run, role, `(n.nspname || '.' || c.relname) = ANY(${textArray(exposed)})
+    const own = [...schemas.filter((schema) => schema === CORABASE_SCHEMA), ...(authSchema === CORABASE_SCHEMA ? [] : [authSchema])];
+    const authTables = AUTH_SCHEMA_TABLES.map((table) => `${authSchema}.${table}`);
+    const exposed = (await findExposedInternalTables(run, own, role, declaredTables, authSchema))
+        .filter((name) => name.startsWith(`${CORABASE_SCHEMA}.`) || authTables.includes(name));
+    return readOpenings(run, role, authSchema, `(n.nspname || '.' || c.relname) = ANY(${textArray(exposed)})
         OR (n.nspname = ANY(${textArray(Array.from(new Set(schemas)))}) AND ${isViewRows("c")} AND has_table_privilege(${sqlLiteral(role)}, c.oid, 'SELECT'))`);
 }
 
@@ -1052,7 +1059,7 @@ export async function findExposedGrants(
     authSchema: string = CORABASE_SCHEMA
 ): Promise<OpenFrameworkTable[]> {
     if (exposed.length === 0) return [];
-    const open = await readOpenings(run, role, `(n.nspname || '.' || c.relname) = ANY(${textArray(exposed)})`);
+    const open = await readOpenings(run, role, authSchema, `(n.nspname || '.' || c.relname) = ANY(${textArray(exposed)})`);
     return open.map((table) => isKnownToBeOurs(table, authSchema)
         ? table
         : { ...table, grants: table.grants.filter(({ how, holder }) => how === "direct" && holder !== "PUBLIC") });
@@ -1073,7 +1080,7 @@ export async function findExposedGrants(
  *   in a REVOKE and in a CASCADE alike. Owning the table for a moment turns its
  *   grants into the owner's, which the owner's REVOKE reaches.
  */
-async function readOpenings(run: RawSqlRunner, role: string, which: string): Promise<OpenFrameworkTable[]> {
+async function readOpenings(run: RawSqlRunner, role: string, authSchema: string, which: string): Promise<OpenFrameworkTable[]> {
     const target = `(SELECT oid FROM pg_roles WHERE rolname = ${sqlLiteral(role)})`;
     const setOption = `current_setting('server_version_num')::int >= ${SET_OPTION_SINCE}`;
     const rows = await run(`
@@ -1145,7 +1152,7 @@ async function readOpenings(run: RawSqlRunner, role: string, which: string): Pro
                 how, holder, grantor, may, takes: others(passedOn), revoke,
                 // Of a table elsewhere a boot takes back the request role's own grant alone.
                 swept: how === "direct" && may && others(passedOn).length === 0
-                    && (schema === CORABASE_SCHEMA || row.marked === true || (holder !== "PUBLIC" && grantor === undefined)),
+                    && (isKnownToBeOurs({ schema, table }, authSchema) || row.marked === true || (holder !== "PUBLIC" && grantor === undefined)),
                 statement: grantor === undefined ? revoke : `SET ROLE ${grantorSql}; ${revoke} RESET ROLE;`,
                 needs: grantor === undefined || may ? undefined
                     : `GRANT ${grantorSql} TO CURRENT_USER${row.set_option === true ? " WITH SET TRUE, INHERIT FALSE" : ""};`
@@ -1202,8 +1209,10 @@ export const openFrameworkTablesSql = (open: readonly OpenFrameworkTable[], role
  * granted it, where this connection may. Another role's grant is left: that
  * role may be somebody's reporting login. Answers what is open afterwards.
  */
-async function closeFrameworkTables(run: RawSqlRunner, schema: string, role: string): Promise<OpenFrameworkTable[]> {
-    const before = await findOpenFrameworkTables(run, [schema], role);
+async function closeFrameworkTables(
+    run: RawSqlRunner, schema: string, role: string, options: Pick<AppRoleGrantOptions, "declaredTables" | "authSchema">
+): Promise<OpenFrameworkTable[]> {
+    const before = (await findOpenFrameworkTables(run, [schema], role, options)).filter((table) => table.schema === schema);
     const mine = before.flatMap(({ name, grants }) => grants.filter(({ swept }) => swept).map(grant => ({ name, ...grant })));
     if (mine.length === 0) return before;
     for (const { revoke, grantor } of mine) {
@@ -1213,7 +1222,7 @@ async function closeFrameworkTables(run: RawSqlRunner, schema: string, role: str
             `${revoke} PERFORM set_config('role', before, true); ` +
             "EXCEPTION WHEN insufficient_privilege OR dependent_objects_still_exist THEN NULL; END $cora_close$");
     }
-    const after = await findOpenFrameworkTables(run, [schema], role);
+    const after = (await findOpenFrameworkTables(run, [schema], role, options)).filter((table) => table.schema === schema);
     const stillPublic = new Set(after.filter(({ grants }) => grants.some(({ holder }) => holder === "PUBLIC")).map(({ name }) => name));
     const closed = [...new Set(mine.filter(({ holder }) => holder === "PUBLIC").map(({ name }) => name))].filter(name => !stillPublic.has(name));
     if (closed.length > 0) {
@@ -1317,8 +1326,8 @@ interface SchemaGrants {
     viewRowsGranted: string[];
     /**
      * The user role or PUBLIC holds a privilege, on the table or a column and
-     * whoever granted it, on one of Corabase's own in `cora` or on such stored
-     * rows. Not on a table elsewhere: there the name proves nothing.
+     * whoever granted it, on a table known to be Corabase's or on such stored
+     * rows. Not on another with such a name, which proves nothing.
      */
     internalOpen: boolean;
 }
@@ -1339,7 +1348,8 @@ async function readSchemaGrants(
     role: string = CORABASE_USER_ROLE,
     managedTables?: readonly ManagedTable[],
     declared: readonly ManagedTable[] = [],
-    unprotected: readonly UnprotectedTable[] = []
+    unprotected: readonly UnprotectedTable[] = [],
+    authSchema: string = CORABASE_SCHEMA
 ): Promise<Map<string, SchemaGrants>> {
     const pairs = (tables: readonly ManagedTable[]): string =>
         `(SELECT * FROM unnest(${textArray(tables.map((t) => t.schema))}, ${textArray(tables.map((t) => t.table))}))`;
@@ -1417,7 +1427,8 @@ async function readSchemaGrants(
                EXISTS (
                    SELECT 1 FROM pg_class c
                    WHERE c.relnamespace = n.oid
-                     AND ((n.nspname = ${sqlLiteral(CORABASE_SCHEMA)} AND ${isWithheldTable("c", "n", declared)} AND NOT c.relrowsecurity) OR ${isViewRows("c")})
+                     AND (((n.nspname = ${sqlLiteral(CORABASE_SCHEMA)} OR (n.nspname = ${sqlLiteral(authSchema)} AND c.relname = ANY(${textArray(AUTH_SCHEMA_TABLES)})))
+                           AND ${isWithheldTable("c", "n", declared)} AND NOT c.relrowsecurity) OR ${isViewRows("c")})
                      AND (EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee IN (0, ${target}))
                           OR EXISTS (SELECT 1 FROM pg_attribute att, aclexplode(att.attacl) a WHERE att.attrelid = c.oid AND a.grantee IN (0, ${target})))
                ) AS internal_open
@@ -1477,6 +1488,12 @@ export interface AppRoleGrantOptions {
      * the table's rules do not allow. A privilege already held is left alone.
      */
     unprotectedTables?: readonly UnprotectedTable[];
+    /**
+     * Where built-in auth keeps its tables (`resolveAuthSchema`), `cora` when
+     * left out. What opens them there is closed as in `cora`, whether or not
+     * the schema is among the ones granted on.
+     */
+    authSchema?: string;
 }
 
 /**
@@ -1938,7 +1955,12 @@ export async function ensureAppRoleGrants(run: RawSqlRunner, schemas: string[], 
     if (mode === "none") return;
     const uniqueSchemas = Array.from(new Set(schemas.filter(Boolean)));
     const declared = options.declaredTables ?? options.managedTables ?? [];
-    const grants = await readSchemaGrants(run, uniqueSchemas, role, mode === "managed" ? options.managedTables ?? [] : undefined, declared, options.unprotectedTables);
+    const { authSchema = CORABASE_SCHEMA } = options;
+    // A push grants on `public` and `cora` alone, and auth's tables may be elsewhere.
+    const closedOnly = uniqueSchemas.includes(authSchema) || authSchema === CORABASE_SCHEMA ? [] : [authSchema];
+    const grants = await readSchemaGrants(
+        run, [...uniqueSchemas, ...closedOnly], role, mode === "managed" ? options.managedTables ?? [] : undefined, declared, options.unprotectedTables, authSchema
+    );
     for (const schema of uniqueSchemas) {
         const state = grants.get(schema);
         // Not there (yet): a later call, once provisioning has created it, grants it.
@@ -1986,10 +2008,12 @@ export async function ensureAppRoleGrants(run: RawSqlRunner, schemas: string[], 
                 }
             });
         }
-        // PUBLIC's grants, another grantor's and those on columns; and what is
-        // open still, by what the catalogue says and not by the REVOKE's answer.
-        if (!state.internalOpen) continue;
-        const open = await closeFrameworkTables(run, schema, role);
+    }
+    // PUBLIC's grants, another grantor's and those on columns; and what is
+    // open still, by what the catalogue says and not by the REVOKE's answer.
+    for (const schema of [...uniqueSchemas, ...closedOnly]) {
+        if (!grants.get(schema)?.internalOpen) continue;
+        const open = await closeFrameworkTables(run, schema, role, { declaredTables: declared, authSchema });
         if (open.length > 0) {
             logger.warn(
                 `🔐 [rls] "${role}" can still read or write framework tables: ${open.map(({ name }) => name).join(", ")}.\n` +

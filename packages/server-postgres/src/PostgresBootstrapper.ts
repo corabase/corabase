@@ -482,6 +482,10 @@ export function isScaffoldedLocalDatabase(connectionString: string | undefined):
  */
 const SCHEMA_META_SCHEMA = "cora";
 
+/** Where built-in auth keeps its tables, by the auth table among the ones served. */
+const authSchemaOf = (served: PostgresTableRegistry): string =>
+    resolveAuthSchema(served.tables().find(({ descriptor }) => descriptor.auth !== undefined)?.descriptor);
+
 /**
  * One line about a statement the ensure could not apply and chose to survive.
  *
@@ -1307,6 +1311,7 @@ async function openDriver(
     });
     /** The tables this driver serves — collections, junctions — for `grants: "managed"`. */
     const managedTables = (): ManagedTable[] => managedTablesOf(registry);
+    const authSchema = authSchemaOf(registry);
     {
         const runSql: RawSqlRunner = retryingConcurrentDdl(async (text) => {
             const res = await schemaAwareDb.execute(sql.raw(text));
@@ -1388,7 +1393,6 @@ async function openDriver(
                             `${err instanceof Error ? err.message : String(err)}`
                         );
                     }
-                    const authSchema = resolveAuthSchema(registry.tables().find(({ descriptor }) => descriptor.auth !== undefined)?.descriptor);
                     for (const role of rls.roles) {
                         const exposed = await findExposedInternalTables(runSql, managedSchemas, role, managedTables(), authSchema);
                         if (exposed.length === 0) continue;
@@ -1397,7 +1401,7 @@ async function openDriver(
                         exposedInternalRevokes = [...(exposedInternalRevokes ?? []), ...openFrameworkTablesSql(open, role, rls.grants)];
                         logger.warn(
                             `⚠️ RLS enforcement: the request role "${role}" can reach framework tables no ` +
-                            `user should: ${exposed.join(", ")}. A provisioning boot revokes this; ` +
+                            `user should: ${exposed.join(", ")}. A provisioning boot takes back what this connection may; ` +
                             "this driver was opened without provisioning, so nothing does."
                         );
                     }
@@ -1447,6 +1451,7 @@ async function openDriver(
                             grants: rls.grants,
                             managedTables: managedTables(),
                             unprotectedTables: toSecure,
+                            authSchema,
                             inheritRoles: rls.inheritTo.includes(role) ? rls.inheritRoles : []
                         });
                     }
@@ -2158,7 +2163,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
             try {
                 for (const role of rls.roles) {
                     await ensureAppRoleGrants(runSql, schemas, {
-                        role, mode: rls.grants, managedTables: managedTablesOf(next), unprotectedTables: leftOut
+                        role, mode: rls.grants, managedTables: managedTablesOf(next), unprotectedTables: leftOut, authSchema: authSchemaOf(next)
                     });
                 }
             } catch (err) {
@@ -2251,7 +2256,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
                 try {
                     for (const role of rls.roles) {
                         await ensureAppRoleGrants(runSql, schemas, {
-                            role, mode: rls.grants, managedTables: managedTablesOf(next), unprotectedTables: internals.unprotectedTables
+                            role, mode: rls.grants, managedTables: managedTablesOf(next), unprotectedTables: internals.unprotectedTables, authSchema: authSchemaOf(next)
                         });
                     }
                 } catch (err) {
@@ -3173,7 +3178,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
             const leftOut = [...withheldTables.values(), ...unprotected];
             const rls = internals.rls ?? resolveRlsSettings(undefined);
             const grantOptions = (role: string) => ({
-                role, mode: rls.grants, managedTables: internals.managedTables?.() ?? [], unprotectedTables: leftOut
+                role, mode: rls.grants, managedTables: internals.managedTables?.() ?? [], unprotectedTables: leftOut, authSchema: authSchemaOf(registry)
             });
             if (driver.rlsUserRole) {
                 try {
@@ -3205,6 +3210,7 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                         grants: rls.grants,
                         managedTables: internals.managedTables?.() ?? [],
                         unprotectedTables: leftOut,
+                        authSchema: authSchemaOf(registry),
                         inheritRoles: rls.inheritTo.includes(role) ? rls.inheritRoles : []
                     });
                 }

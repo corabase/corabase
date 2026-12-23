@@ -19,7 +19,7 @@ import pg from "pg";
 import { fileURLToPath } from "url";
 import { execa } from "execa";
 import { Hono } from "hono";
-import { col, defineTable } from "@corabase/types";
+import { col, defineAuthTable, defineTable, type AnyTableDef } from "@corabase/types";
 import { initializeCorabaseBackend } from "@corabase/server";
 import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.js";
 import { createPostgresAdapter } from "../../src/PostgresAdapter.js";
@@ -83,12 +83,12 @@ describe("the request role and the framework's tables", () => {
             const { exitCode, output } = await tryCli(url, ...args);
             expect(exitCode, output).toBe(0);
         };
-        const boot = async (mode: "ensure" | "none" | "off", as = url) => {
+        const boot = async (mode: "ensure" | "none" | "off", as = url, tables: AnyTableDef[] = [notes]) => {
             const connection = createPostgresDatabaseConnection({ connectionString: as });
             if (mode === "off") vi.stubEnv("CORABASE_PROVISION", "false");
             try {
                 const backend = await initializeCorabaseBackend({
-                    app: new Hono(), server: createServer(), tables: [notes],
+                    app: new Hono(), server: createServer(), tables,
                     database: createPostgresAdapter({ connection: connection.db, connectionString: as }),
                     auth: { jwtSecret: "withheld-e2e-secret-withheld-e2e-secret" },
                     ...(mode === "none" ? { provisionSchema: false } : {})
@@ -228,6 +228,38 @@ describe("the request role and the framework's tables", () => {
         const version = fs.readdirSync(path.join(base, name, "backend", "drizzle", "migrations"))[0].split("_")[0];
         await succeeds("db", "migrate", "--baseline", version);
         expect(await held()).toEqual([]);
+    });
+
+    it("closes auth's tables beside an auth table with a schema of its own, or ends with exit 1 and the SQL", async () => {
+        const { client, url, cli, tryCli, boot } = await project("withheld_auth_schema");
+        const members = defineAuthTable("members", { schema: "crm", columns: { id: col.uuid().primaryKey().defaultRandom() }, rls: "admin-only" });
+        fs.appendFileSync(path.join(base, "withheld_auth_schema", "backend", "schema", "index.ts"), `import { defineAuthTable } from "@corabase/types";
+export const members = defineAuthTable("members", { schema: "crm", columns: { id: col.uuid().primaryKey().defaultRandom() }, rls: "admin-only" });
+`);
+        const reaches = async () => (await client.query("SELECT has_table_privilege('cora_user', 'crm.refresh_tokens', 'SELECT') AS ok")).rows[0].ok;
+        const open = "GRANT SELECT ON crm.refresh_tokens TO PUBLIC";
+        await cli("db", "push");
+        await client.query(open);
+        await expect(boot("off", url, [notes, members])).rejects.toThrow(/crm\.refresh_tokens[\s\S]*REVOKE ALL ON crm\.refresh_tokens FROM PUBLIC;/);
+        await boot("ensure", url, [notes, members]);
+        expect(await reaches()).toBe(false);
+        await client.query(open);
+        await cli("db", "push");
+        expect(await reaches()).toBe(false);
+        await cli("db", "generate", "init");
+        const version = fs.readdirSync(path.join(base, "withheld_auth_schema", "backend", "drizzle", "migrations"))[0].split("_")[0];
+        await client.query(open);
+        await cli("db", "migrate", "--baseline", version);
+        expect(await reaches()).toBe(false);
+
+        // Granted to a role the request role inherits: nobody but the operator ends that.
+        await client.query("CREATE ROLE sessions_reader; GRANT SELECT ON crm.refresh_tokens TO sessions_reader; GRANT sessions_reader TO cora_user WITH INHERIT TRUE");
+        for (const args of [["db", "push"], ["db", "migrate"]]) {
+            const left = await tryCli(url, ...args);
+            expect(left.exitCode, left.output).toBe(1);
+            expect(left.output.trim().split("\n").at(-1)?.trim()).toBe("REVOKE ALL ON crm.refresh_tokens FROM sessions_reader;");
+        }
+        await client.query("DROP OWNED BY sessions_reader; DROP ROLE sessions_reader");
     });
 
     it("holds nothing after a migrate, which also closes a database left open", async () => {
