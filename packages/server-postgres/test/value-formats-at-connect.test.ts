@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Pool } from "pg";
 import { logger } from "@corabase/server";
+import { closeAppClients, withAppClient } from "../src/cli-helpers";
 import { createPostgresDatabaseConnection, keepPoolThroughLostConnections, servePooled, setValueFormatsOnPool, VALUE_FORMATS_STATEMENT } from "../src/connection";
 import { fakePostgres, type FakePostgres } from "./helpers/fake-postgres";
 
@@ -62,6 +63,19 @@ describe.each(Object.keys(pools))("a new connection of %s", (which) => {
         server.heal();
         await pool.query("select 1");
         expect(server.received.at(-1)).toBe("select 1");
+    });
+});
+
+describe("the connection of a command", () => {
+    it.each(["reset", "ended"] as const)("fails in the driver's words when that does, and the next step opens another (%s)", async (how) => {
+        pool = pools["the server's pool"]();
+        const step = () => withAppClient(server.url, (client) => client.query("select 1"));
+        server.fail("settings", how);
+        await expect(step()).rejects.toThrow(how === "reset" ? /ECONNRESET|Connection terminated/ : /terminating connection|Connection terminated/);
+        expect(server.received).not.toContain("select 1");
+        server.heal();
+        await expect(step()).resolves.toMatchObject({ command: "SELECT" });
+        await closeAppClients();
     });
 });
 

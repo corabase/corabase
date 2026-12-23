@@ -13,13 +13,16 @@ import os from "os";
 import path from "path";
 
 import { applyVectorDdl, closeAppClients } from "../src/cli-helpers";
+import { VALUE_FORMATS_STATEMENT } from "../src/connection";
 
 const mockQuery = jest.fn();
 jest.mock("pg", () => ({
+    ...jest.requireActual<typeof import("pg")>("pg"),
     Client: jest.fn().mockImplementation(() => ({
         connect: jest.fn(),
-        query: (...args: unknown[]) => mockQuery(...args),
-        end: jest.fn(),
+        // The connection's own first statement is not one of the push's.
+        query: (...args: unknown[]) => args[0] === VALUE_FORMATS_STATEMENT ? Promise.resolve({ rows: [] }) : mockQuery(...args),
+        end: () => Promise.resolve(),
         // The push's one connection listens for a drop while it idles.
         on: jest.fn()
     }))
