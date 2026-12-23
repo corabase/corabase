@@ -1,6 +1,5 @@
 import type { Context, ErrorHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { uncodedConnectionFailure } from "@corabase/common";
 import type { HonoEnv } from "./types";
 import { logger } from "../utils/logger";
 import { hostEnv } from "../utils/host";
@@ -8,6 +7,7 @@ import { closedDatabaseName, warnIfDatabaseClosed } from "./closed-database";
 import { describeDataException } from "./data-exception";
 import { noteDbConnectionError } from "../metrics/db-connection-errors";
 import { requestReadsNewWireShapes } from "./wire-shapes";
+import { uncodedConnectionFailure } from "../utils/connection-failures";
 
 /**
  * The code a stale caller's schema stamp is explained with, in `cause.code`:

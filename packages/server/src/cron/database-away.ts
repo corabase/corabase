@@ -1,7 +1,7 @@
-import { uncodedConnectionFailure } from "@corabase/common";
 import { ApiError, extractDbError, isDatabaseUnreachable, isPassingDatabaseState } from "../api/errors";
 import { hasInCauseChain } from "../boot/ddl-bootstrap";
 import { logger } from "../utils/logger";
+import { uncodedConnectionFailure } from "../utils/connection-failures";
 
 /** SQLSTATEs of a server with no connection to give. */
 const NO_CONNECTION_LEFT = new Set(["53300", "53400"]);
