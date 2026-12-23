@@ -3558,7 +3558,7 @@ roles: ["anon"] };
         if (!this.presenceStore) return;
         for (const [channel, clients] of this.presence) {
             for (const [clientId, { state }] of clients) {
-                void this.presenceStoreOp(clientId, store => store.track(channel, clientId, state), "track");
+                void this.presenceStoreOp(clientId, async store => { await store.track(channel, clientId, state); }, "track");
             }
         }
         for (const [channel, members] of [...this.channels]) await this.resendRoster(channel, members);
@@ -3854,9 +3854,11 @@ roles: ["anon"] };
                 return;
             }
 
-            case "presence_diff":
-                this.deliverPresenceDiff(frame.channel, frame.joins, frame.leaves);
+            case "presence_diff": {
+                const leaves = this.withoutOwn(frame.channel, frame.leaves);
+                if (Object.keys(frame.joins).length + Object.keys(leaves).length > 0) this.deliverPresenceDiff(frame.channel, frame.joins, leaves);
                 return;
+            }
         }
     }
 
@@ -3990,7 +3992,8 @@ lastSeen: Date.now() });
 
         // Refresh the shared roster on every heartbeat — that timestamp is what
         // tells other instances this client is still here.
-        const written = this.presenceStoreOp(clientId, (store) => store.track(channel, clientId, state), "track");
+        let inserted = false;
+        const written = this.presenceStoreOp(clientId, async (store) => { inserted = await store.track(channel, clientId, state); }, "track");
 
         // Announce a join or a state change, here and to the other instances —
         // and nothing else. An unchanged heartbeat used to be delivered to
@@ -3999,6 +4002,12 @@ lastSeen: Date.now() });
         if (changed) {
             this.deliverPresenceDiff(channel, { [clientId]: state }, {});
             this.publishPresenceDiff(channel, { [clientId]: state }, {}, written);
+        } else {
+            // Its row was gone: another instance took this one for dead, and
+            // told everyone that its clients had left.
+            void written.then(() => {
+                if (inserted) this.publishPresenceDiff(channel, { [clientId]: state }, {});
+            });
         }
 
         // Start cleanup interval if not running
@@ -4071,6 +4080,27 @@ lastSeen: Date.now() });
             channel,
             presences
         }));
+    }
+
+    /**
+     * What another instance says left, without the clients that are here. It
+     * reaped them while this instance was frozen or cut off, and is told that
+     * they are present; one that is gone after all goes with the next sweep.
+     */
+    private withoutOwn(channel: string, leaves: Record<string, Record<string, unknown>>): Record<string, Record<string, unknown>> {
+        const present = this.presence.get(channel);
+        const left: Record<string, Record<string, unknown>> = {};
+        for (const [clientId, last] of Object.entries(leaves)) {
+            const own = present?.get(clientId);
+            // One whose socket has closed waits for its rows to go.
+            if (!own || !this.presenceTrackers.has(clientId)) {
+                left[clientId] = last;
+                continue;
+            }
+            const written = this.presenceStoreOp(clientId, async (store) => { await store.track(channel, clientId, own.state); }, "track");
+            this.publishPresenceDiff(channel, { [clientId]: own.state }, {}, written);
+        }
+        return left;
     }
 
     /** Deliver a presence diff to this instance's members of the channel. */

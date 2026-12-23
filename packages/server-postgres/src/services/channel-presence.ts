@@ -142,16 +142,18 @@ export class ChannelPresenceStore {
         return this.tablesReady;
     }
 
-    /** Record (or refresh) a client's presence. */
-    async track(channel: string, clientId: string, state: Record<string, unknown>): Promise<void> {
-        await this.db.execute(sql`
+    /** Record (or refresh) a client's presence. `true` when it was not in the table. */
+    async track(channel: string, clientId: string, state: Record<string, unknown>): Promise<boolean> {
+        const result = await this.db.execute(sql`
             INSERT INTO cora.channel_presence (channel, client_id, instance_id, state, last_seen)
             VALUES (${channel}, ${clientId}, ${this.instanceId}, ${JSON.stringify(state ?? {})}::jsonb, NOW())
             ON CONFLICT (channel, client_id) DO UPDATE
             SET state = EXCLUDED.state,
                 instance_id = EXCLUDED.instance_id,
                 last_seen = NOW()
+            RETURNING (xmax = 0) AS inserted
         `);
+        return result.rows[0]?.inserted === true;
     }
 
     /** Drop one client's presence in one channel. */

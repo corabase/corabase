@@ -24,10 +24,12 @@ class WireBus implements ChannelBus {
     readonly kind = "test-transport";
     maxFrameBytes = 8000;
     private handler?: ChannelBusHandler;
+    /** Its instance is frozen: what is sent to it is lost. */
+    deaf = false;
     constructor(private readonly wire: Set<WireBus>, readonly publishesOnDemand: boolean) {}
     async start(handler: ChannelBusHandler) { this.handler = handler; this.wire.add(this); }
     async publish(frame: ChannelBusFrame) {
-        for (const other of this.wire) if (other !== this) setImmediate(() => { void other.handler?.(frame); });
+        for (const other of this.wire) if (other !== this && !other.deaf) setImmediate(() => { void other.handler?.(frame); });
     }
     async stop() { this.wire.delete(this); }
 }
@@ -234,5 +236,73 @@ describe("a roster read while people come and go", () => {
         }
         const kept: unknown = Reflect.get(here, "unpublishedPresence");
         expect(kept instanceof Map && kept.size).toBeLessThanOrEqual(11);
+    });
+
+    describe("an instance that was frozen for longer than presence lasts", () => {
+        let here: RealtimeService;
+        let there: RealtimeService;
+        let ada: ReturnType<typeof person>;
+        let cyd: ReturnType<typeof person>;
+        let bob: ReturnType<typeof person>;
+
+        beforeEach(async () => {
+            here = await instance();
+            there = await instance();
+            [ada, cyd, bob] = [person(here, "ada"), person(here, "cyd"), person(there, "bob")];
+            for (const one of [ada, cyd, bob]) await one.join();
+            await ada.track();
+            await settle();
+            expect(bob.sees()).toEqual(["ada"]);
+        });
+
+        /** The other instance's sweep, which its timer runs. */
+        async function reap() {
+            await pglite.exec("UPDATE cora.channel_presence SET last_seen = NOW() - INTERVAL '1 minute'");
+            const sweep: unknown = Reflect.get(there, "sweepStalePresence");
+            if (typeof sweep !== "function") throw new Error("no sweep");
+            await Reflect.apply(sweep, there, []);
+        }
+
+        it("announces a client again whose heartbeat finds it gone from the table", async () => {
+            const [bus] = wire;
+            bus.deaf = true;
+            await reap();
+            await settle();
+            expect(bob.sees()).toEqual([]);
+            bus.deaf = false;
+            await ada.track();
+            await settle();
+            expect(bob.sees()).toEqual(["ada"]);
+            const publish = jest.spyOn(WireBus.prototype, "publish");
+            await ada.track();
+            await settle();
+            expect(publish).not.toHaveBeenCalled();
+        });
+
+        it("contradicts one that says its client is gone, and does not repeat it to its own", async () => {
+            await reap();
+            await settle();
+            expect(cyd.sees()).toEqual(["ada"]);
+            expect(bob.sees()).toEqual(["ada"]);
+            const later = person(there, "dan");
+            await later.join();
+            await settle();
+            expect(later.sees()).toEqual(["ada"]);
+        });
+
+        it("lets go of one that is", async () => {
+            const release = hold(REMOVAL, "before");
+            const gone = ada.disconnect();
+            await settle();
+            // Said by the other instance while the row is being removed here.
+            const [, bus] = wire;
+            await bus.publish({ kind: "presence_diff", sid: "another", channel: CHANNEL, joins: {}, leaves: { ada: { name: "ada" } } });
+            await settle();
+            await release();
+            await gone;
+            await settle();
+            expect((await pglite.query("SELECT 1 FROM cora.channel_presence")).rows).toEqual([]);
+            expect([cyd.sees(), bob.sees()]).toEqual([[], []]);
+        });
     });
 });
