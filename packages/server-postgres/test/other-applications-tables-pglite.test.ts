@@ -132,6 +132,16 @@ describe("the auth tables beside an auth table with a schema of its own", () => 
         expect(await findOpenFrameworkTables(run, schemas, "cora_user", options)).toEqual([]);
     });
 
+    it("are named so that the SQL runs, in a schema whose name needs quotes", async () => {
+        await pg.exec("ALTER SCHEMA crm RENAME TO \"My CRM\"");
+        const options = { role: "cora_user", declaredTables: [{ schema: "My CRM", table: "members" }], authSchema: "My CRM" };
+        const [open] = await findOpenFrameworkTables(run, ["public", "cora"], "cora_user", options);
+        const statements = open.grants.map(({ statement }) => statement);
+        expect(statements).toEqual(["REVOKE ALL ON \"My CRM\".refresh_tokens FROM PUBLIC;"]);
+        await pg.exec(statements.join("\n"));
+        expect(await findOpenFrameworkTables(run, ["public", "cora"], "cora_user", options)).toEqual([]);
+    });
+
     it("are named with the SQL where the connection may not close them, and left alone where the project declares one", async () => {
         const options = { role: "cora_user", declaredTables: [{ schema: "crm", table: "members" }], authSchema: "crm" };
         await pg.exec("SET ROLE deployer");

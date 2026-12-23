@@ -114,6 +114,7 @@ describe("framework tables an older release left open", () => {
     it.each([
         ["another grantor made it", "GRANT SELECT ON cora.webhooks TO operator WITH GRANT OPTION; SET ROLE operator; GRANT SELECT ON cora.webhooks TO PUBLIC; RESET ROLE;", "few_rights", /this connection may not/i, /^SET ROLE operator; REVOKE ALL ON cora\.webhooks FROM PUBLIC; RESET ROLE;$/m],
         ["it is another role's, which the request role inherits", "GRANT operator TO cora_user WITH INHERIT TRUE; GRANT SELECT ON cora.webhooks TO operator;", "postgres", /through "operator".*does not take back/, /^REVOKE ALL ON cora\.webhooks FROM operator;$/m],
+        ["that role's name needs quotes", "CREATE ROLE \"My \"\"App\"\"\"; GRANT USAGE ON SCHEMA cora TO \"My \"\"App\"\"\"; GRANT \"My \"\"App\"\"\" TO cora_user WITH INHERIT TRUE; GRANT SELECT ON cora.webhooks TO \"My \"\"App\"\"\";", "postgres", /does not take back/, /^REVOKE ALL ON cora\.webhooks FROM "My ""App""";$/m],
         ["it comes with a membership", "GRANT pg_read_all_data TO cora_user WITH INHERIT TRUE;", "postgres", /through "pg_read_all_data"/, /^REVOKE pg_read_all_data FROM cora_user;$/m]
     ])("say truly why one stays open, with SQL that closes it: %s", async (_why, open, as, reason, sql) => {
         const { run, pg } = await openedDatabase();

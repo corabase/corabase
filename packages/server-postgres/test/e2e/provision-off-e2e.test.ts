@@ -384,7 +384,7 @@ describe("CORABASE_PROVISION=false, refusing by name", () => {
             // That table and no other: the recorded provisioning left nothing
             // else within the request role's reach.
             expect(refused.output).toContain("job payloads: cora.refresh_tokens.\n");
-            expect(refused.output).toContain("REVOKE ALL ON \"cora\".\"refresh_tokens\" FROM cora_user;");
+            expect(refused.output).toContain("REVOKE ALL ON cora.refresh_tokens FROM cora_user;");
         } finally {
             await admin("managed", "REVOKE ALL ON cora.refresh_tokens FROM cora_user");
         }
