@@ -86,6 +86,13 @@ describe("initializing a board's order", () => {
         expect(fourth > second).toBe(true);
     });
 
+    // Sent whole, the row undid a colleague's edit and rounded what the panel
+    // cannot hold, and a table with a read-only column refused it.
+    it("writes the order and no other column", async () => {
+        await initialize();
+        expect(save.mock.calls.map(([props]) => Object.keys(props.values))).toEqual([["order"], ["order"]]);
+    });
+
     it("says why it failed, and reads the board again once every save settled", async () => {
         const consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
         let finishFourth: () => void = () => undefined;

@@ -430,7 +430,11 @@ export function CollectionBoardViewBinding<M extends Record<string, unknown> = R
             const keys = generateNKeysBetween(highest, null, entitiesToUpdate.length, ORDER_KEY_DIGITS);
             const updates: Promise<void>[] = [];
             entitiesToUpdate.forEach((entity: AdminRow<M>, index: number) => {
-                const updatedValues = setIn({ ...entity.values }, orderProperty, keys[index]);
+                // The key alone, as a drag sends it. The rest of the row is
+                // whatever was read before the write: sent along, it undid a
+                // change made since, stored long numbers rounded, and a table
+                // with a read-only column refused every row.
+                const updatedValues = setIn({}, orderProperty, keys[index]);
 
                 const saveProps: SaveRowWithCallbacksProps<Record<string, unknown>> = {
                     path: entity.path,
