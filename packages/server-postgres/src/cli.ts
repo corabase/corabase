@@ -35,6 +35,8 @@ import {
     readTriggersDdl,
     getTableExcludes,
     getUnusedTypeExcludes,
+    readTakenNames,
+    sparingDeclaredColumns,
     readOutOfScopeStatements,
     getForeignIndexExcludes,
     getUndeclaredConstraintExcludes,
@@ -634,6 +636,16 @@ function outOfScopeLines(statements: readonly string[]): string[] {
         "The project does not declare it, so it is taken for another application's or one made by hand, and no flag approves it.",
         "If somebody made it a moment ago, run the push again. If it is yours to change, change it with SQL of your own."
     ];
+}
+
+/** Stop, before anything is written, over a declared name something else in the database has. See `schema/plan-scope.ts`. */
+async function refuseTakenNames(databaseUrl: string, schemaDir: string | null): Promise<void> {
+    const taken = schemaDir ? await readTakenNames(databaseUrl, schemaDir, readDesiredSql()) : [];
+    if (taken.length === 0) return;
+    outError(chalk.red("  ✗ Aborting: the database uses a name this project declares for something else. Nothing was applied."));
+    for (const line of taken) outError(`    ${line}`);
+    outError("    Rename or drop what is there if it is yours, or give the declared one another name.");
+    throw new CommandStopped("A declared name is taken.");
 }
 
 /** Search columns whose block was edited, and what to run: nothing rebuilds one unasked, because it rewrites the table. */
@@ -1239,6 +1251,7 @@ async function dbSchemaCommand(
             if (databaseUrl) await checkDatabaseConnectivity(databaseUrl);
             if (databaseUrl) await noteMigratedDatabase(databaseUrl);
             if (databaseUrl) await refuseUnsupportedViews(databaseUrl, schemaDir);
+            if (databaseUrl) await refuseTakenNames(databaseUrl, schemaDir);
             // From the first write to the last, no other push, migrate or boot
             // provisions this database. A dry run writes nothing.
             if (databaseUrl && !dryRun && !managedDatabase()) await takeProvisioningLock(databaseUrl, "db push");
@@ -3393,7 +3406,7 @@ async function runAtlas(
         // does not carry them, so an apply left to itself would drop them.
         excludes.push(...await getSearchExcludes(schemaDir));
         excludes.push(...await getVectorExcludes(schemaDir));
-        excludes.push(...await getTriggerExcludes(schemaDir));
+        excludes.push(...await sparingDeclaredColumns(await getTriggerExcludes(schemaDir), schemaDir));
 
         // Fail CLOSED: the exclude list is the only thing shielding
         // non-collection tables from the auto-approved apply. If we can't
@@ -3418,7 +3431,7 @@ async function runAtlas(
         // fail-closed contract as the table list above, for the same reason: a
         // partial answer here silently drops somebody's index.
         try {
-            excludes.push(...await getForeignIndexExcludes(databaseUrl, schemaDir));
+            excludes.push(...await sparingDeclaredColumns(await getForeignIndexExcludes(databaseUrl, schemaDir), schemaDir));
         } catch (err) {
             if (err instanceof ExcludeIntrospectionError) {
                 outError(chalk.red("\n✗ Aborting push: could not determine which indexes to protect."));
@@ -3435,7 +3448,7 @@ async function runAtlas(
         // declare: left out of the plan, Atlas drops every one of them in the
         // first push after `schema introspect`. Same fail-closed contract.
         try {
-            excludes.push(...await getUndeclaredConstraintExcludes(databaseUrl, desiredSql));
+            excludes.push(...await sparingDeclaredColumns(await getUndeclaredConstraintExcludes(databaseUrl, desiredSql), schemaDir));
         } catch (err) {
             if (err instanceof ExcludeIntrospectionError) {
                 outError(chalk.red("\n✗ Aborting push: could not determine which constraints to protect."));

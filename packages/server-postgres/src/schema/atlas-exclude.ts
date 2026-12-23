@@ -31,12 +31,15 @@
 /** `text` as one CSV field, quoted when it holds one of `special`. */
 const csvField = (text: string, special: RegExp): string => special.test(text) ? `"${text.replace(/"/g, "\"\"")}"` : text;
 
+/** What on a table is not a column, as Atlas selects it: a UNIQUE or an EXCLUDE is an index there. */
+const NOT_A_COLUMN = "[type=index|check|fk|trigger]";
+
 /**
  * One part of an Atlas `--exclude` pattern that matches exactly this name. A
  * carriage return is the one character no CSV carries through, so it is a `?`.
  */
-export function atlasExcludeSegment(name: string): string {
-    return csvField(name.replace(/[\\*?[\]]/g, ch => `\\${ch}`).replace(/\r/g, "?"), /[".\n]/);
+export function atlasExcludeSegment(name: string, selector = ""): string {
+    return csvField(name.replace(/[\\*?[\]]/g, ch => `\\${ch}`).replace(/\r/g, "?") + selector, /[".\n]/);
 }
 
 /**
@@ -52,6 +55,22 @@ export function atlasExcludePattern(...parts: string[]): string {
 /** A pattern as the value of one `--exclude`. */
 export function atlasExcludeFlag(pattern: string): string {
     return csvField(pattern, /[",\n]/);
+}
+
+/**
+ * `patterns` for indexes, constraints and triggers, none of them hiding a
+ * column in `columns` (each `[schema, table, column]`). A pattern goes by name
+ * alone, so a hand-made index called `total` kept Atlas from ever seeing the
+ * new column `total`.
+ */
+export function sparingColumns(patterns: readonly string[], columns: readonly (readonly [string, string, string])[]): string[] {
+    const declared = new Map(columns.map(column => [atlasExcludePattern(...column), column]));
+    return patterns.map(pattern => {
+        const column = declared.get(pattern);
+        if (column === undefined) return pattern;
+        const [schema, table, name] = column;
+        return `${atlasExcludePattern(schema, table)}.${atlasExcludeSegment(name, NOT_A_COLUMN)}`;
+    });
 }
 
 /**

@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
-import { CATALOGUE_OBJECTS_SQL, outOfScopeStatements, unusedTypeExcludes, type CatalogueObject } from "../src/schema/plan-scope";
+import { CATALOGUE_OBJECTS_SQL, outOfScopeStatements, takenNames, unusedTypeExcludes, type CatalogueObject } from "../src/schema/plan-scope";
 
 let pg: PGlite;
 let objects: CatalogueObject[];
@@ -74,4 +74,13 @@ describe("the statements a push does not run", () => {
 
 it("leaves out of the plan the types nothing declared uses", () => {
     expect(unusedTypeExcludes(objects, ["public.notes"], DESIRED).sort()).toEqual(["public.crm_status", "public.crm_unused"]);
+});
+
+it("says which declared table or type cannot be made, because its name is another thing's", () => {
+    const desired = `${DESIRED}\nCREATE TYPE "public"."crm_customers" AS ENUM ('a');\nCREATE TABLE "public"."crm_status" ();`;
+    expect(takenNames(objects, ["public.notes", "blog.posts", "public.crm_status"], desired)).toEqual([
+        "The table public.crm_status cannot be made: the database has a type of that name, and a table brings a type of its own name.",
+        "The type public.crm_customers cannot be made: the database has a table or view of that name, and that brings a type of its own name."
+    ]);
+    expect(takenNames(objects, ["public.notes", "blog.posts"], DESIRED)).toEqual([]);
 });

@@ -15,8 +15,8 @@ import type { RefusedScratchType, ScratchType } from "./schema/scratch-types";
 import type { PushTransactionContext } from "./schema/push-transaction";
 import { COLUMN_TYPES_SQL, type ExistingColumnType } from "./schema/destructive-sql";
 import { UNDECLARABLE_CONSTRAINTS_SQL, undeclaredConstraintExcludes, type ExistingConstraint } from "./schema/undeclarable-constraints";
-import { CATALOGUE_OBJECTS_SQL, outOfScopeStatements, unusedTypeExcludes, type CatalogueObject } from "./schema/plan-scope";
-import { atlasExcludePattern, excludePatternParts } from "./schema/atlas-exclude";
+import { CATALOGUE_OBJECTS_SQL, outOfScopeStatements, takenNames, unusedTypeExcludes, type CatalogueObject } from "./schema/plan-scope";
+import { atlasExcludePattern, excludePatternParts, sparingColumns } from "./schema/atlas-exclude";
 import { out, outWarn } from "./cli-output";
 import type { ScratchCreation } from "./cli-scratch-database";
 import { CORABASE_SCHEMA, LEGACY_CORABASE_SCHEMA, type CompiledTable, type TableDescriptor } from "@corabase/types";
@@ -1202,6 +1202,19 @@ export async function getUnusedTypeExcludes(databaseUrl: string, schemaDir: stri
     } catch (err) {
         throw new ExcludeIntrospectionError(`Failed to introspect the database for types: ${err instanceof Error ? err.message : String(err)}`, err);
     }
+}
+
+/** The declared names another kind of object has: see `schema/plan-scope.ts`. */
+export async function readTakenNames(databaseUrl: string, schemaDir: string, desiredSql: string): Promise<string[]> {
+    return takenNames(await queryCatalogueObjects(databaseUrl), await getTableIncludes(schemaDir), desiredSql);
+}
+
+/** {@link sparingColumns} for the declared tables' columns. */
+export async function sparingDeclaredColumns(patterns: readonly string[], schemaDir: string): Promise<string[]> {
+    if (patterns.length === 0) return [];
+    const { planSchema } = await import("./schema/plan/plan-schema");
+    return sparingColumns(patterns, planSchema(await tablesIn(schemaDir)).tables.flatMap(({ schema, table, columns }) =>
+        columns.map(({ column }) => [schema, table, column] as const)));
 }
 
 /** The statements of a plan the push must not run: see `schema/plan-scope.ts`. */

@@ -104,6 +104,28 @@ describe("db push beside another application's objects", () => {
         expect((await client.query("SELECT count(*)::int AS n FROM pg_attribute WHERE attrelid IN ('notes'::regclass, 'ours_b'::regclass) AND attname = 'n'")).rows).toEqual([{ n: 2 }]);
     }, 300_000);
 
+    it("adds a column named like an index or a constraint made by hand, and stops over a table named like a type", async () => {
+        const shop = await projects.create("shop_namesakes");
+        const { client } = shop;
+        shop.schema(notes());
+        await shop.cora("db", "push");
+        await client.query(`CREATE INDEX total ON notes (body); ALTER TABLE notes ADD CONSTRAINT short CHECK (length(body) < 100), ADD CONSTRAINT once UNIQUE (id, body); CREATE TYPE tag AS ENUM ('a')`);
+        const more = notes(", total: col.integer(), short: col.text(), once: col.text()");
+        shop.schema(more);
+        await shop.cora("db", "push");
+        const { rows: [state] } = await client.query(`SELECT to_regclass('total') IS NOT NULL AS index,
+            (SELECT count(*)::int FROM pg_constraint WHERE conname IN ('short', 'once')) AS constraints,
+            (SELECT count(*)::int FROM pg_attribute WHERE attrelid = 'notes'::regclass AND attname IN ('total', 'short', 'once')) AS columns`);
+        expect(state).toEqual({ index: true, constraints: 2, columns: 3 });
+
+        shop.schema(`${more}\nexport const tag = defineTable("tag", { columns: { id: col.integer().primaryKey() }, rls: "admin-only" });`);
+        for (const args of [["--dry-run"], ["--allow-destructive"]]) {
+            const stopped = await shop.tryCora("db", "push", ...args);
+            expect(stopped.exitCode).toBe(1);
+            expect(stopped.output).toContain("The table public.tag cannot be made: the database has a type of that name");
+        }
+    }, 300_000);
+
     it("are introspected whole or not at all, and the push after it plans nothing", async () => {
         const shop = await projects.create("shop_introspect", { login: "shop_introspect_app" });
         await shop.client.query("DO $$ BEGIN CREATE ROLE crm; EXCEPTION WHEN duplicate_object THEN NULL; END $$");

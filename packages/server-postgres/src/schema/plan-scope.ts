@@ -88,6 +88,23 @@ export function unusedTypeExcludes(objects: readonly CatalogueObject[], managed:
 }
 
 /**
+ * The declared tables and types whose name another kind of object has, which
+ * Postgres allows once per schema: a table brings a type of its own name. That
+ * object is excluded, by name, and Atlas would leave the declared one out of
+ * its plan with it, without a word.
+ */
+export function takenNames(objects: readonly CatalogueObject[], managed: readonly string[], desiredSql: string): string[] {
+    const declared = declaredTypes(desiredSql);
+    const why = (what: string, { schema, name }: CatalogueObject, by: string): string => `The ${what} ${schema}.${name} cannot be made: the database has a ${by}.`;
+    return objects.flatMap(object => {
+        const isManaged = managed.includes(`${object.schema}.${object.name}`);
+        if (object.kind === "type" && isManaged) return why("table", object, "type of that name, and a table brings a type of its own name");
+        if (object.kind === "relation" && !isManaged && declared.has(key(object.schema, object.name))) return why("type", object, "table or view of that name, and that brings a type of its own name");
+        return [];
+    }).sort();
+}
+
+/**
  * The statements of `plan` that drop or change something no declared table is
  * or has: the ones a push must not run, whatever it was told to approve.
  *

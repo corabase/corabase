@@ -1,5 +1,5 @@
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
-import { atlasExcludeFlag, atlasExcludePattern, atlasExcludeSegment, excludePatternParts } from "../src/schema/atlas-exclude";
+import { atlasExcludeFlag, atlasExcludePattern, atlasExcludeSegment, excludePatternParts, sparingColumns } from "../src/schema/atlas-exclude";
 import { getForeignIndexExcludes, getTableExcludes } from "../src/cli-helpers";
 import { searchExcludePatterns, triggerExcludePatterns, vectorExcludePatterns } from "../src/schema/generate-postgres-ddl-logic";
 import { undeclaredConstraintExcludes } from "../src/schema/undeclarable-constraints";
@@ -107,6 +107,15 @@ describe("atlasExcludePattern", () => {
         expect(read).toHaveLength(1);
         expect(atlasMatches(read[0], ["public", name])).toBe(true);
         expect(excludePatternParts(pattern)).toEqual(["public", name]);
+    });
+
+    it("keeps an index or a constraint out, and not the declared column of its name", () => {
+        const patterns = [atlasExcludePattern("public", "orders", "total"), atlasExcludePattern("public", "orders", "by total"), atlasExcludePattern("public", "orders", "a.b[1]")];
+        expect(sparingColumns(patterns, [["public", "orders", "total"], ["public", "orders", "a.b[1]"], ["public", "items", "by total"]])).toEqual([
+            "public.orders.total[type=index|check|fk|trigger]",
+            "public.orders.by total",
+            "public.orders.\"a.b\\[1\\][type=index|check|fk|trigger]\""
+        ]);
     });
 
     it("reads a wildcard as no name", () => {
