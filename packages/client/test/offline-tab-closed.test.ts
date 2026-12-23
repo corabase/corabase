@@ -7,8 +7,7 @@
  * one opened later, end with the rows the server has.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import type { LiveResult } from "@corabase/types";
-import { isOfflineError, type OfflineManager } from "../src/offline";
+import { isOfflineError, type LiveResult, type OfflineManager } from "../src/offline";
 import { MemoryOfflineStore } from "../src/offline-store";
 import { connectTabs, offlineWorld, type OfflineWorld } from "./support/offline-world";
 import type { Row } from "./support/offline-fake-server";
