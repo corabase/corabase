@@ -493,21 +493,27 @@ export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowF
     const lastSavedValues = useRef<RowValues<M> | undefined>(baseInitialValues as RowValues<M>);
     /** What a save of `values` writes. */
     const payloadFor = (values: RowValues<M>): RowValues<M> => {
-        // The string transforms a property declares change what is written;
-        // validation has already judged the transformed value.
-        const writtenValues = applyValueTransforms(values, collection.properties);
         // An existing record sends only what changed; a new one or a copy
         // sends what it holds, less what the user could not have written.
-        return status === "existing"
-            ? getChangedProperties<M>(writtenValues, entity?.values || {}) as RowValues<M>
-            : withoutUnwritableDefaults<M>(
-                status === "new"
-                    ? withoutUnsetNulls(writtenValues, baseInitialValues as Partial<M>)
-                    : writtenValues,
-                baseInitialValues as Partial<M>,
-                collection.properties,
-                formViewer(authController)
-            ) as RowValues<M>;
+        //
+        // The string transforms a property declares change what is written;
+        // validation has already judged the transformed value. In an existing
+        // record they are the edit's: a stored value the rule would change is
+        // the record's own, and is not rewritten by a save of something else.
+        if (status === "existing") {
+            const stored = (entity?.values ?? {}) as Partial<M>;
+            const edited = applyValueTransforms(getChangedProperties<M>(values, stored), collection.properties);
+            return getChangedProperties<M>({ ...stored, ...edited }, stored) as RowValues<M>;
+        }
+        const writtenValues = applyValueTransforms(values, collection.properties);
+        return withoutUnwritableDefaults<M>(
+            status === "new"
+                ? withoutUnsetNulls(writtenValues, baseInitialValues as Partial<M>)
+                : writtenValues,
+            baseInitialValues as Partial<M>,
+            collection.properties,
+            formViewer(authController)
+        ) as RowValues<M>;
     };
 
     /**
