@@ -114,6 +114,11 @@ function setup(property: StringProperty | NumberProperty | DateProperty, initial
         sent,
         editor,
         enter,
+        /** Escape, as the table takes it: the editor first, then the selection. */
+        escape: () => act(() => {
+            fireEvent.keyDown(editor(), { key: "Escape" });
+            store.select(undefined);
+        }),
         shown: () => view.container.textContent,
         leave: () => act(() => store.select(undefined)),
         type: (typed: string) => fireEvent.input(editor(), { target: { value: editor().value + typed } }),
@@ -264,6 +269,56 @@ describe("a value the server changes as it stores it", () => {
         cell.leave();
         await wait(0);
         expect(cell.shown()).toBe("a");
+    });
+});
+
+describe("Escape", () => {
+
+    it.each([
+        ["text", text, "a", "b", "a"],
+        ["number", number, 1, "2", "1"]
+    ] as const)("drops what was typed: %s", async (_kind, property, before, typed, shown) => {
+        const cell = setup(property, before);
+        cell.type(typed);
+        cell.escape();
+        await wait(450);
+        expect(cell.sent).toEqual([]);
+        expect(cell.shown()).toBe(shown);
+    });
+
+    it("drops a date that was typed", async () => {
+        const cell = setup(date, new Date(2024, 4, 5));
+        fireEvent.focus(cell.editor());
+        cell.set("2024-05-06");
+        cell.escape();
+        await wait(450);
+        expect(cell.sent).toEqual([]);
+    });
+
+    it("writes back what was there when a pause has saved the typing", async () => {
+        const cell = setup(text, "a");
+        cell.type("b");
+        await wait(450);
+        await cell.land(0);
+        cell.row("ab");
+        cell.type("c");
+        cell.escape();
+        await wait(450);
+        expect(cell.sent).toEqual(["ab", "a"]);
+        expect(cell.shown()).toBe("a");
+        await cell.land(1);
+        cell.row("a");
+        expect(cell.shown()).toBe("a");
+    });
+
+    it("takes the value somebody else saved meanwhile", async () => {
+        const cell = setup(text, "a");
+        cell.type("b");
+        cell.row("theirs");
+        cell.escape();
+        await wait(450);
+        expect(cell.sent).toEqual([]);
+        expect(cell.shown()).toBe("theirs");
     });
 });
 

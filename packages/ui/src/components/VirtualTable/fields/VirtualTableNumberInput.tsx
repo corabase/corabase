@@ -49,7 +49,11 @@ export function VirtualTableNumberInput(props: {
         prevValue.current = value;
     }, [value]);
 
+    /** Escape was pressed on the text: the table leaves the cell on that key, and leaving reports the text. */
+    const cancelled = useRef(false);
+
     const doUpdate = React.useCallback(() => {
+        if (cancelled.current) return;
         // `propValue` may still be on its way to what was reported last.
         const known = reported.current.length > 0 ? reported.current[reported.current.length - 1] : propValue;
         // The text decides whether anything was edited. A numeric or a double
@@ -93,7 +97,13 @@ export function VirtualTableNumberInput(props: {
             className={cls("w-full p-0 m-0 bg-transparent border-none outline-none font-mono tabular-nums", focusedDisabled)}
             style={{ textAlign: align }}
             value={internalValue ?? ""}
+            onKeyDown={(evt) => {
+                if (evt.key !== "Escape") return;
+                cancelled.current = true;
+                setInternalValue(propStringValue);
+            }}
             onChange={(evt) => {
+                cancelled.current = false;
                 const newValue = evt.target.value.replace(",", ".");
                 if (newValue.length === 0) setInternalValue(null);
                 if (regexp.test(newValue) || newValue.startsWith("-")) setInternalValue(newValue);

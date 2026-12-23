@@ -35,7 +35,11 @@ export function VirtualTableInput(props: {
         prevValue.current = value;
     }, [value]);
 
+    /** Escape was pressed on the text: the table leaves the cell on that key, and leaving reports the text. */
+    const cancelled = useRef(false);
+
     const doUpdate = React.useCallback(() => {
+        if (cancelled.current) return;
         const text = internalValue ?? "";
         // `value` may still be on its way to what was reported last.
         const known = reported.current.length > 0 ? reported.current[reported.current.length - 1] : value ?? "";
@@ -84,9 +88,15 @@ export function VirtualTableInput(props: {
             }}
             value={internalValue ?? ""}
             onChange={(evt) => {
+                cancelled.current = false;
                 const newValue = evt.target.value as string;
                 if (multiline || !newValue.endsWith("\n"))
                     setInternalValue(newValue);
+            }}
+            onKeyDown={(evt) => {
+                if (evt.key !== "Escape") return;
+                cancelled.current = true;
+                setInternalValue(value);
             }}
             onFocus={() => {
                 focusedState.current = true;

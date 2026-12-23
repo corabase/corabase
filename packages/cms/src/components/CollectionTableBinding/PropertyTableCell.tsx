@@ -158,7 +158,7 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
             setEdited(false);
             onValueUpdated();
         }, [onValueUpdated]);
-        const { internalValue, updatedElsewhere, isCurrent, onTyping, edit, startWrite } = useCellValue({
+        const { internalValue, updatedElsewhere, isCurrent, onTyping, edit, cancel, startWrite } = useCellValue({
             value,
             selected,
             onFollow
@@ -181,6 +181,10 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
                 return;
             }
             setValidationError(undefined);
+            await send(written, write);
+        };
+
+        const send = async (written: unknown, write: ReturnType<typeof startWrite>) => {
             let stored: unknown;
             try {
                 await onValueChange?.({
@@ -228,6 +232,14 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
             setEdited(true);
             edit(typed);
             void saveValues(typed);
+        };
+
+        // What was stored goes back as it was, whatever the column's rules say of it.
+        const cancelEdit = () => {
+            const before = cancel();
+            setEdited(false);
+            setValidationError(undefined);
+            if (before && !isCurrent(before.value)) void send(before.value, startWrite(before.value, before.value));
         };
 
         const onSelect = useCallback((cellRect: DOMRect | undefined) => {
@@ -348,6 +360,12 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
             if (event.target instanceof Node && event.currentTarget.contains(event.target)) onTyping();
         };
 
+        const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+            // The same: Escape in a list a cell opened closes the list.
+            if (event.key === "Escape" && !event.defaultPrevented
+                && event.target instanceof Node && event.currentTarget.contains(event.target)) cancelEdit();
+        };
+
         let innerComponent: React.ReactNode | undefined;
         let allowScroll = false;
         let showExpandIcon = false;
@@ -408,9 +426,9 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
                     preview={preview}
                     anchorRef={cellRef}
                 />;
-                // `contents`: a listener, and no box. What is typed is reported
+                // `contents`: listeners, and no box. What is typed is reported
                 // when the typing pauses; the cell has to know before that.
-                innerComponent = <div className="contents" onInput={onInput}>{innerComponent}</div>;
+                innerComponent = <div className="contents" onInput={onInput} onKeyDown={onKeyDown}>{innerComponent}</div>;
 
                 allowScroll = tableBinding.allowScroll ?? false;
                 includeActions = tableBinding.includeActions ?? true;

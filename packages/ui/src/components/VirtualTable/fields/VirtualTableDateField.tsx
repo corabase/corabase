@@ -81,6 +81,13 @@ export function VirtualTableDateField(props: {
 
     return (
         <div className={"w-full h-full flex items-center"}
+            onKeyDown={(event) => {
+                // Cancels: what is typed and not written yet is not.
+                if (event.key !== "Escape") return;
+                clearTimeout(timerRef.current);
+                draftRef.current = null;
+                setDraft(null);
+            }}
             onFocus={() => {
                 focusedRef.current = true;
                 setFocused(true);
