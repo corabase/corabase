@@ -314,6 +314,45 @@ describe("Subscription resilience", () => {
             expect(onUpdate2).toHaveBeenCalledWith([{ id: "p1" }], undefined);
         });
 
+        // The server's refetch failed: the rows cached here are from before the
+        // change it was for. A second listener was handed them as current.
+        it.each(["collection", "row"] as const)("a %s that had loaded and then failed is asked for again by the next listener, not served from the cache", async (kind) => {
+            const client = createClient();
+            jest.advanceTimersByTime(20);
+            const ws = getWs();
+            const frame = kind === "collection" ? "subscribe_collection" : "subscribe_one";
+            const deliver = (subscriptionId: string, title: string) => ws.onmessage!({
+                data: JSON.stringify(kind === "collection"
+                    ? { type: "collection_update", subscriptionId, rows: [{ id: 1, title }] }
+                    : { type: "single_update", subscriptionId, row: { id: 1, title } })
+            });
+            const listen = () => {
+                const heard: string[] = [];
+                const onError = (error: Error) => heard.push(`error ${Reflect.get(error, "code")}`);
+                if (kind === "collection") client.listenCollection({ path: "posts" }, (rows) => heard.push(String(rows[0].title)), onError);
+                else client.listenOne({ path: "posts", id: 1 }, (row) => heard.push(String(row?.title)), onError);
+                return heard;
+            };
+
+            const first = listen();
+            await flush();
+            const id = subscribeFrames(ws, frame)[0].payload.subscriptionId;
+            deliver(id, "before");
+            ws.onmessage!({ data: JSON.stringify({ type: "error", subscriptionId: id, payload: { error: { message: "busy", code: "DATABASE_UNAVAILABLE" } } }) });
+
+            const second = listen();
+            await flush();
+            expect(second).toEqual([]);
+            expect(subscribeFrames(ws, frame)).toHaveLength(2);
+
+            // Held up past the watchdog, the subscribe still has an answer to
+            // come, and both listeners are there for it.
+            jest.advanceTimersByTime(31_000);
+            deliver(id, "after");
+            expect(first).toEqual(["before", "error DATABASE_UNAVAILABLE", "error SUBSCRIPTION_TIMEOUT", "after"]);
+            expect(second).toEqual(["error SUBSCRIPTION_TIMEOUT", "after"]);
+        });
+
         it("does not swallow a subscription error carrying a non-string payload", () => {
             // A malformed frame must still reach the listener: throwing inside
             // the message handler would be caught by the onmessage try/catch and

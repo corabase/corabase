@@ -55,6 +55,11 @@ function asClientFacingError(error: unknown): Pick<ClientFacingError, "statusCod
     return e;
 }
 
+/** The 4xx an error declares for its caller, or `undefined` for a fault. */
+export function clientFacingStatus(error: unknown): number | undefined {
+    return asClientFacingError(error)?.statusCode;
+}
+
 /** Shape of PostgreSQL errors with diagnostic metadata. */
 export interface PostgresError extends Error {
     code?: string;

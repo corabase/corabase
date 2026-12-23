@@ -1870,8 +1870,10 @@ export class CorabaseWebSocketClient {
 
                     // The server answered, so nothing is in flight any more. Leave
                     // the registration in place (its listeners are still mounted
-                    // and have been told), but marked idle so the next listener
-                    // re-subscribes instead of attaching to a dead entry.
+                    // and have been told), but marked idle and without current
+                    // rows, so the next listener re-subscribes: it used to be
+                    // handed the rows from before the failure, and no error.
+                    collectionSub.isInitialDataReceived = false;
                     if (collectionSub.subscribeTimeout) clearTimeout(collectionSub.subscribeTimeout);
                     collectionSub.subscribeTimeout = undefined;
                     collectionSub.subscribeInFlight = false;
@@ -1899,6 +1901,8 @@ export class CorabaseWebSocketClient {
                         return;
                     }
 
+                    // As for a collection: the cached row is no longer current.
+                    entitySub.isInitialDataReceived = false;
                     if (entitySub.subscribeTimeout) clearTimeout(entitySub.subscribeTimeout);
                     entitySub.subscribeTimeout = undefined;
                     entitySub.subscribeInFlight = false;
@@ -2944,10 +2948,17 @@ onError });
             const current = this.collectionSubscriptions.get(subscriptionKey);
             if (!current || current.backendSubscriptionId !== backendSubscriptionId) return;
             if (!current.subscribeInFlight) return;
-            this.failCollectionSubscription(
-                subscriptionKey,
-                new CorabaseApiError("Subscription timed out", { code: "SUBSCRIPTION_TIMEOUT" })
-            );
+            const error = new CorabaseApiError("Subscription timed out", { code: "SUBSCRIPTION_TIMEOUT" });
+            if (current.latestData === undefined) {
+                this.failCollectionSubscription(subscriptionKey, error);
+                return;
+            }
+            // One that has had rows keeps its place: its listeners were loaded,
+            // and the answer to a subscribe held up by a lock, say, is theirs.
+            current.subscribeTimeout = undefined;
+            current.subscribeInFlight = false;
+            current.isInitialDataReceived = false;
+            this.notifyError(current.callbacks, error);
         }, this.subscriptionTimeoutMs);
     }
 
@@ -2959,10 +2970,16 @@ onError });
             const current = this.singleSubscriptions.get(subscriptionKey);
             if (!current || current.backendSubscriptionId !== backendSubscriptionId) return;
             if (!current.subscribeInFlight) return;
-            this.failEntitySubscription(
-                subscriptionKey,
-                new CorabaseApiError("Subscription timed out", { code: "SUBSCRIPTION_TIMEOUT" })
-            );
+            const error = new CorabaseApiError("Subscription timed out", { code: "SUBSCRIPTION_TIMEOUT" });
+            if (current.latestData === undefined) {
+                this.failEntitySubscription(subscriptionKey, error);
+                return;
+            }
+            // As for a collection: what had loaded keeps its place.
+            current.subscribeTimeout = undefined;
+            current.subscribeInFlight = false;
+            current.isInitialDataReceived = false;
+            this.notifyError(current.callbacks, error);
         }, this.subscriptionTimeoutMs);
     }
 

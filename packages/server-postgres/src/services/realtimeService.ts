@@ -19,6 +19,7 @@ import { ApiError, logger, rawQueryLoggingEnabled, rowETag } from "@corabase/ser
 import { assertReadRequestReadable } from "./read-field-access";
 import { windowOffset } from "./read-window";
 import { sanitizeErrorForClient } from "../utils/pg-error-utils";
+import { RefetchQueue, isFinalRefetchFailure, type QueuedRefetch, type RefetchOutcome } from "./realtime-refetch-queue";
 import { CdcListener, type CdcChangeEvent, type CdcSource } from "./cdc/CdcListener";
 import { WalCdcListener } from "./cdc/WalCdcListener";
 import { CDC_PUBLICATION } from "./cdc/wal-cdc";
@@ -286,6 +287,12 @@ type Subscription = {
      * replaced or cancelled one takes its listener with it.
      */
     onError?: (error: unknown) => void;
+    /**
+     * The failure the subscriber was told of and has had no rows since: a read
+     * that is tried again tells it once, however often it fails, and once more
+     * if the refusal turns out to be final.
+     */
+    toldFailure?: "retrying" | "final";
     /** How many deliveries have been started for this subscription. */
     started: number;
     /** The highest started-sequence that has already reached the subscriber. */
@@ -301,9 +308,10 @@ type Subscription = {
 
 /**
  * What `beginDelivery` returns. Called, it claims the slot for a delivery;
- * `mayReportFailure()` asks whether this delivery's failure may be reported.
+ * `mayReportFailure()` asks whether this delivery's failure may be reported,
+ * and `isMoot()` whether a newer delivery, or none, has taken its place.
  */
-type DeliveryCheck = (() => boolean) & { mayReportFailure: () => boolean };
+type DeliveryCheck = (() => boolean) & { mayReportFailure: () => boolean; isMoot: () => boolean };
 
 /**
  * Subscriptions one read answers: the same path, the same request, read as the
@@ -321,7 +329,7 @@ type DeliveryCheck = (() => boolean) & { mayReportFailure: () => boolean };
  * An in-process listener is a group of one — its callback receives the rows
  * themselves, and two listeners must not share an array either may mutate.
  */
-type SubscriptionGroup = {
+type SubscriptionGroup = QueuedRefetch & {
     key: string;
     path: string;
     type: "collection" | "single";
@@ -718,13 +726,15 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     /** Subscriptions one refetch answers — see {@link SubscriptionGroup}. */
     private groups = new Map<string, SubscriptionGroup>();
     /**
-     * Groups whose refetch is due and waiting for a slot, in the order they
-     * came due. A group is in it at most once; changes that arrive while it
-     * waits join the read it is waiting for, which starts after them.
+     * Groups whose refetch is due and waiting for a slot, and those whose last
+     * one failed and is tried again. A group is in it at most once; changes
+     * that arrive while it waits join the read it is waiting for, which starts
+     * after them.
      */
-    private refetchQueue = new Set<SubscriptionGroup>();
-    /** Group refetches running now — at most {@link maxConcurrentRefetches}. */
-    private refetchesRunning = 0;
+    private refetchQueue = new RefetchQueue<SubscriptionGroup>(
+        () => this.maxConcurrentRefetches,
+        (group) => this.runInScope(() => this.refetchGroup(group))
+    );
     /**
      * What a group refetch runs inside — see {@link setScopeRunner}. A refetch
      * runs on a timer armed by whatever announced the change; one armed by a
@@ -1008,6 +1018,8 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             group = {
                 key: subscription.groupKey,
                 path: subscription.path,
+                table: this.collectionSlugAt(subscription.path) ?? subscription.path,
+                failures: 0,
                 type: subscription.type,
                 ...(subscription.type === "single" ? { id: String(subscription.id), include: subscription.include, etag: subscription.etag } : {}),
                 collectionRequest: subscription.collectionRequest,
@@ -1226,29 +1238,27 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 return;
             }
             this.refetchQueue.add(group);
-            this.drainRefetchQueue();
         }, delayMs);
     }
 
     /**
-     * Start queued group refetches while fewer than
-     * {@link maxConcurrentRefetches} are running. Each one that settles starts
-     * the next, so the fan-out of one write waits its turn here rather than
-     * in the pool, ahead of every REST request.
+     * Read `group` again for `keys`, whose read failed for a reason that may
+     * pass, unless they have left. Nothing else would: a change asks once.
      */
-    private drainRefetchQueue(): void {
-        while (this.refetchesRunning < this.maxConcurrentRefetches) {
-            const next = this.refetchQueue.values().next();
-            if (next.done) return;
-            const group = next.value;
-            this.refetchQueue.delete(group);
-            if (this.groups.get(group.key) !== group) continue;
-            this.refetchesRunning++;
-            void this.runInScope(() => this.refetchGroup(group)).finally(() => {
-                this.refetchesRunning--;
-                this.drainRefetchQueue();
-            });
-        }
+    private noteFailedRead(group: SubscriptionGroup | undefined, keys: string[]): boolean {
+        if (!group || this.groups.get(group.key) !== group) return false;
+        const waiting = keys.filter((key) => group.members.has(key));
+        if (waiting.length === 0) return false;
+        group.failures++;
+        if (group.pending !== "all") for (const key of waiting) group.pending.add(key);
+        return true;
+    }
+
+    /** The first read of the subscription under `key` failed: read it again, unless it would only fail again. */
+    private retryFirstRead(key: string, subscription: Subscription, canDeliver: DeliveryCheck, final: boolean): void {
+        if (final || canDeliver.isMoot()) return;
+        const group = this.groups.get(subscription.groupKey);
+        if (group && this.noteFailedRead(group, [key])) this.refetchQueue.retry(group);
     }
 
     /**
@@ -1259,8 +1269,11 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * replaced or was overtaken while the read ran is skipped exactly as it
      * was when it had a read of its own. A socket frame is serialised once and
      * only its subscription id differs per member.
+     *
+     * A read that failed leaves those members waiting for the next, and they
+     * are told so once: see {@link RefetchQueue}.
      */
-    private async refetchGroup(group: SubscriptionGroup): Promise<void> {
+    private async refetchGroup(group: SubscriptionGroup): Promise<RefetchOutcome> {
         const keys = group.pending === "all" ? [...group.members] : [...group.pending];
         group.pending = new Set();
         group.firstPendingAt = undefined;
@@ -1279,29 +1292,37 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 targets.push({ key, subscription, canDeliver: this.beginDelivery(key, subscription) });
             }
         }
-        if (targets.length === 0) return;
+        if (targets.length === 0) return "none";
 
+        // Past the read, a failure is the frame's or the listener's own.
+        let delivering = false;
         try {
             if (group.type === "collection") {
                 const request = group.collectionRequest ?? {};
                 const toSockets = targets.some((target) => !target.callback);
                 const { rows, meta } = await this.fetchCollectionWithAuth(group.path, request, group.authContext, { meta: toSockets, group });
+                delivering = true;
                 let frame: { body: string; digest: string } | undefined;
                 for (const target of targets) {
                     if (!target.canDeliver()) continue;
                     if (target.callback) {
+                        target.subscription.toldFailure = undefined;
                         target.callback(rows);
                         continue;
                     }
                     frame ??= this.dataFrame(this.collectionFrameTail(rows, group.path, meta));
                     this.sendDataFrame(target.subscription, "collection_update", frame);
                 }
+                // A count is all such a frame has to say, and it could not be taken.
+                if (request.countOnly && meta?.partial) return this.noteFailedRead(group, targets.map((target) => target.key)) ? "failed" : "none";
             } else {
                 const { row, etag } = await this.fetchEntityFrame(group.path, group.id!, group.authContext, group.include, group.etag === true);
+                delivering = true;
                 let frame: { body: string; digest: string } | undefined;
                 for (const target of targets) {
                     if (!target.canDeliver()) continue;
                     if (target.callback) {
+                        target.subscription.toldFailure = undefined;
                         target.callback(row);
                         continue;
                     }
@@ -1309,15 +1330,21 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                     this.sendDataFrame(target.subscription, "single_update", frame);
                 }
             }
+            group.failures = 0;
+            return "answered";
         } catch (error) {
+            const final = delivering || isFinalRefetchFailure(error);
+            const waiting = targets.filter((target) => !target.canDeliver.isMoot()).map((target) => target.key);
             for (const target of targets) {
                 if (target.callback) {
-                    logger.error(`❌ [RealtimeService] Error in a refetch for DataDriver subscription ${target.subscription.subscriptionId}`, { error });
-                    this.reportDriverFetchFailure(target.subscription, target.canDeliver, error);
+                    this.reportDriverFetchFailure(target.subscription, target.canDeliver, error, final);
                 } else {
-                    this.reportSocketFetchFailure(target.subscription.clientId, target.subscription.subscriptionId, group.path, error, target.canDeliver, target.subscription);
+                    this.reportSocketFetchFailure(target.subscription.clientId, target.subscription.subscriptionId, group.path, error, target.canDeliver, target.subscription, final);
                 }
             }
+            if (!final && this.noteFailedRead(group, waiting)) return "failed";
+            group.failures = 0;
+            return "none";
         }
     }
 
@@ -1356,7 +1383,8 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         };
         const mayReportFailure = () =>
             canDeliver() || (this._subscriptions.get(key) === subscription && subscription.delivered === seq);
-        return Object.assign(canDeliver, { mayReportFailure });
+        const isMoot = () => this._subscriptions.get(key) !== subscription || subscription.delivered > seq;
+        return Object.assign(canDeliver, { mayReportFailure, isMoot });
     }
 
     /**
@@ -1404,14 +1432,17 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         // Claimed before the fetch, as the socket's first fetch claims it: this
         // is the oldest read, so a refetch started while it runs outranks it.
         const canDeliver = this.beginDelivery(key, subscription);
+        let delivering = false;
         try {
             const data = subscription.type === "collection"
                 ? (await this.fetchCollectionWithAuth(subscription.path, subscription.collectionRequest ?? {}, subscription.authContext, { meta: false })).rows
                 : (await this.fetchEntityWithAuth(subscription.path, String(subscription.id), subscription.authContext, subscription.include)) ?? null;
+            delivering = true;
             if (canDeliver()) callback(data);
         } catch (error) {
-            logger.error(`❌ [RealtimeService] Error in the first fetch for DataDriver subscription ${subscription.subscriptionId}`, { error: error });
-            this.reportDriverFetchFailure(subscription, canDeliver, error);
+            const final = delivering || isFinalRefetchFailure(error);
+            this.reportDriverFetchFailure(subscription, canDeliver, error, final);
+            this.retryFirstRead(key, subscription, canDeliver, final);
         }
     }
 
@@ -1679,6 +1710,8 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         // Out here so the `catch` can check it. It is claimed before the fetch
         // starts, so a failed fetch always has one.
         let canDeliver: DeliveryCheck | undefined;
+        let registered: Subscription | undefined;
+        let delivering = false;
 
         if (!this.socketIsOpen(clientId)) return;
 
@@ -1818,7 +1851,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 ...(request.countOnly === true && { countOnly: true })
             };
             const target = { type: "collection" as const, path: request.path, collectionRequest, authContext };
-            const subscription: Subscription = {
+            registered = {
                 subscriptionId,
                 clientId,
                 groupKey: this.groupKeyFor(key, true, target),
@@ -1826,6 +1859,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 started: 0,
                 delivered: 0
             };
+            const subscription = registered;
             this.registerSubscription(key, subscription);
 
             // The subscription is registered before this fetch runs, so a write
@@ -1844,12 +1878,16 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 { meta: true }
             );
 
+            delivering = true;
             if (canDeliver()) {
                 this.sendDataFrame(subscription, "collection_update", this.dataFrame(this.collectionFrameTail(rows, request.path, meta)));
             }
+            if (collectionRequest.countOnly && meta?.partial) this.retryFirstRead(key, subscription, canDeliver, false);
 
         } catch (error) {
-            this.reportSocketFetchFailure(clientId, subscriptionId, request.path, error, canDeliver, this._subscriptions.get(key));
+            const final = delivering || isFinalRefetchFailure(error);
+            this.reportSocketFetchFailure(clientId, subscriptionId, request.path, error, canDeliver, registered ?? this._subscriptions.get(key), final);
+            if (registered && canDeliver) this.retryFirstRead(key, registered, canDeliver, final);
         }
     }
 
@@ -1858,6 +1896,8 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         const key = this.subscriptionKey(clientId, subscriptionId);
         // As in the collection case: claimed before the fetch, checked in the `catch`.
         let canDeliver: DeliveryCheck | undefined;
+        let registered: Subscription | undefined;
+        let delivering = false;
 
         if (!this.socketIsOpen(clientId)) return;
 
@@ -1905,7 +1945,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 ...(request.etag === true && { etag: true }),
                 authContext
             };
-            const subscription: Subscription = {
+            registered = {
                 subscriptionId,
                 clientId,
                 groupKey: this.groupKeyFor(key, true, target),
@@ -1913,6 +1953,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 started: 0,
                 delivered: 0
             };
+            const subscription = registered;
             this.registerSubscription(key, subscription);
 
             // Same race as the collection case: a write landing between the
@@ -1929,12 +1970,15 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 subscription.etag === true
             );
 
+            delivering = true;
             if (canDeliver()) {
                 this.sendDataFrame(subscription, "single_update", this.dataFrame(this.singleFrameTail(row, etag)));
             }
 
         } catch (error) {
-            this.reportSocketFetchFailure(clientId, subscriptionId, request.path, error, canDeliver, this._subscriptions.get(key));
+            const final = delivering || isFinalRefetchFailure(error);
+            this.reportSocketFetchFailure(clientId, subscriptionId, request.path, error, canDeliver, registered ?? this._subscriptions.get(key), final);
+            if (registered && canDeliver) this.retryFirstRead(key, registered, canDeliver, final);
         }
     }
 
@@ -1948,6 +1992,9 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * `subscriptionId`, so it called `onError` for a view already showing newer
      * rows, or for the subscription that replaced this one under the same id.
      *
+     * A read that is tried again says so once: the subscriber is told when its
+     * rows stop being current, and the next rows end it.
+     *
      * With no slot, the subscribe failed before its fetch began. That part runs
      * synchronously, so nothing else can have answered the request yet.
      */
@@ -1957,15 +2004,23 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         path: string,
         error: unknown,
         canDeliver: DeliveryCheck | undefined,
-        subscription?: Subscription
+        subscription: Subscription | undefined,
+        final: boolean
     ) {
+        if (subscription && canDeliver && this.knowsOfFailure(subscription, final)) return;
         const sanitized = sanitizeErrorForClient(error, path);
         if (canDeliver && !canDeliver.mayReportFailure()) return;
         this.sendError(clientId, sanitized.message, subscriptionId, sanitized.code);
         // The subscriber now shows an error: the rows it last had are news again.
         if (subscription && subscription.subscriptionId === subscriptionId && subscription.clientId === clientId) {
             subscription.lastFrame = undefined;
+            if (canDeliver) subscription.toldFailure = final ? "final" : "retrying";
         }
+    }
+
+    /** Whether the subscriber has already heard this failure, and has had no rows since. */
+    private knowsOfFailure(subscription: Subscription, final: boolean): boolean {
+        return subscription.toldFailure !== undefined && (!final || subscription.toldFailure === "final");
     }
 
     /**
@@ -2316,10 +2371,15 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      */
     private reportDriverFetchFailure(
         subscription: Subscription,
-        canDeliver: () => boolean,
-        error: unknown
+        canDeliver: DeliveryCheck,
+        error: unknown,
+        final: boolean
     ) {
-        if (!subscription.onError || !canDeliver()) return;
+        if (this.knowsOfFailure(subscription, final)) return;
+        logger.error(`❌ [RealtimeService] Error in a fetch for DataDriver subscription ${subscription.subscriptionId}`, { error });
+        if (!canDeliver()) return;
+        subscription.toldFailure = final ? "final" : "retrying";
+        if (!subscription.onError) return;
         try {
             subscription.onError(error);
         } catch (listenerError) {
@@ -2729,6 +2789,7 @@ roles: ["anon"] };
      * have been sent the same frame last — one may have joined since.
      */
     private sendDataFrame(subscription: Subscription, type: "collection_update" | "single_update", frame: { body: string; digest: string }): void {
+        subscription.toldFailure = undefined;
         if (subscription.lastFrame === frame.digest) return;
         subscription.lastFrame = frame.digest;
         this.sendRaw(
