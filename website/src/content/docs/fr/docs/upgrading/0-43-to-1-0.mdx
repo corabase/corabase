@@ -1,5 +1,5 @@
 ---
-sourceHash: 90519302f1caedf8
+sourceHash: 4f2027ea3679e4ed
 slug: fr/docs/upgrading/0-43-to-1-0
 title: Passer de la 0.43 à la 1.0
 sidebar_label: 0.43 → 1.0
@@ -463,6 +463,10 @@ une chaîne de ses chiffres, acceptée telle quelle en retour. Les valeurs plus 
 nombres, comme avant. Le type généré dit toujours `number` : vérifiez donc avec `typeof` avant tout
 calcul, ou lisez-la avec `BigInt(value)`.
 
+### Un horodatage des années 1 à 99 garde son année
+
+L'année 0099 est servie comme 0099, là où la 0.43 la servait comme 1999.
+
 ### Les réglages d'une table que votre code ne déclare pas
 
 `/api/admin/db/tables` répond 409 à une requête qui enregistre les réglages d'une table, dans un
@@ -472,9 +476,10 @@ lisait. Déclarez la table dans `backend/schema`.
 ### `/health` reste à 200 quand une version plus récente a migré le schéma d'authentification
 
 Un serveur en marche répond 200 avec `"notices": ["auth_schema_newer"]`, là où il répondait 503 et
-quittait le répartiteur de charge. Cela commence avec la 1.0 : pendant que vous partez **de** la
-0.43, les anciennes instances répondent encore 503. Si votre déploiement attendait le 503, arrêtez
-vous-même les anciennes instances une fois que les nouvelles répondent 200.
+quittait le répartiteur de charge. La 1.0 a le même schéma d'authentification que les versions
+0.40 à 0.43, donc ces instances restent à 200 pendant la mise à niveau. Seules la 0.39 et les
+versions antérieures répondent 503. Si votre déploiement attend un 503, arrêtez vous-même les
+anciennes instances une fois que les nouvelles répondent 200.
 
 ### Hors ligne : les écritures en file attendent plus longtemps
 

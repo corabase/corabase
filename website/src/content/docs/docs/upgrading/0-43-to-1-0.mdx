@@ -446,6 +446,10 @@ and is accepted back as one. Smaller values are numbers as before. The generated
 says `number`, so check with `typeof` before you do arithmetic, or read it with
 `BigInt(value)`.
 
+### A timestamp in the years 1 to 99 keeps its year
+
+The year 0099 is served as 0099, where 0.43 served it as 1999.
+
 ### Settings of a table your code does not declare
 
 `/api/admin/db/tables` answers 409 to a request that saves settings of a table, in a project
@@ -455,9 +459,9 @@ table in `backend/schema`.
 ### `/health` stays 200 when a newer release has moved the auth schema
 
 A running server answers 200 with `"notices": ["auth_schema_newer"]`, where it answered 503
-and left the load balancer. This starts with 1.0: while you upgrade **from** 0.43, the old
-instances still answer 503. If your deploy waited for the 503, stop the old instances
-yourself once the new ones answer 200.
+and left the load balancer. 1.0 has the auth schema of 0.40 to 0.43, so those instances stay at
+200 while you upgrade. Only 0.39 and older answer 503. If your deploy waits for a 503, stop the
+old instances yourself once the new ones answer 200.
 
 ### Offline: queued writes wait longer
 

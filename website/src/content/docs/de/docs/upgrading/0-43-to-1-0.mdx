@@ -1,5 +1,5 @@
 ---
-sourceHash: 90519302f1caedf8
+sourceHash: 4f2027ea3679e4ed
 slug: de/docs/upgrading/0-43-to-1-0
 title: Upgrade von 0.43 auf 1.0
 sidebar_label: 0.43 → 1.0
@@ -446,6 +446,10 @@ und wird auch als solcher wieder angenommen. Kleinere Werte sind weiterhin Zahle
 `number`; prüfen Sie also mit `typeof`, bevor Sie rechnen, oder lesen Sie ihn mit
 `BigInt(value)`.
 
+### Ein Zeitstempel in den Jahren 1 bis 99 behält sein Jahr
+
+Das Jahr 0099 wird als 0099 geliefert, wo 0.43 es als 1999 lieferte.
+
 ### Einstellungen einer Tabelle, die Ihr Code nicht deklariert
 
 `/api/admin/db/tables` antwortet mit 409 auf eine Anfrage, die Einstellungen einer Tabelle speichert, in einem Projekt,
@@ -455,9 +459,10 @@ Tabelle in `backend/schema`.
 ### `/health` bleibt bei 200, wenn ein neueres Release das Auth-Schema umgestellt hat
 
 Ein laufender Server antwortet mit 200 und `"notices": ["auth_schema_newer"]`, wo er mit 503 antwortete
-und aus dem Load Balancer fiel. Das beginnt mit 1.0: Während Sie **von** 0.43 upgraden, antworten die alten
-Instanzen noch mit 503. Hat Ihr Deployment auf den 503 gewartet, stoppen Sie die alten Instanzen
-selbst, sobald die neuen mit 200 antworten.
+und aus dem Load Balancer fiel. 1.0 hat dasselbe Auth-Schema wie 0.40 bis 0.43,
+deshalb bleiben diese Instanzen während des Upgrades bei 200. Nur 0.39 und älter antworten mit 503.
+Wartet Ihr Deployment auf einen 503, stoppen Sie die alten Instanzen selbst, sobald die neuen mit
+200 antworten.
 
 ### Offline: eingereihte Schreibvorgänge warten länger
 

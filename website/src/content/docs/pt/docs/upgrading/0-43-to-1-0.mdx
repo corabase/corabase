@@ -1,5 +1,5 @@
 ---
-sourceHash: 90519302f1caedf8
+sourceHash: 4f2027ea3679e4ed
 slug: pt/docs/upgrading/0-43-to-1-0
 title: Atualizando da 0.43 para a 1.0
 sidebar_label: 0.43 → 1.0
@@ -452,6 +452,10 @@ com os seus dígitos, e também é aceito de volta como string. Valores menores 
 O tipo gerado ainda diz `number`, então verifique com `typeof` antes de fazer contas, ou leia-o com
 `BigInt(value)`.
 
+### Um timestamp dos anos 1 a 99 mantém o seu ano
+
+O ano 0099 é servido como 0099, onde a 0.43 o servia como 1999.
+
 ### As configurações de uma tabela que o seu código não declara
 
 `/api/admin/db/tables` responde 409 a uma requisição que salva configurações de uma tabela, em um
@@ -461,9 +465,10 @@ tabela em `backend/schema`.
 ### `/health` continua em 200 quando uma versão mais nova moveu o schema de autenticação
 
 Um servidor em execução responde 200 com `"notices": ["auth_schema_newer"]`, onde respondia 503
-e saía do balanceador de carga. Isso começa com a 1.0: enquanto você atualiza **a partir da** 0.43, as
-instâncias antigas ainda respondem 503. Se o seu deploy esperava pelo 503, pare você mesmo as
-instâncias antigas assim que as novas responderem 200.
+e saía do balanceador de carga. A 1.0 tem o mesmo schema de autenticação das versões
+0.40 a 0.43, então essas instâncias continuam em 200 enquanto você atualiza. Só a 0.39 e as anteriores
+respondem 503. Se o seu deploy espera por um 503, pare você mesmo as instâncias antigas assim que as
+novas responderem 200.
 
 ### Offline: gravações na fila esperam mais
 
