@@ -78,6 +78,12 @@ describe.each(["postgres", "deployer"])("another application's tables, with Cora
         const [open] = await findExposedGrants(run, exposed, "cora_user");
         expect(open.grants.map(({ statement }) => statement)).toEqual(["REVOKE ALL ON public.jobs FROM cora_user;"]);
     });
+
+    it("are not refused where the request role owns one, which no REVOKE ends", async () => {
+        await pg.exec("RESET ROLE; ALTER TABLE public.jobs OWNER TO cora_user; GRANT SELECT ON public.jobs TO shop; GRANT SELECT (id) ON public.jobs TO cora_user");
+        expect(await findExposedInternalTables(run, ["public", "cora"], "cora_user")).toEqual([]);
+        expect(await doctor(["public", "cora"], [])).toBeUndefined();
+    });
 });
 
 describe("the auth tables beside an auth table with a schema of its own", () => {

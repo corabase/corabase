@@ -939,7 +939,8 @@ export async function findExposedInternalTables(
     declared: readonly ManagedTable[] = [],
     authSchema: string = CORABASE_SCHEMA
 ): Promise<string[]> {
-    const toRole = `a.grantee = (SELECT oid FROM pg_roles WHERE rolname = ${sqlLiteral(role)})`;
+    // Not what it holds as the owner: such a table is the role's own, and no REVOKE ends that.
+    const toRole = `a.grantee = (SELECT oid FROM pg_roles WHERE rolname = ${sqlLiteral(role)}) AND a.grantee <> c.relowner`;
     const rows = await run(`
         SELECT n.nspname || '.' || c.relname AS name
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
