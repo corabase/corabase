@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300..700&family=JetBrains+Mono:wght@400;500&display=swap');
+
 :root {
   /* Color palette — mirrors the @corabase/ui theme (see packages/ui/src/index.css
      and the /debug/ui UIReferenceView): blue primary, Graphite neutrals (every grey on the brand hue). */
@@ -34,8 +36,6 @@
   color: var(--text-primary);
   background: var(--bg-primary);
 }
-
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300..700&family=JetBrains+Mono:wght@400;500&display=swap');
 
 * {
   margin: 0;
@@ -208,6 +208,7 @@ body {
 .main-content {
   margin-left: 260px;
   flex: 1;
+  min-width: 0;               /* a wide table scrolls in its container */
   padding: 32px 40px;
   min-height: 100vh;
 }
@@ -360,7 +361,7 @@ body {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  overflow: hidden;
+  overflow-x: auto;
 }
 
 table {

@@ -4,12 +4,13 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource/jetbrains-mono";
 
+import { Alert } from "@corabase/ui";
 import { FirebaseAccessGate, FirebaseUserWrapper, CorabaseFirebaseApp } from "@corabase/firebase";
 import { demoCollection } from "./collections/demo";
 import { productsCollection } from "./collections/products";
 import { blogCollection } from "./collections/blog";
 import { usersCollection } from "./collections/users";
-import { firebaseConfig } from "./firebase_config";
+import { firebaseConfig, firebaseConfigured } from "./firebase_config";
 
 // From the environment, not from this file. See ./firebase_config for why a
 // live project's configuration does not belong in a public example.
@@ -38,6 +39,14 @@ function App() {
         usersCollection,
         demoCollection
     ], []);
+
+    if (!firebaseConfigured) {
+        return <Alert color="info" role={null} className="max-w-xl">
+            This example has no Firebase project yet. Copy <code>.env.example</code> to <code>.env</code> in{" "}
+            <code>examples/firebase</code>, fill in your project&apos;s web config (Project settings → Your apps
+            in the Firebase console), and start it again.
+        </Alert>;
+    }
 
     return <CorabaseFirebaseApp
         name={"My demo app"}

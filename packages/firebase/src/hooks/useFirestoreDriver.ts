@@ -41,6 +41,10 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { localSearchControllerBuilder } from "../utils";
 import { getAuth } from "firebase/auth";
 
+/** What a read or a write answers until there is a Firebase app: on screen, it is all a reader gets. */
+const NO_FIREBASE_APP = "Firestore is not connected: there is no Firebase app. " +
+    "Fill in your project's Firebase config, and pass what initializeApp() returns as `firebaseApp`.";
+
 /**
  * @group Firebase
  */
@@ -311,7 +315,7 @@ export function useFirestoreDriver({
         databaseId?: string,
         logical?: LogicalCondition) => {
 
-        if (!firebaseApp) throw Error("useFirestoreDriver Firebase not initialised");
+        if (!firebaseApp) throw Error(NO_FIREBASE_APP);
 
         const firestore = firestoreOf(firebaseApp, databaseId);
         const collectionReference: Query = collectionClause(firestore, path);
@@ -357,7 +361,7 @@ export function useFirestoreDriver({
         id: string | number,
         databaseId?: string
     ): Promise<Record<string, unknown> | undefined> => {
-        if (!firebaseApp) throw Error("useFirestoreDriver Firebase not initialised");
+        if (!firebaseApp) throw Error(NO_FIREBASE_APP);
 
         const firestore = firestoreOf(firebaseApp, databaseId);
 
@@ -378,7 +382,7 @@ export function useFirestoreDriver({
             onUpdate,
             onError
         }: CmsListenOneProps<M>): () => void => {
-        if (!firebaseApp) throw Error("useFirestoreDriver Firebase not initialised");
+        if (!firebaseApp) throw Error(NO_FIREBASE_APP);
 
         const firestore = firestoreOf(firebaseApp, collection?.databaseId);
         const resolvedPath = path;
@@ -401,7 +405,7 @@ export function useFirestoreDriver({
         databaseId?: string
     ): Promise<readonly string[] | undefined> => {
 
-        if (!firebaseApp) throw Error("useFirestoreDriver Firebase not initialised");
+        if (!firebaseApp) throw Error(NO_FIREBASE_APP);
 
         const textSearchController = searchControllerRef.current;
         if (!textSearchController)
@@ -585,7 +589,7 @@ export function useFirestoreDriver({
         });
 
         if (!firebaseApp) {
-            throw Error("useFirestoreDriver Firebase not initialised");
+            throw Error(NO_FIREBASE_APP);
         }
 
         const databaseId = collection?.databaseId;
@@ -662,7 +666,7 @@ export function useFirestoreDriver({
             status
         }: CmsSaveProps<M>): Promise<Record<string, unknown>> => {
 
-        if (!firebaseApp) throw Error("useFirestoreDriver Firebase not initialised");
+        if (!firebaseApp) throw Error(NO_FIREBASE_APP);
 
         console.debug("1", {
             path,
@@ -722,7 +726,7 @@ export function useFirestoreDriver({
             collection
         }: CmsDeleteProps<M>
     ): Promise<void> => {
-        if (!firebaseApp) throw Error("useFirestoreDriver Firebase not initialised");
+        if (!firebaseApp) throw Error(NO_FIREBASE_APP);
 
         const firestore = firestoreOf(firebaseApp, collection?.databaseId);
 
@@ -747,7 +751,7 @@ export function useFirestoreDriver({
         collection?: CollectionConfig<any>
     ): Promise<boolean> => {
 
-        if (!firebaseApp) throw Error("useFirestoreDriver Firebase not initialised");
+        if (!firebaseApp) throw Error(NO_FIREBASE_APP);
 
         const firestore = firestoreOf(firebaseApp, collection?.databaseId);
 
@@ -769,7 +773,7 @@ export function useFirestoreDriver({
         searchString,
         collection
     }: CmsFetchCollectionProps<any>): Promise<number> => {
-        if (!firebaseApp) throw Error("useFirestoreDriver Firebase not initialised");
+        if (!firebaseApp) throw Error(NO_FIREBASE_APP);
         const databaseId = collection?.databaseId;
         const resolvedPath = path;
         if (searchString) {
@@ -793,7 +797,7 @@ export function useFirestoreDriver({
         sortBy?: [string, "asc" | "desc"],
     }): boolean => {
 
-        if (!firebaseApp) throw Error("useFirestoreDriver Firebase not initialised");
+        if (!firebaseApp) throw Error(NO_FIREBASE_APP);
 
         // If no indexes are defined, we assume the query is valid.
         // If there is no index in Firestore, and error message will be shown
