@@ -77,6 +77,20 @@ describe("an explicit database", () => {
         expect(prepared.env).toEqual({});
     });
 
+    // `cora db push` on `DATABASE_URL=mydb` got as far as the driver, whose
+    // answer named neither the variable nor where it was set.
+    it("refuses a value that is no Postgres URL, naming where it stands and not repeating it", async () => {
+        writeEnvFile("DATABASE_URL=u:s3cret@localhost/mine\n");
+        await expect(prepareDatabaseEnv(root)).rejects.toMatchObject({
+            isRefusal: true,
+            message: expect.stringMatching(/^DATABASE_URL in \.env is not a PostgreSQL connection string(?!.*s3cret)/)
+        });
+
+        await expect(prepareDatabaseEnv(root, { flagUrl: "mysql://localhost/app" })).rejects.toThrow(/^--database-url is .*mysql:/);
+        process.env.DATABASE_URL = "mydb";
+        await expect(prepareDatabaseEnv(root)).rejects.toThrow(/^DATABASE_URL in the environment is /);
+    });
+
     it("lets --database-url outrank both", async () => {
         process.env.DATABASE_URL = "postgresql://u:pw@from-environment/app";
         writeEnvFile("DATABASE_URL=postgresql://u:pw@from-file/app\n");

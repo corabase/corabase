@@ -368,6 +368,13 @@ describe("cora dev's start-up", () => {
         exit.mockRestore();
     });
 
+    it("starts nothing on a DATABASE_URL that is no Postgres URL", async () => {
+        vi.stubEnv("DATABASE_URL", "my-database");
+        await expect(devCommand(["node", "cora", "dev", "--backend-only"])).rejects.toThrow(/^DATABASE_URL in the environment is not a PostgreSQL/);
+        vi.unstubAllEnvs();
+        expect(spawned).toEqual([]);
+    });
+
     it("starts nothing when this project already has a `cora dev` running", async () => {
         const other = spawn(process.execPath, ["-e", "console.log(1); setInterval(() => {}, 1000)", "cora", "dev"], { stdio: ["ignore", "pipe", "ignore"] });
         const errors: string[] = [];

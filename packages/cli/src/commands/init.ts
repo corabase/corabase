@@ -12,6 +12,7 @@ import { detectPackageManager, getPMCommands } from "../utils/package-manager";
 import { cliVersion } from "../utils/version";
 import { invokedCorabaseCommand } from "../utils/invoked-command";
 import { childInterrupted } from "../utils/spawn-error";
+import { databaseUrlProblem } from "../utils/database-url";
 import { dockerClaimedPorts } from "../utils/dev-preflight";
 import { Refusal } from "../utils/refusal";
 import type arg from "arg";
@@ -226,26 +227,7 @@ export type InitQuestion =
     | { type: "confirm"; name: string; message: string; default: boolean; when?: (answers: Record<string, unknown>) => boolean }
     | { type: "select"; name: string; message: string; choices: ReadonlyArray<{ name: string; value: unknown; short: string }>; default: unknown; when?: (answers: Record<string, unknown>) => boolean };
 
-/**
- * Why `input` cannot be this project's `DATABASE_URL`, or null when it can.
- *
- * The runtime refuses anything that is not a URL, and only a Postgres one can
- * work, so `init` refuses the same — before the scaffold is written around it.
- * The value itself is never repeated back: it may hold a password.
- */
-export function databaseUrlProblem(input: string): string | null {
-    const expected = "(expected postgresql://user:password@host:5432/database)";
-    let parsed: URL;
-    try {
-        parsed = new URL(input.trim());
-    } catch {
-        return `not a PostgreSQL connection string ${expected}`;
-    }
-    if (parsed.protocol !== "postgresql:" && parsed.protocol !== "postgres:") {
-        return `not a PostgreSQL connection string: it starts with ${parsed.protocol}// ${expected}`;
-    }
-    return null;
-}
+export { databaseUrlProblem };
 
 /** One line saying `dir` already holds files, or null when it may be scaffolded into. */
 function scaffoldConflictLine(dir: string): string | null {

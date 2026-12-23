@@ -121,6 +121,12 @@ describe("cora start without a DATABASE_URL", () => {
         expect(printed.join("\n")).toContain('DATABASE_URL="$(npx cora db url)" npx cora start');
     });
 
+    it("refuses one that is no Postgres URL, naming .env, and does not boot", async () => {
+        fs.appendFileSync(path.join(state.root, ".env"), "DATABASE_URL=my-database\n");
+        await expect(startCommand(["node", "cora", "start"])).rejects.toThrow(/^DATABASE_URL in \.env is not a PostgreSQL connection string/);
+        expect(state.booted).toBe(0);
+    });
+
     it("boots when .env names one", async () => {
         fs.appendFileSync(path.join(state.root, ".env"), "DATABASE_URL=postgresql://u:p@127.0.0.1:5432/app\n");
 

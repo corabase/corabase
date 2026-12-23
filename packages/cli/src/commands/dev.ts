@@ -79,6 +79,7 @@ import { schemaDirArgs, resolveSchemaDir } from "../utils/schema-dir";
 import { BootRetry } from "../utils/boot-retry";
 import { ensureDevDatabase, probeTcp } from "../utils/dev-preflight";
 import { DEV_BACKEND_URL_ENV, getProjectPort } from "../utils/dev-server";
+import { databaseUrlRefusal } from "../utils/database-url";
 import { forgetDevRun, preparedDatabaseUrl, recordDevBackendUrl, recordDevRun, secondDevRefusal } from "../utils/dev-run";
 import { freshestProjectPath, PROJECT_FILES, projectWritePath, removeProjectFile } from "../utils/project-files";
 import { DATABASE_SOURCE_ENV, runDriverDbCommand, runDriverSchemaCommand } from "./db";
@@ -1652,6 +1653,13 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
             console.error(chalk.red(`  ✗ ${refusal}`));
             process.exit(ExitCode.Failure);
         }
+    }
+
+    // Before the generators, whose output would bury it.
+    if (!frontendOnly && !noDb) {
+        const named = resolveProjectDatabase(projectRoot, { flagUrl, flagDocker: Boolean(args["--docker"]), followLastDev: false });
+        const refusal = named.kind === "external" ? databaseUrlRefusal(named.url, named.source) : null;
+        if (refusal) throw new Refusal(refusal);
     }
 
     const startsBackend = !frontendOnly && Boolean(backendDir);

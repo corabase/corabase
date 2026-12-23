@@ -25,6 +25,7 @@ import path from "path";
 import { composeDatabaseUrl } from "../utils/dev-preflight";
 import { findProjectRoot, readEnvFile } from "../utils/project";
 import { Refusal } from "../utils/refusal";
+import { databaseUrlRefusal } from "../utils/database-url";
 import { resourceEnvSuffix } from "@corabase/types";
 import { branchUrl, databaseNameOf, readActiveBranch } from "./branch-pointer";
 import { readLastDevDocker } from "./last-dev-database";
@@ -311,6 +312,11 @@ export async function prepareDatabaseEnv(
             + "so the main database is used. `--docker` (or DATABASE_URL in .env) reaches the branch; "
             + "`cora db branch switch --off` clears the switch."
         );
+    }
+
+    if (database.kind === "external") {
+        const refusal = databaseUrlRefusal(database.url, database.source);
+        if (refusal) throw new Refusal(refusal);
     }
 
     if (database.kind === "external" && (database.source === "branch" || database.source === "flag")) {

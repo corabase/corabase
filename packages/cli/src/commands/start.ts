@@ -22,6 +22,8 @@ import type { CorabaseBundleStatic } from "@corabase/types";
 import type { DevDatabase } from "../dev-db/resolve";
 import type { DaemonState } from "../dev-db/state";
 import { MANAGED_POOL_MAX } from "../dev-db/constraints";
+import { databaseUrlRefusal } from "../utils/database-url";
+import { Refusal } from "../utils/refusal";
 import { withLegacyEnvNames } from "../utils/legacy-env";
 
 import { ExitCode } from "../cli-contract";
@@ -261,6 +263,13 @@ function printNonProductionWarning(projectRoot: string): void {
     console.log(warning.join("\n") + "\n");
 }
 
+/** Stop on a DATABASE_URL that is no Postgres URL, saying whether the shell or `.env` set it. */
+function refuseMalformedDatabaseUrl(fromShell: string | undefined): void {
+    const url = process.env.DATABASE_URL?.trim();
+    const refusal = url ? databaseUrlRefusal(url, fromShell?.trim() ? "environment" : "env-file") : null;
+    if (refusal) throw new Refusal(refusal);
+}
+
 export async function startCommand(rawArgs: string[] = []): Promise<void> {
     if (wantsHelp(rawArgs)) {
         printHelp();
@@ -279,6 +288,7 @@ export async function startCommand(rawArgs: string[] = []): Promise<void> {
         maxPositionals: 0
     });
 
+    const shellDatabaseUrl = process.env.DATABASE_URL;
     const detectedRoot = findProjectRoot();
     const zeroCodeFlag = Boolean(args["--zero-code"]);
 
@@ -297,6 +307,7 @@ export async function startCommand(rawArgs: string[] = []): Promise<void> {
             console.error(chalk.gray("  Set DATABASE_URL in the environment or .env, or run `cora dev` to start a local managed PostgreSQL."));
             process.exit(ExitCode.Failure);
         }
+        refuseMalformedDatabaseUrl(shellDatabaseUrl);
         console.log(`${chalk.bold("Corabase")} — starting in zero-code BaaS mode (no project bundle)\n`);
         try {
             const { runFromBundle } = await import("@corabase/server");
@@ -358,6 +369,8 @@ export async function startCommand(rawArgs: string[] = []): Promise<void> {
         const dotenv = await import("dotenv");
         dotenv.config({ path: envFile, quiet: true });
     }
+
+    refuseMalformedDatabaseUrl(shellDatabaseUrl);
 
     // Before the runtime, which would refuse with a message written for a
     // deployment. See `missingDatabaseUrl`.
