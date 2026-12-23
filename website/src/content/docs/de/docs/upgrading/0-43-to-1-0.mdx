@@ -1,5 +1,5 @@
 ---
-sourceHash: 39808c68afcfe419
+sourceHash: 7dfd2f2d92823dcd
 slug: de/docs/upgrading/0-43-to-1-0
 title: Upgrade von 0.43 auf 1.0
 sidebar_label: 0.43 → 1.0
@@ -18,7 +18,9 @@ tut. Der Rest ist kleiner und hat
 [eine eigene Seite](/docs/upgrading/0-43-to-1-0-smaller/).
 
 Aktualisieren Sie die Server vor den Apps. Das neue SDK verliert mit einem 0.43-Server nichts, aber ein
-Schreibvorgang, den es erneut sendet, kann dort noch zweimal ausgeführt werden.
+Schreibvorgang, den es erneut sendet, kann dort noch zweimal ausgeführt werden. Im Server steckt auch die
+Korrektur für Filter, die eine Bedingung verloren, sodass ein `deleteWhere` oder `updateWhere` andere
+Zeilen treffen konnte.
 
 ## 198. Mit ausgeschaltetem Provisioning verweigert ein Server möglicherweise den Start, bis Sie einen Push ausführen
 
@@ -297,6 +299,25 @@ etwas löschen sollen:
 cora db push --dry-run
 cora db push --allow-destructive
 ```
+
+## 210. Eine via-Relation wird nur über eine Tabelle geschrieben, die Verknüpfungen enthält
+
+**Wen das betrifft:** ein Create oder Update, das ein `rel.via` nennt, dessen mittlere Tabelle mehr als
+die Verknüpfungen enthält oder nicht deklariert ist, oder das zum Primärschlüssel des Ziels verknüpft.
+
+**Was sich geändert hat:** Ein solches `via` ist schreibgeschützt. Es zu schreiben löschte die Zeilen der
+mittleren Tabelle für jede weggelassene Verknüpfung: `products.orders` über `order_items` zu setzen löschte
+Bestellpositionen samt ihren Mengen. Ein `via` über eine deklarierte Tabelle, die den Schlüssel zu beiden
+Enden hat und daneben nur Spalten, die die Datenbank füllt, wird wie bisher geschrieben.
+
+**Das Symptom, das Sie sehen würden:** `400 RELATION_NOT_WRITABLE`, und nichts ist geschrieben. In den
+generierten Typen verschwindet das Feld aus `Insert` und `Update`, sodass die Typprüfung die Stellen findet.
+
+**Was zu tun ist:** Generieren Sie das SDK neu, und tun Sie dann eines davon:
+
+- die Zeilen der mittleren Tabelle direkt schreiben, bei einer Tabelle mit Inhalt
+- die Verknüpfungstabelle mit `defineTable` deklarieren, wenn sie nur Verknüpfungen enthält
+- [`rel.manyToMany`](/docs/collections/relations/) verwenden, mit `pivot` für Spalten der Verknüpfung
 
 ---
 

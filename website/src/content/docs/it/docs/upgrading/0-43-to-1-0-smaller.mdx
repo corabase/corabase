@@ -1,5 +1,5 @@
 ---
-sourceHash: 9d340484f4c2830b
+sourceHash: 19ec14eff45cf430
 slug: it/docs/upgrading/0-43-to-1-0-smaller
 title: "Aggiornare dalla 0.43 alla 1.0: le modifiche più piccole"
 sidebar_label: "1.0: modifiche più piccole"
@@ -172,6 +172,36 @@ Un vincolo controllato al `COMMIT` risponde come qualsiasi altro. Il codice che 
 transazione su `backend.driver` e lì intercettava un `23505` grezzo riceve ora un `ApiError` con il
 codice `PG_23505`.
 
+## Un `bytea` è una stringa base64
+
+**Chi riguarda:** un'app che legge o scrive un `col.bytea()`, o un RPC con un `bytea`.
+
+Una lettura dava `{"type":"Buffer","data":[…]}`. Ora dà testo base64, ovunque:
+
+```typescript no-verify
+const bytes = Buffer.from(row.file, "base64");
+```
+
+Invia anche tu testo base64. La vecchia forma e un URL `data:` in base64 sono ancora accettati, e tutto il
+resto è un 400. Un argomento RPC scritto come `\x…` o come testo semplice viene rifiutato: invia base64.
+
+Il testo base64 inviato alla 0.43 o a una versione precedente è stato salvato come le sue lettere. Guarda le
+tue righe, e ripara solo quelle:
+
+```sql
+update documents set file = decode(convert_from(file, 'UTF8'), 'base64') where id in (…);
+```
+
+## Una tabella serve solo le colonne che dichiara
+
+**Chi riguarda:** un'app che legge una colonna che il database ha e `backend/schema` no, tabella degli utenti
+compresa.
+
+L'API lascia fuori una colonna simile: da righe, filtri, ordinamenti, realtime, cronologia e webhook, e da
+`user.metadata` per una colonna che hai aggiunto alla tabella degli utenti con SQL. L'avvio e `cora doctor`
+le nominano una per una. Dichiara quelle che leggi, con `.private()` o `.access()` se non tutti quelli che
+leggono la tabella possono vederle.
+
 ## Un `bigint` oltre 2^53 è una stringa
 
 **Chi riguarda:** una colonna `col.bigint({ mode: "number" })` con valori superiori a
@@ -191,6 +221,33 @@ L'anno 0099 viene servito come 0099, dove la 0.43 lo serviva come 1999.
 `/api/admin/db/tables` risponde 409 a una richiesta che salva le impostazioni di una tabella, in un
 progetto che dichiara le sue tabelle nel codice. Prima salvava impostazioni che nessuno leggeva.
 Dichiara la tabella in `backend/schema`.
+
+## Un indirizzo annidato sotto una riga nascosta
+
+**Chi riguarda:** un'app che chiama `/api/data/projects/5/tasks` per un progetto che il chiamante non può
+vedere, mentre le policy di `tasks` gli lasciano vedere le attività.
+
+Risponde come se il progetto 5 non esistesse. Rivolgiti direttamente alla tabella figlia, con un filtro:
+`/api/data/tasks?projectId=eq.5`.
+
+## Una funzione SQL che solleva uno stato di successo
+
+`RAISE SQLSTATE 'PT200'` riceveva una risposta di successo anche se la chiamata era stata annullata. Da
+`PT100` a `PT399` la risposta ora è 400. Restituisci un valore invece di sollevare, o solleva da `PT400` a
+`PT599`.
+
+## Tabelle in un secondo database
+
+`history: true` non ha mai registrato nulla per una tabella in un altro database. L'avvio ora lo dice, e la
+route della cronologia di una tabella simile risponde 400 dove rispondeva un elenco vuoto. Togli `history`
+dalla tabella, o tieni un tuo registro.
+
+## Formati di data dietro un pooler
+
+**Chi riguarda:** `DATABASE_POOLED=true` su un database il cui `DateStyle` non è ISO.
+
+Il server imposta i propri formati di data e numero con ogni istruzione. Il ruolo non viene modificato. Se
+il tuo database usa un altro `DateStyle`, il log di avvio dice quali tue istruzioni non sono coperte.
 
 ## `/health` resta a 200 quando una release più recente ha migrato lo schema di autenticazione
 
@@ -230,6 +287,10 @@ In un'unica transazione, dai a ogni riga un numero preso da
 a essa le colonne che la referenziano, ed elimina la vecchia riga. Se la tabella ha altre colonne
 univoche, aggiorna invece la chiave stessa, con le foreign key impostate su `ON UPDATE CASCADE`.
 
+In una tabella con una chiave `integer`, la 0.43 perdeva una riga simile. Una coda lasciata dalla 0.43 viene
+inviata una volta aggiornata l'app. Se torni alla 0.43, quelle creazioni vanno perse, quindi lascia prima
+che la coda si svuoti.
+
 ## `cora db push` e `cora db migrate` falliscono in altri due casi
 
 **Chi riguarda:** un deploy che li esegue con un ruolo che non è proprietario delle tabelle.
@@ -242,6 +303,12 @@ univoche, aggiorna invece la chiave stessa, con le foreign key impostate su `ON 
   `cora db push` non applica alcuna policy ed esce con 1, dove prima avvisava e usciva con 0. Finché la
   policy esiste, concede ciò che concedeva la vecchia regola. Eliminala come suo proprietario ed esegui
   di nuovo il comando.
+
+`cora db push` si ferma anche, senza applicare nulla, quando non riesce a leggere tutto il suo piano o
+incontra un'istruzione che non conosce. Nemmeno `--allow-destructive` approva uno dei due casi.
+
+Una domanda che ti chiede di digitare `yes` vuole la parola intera. Uno script che invia `y` a un ripristino
+o a una rinomina dello schema deve inviare `yes`.
 
 Anche `cora db migrate` applica le regole di accesso solo quando l'ultima migrazione è stata eseguita,
 ed esce con 1 quando una tabella non le ha ricevute.

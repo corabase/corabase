@@ -1,5 +1,5 @@
 ---
-sourceHash: bbbe49da8ae29e87
+sourceHash: 3d46d7636a2f8ad7
 slug: es/docs/upgrading/0-43-to-1-0-before
 title: Antes de actualizar a la 1.0
 sidebar_label: Antes de la 1.0
@@ -75,6 +75,9 @@ Si ninguno de estos es tu caso, la gente conserva su sesión.
 - **La CI o un script ejecuta `cora db push --yes`.** Ya no aprueba un cambio que destruye datos, y
   termina con código de salida 1. Pasa `--allow-destructive` donde la eliminación sea intencionada
   ([ejemplo](/docs/upgrading/0-43-to-1-0/#209-cora-db-push---yes-no-longer-approves-destructive-changes)).
+- **Tu código escribe un `rel.via` a través de una tabla que contiene más que los enlaces.** La escritura
+  responde 400, y la comprobación de tipos falla en cuanto se genera de nuevo el SDK
+  ([qué escribir](/docs/upgrading/0-43-to-1-0/#210-a-via-relation-is-written-only-through-a-table-that-holds-links)).
 - **Tienes un `defineView` que no es materializado, en PostgreSQL 14 o anterior.** Necesita
   PostgreSQL 15. El propio Corabase se prueba con la 18.
 - **Tus tests construyen un objeto `corabase` a mano.** El tipo necesita ahora todos los miembros que
@@ -91,6 +94,10 @@ Si ninguno de estos es tu caso, la gente conserva su sesión.
   correo, activar la autenticación en dos pasos, vincular un proveedor o crear una clave de API.
   Hasta que añadas el campo, la gente ve ahí un error. El inicio de sesión no cambia, y tampoco las
   pantallas del propio panel.
+- **Una columna que solo tiene la base de datos ya no se sirve,** y un `bytea` llega como texto base64.
+  Declara la columna
+  ([cómo](/docs/upgrading/0-43-to-1-0-smaller/#a-table-serves-only-the-columns-it-declares)), y lee los
+  bytes con `Buffer.from(value, "base64")`.
 - **Un enlace muchos a muchos es un cambio de la fila a la que pertenece.** Si un hook de la tabla
   enlazada reacciona a los enlaces, muévelo a la propietaria.
 

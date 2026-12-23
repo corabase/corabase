@@ -1,5 +1,5 @@
 ---
-sourceHash: 39808c68afcfe419
+sourceHash: 7dfd2f2d92823dcd
 slug: es/docs/upgrading/0-43-to-1-0
 title: Actualizar de 0.43 a 1.0
 sidebar_label: 0.43 → 1.0
@@ -18,7 +18,9 @@ aplicación. El resto es más pequeño y tiene
 [su propia página](/docs/upgrading/0-43-to-1-0-smaller/).
 
 Actualiza los servidores antes que las aplicaciones. El SDK nuevo no pierde nada con un servidor
-0.43, pero una escritura que envía de nuevo todavía puede hacerse dos veces ahí.
+0.43, pero una escritura que envía de nuevo todavía puede hacerse dos veces ahí. El servidor
+también trae la corrección de los filtros que perdían una condición, por la que un `deleteWhere` o un
+`updateWhere` podía alcanzar otras filas.
 
 ## 198. Con el aprovisionamiento desactivado, un servidor puede negarse a arrancar hasta que hagas push
 
@@ -301,6 +303,25 @@ algo:
 cora db push --dry-run
 cora db push --allow-destructive
 ```
+
+## 210. Una relación via solo se escribe a través de una tabla que contiene enlaces
+
+**A quién afecta:** a una creación o actualización que nombra un `rel.via` cuya tabla intermedia contiene
+más que los enlaces, o no está declarada, o que une con la clave primaria del destino.
+
+**Qué cambió:** un `via` así es de solo lectura. Escribirlo eliminaba las filas de la tabla intermedia por
+cada enlace que faltaba: asignar `products.orders` a través de `order_items` eliminaba líneas de pedido con
+sus cantidades. Un `via` a través de una tabla declarada que tiene la clave hacia ambos extremos y, aparte
+de ellas, solo columnas que rellena la base de datos, se escribe como antes.
+
+**El síntoma que verías:** `400 RELATION_NOT_WRITABLE`, sin nada escrito. En los tipos generados el campo
+desaparece de `Insert` y `Update`, así que la comprobación de tipos encuentra los sitios.
+
+**Qué hacer:** genera de nuevo el SDK y haz después una de estas cosas:
+
+- escribe directamente las filas de la tabla intermedia, si es una tabla con contenido
+- declara la tabla de enlaces con `defineTable`, si solo contiene enlaces
+- usa [`rel.manyToMany`](/docs/collections/relations/), con `pivot` para las columnas del enlace
 
 ---
 

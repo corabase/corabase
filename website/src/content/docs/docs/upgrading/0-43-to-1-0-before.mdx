@@ -74,6 +74,9 @@ If none of these is you, people stay signed in.
 - **CI or a script runs `cora db push --yes`.** It no longer approves a change that destroys data, and
   ends with exit code 1. Pass `--allow-destructive` where a drop is meant
   ([example](/docs/upgrading/0-43-to-1-0/#209-cora-db-push---yes-no-longer-approves-destructive-changes)).
+- **Your code writes a `rel.via` through a table that holds more than the links.** The write
+  answers 400, and the type-check fails once the SDK is generated again
+  ([what to write](/docs/upgrading/0-43-to-1-0/#210-a-via-relation-is-written-only-through-a-table-that-holds-links)).
 - **You have a `defineView` that is not materialized, on PostgreSQL 14 or older.** It needs
   PostgreSQL 15. Corabase itself is tested on 18.
 - **Your tests build a `corabase` object by hand.** The type now needs every member that a
@@ -89,6 +92,10 @@ If none of these is you, people stay signed in.
 - **Your own account screens need the current password** to change an email address, turn on
   two-factor authentication, link a provider or create an API key. Until you add the field,
   people see an error there. Signing in is unchanged, and so are the panel's own screens.
+- **A column that only the database has is no longer served,** and a `bytea` arrives as base64
+  text. Declare the column
+  ([how](/docs/upgrading/0-43-to-1-0-smaller/#a-table-serves-only-the-columns-it-declares)), and
+  read the bytes with `Buffer.from(value, "base64")`.
 - **A many-to-many link is a change of the row that owns it.** If a hook on the linked table
   reacts to links, move it to the owner.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 9d340484f4c2830b
+sourceHash: 19ec14eff45cf430
 slug: fr/docs/upgrading/0-43-to-1-0-smaller
 title: "Passer de la 0.43 à la 1.0 : les changements plus petits"
 sidebar_label: "1.0 : petits changements"
@@ -176,6 +176,36 @@ Une contrainte vérifiée au `COMMIT` répond comme toute autre. Du code qui éc
 sur `backend.driver` et y interceptait un `23505` brut reçoit désormais une `ApiError` avec le code
 `PG_23505`.
 
+## Un `bytea` est une chaîne base64
+
+**Qui est concerné :** une application qui lit ou écrit un `col.bytea()`, ou un RPC avec un `bytea`.
+
+Une lecture donnait `{"type":"Buffer","data":[…]}`. Elle donne maintenant du texte base64, partout :
+
+```typescript no-verify
+const bytes = Buffer.from(row.file, "base64");
+```
+
+Envoyez aussi du texte base64. L'ancienne forme et une URL `data:` en base64 restent acceptées, et tout le
+reste est un 400. Un argument de RPC écrit `\x…` ou en texte simple est refusé : envoyez du base64.
+
+Le texte base64 envoyé à la 0.43 ou à une version plus ancienne a été enregistré comme ses lettres.
+Regardez vos lignes, et ne réparez que celles-là :
+
+```sql
+update documents set file = decode(convert_from(file, 'UTF8'), 'base64') where id in (…);
+```
+
+## Une table ne sert que les colonnes qu'elle déclare
+
+**Qui est concerné :** une application qui lit une colonne que la base de données a et que `backend/schema`
+n'a pas, table des utilisateurs comprise.
+
+L'API laisse de côté une telle colonne : dans les lignes, les filtres, les tris, le temps réel, l'historique
+et les webhooks, et dans `user.metadata` pour une colonne que vous avez ajoutée en SQL à la table des
+utilisateurs. Le démarrage et `cora doctor` nomment chacune d'elles. Déclarez celles que vous lisez, avec
+`.private()` ou `.access()` si tous ceux qui lisent la table ne doivent pas les voir.
+
 ## Un `bigint` au-delà de 2^53 est une chaîne
 
 **Qui est concerné :** une colonne `col.bigint({ mode: "number" })` avec des valeurs supérieures à
@@ -195,6 +225,33 @@ L'année 0099 est servie comme 0099, là où la 0.43 la servait comme 1999.
 `/api/admin/db/tables` répond 409 à une requête qui enregistre les réglages d'une table, dans un
 projet qui déclare ses tables dans le code. Avant, la route enregistrait des réglages que rien ne
 lisait. Déclarez la table dans `backend/schema`.
+
+## Une adresse imbriquée sous une ligne cachée
+
+**Qui est concerné :** une application qui appelle `/api/data/projects/5/tasks` pour un projet que
+l'appelant ne peut pas voir, alors que les politiques de `tasks` lui laissent voir les tâches.
+
+La réponse est la même que si le projet 5 n'existait pas. Adressez-vous directement à la table enfant, avec
+un filtre : `/api/data/tasks?projectId=eq.5`.
+
+## Une fonction SQL qui lève un statut de succès
+
+`RAISE SQLSTATE 'PT200'` était renvoyé comme un succès alors que l'appel était annulé. `PT100` à `PT399`
+renvoient maintenant 400. Retournez une valeur au lieu de lever, ou levez `PT400` à `PT599`.
+
+## Les tables d'une seconde base de données
+
+`history: true` n'a jamais rien enregistré pour une table d'une autre base de données. Le démarrage le dit
+maintenant, et la route d'historique d'une telle table renvoie 400 là où elle renvoyait une liste vide.
+Retirez `history` de la table, ou tenez votre propre journal.
+
+## Les formats de date derrière un pooler
+
+**Qui est concerné :** `DATABASE_POOLED=true` sur une base de données dont le `DateStyle` n'est pas ISO.
+
+Le serveur fixe ses propres formats de date et de nombre avec chaque instruction. Le rôle n'est pas modifié.
+Si votre base de données utilise un autre `DateStyle`, le journal de démarrage dit lesquelles de vos propres
+instructions ne sont pas couvertes.
 
 ## `/health` reste à 200 quand une version plus récente a migré le schéma d'authentification
 
@@ -236,6 +293,10 @@ pointer vers elle les colonnes qui la référencent, et supprimez l'ancienne lig
 d'autres colonnes uniques, mettez plutôt à jour la clé elle-même, avec les clés étrangères en
 `ON UPDATE CASCADE`.
 
+Dans une table avec une clé `integer`, la 0.43 perdait une telle ligne. Une file laissée par la 0.43 est
+envoyée une fois l'application mise à jour. Si vous revenez à la 0.43, ces créations sont perdues : laissez
+donc d'abord la file se vider.
+
 ## `cora db push` et `cora db migrate` échouent dans deux cas de plus
 
 **Qui est concerné :** un déploiement qui les exécute avec un rôle qui ne possède pas les tables.
@@ -247,6 +308,12 @@ d'autres colonnes uniques, mettez plutôt à jour la clé elle-même, avec les c
   supprimée.** `cora db push` n'applique aucune politique et se termine avec le code 1, là où il
   avertissait et se terminait avec 0. Tant que la politique existe, elle accorde ce qu'accordait
   l'ancienne règle. Supprimez-la en tant que propriétaire et relancez la commande.
+
+`cora db push` s'arrête aussi, sans rien appliquer, quand il ne peut pas lire son plan en entier ou
+rencontre une instruction qu'il ne connaît pas. `--allow-destructive` n'approuve aucun des deux.
+
+Une question qui vous demande de taper `yes` exige le mot entier. Un script qui envoie `y` à une
+restauration ou à un renommage de schéma doit envoyer `yes`.
 
 `cora db migrate` applique aussi les règles d'accès seulement une fois la dernière migration
 passée, et se termine avec le code 1 quand une table ne les a pas reçues.

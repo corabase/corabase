@@ -1,5 +1,5 @@
 ---
-sourceHash: 39808c68afcfe419
+sourceHash: 7dfd2f2d92823dcd
 slug: fr/docs/upgrading/0-43-to-1-0
 title: Passer de la 0.43 à la 1.0
 sidebar_label: 0.43 → 1.0
@@ -18,7 +18,9 @@ demandent quelque chose, ou changent ce que fait votre application. Le reste est
 [sa propre page](/docs/upgrading/0-43-to-1-0-smaller/).
 
 Mettez à jour les serveurs avant les applications. Le nouveau SDK ne perd rien avec un serveur
-0.43, mais une écriture qu'il renvoie peut encore y être faite deux fois.
+0.43, mais une écriture qu'il renvoie peut encore y être faite deux fois. Le serveur contient aussi
+la correction des filtres qui perdaient une condition, à cause de quoi un `deleteWhere` ou un
+`updateWhere` pouvait toucher d'autres lignes.
 
 ## 198. Sans provisionnement, un serveur peut refuser de démarrer tant que vous n'avez pas fait de push
 
@@ -308,6 +310,25 @@ vraiment supprimer quelque chose :
 cora db push --dry-run
 cora db push --allow-destructive
 ```
+
+## 210. Une relation via ne s'écrit qu'à travers une table qui contient des liens
+
+**Qui est concerné :** une création ou une mise à jour qui nomme un `rel.via` dont la table intermédiaire
+contient plus que les liens, ou n'est pas déclarée, ou qui joint sur la clé primaire de la cible.
+
+**Ce qui a changé :** un tel `via` est en lecture seule. L'écrire supprimait les lignes de la table
+intermédiaire pour chaque lien omis : définir `products.orders` à travers `order_items` supprimait des
+lignes de commande avec leurs quantités. Un `via` à travers une table déclarée qui a la clé vers les deux
+extrémités et, à côté d'elles, seulement des colonnes que la base de données remplit, s'écrit comme avant.
+
+**Le symptôme que vous verriez :** `400 RELATION_NOT_WRITABLE`, sans rien d'écrit. Dans les types générés,
+le champ quitte `Insert` et `Update`, donc la vérification des types trouve les endroits.
+
+**Ce qu'il faut faire :** générez de nouveau le SDK, puis faites l'une de ces choses :
+
+- écrivez directement les lignes de la table intermédiaire, pour une table qui a du contenu
+- déclarez la table de liens avec `defineTable`, si elle ne contient que des liens
+- utilisez [`rel.manyToMany`](/docs/collections/relations/), avec `pivot` pour les colonnes du lien
 
 ---
 

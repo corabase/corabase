@@ -169,6 +169,36 @@ A constraint that is checked at `COMMIT` answers as any other does. Code that wr
 transaction on `backend.driver` and caught a raw `23505` there now gets an `ApiError` with the
 code `PG_23505`.
 
+## A `bytea` is a base64 string
+
+**Who this hits:** an app that reads or writes a `col.bytea()`, or an RPC with a `bytea`.
+
+A read gave `{"type":"Buffer","data":[…]}`. It now gives base64 text, everywhere:
+
+```typescript no-verify
+const bytes = Buffer.from(row.file, "base64");
+```
+
+Send base64 text too. The old form and a base64 `data:` URL are still accepted, and anything
+else is a 400. An RPC argument written as `\x…` or as plain text is refused: send base64.
+
+Base64 text sent to 0.43 or older was stored as its letters. Look at your rows, and repair
+only those:
+
+```sql
+update documents set file = decode(convert_from(file, 'UTF8'), 'base64') where id in (…);
+```
+
+## A table serves only the columns it declares
+
+**Who this hits:** an app that reads a column the database has and `backend/schema` does not,
+the users table included.
+
+The API leaves such a column out: of rows, filters, sorts, realtime, history and webhooks, and
+of `user.metadata` for a column you added to the users table with SQL. The start and
+`cora doctor` name each one. Declare the ones you read, with `.private()` or `.access()` if not
+everyone who reads the table may see them.
+
 ## A `bigint` past 2^53 is a string
 
 **Who this hits:** a `col.bigint({ mode: "number" })` column with values above
@@ -188,6 +218,33 @@ The year 0099 is served as 0099, where 0.43 served it as 1999.
 `/api/admin/db/tables` answers 409 to a request that saves settings of a table, in a project
 that declares its tables in code. It used to save settings that nothing read. Declare the
 table in `backend/schema`.
+
+## A nested address under a hidden row
+
+**Who this hits:** an app that calls `/api/data/projects/5/tasks` for a project the caller may
+not see, while the policies of `tasks` do let them see the tasks.
+
+It answers as if project 5 did not exist. Address the child table directly, with a filter:
+`/api/data/tasks?projectId=eq.5`.
+
+## An SQL function that raises a success status
+
+`RAISE SQLSTATE 'PT200'` was answered as a success although the call was undone. `PT100` to
+`PT399` now answer 400. Return a value instead of raising, or raise `PT400` to `PT599`.
+
+## Tables on a second database
+
+`history: true` never recorded anything for a table on another database. The start now says so,
+and the history route of such a table answers 400 where it answered an empty list. Take
+`history` off the table, or keep your own log.
+
+## Date formats behind a pooler
+
+**Who this hits:** `DATABASE_POOLED=true` on a database whose `DateStyle` is not ISO.
+
+The server sets its own date and number formats with each statement. The role is not changed.
+If your database uses another `DateStyle`, the boot log says which statements of your own are
+not covered.
 
 ## `/health` stays 200 when a newer release has moved the auth schema
 
@@ -226,6 +283,10 @@ In one transaction, give each row a number from
 referencing columns at it, and delete the old row. If the table has other unique columns,
 update the key itself instead, with the foreign keys set to `ON UPDATE CASCADE`.
 
+In a table with an `integer` key, 0.43 lost such a row. A queue that 0.43 left behind is sent
+once the app is upgraded. If you go back to 0.43, those creates are lost, so let the queue
+empty first.
+
 ## `cora db push` and `cora db migrate` fail in two more cases
 
 **Who this hits:** a deploy that runs them as a role that does not own the tables.
@@ -237,6 +298,12 @@ update the key itself instead, with the foreign keys set to `ON UPDATE CASCADE`.
 - **The policy of a rule you edited, renamed or removed cannot be dropped.** `cora db push`
   applies no policies and exits 1, where it warned and exited 0. Until the policy is gone it
   grants what the old rule did. Drop it as its owner and run the command again.
+
+`cora db push` also stops, with nothing applied, when it cannot read its whole plan or meets a
+statement it does not know. `--allow-destructive` does not approve either.
+
+A question that asks you to type `yes` takes the whole word. A script that pipes `y` into a
+restore or a schema rename has to send `yes`.
 
 `cora db migrate` also applies the access rules only once the last migration is in, and exits
 1 when a table did not get them.

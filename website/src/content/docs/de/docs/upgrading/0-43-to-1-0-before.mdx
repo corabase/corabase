@@ -1,5 +1,5 @@
 ---
-sourceHash: bbbe49da8ae29e87
+sourceHash: 3d46d7636a2f8ad7
 slug: de/docs/upgrading/0-43-to-1-0-before
 title: Bevor Sie auf 1.0 upgraden
 sidebar_label: Vor 1.0
@@ -75,6 +75,9 @@ Trifft nichts davon auf Sie zu, bleiben die Nutzer angemeldet.
 - **CI oder ein Skript führt `cora db push --yes` aus.** Das genehmigt keine Änderung mehr, die Daten
   zerstört, und endet mit Exit-Code 1. Übergeben Sie `--allow-destructive`, wo ein Löschen gewollt ist
   ([Beispiel](/docs/upgrading/0-43-to-1-0/#209-cora-db-push---yes-no-longer-approves-destructive-changes)).
+- **Ihr Code schreibt ein `rel.via` über eine Tabelle, die mehr als die Verknüpfungen enthält.** Der
+  Schreibvorgang antwortet mit 400, und die Typprüfung schlägt fehl, sobald das SDK neu generiert ist
+  ([was Sie schreiben](/docs/upgrading/0-43-to-1-0/#210-a-via-relation-is-written-only-through-a-table-that-holds-links)).
 - **Sie haben einen `defineView`, der nicht materialisiert ist, auf PostgreSQL 14 oder älter.** Er benötigt
   PostgreSQL 15. Corabase selbst wird auf 18 getestet.
 - **Ihre Tests bauen ein `corabase`-Objekt von Hand.** Der Typ verlangt jetzt jedes Member, das ein
@@ -90,6 +93,10 @@ Trifft nichts davon auf Sie zu, bleiben die Nutzer angemeldet.
 - **Ihre eigenen Kontoansichten brauchen das aktuelle Passwort**, um eine E-Mail-Adresse zu ändern, die
   Zwei-Faktor-Authentifizierung einzuschalten, einen Provider zu verknüpfen oder einen API-Key zu erstellen. Bis Sie das Feld hinzufügen,
   sehen Nutzer dort einen Fehler. Die Anmeldung ist unverändert, ebenso die eigenen Ansichten des Panels.
+- **Eine Spalte, die nur die Datenbank hat, wird nicht mehr bereitgestellt,** und ein `bytea` kommt als
+  Base64-Text an. Deklarieren Sie die Spalte
+  ([so geht es](/docs/upgrading/0-43-to-1-0-smaller/#a-table-serves-only-the-columns-it-declares)), und
+  lesen Sie die Bytes mit `Buffer.from(value, "base64")`.
 - **Eine Many-to-Many-Verknüpfung ist eine Änderung der Zeile, der sie gehört.** Reagiert ein Hook auf der verknüpften Tabelle
   auf Verknüpfungen, verschieben Sie ihn auf die Tabelle, der die Verknüpfungen gehören.
 

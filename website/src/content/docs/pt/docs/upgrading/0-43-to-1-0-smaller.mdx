@@ -1,5 +1,5 @@
 ---
-sourceHash: 9d340484f4c2830b
+sourceHash: 19ec14eff45cf430
 slug: pt/docs/upgrading/0-43-to-1-0-smaller
 title: "Atualizando da 0.43 para a 1.0: as mudanças menores"
 sidebar_label: "1.0: mudanças menores"
@@ -173,6 +173,36 @@ Uma restrição verificada no `COMMIT` responde como qualquer outra. Um código 
 transação sobre `backend.driver` e capturava ali um `23505` bruto agora recebe um `ApiError` com o
 código `PG_23505`.
 
+## Um `bytea` é uma string base64
+
+**Quem é afetado:** um aplicativo que lê ou grava um `col.bytea()`, ou um RPC com um `bytea`.
+
+Uma leitura dava `{"type":"Buffer","data":[…]}`. Agora ela dá texto base64, em todo lugar:
+
+```typescript no-verify
+const bytes = Buffer.from(row.file, "base64");
+```
+
+Envie texto base64 também. A forma antiga e uma URL `data:` em base64 continuam aceitas, e qualquer outra
+coisa é um 400. Um argumento de RPC escrito como `\x…` ou como texto simples é recusado: envie base64.
+
+O texto base64 enviado à 0.43 ou anterior foi armazenado como as suas letras. Olhe as suas linhas e repare
+somente essas:
+
+```sql
+update documents set file = decode(convert_from(file, 'UTF8'), 'base64') where id in (…);
+```
+
+## Uma tabela serve somente as colunas que declara
+
+**Quem é afetado:** um aplicativo que lê uma coluna que o banco de dados tem e `backend/schema` não, incluindo a
+tabela de usuários.
+
+A API deixa essa coluna de fora: de linhas, filtros, ordenações, realtime, histórico e webhooks, e de
+`user.metadata` para uma coluna que você adicionou à tabela de usuários com SQL. A inicialização e o
+`cora doctor` nomeiam cada uma. Declare as que você lê, com `.private()` ou `.access()` se nem todos que leem
+a tabela podem vê-las.
+
 ## Um `bigint` acima de 2^53 é uma string
 
 **Quem é afetado:** uma coluna `col.bigint({ mode: "number" })` com valores acima de
@@ -192,6 +222,33 @@ O ano 0099 é servido como 0099, onde a 0.43 o servia como 1999.
 `/api/admin/db/tables` responde 409 a uma requisição que salva configurações de uma tabela, em um
 projeto que declara suas tabelas em código. Antes ele salvava configurações que nada lia. Declare a
 tabela em `backend/schema`.
+
+## Um endereço aninhado sob uma linha oculta
+
+**Quem é afetado:** um aplicativo que chama `/api/data/projects/5/tasks` para um projeto que quem chama não pode
+ver, enquanto as políticas de `tasks` o deixam ver as tarefas.
+
+Ele responde como se o projeto 5 não existisse. Use diretamente a tabela filha, com um filtro:
+`/api/data/tasks?projectId=eq.5`.
+
+## Uma função SQL que lança um status de sucesso
+
+`RAISE SQLSTATE 'PT200'` era respondido como sucesso embora a chamada tivesse sido desfeita. `PT100` a `PT399`
+agora respondem 400. Retorne um valor em vez de lançar, ou lance `PT400` a `PT599`.
+
+## Tabelas em um segundo banco de dados
+
+`history: true` nunca registrou nada para uma tabela em outro banco de dados. A inicialização agora avisa, e a
+rota de histórico de uma tabela assim responde 400 onde respondia uma lista vazia. Tire `history` da tabela, ou
+mantenha o seu próprio registro.
+
+## Formatos de data atrás de um pooler
+
+**Quem é afetado:** `DATABASE_POOLED=true` em um banco de dados cujo `DateStyle` não é ISO.
+
+O servidor define os seus próprios formatos de data e número com cada instrução. A role não é alterada. Se o seu
+banco de dados usa outro `DateStyle`, o log de inicialização diz quais das suas próprias instruções não estão
+cobertas.
 
 ## `/health` continua em 200 quando uma versão mais nova moveu o schema de autenticação
 
@@ -231,6 +288,10 @@ Em uma única transação, dê a cada linha um número de
 as colunas que a referenciam e exclua a linha antiga. Se a tabela tem outras colunas únicas,
 atualize a própria chave em vez disso, com as chaves estrangeiras em `ON UPDATE CASCADE`.
 
+Em uma tabela com uma chave `integer`, a 0.43 perdia uma linha assim. Uma fila deixada pela 0.43 é enviada assim
+que o aplicativo é atualizado. Se você voltar para a 0.43, essas criações se perdem, então deixe a fila
+esvaziar antes.
+
 ## `cora db push` e `cora db migrate` falham em mais dois casos
 
 **Quem é afetado:** um deploy que os executa com uma role que não é dona das tabelas.
@@ -243,6 +304,12 @@ atualize a própria chave em vez disso, com as chaves estrangeiras em `ON UPDATE
   não aplica nenhuma política e termina com 1, onde antes avisava e terminava com 0. Enquanto a
   política existir, ela concede o que a regra antiga concedia. Exclua-a como dono dela e execute o
   comando de novo.
+
+O `cora db push` também para, sem aplicar nada, quando não consegue ler o plano inteiro ou encontra uma instrução
+que não conhece. `--allow-destructive` também não aprova nenhum dos dois casos.
+
+Uma pergunta que pede para você digitar `yes` exige a palavra inteira. Um script que envia `y` a uma restauração
+ou a uma renomeação de schema precisa enviar `yes`.
 
 `cora db migrate` também só aplica as regras de acesso quando a última migração já entrou, e termina
 com 1 quando uma tabela não as recebeu.

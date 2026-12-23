@@ -1,5 +1,5 @@
 ---
-sourceHash: a0e558e8d553cfb8
+sourceHash: c81ac07329351668
 slug: es/docs/upgrading/0-30-to-0-31
 title: Actualización de 0.30 a 0.31
 sidebar_label: 0.30 → 0.31
@@ -484,7 +484,7 @@ Cada elemento trasladado a otro paquete en 0.31, o eliminado, se encuentra docum
 | una marca de tiempo | `{ "__type": "date", "value": … }` | una cadena RFC 3339 |
 | un `belongsTo` | `{ "__type": "relation", "id", "path" }` bajo el nombre de la relación | la clave foránea bajo su propia clave (`authorId`) |
 | una fila relacionada | todas las relaciones cargadas por `fetchOne` | únicamente las relaciones indicadas en `include`, bajo la fila propia del objetivo |
-| un vector, un `bytea` | `{ "__type": "Vector" }`, un data URL | en el formato habitual servido por REST |
+| un vector, un `bytea` | `{ "__type": "Vector" }`, un data URL | en el formato habitual servido por REST (un `bytea` como texto base64 a partir de la 1.0) |
 
 `FetchOneProps` admite `include` (`ListenOneTarget` ha sido eliminado: utiliza `FetchOneProps`). Tanto `rebase.data`, `context.data` como el SDK ya devolvían este formato y permanecen sin cambios.
 
@@ -536,7 +536,7 @@ Cada elemento trasladado a otro paquete en 0.31, o eliminado, se encuentra docum
 | un vector | una lista de números | una instancia de `Vector` o `{ "value": [...] }`: `400`, "'embedding' expects a vector as a list of numbers" |
 | fecha u hora | texto ISO (`Date` en proceso) | — |
 | un geopoint | `{ latitude, longitude }` | — |
-| un `bytea` | una URL en formato `data:application/octet-stream;base64,` (`Buffer` / `Uint8Array` en proceso) | — |
+| un `bytea` | una URL en formato `data:application/octet-stream;base64,` (`Buffer` / `Uint8Array` en proceso); a partir de la 1.0, también texto base64 | — |
 | un filtro sobre una relación | la clave | los objetos ya no se desglosan: se comparan literalmente tal cual se envían |
 
 0.30 permitía escribir relaciones uno a uno mediante un objeto y extraía silenciosamente su `id`; este comportamiento nunca fue documentado y correspondía al view model del panel de administración. El panel de administración ahora convierte su view model a valores de red en el navegador antes de cada escritura y filtro.

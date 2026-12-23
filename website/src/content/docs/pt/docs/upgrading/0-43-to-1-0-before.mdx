@@ -1,5 +1,5 @@
 ---
-sourceHash: bbbe49da8ae29e87
+sourceHash: 3d46d7636a2f8ad7
 slug: pt/docs/upgrading/0-43-to-1-0-before
 title: Antes de atualizar para a 1.0
 sidebar_label: Antes da 1.0
@@ -75,6 +75,9 @@ Se nenhum desses é o seu caso, as pessoas continuam conectadas.
 - **A CI ou um script executa `cora db push --yes`.** Ele não aprova mais uma alteração que destrói dados, e
   termina com código de saída 1. Passe `--allow-destructive` onde a remoção for intencional
   ([exemplo](/docs/upgrading/0-43-to-1-0/#209-cora-db-push---yes-no-longer-approves-destructive-changes)).
+- **O seu código grava um `rel.via` através de uma tabela que contém mais do que os vínculos.** A gravação
+  responde 400, e a verificação de tipos falha assim que o SDK é gerado de novo
+  ([o que escrever](/docs/upgrading/0-43-to-1-0/#210-a-via-relation-is-written-only-through-a-table-that-holds-links)).
 - **Você tem um `defineView` que não é materializado, no PostgreSQL 14 ou anterior.** Ele precisa
   do PostgreSQL 15. O próprio Corabase é testado no 18.
 - **Os seus testes montam um objeto `corabase` à mão.** O tipo agora exige todos os membros que um
@@ -90,6 +93,10 @@ Se nenhum desses é o seu caso, as pessoas continuam conectadas.
 - **As suas próprias telas de conta precisam da senha atual** para mudar um endereço de e-mail,
   ativar a autenticação de dois fatores, vincular um provedor ou criar uma chave de API. Até você
   adicionar o campo, as pessoas veem um erro ali. O login não muda, nem as telas do próprio painel.
+- **Uma coluna que só o banco de dados tem não é mais servida,** e um `bytea` chega como texto base64.
+  Declare a coluna
+  ([como](/docs/upgrading/0-43-to-1-0-smaller/#a-table-serves-only-the-columns-it-declares)), e leia os bytes
+  com `Buffer.from(value, "base64")`.
 - **Um vínculo muitos-para-muitos é uma alteração da linha à qual ele pertence.** Se um hook na
   tabela vinculada reage a vínculos, mova-o para a dona.
 

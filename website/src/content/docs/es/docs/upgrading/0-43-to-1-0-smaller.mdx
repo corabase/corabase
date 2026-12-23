@@ -1,5 +1,5 @@
 ---
-sourceHash: 9d340484f4c2830b
+sourceHash: 19ec14eff45cf430
 slug: es/docs/upgrading/0-43-to-1-0-smaller
 title: "Actualizar de 0.43 a 1.0: los cambios menores"
 sidebar_label: "1.0: cambios menores"
@@ -175,6 +175,35 @@ Una restricción que se comprueba en el `COMMIT` responde como cualquier otra. E
 en una transacción sobre `backend.driver` y capturaba ahí un `23505` en bruto recibe ahora un
 `ApiError` con el código `PG_23505`.
 
+## Un `bytea` es una cadena base64
+
+**A quién afecta:** a una aplicación que lee o escribe un `col.bytea()`, o a un RPC con un `bytea`.
+
+Una lectura daba `{"type":"Buffer","data":[…]}`. Ahora da texto base64, en todas partes:
+
+```typescript no-verify
+const bytes = Buffer.from(row.file, "base64");
+```
+
+Envía también texto base64. La forma antigua y una URL `data:` en base64 se siguen aceptando, y cualquier
+otra cosa es un 400. Un argumento de RPC escrito como `\x…` o como texto simple se rechaza: envía base64.
+
+El texto base64 enviado a la 0.43 o anterior se guardó como sus letras. Mira tus filas y repara solo esas:
+
+```sql
+update documents set file = decode(convert_from(file, 'UTF8'), 'base64') where id in (…);
+```
+
+## Una tabla solo sirve las columnas que declara
+
+**A quién afecta:** a una aplicación que lee una columna que la base de datos tiene y `backend/schema` no,
+incluida la tabla de usuarios.
+
+La API deja fuera esa columna: de filas, filtros, ordenaciones, tiempo real, historial y webhooks, y de
+`user.metadata` si es una columna que añadiste a la tabla de usuarios con SQL. El arranque y `cora doctor`
+nombran cada una. Declara las que lees, con `.private()` o `.access()` si no todos los que leen la tabla
+pueden verlas.
+
 ## Un `bigint` por encima de 2^53 es una cadena
 
 **A quién afecta:** a una columna `col.bigint({ mode: "number" })` con valores por encima de
@@ -194,6 +223,32 @@ El año 0099 se sirve como 0099, donde la 0.43 lo servía como 1999.
 `/api/admin/db/tables` responde 409 a una petición que guarda ajustes de una tabla, en un proyecto
 que declara sus tablas en código. Antes guardaba ajustes que nada leía. Declara la
 tabla en `backend/schema`.
+
+## Una dirección anidada bajo una fila oculta
+
+**A quién afecta:** a una aplicación que llama a `/api/data/projects/5/tasks` para un proyecto que quien
+llama no puede ver, mientras las políticas de `tasks` sí le dejan ver las tareas.
+
+Responde como si el proyecto 5 no existiera. Dirígete directamente a la tabla hija, con un filtro:
+`/api/data/tasks?projectId=eq.5`.
+
+## Una función SQL que lanza un estado de éxito
+
+`RAISE SQLSTATE 'PT200'` se respondía como un éxito aunque la llamada se había deshecho. `PT100` a `PT399`
+ahora responden 400. Devuelve un valor en lugar de lanzarlo, o lanza `PT400` a `PT599`.
+
+## Tablas en una segunda base de datos
+
+`history: true` nunca registró nada para una tabla en otra base de datos. El arranque ahora lo dice, y la
+ruta de historial de esa tabla responde 400 donde respondía una lista vacía. Quita `history` de la tabla, o
+lleva tu propio registro.
+
+## Formatos de fecha detrás de un pooler
+
+**A quién afecta:** a `DATABASE_POOLED=true` con una base de datos cuyo `DateStyle` no es ISO.
+
+El servidor fija sus propios formatos de fecha y número con cada sentencia. El rol no se cambia. Si tu base
+de datos usa otro `DateStyle`, el registro de arranque dice qué sentencias tuyas no quedan cubiertas.
 
 ## `/health` se queda en 200 cuando una versión más nueva ha movido el esquema de autenticación
 
@@ -234,6 +289,10 @@ En una sola transacción, da a cada fila un número de
 las columnas que la referencian y elimina la fila antigua. Si la tabla tiene otras columnas únicas,
 actualiza en su lugar la propia clave, con las claves foráneas en `ON UPDATE CASCADE`.
 
+En una tabla con una clave `integer`, la 0.43 perdía esa fila. Una cola que dejó la 0.43 se envía en cuanto
+la aplicación está actualizada. Si vuelves a la 0.43, esas creaciones se pierden, así que deja que la cola
+se vacíe antes.
+
 ## `cora db push` y `cora db migrate` fallan en dos casos más
 
 **A quién afecta:** a un despliegue que los ejecuta con un rol que no es propietario de las tablas.
@@ -246,6 +305,12 @@ actualiza en su lugar la propia clave, con las claves foráneas en `ON UPDATE CA
   no aplica ninguna política y termina con 1, donde antes avisaba y terminaba con 0. Hasta que la
   política desaparezca, concede lo que concedía la regla antigua. Elimínala como su propietario y
   ejecuta el comando otra vez.
+
+`cora db push` también se detiene, sin aplicar nada, cuando no puede leer su plan entero o encuentra una
+sentencia que no conoce. `--allow-destructive` tampoco aprueba ninguno de los dos casos.
+
+Una pregunta que te pide escribir `yes` exige la palabra entera. Un script que envía `y` a una restauración
+o a un cambio de nombre del esquema tiene que enviar `yes`.
 
 `cora db migrate` además aplica las reglas de acceso solo cuando la última migración está dentro, y
 termina con 1 cuando una tabla no las recibió.

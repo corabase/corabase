@@ -17,7 +17,7 @@ does. The rest is smaller, and has
 [a page of its own](/docs/upgrading/0-43-to-1-0-smaller/).
 
 Upgrade the servers before the apps. The new SDK loses nothing with a 0.43 server, but a write
-that it sends again can still be made twice there.
+that it sends again can still be made twice there. The server also has the fix for filters that lost a condition, which could make a `deleteWhere` or `updateWhere` reach other rows.
 
 ## 198. With provisioning off, a server may refuse to start until you push
 
@@ -297,6 +297,25 @@ something:
 cora db push --dry-run
 cora db push --allow-destructive
 ```
+
+## 210. A via relation is written only through a table that holds links
+
+**Who this hits:** a create or update that names a `rel.via` whose middle table holds more
+than the links, whose middle table is not declared, or that joins to the target's primary key.
+
+**What changed:** such a `via` is read-only. Writing one deleted the middle table's rows for
+every link left out: setting `products.orders` through `order_items` deleted order lines with
+their quantities. A `via` through a declared table that has the key to both ends, and beside
+them only columns the database fills, is written as before.
+
+**The symptom you would see:** `400 RELATION_NOT_WRITABLE`, with nothing written. In the
+generated types the field leaves `Insert` and `Update`, so the type-check finds the places.
+
+**What to do:** generate the SDK again, then do one of these:
+
+- write the rows of the middle table directly, for a table with content
+- declare the link table with `defineTable`, if it holds only links
+- use [`rel.manyToMany`](/docs/collections/relations/), with `pivot` for columns of the link
 
 ---
 

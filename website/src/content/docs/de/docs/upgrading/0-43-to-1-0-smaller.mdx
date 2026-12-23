@@ -1,5 +1,5 @@
 ---
-sourceHash: 9d340484f4c2830b
+sourceHash: 19ec14eff45cf430
 slug: de/docs/upgrading/0-43-to-1-0-smaller
 title: "Upgrade von 0.43 auf 1.0: die kleineren Änderungen"
 sidebar_label: "1.0: kleinere Änderungen"
@@ -170,6 +170,36 @@ Eine Bedingung, die beim `COMMIT` geprüft wird, antwortet wie jede andere. Code
 `backend.driver` schreibt und dort einen rohen `23505` abgefangen hat, erhält jetzt einen `ApiError` mit dem
 Code `PG_23505`.
 
+## Ein `bytea` ist ein Base64-String
+
+**Wen das betrifft:** eine App, die ein `col.bytea()` liest oder schreibt, oder ein RPC mit einem `bytea`.
+
+Ein Lesevorgang gab `{"type":"Buffer","data":[…]}`. Er gibt jetzt überall Base64-Text:
+
+```typescript no-verify
+const bytes = Buffer.from(row.file, "base64");
+```
+
+Senden Sie ebenfalls Base64-Text. Die alte Form und eine Base64-`data:`-URL werden weiterhin angenommen,
+alles andere ist ein 400. Ein RPC-Argument als `\x…` oder als einfacher Text wird abgelehnt: Senden Sie Base64.
+
+Base64-Text, der an 0.43 oder älter gesendet wurde, wurde als seine Buchstaben gespeichert. Sehen Sie sich
+Ihre Zeilen an und reparieren Sie nur diese:
+
+```sql
+update documents set file = decode(convert_from(file, 'UTF8'), 'base64') where id in (…);
+```
+
+## Eine Tabelle stellt nur die Spalten bereit, die sie deklariert
+
+**Wen das betrifft:** eine App, die eine Spalte liest, die die Datenbank hat und `backend/schema` nicht, die
+Benutzertabelle eingeschlossen.
+
+Die API lässt eine solche Spalte weg: in Zeilen, Filtern, Sortierungen, Realtime, Historie und Webhooks, und
+in `user.metadata` bei einer Spalte, die Sie der Benutzertabelle per SQL hinzugefügt haben. Der Start und
+`cora doctor` nennen jede davon. Deklarieren Sie die, die Sie lesen, mit `.private()` oder `.access()`, wenn
+nicht alle, die die Tabelle lesen, sie sehen dürfen.
+
 ## Ein `bigint` jenseits von 2^53 ist ein String
 
 **Wen das betrifft:** eine Spalte `col.bigint({ mode: "number" })` mit Werten über
@@ -189,6 +219,34 @@ Das Jahr 0099 wird als 0099 geliefert, wo 0.43 es als 1999 lieferte.
 `/api/admin/db/tables` antwortet mit 409 auf eine Anfrage, die Einstellungen einer Tabelle speichert, in einem Projekt,
 das seine Tabellen im Code deklariert. Früher speicherte es Einstellungen, die nichts las. Deklarieren Sie die
 Tabelle in `backend/schema`.
+
+## Eine verschachtelte Adresse unter einer verborgenen Zeile
+
+**Wen das betrifft:** eine App, die `/api/data/projects/5/tasks` für ein Projekt aufruft, das der Aufrufer
+nicht sehen darf, während die Policies von `tasks` ihm die Aufgaben zeigen.
+
+Die Antwort ist, als gäbe es das Projekt 5 nicht. Sprechen Sie die untergeordnete Tabelle direkt an, mit
+einem Filter: `/api/data/tasks?projectId=eq.5`.
+
+## Eine SQL-Funktion, die einen Erfolgsstatus auslöst
+
+`RAISE SQLSTATE 'PT200'` wurde als Erfolg beantwortet, obwohl der Aufruf rückgängig gemacht war. `PT100` bis
+`PT399` antworten jetzt mit 400. Geben Sie einen Wert zurück, statt auszulösen, oder lösen Sie `PT400` bis
+`PT599` aus.
+
+## Tabellen in einer zweiten Datenbank
+
+`history: true` hat für eine Tabelle in einer anderen Datenbank nie etwas aufgezeichnet. Der Start sagt das
+jetzt, und die Historienroute einer solchen Tabelle antwortet mit 400, wo sie eine leere Liste gab. Nehmen Sie
+`history` von der Tabelle, oder führen Sie ein eigenes Protokoll.
+
+## Datumsformate hinter einem Pooler
+
+**Wen das betrifft:** `DATABASE_POOLED=true` mit einer Datenbank, deren `DateStyle` nicht ISO ist.
+
+Der Server setzt seine eigenen Datums- und Zahlenformate mit jeder Anweisung. Die Rolle wird nicht geändert.
+Verwendet Ihre Datenbank einen anderen `DateStyle`, sagt das Startprotokoll, welche Ihrer eigenen Anweisungen
+davon nicht erfasst sind.
 
 ## `/health` bleibt bei 200, wenn ein neueres Release das Auth-Schema umgestellt hat
 
@@ -228,6 +286,10 @@ Geben Sie in einer Transaktion jeder Zeile eine Nummer aus
 verweisenden Spalten darauf aus, und löschen Sie die alte Zeile. Hat die Tabelle weitere Unique-Spalten,
 aktualisieren Sie stattdessen den Schlüssel selbst, wobei die Fremdschlüssel auf `ON UPDATE CASCADE` gesetzt sind.
 
+In einer Tabelle mit einem `integer`-Schlüssel hat 0.43 eine solche Zeile verloren. Eine Warteschlange, die
+0.43 hinterlassen hat, wird gesendet, sobald die App aktualisiert ist. Gehen Sie auf 0.43 zurück, sind diese
+neuen Zeilen verloren; lassen Sie die Warteschlange also vorher leer werden.
+
 ## `cora db push` und `cora db migrate` schlagen in zwei weiteren Fällen fehl
 
 **Wen das betrifft:** ein Deployment, das sie als eine Rolle ausführt, der die Tabellen nicht gehören.
@@ -239,6 +301,12 @@ aktualisieren Sie stattdessen den Schlüssel selbst, wobei die Fremdschlüssel a
 - **Die Policy einer Regel, die Sie bearbeitet, umbenannt oder entfernt haben, lässt sich nicht löschen.** `cora db push`
   wendet keine Policies an und endet mit 1, wo es warnte und mit 0 endete. Bis die Policy weg ist, gewährt sie,
   was die alte Regel gewährte. Löschen Sie sie als ihr Eigentümer und führen Sie den Befehl erneut aus.
+
+`cora db push` stoppt auch, ohne etwas anzuwenden, wenn es seinen ganzen Plan nicht lesen kann oder auf eine
+Anweisung trifft, die es nicht kennt. Auch `--allow-destructive` genehmigt beides nicht.
+
+Eine Frage, bei der Sie `yes` eingeben sollen, verlangt das ganze Wort. Ein Skript, das `y` an eine
+Wiederherstellung oder eine Schema-Umbenennung gibt, muss `yes` senden.
 
 Außerdem wendet `cora db migrate` die Zugriffsregeln erst an, wenn die letzte Migration durch ist, und endet mit
 1, wenn eine Tabelle sie nicht erhalten hat.

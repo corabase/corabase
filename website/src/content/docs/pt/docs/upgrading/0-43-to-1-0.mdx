@@ -1,5 +1,5 @@
 ---
-sourceHash: 39808c68afcfe419
+sourceHash: 7dfd2f2d92823dcd
 slug: pt/docs/upgrading/0-43-to-1-0
 title: Atualizando da 0.43 para a 1.0
 sidebar_label: 0.43 → 1.0
@@ -18,7 +18,9 @@ aplicativo faz. O restante é menor e tem
 [uma página própria](/docs/upgrading/0-43-to-1-0-smaller/).
 
 Atualize os servidores antes dos aplicativos. O SDK novo não perde nada com um servidor 0.43, mas uma
-escrita que ele envia de novo ainda pode ser feita duas vezes lá.
+escrita que ele envia de novo ainda pode ser feita duas vezes lá. O servidor também
+traz a correção dos filtros que perdiam uma condição, pela qual um `deleteWhere` ou um `updateWhere` podia
+alcançar outras linhas.
 
 ## 198. Com o provisionamento desativado, um servidor pode se recusar a iniciar até você fazer push
 
@@ -300,6 +302,25 @@ alguma coisa:
 cora db push --dry-run
 cora db push --allow-destructive
 ```
+
+## 210. Uma relação via só é gravada através de uma tabela que contém vínculos
+
+**Quem é afetado:** uma criação ou atualização que nomeia um `rel.via` cuja tabela intermediária contém mais
+do que os vínculos, ou não está declarada, ou que faz o join com a chave primária do destino.
+
+**O que mudou:** um `via` assim é somente leitura. Gravá-lo removia as linhas da tabela intermediária para
+cada vínculo deixado de fora: definir `products.orders` através de `order_items` removia itens de pedido com
+as suas quantidades. Um `via` através de uma tabela declarada que tem a chave para as duas pontas e, além
+delas, somente colunas que o banco de dados preenche, é gravado como antes.
+
+**O sintoma que você veria:** `400 RELATION_NOT_WRITABLE`, sem nada gravado. Nos tipos gerados o campo sai de
+`Insert` e `Update`, então a verificação de tipos encontra os lugares.
+
+**O que fazer:** gere o SDK de novo e depois faça uma destas coisas:
+
+- grave diretamente as linhas da tabela intermediária, para uma tabela com conteúdo
+- declare a tabela de vínculos com `defineTable`, se ela contém somente vínculos
+- use [`rel.manyToMany`](/docs/collections/relations/), com `pivot` para as colunas do vínculo
 
 ---
 

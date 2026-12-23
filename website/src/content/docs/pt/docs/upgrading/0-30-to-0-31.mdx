@@ -1,5 +1,5 @@
 ---
-sourceHash: a0e558e8d553cfb8
+sourceHash: c81ac07329351668
 slug: pt/docs/upgrading/0-30-to-0-31
 title: Atualizando de 0.30 para 0.31
 sidebar_label: 0.30 → 0.31
@@ -486,7 +486,7 @@ Todos os identificadores que a versão 0.31 transferiu de pacote ou descontinuou
 | um timestamp | `{ "__type": "date", "value": … }` | uma string RFC 3339 |
 | um `belongsTo` | `{ "__type": "relation", "id", "path" }` associado ao nome da relação | a chave estrangeira atribuída à sua própria chave (`authorId`) |
 | uma linha relacionada | todas as relações carregadas via `fetchOne` | apenas relações explicitadas via `include`, contendo a respectiva linha de destino |
-| um vetor, um `bytea` | `{ "__type": "Vector" }`, uma data URL | no formato padrão servido via REST |
+| um vetor, um `bytea` | `{ "__type": "Vector" }`, uma data URL | no formato padrão servido via REST (um `bytea` como texto base64 a partir da 1.0) |
 
 `FetchOneProps` aceita o parâmetro `include` (`ListenOneTarget` foi descontinuado: use `FetchOneProps`). As chamadas via `rebase.data`, `context.data` e via SDK já retornavam essa estrutura e continuam inalteradas.
 
@@ -538,7 +538,7 @@ O pacote `@corabase/client` processa payloads do REST e frames de sockets como J
 | um vetor | uma lista de números | um `Vector`, ou `{ "value": [...] }`: retorna `400`, "'embedding' expects a vector as a list of numbers" |
 | uma data, um horário | texto em formato ISO (`Date` em execuções no processo) | — |
 | um geopoint | `{ latitude, longitude }` | — |
-| um `bytea` | uma URL `data:application/octet-stream;base64,` (`Buffer` / `Uint8Array` no processo) | — |
+| um `bytea` | uma URL `data:application/octet-stream;base64,` (`Buffer` / `Uint8Array` no processo); a partir da 1.0, também texto base64 | — |
 | filtro em relações | a chave correspondente | o desempacotamento de objetos foi descontinuado: o objeto é comparado integralmente |
 
 A versão 0.30 tolerava a escrita de relações to-one enviadas como objetos, extraindo silenciosamente seu atributo `id`; esse formato nunca fez parte da documentação oficial e pertencia ao modelo interno da interface administrativa. Agora, o painel de administração realiza a conversão desse modelo em valores de payload diretamente no navegador antes de disparar gravações e filtros.
