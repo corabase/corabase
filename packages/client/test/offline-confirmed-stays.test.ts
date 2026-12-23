@@ -297,7 +297,12 @@ describe("a page, and what was written since it was read", () => {
         "a row goes to its end, and one leaves": async (posts) => { await posts.delete(1); await posts.create({ ...NEW, n: 25 }); },
         "a row goes into its middle, and one leaves": async (posts) => { await posts.delete(1); await posts.create({ ...NEW, n: 15 }); },
         "a value that is not in its order is edited": (posts) => posts.update(2, { title: "edited" }),
-        "all of the last rows are as they were": (posts) => posts.update(3, { title: "edited" })
+        "all of the last rows are as they were": (posts) => posts.update(3, { title: "edited" }),
+        "a row from a later page goes into it": (posts) => posts.update(4, { n: 5 }),
+        "a row after it stays after it": (posts) => posts.update(4, { n: 35 }),
+        "a row before it stays before it": (posts) => posts.update(1, { n: 12 }),
+        "a row on it goes elsewhere on it": (posts) => posts.update(3, { n: 35 }),
+        "a later row is renamed": (posts) => posts.update(4, { title: "0" })
     };
     const open = { where: { done: ["==", false] } } satisfies FindParams<Row>;
     const complete: FindParams<Row> = { ...first, limit: 10 };
@@ -315,6 +320,15 @@ describe("a page, and what was written since it was read", () => {
         ["a value that is not in its order is edited", "the first", first, false],
         ["a value that is not in its order is edited", "the second", second, false],
         ["all of the last rows are as they were", "the second", second, false],
+        ["a row from a later page goes into it", "the first", first, true],
+        ["a row from a later page goes into it", "a projected", { ...first, fields: ["n"] }, true],
+        ["a row from a later page goes into it", "the second", { ...second, limit: 1 }, true],
+        ["a row after it stays after it", "the first", first, false],
+        ["a row after it stays after it", "the second", { ...second, limit: 1, offset: 1 }, false],
+        ["a row before it stays before it", "the second", second, false],
+        ["a row on it goes elsewhere on it", "the second", second, false],
+        ["a later row is renamed", "a projected, by its texts,", { orderBy: ["title", "asc"], fields: ["title"], limit: 2 }, true],
+        ["a row goes into its middle", "an unordered", { limit: 2 }, true],
         ["a row on it is deleted", "a complete", complete, false],
         ["a row on it goes to its end", "a complete", complete, false]
     ])("%s: %s page says whether a row may be missing", async (what, _page, params, partial) => {

@@ -99,7 +99,11 @@ function lateServer() {
         deliver();
         return () => { subscriptions.delete(subscription); };
     };
-    const page = (params?: FindParams): FindResult<Row> => runLocalQuery([...rows.values()], params);
+    const page = (params?: FindParams): FindResult<Row> => {
+        const { data, meta } = runLocalQuery([...rows.values()], params);
+        const columns = params?.fields && ["id", ...params.fields];
+        return { data: columns ? data.map((row) => Object.fromEntries(columns.map((column) => [column, row[column]]))) : data, meta };
+    };
     const change = (id: Id, data: Row): Row => {
         if (!rows.has(String(id))) throw notFound();
         return put(id, data);
@@ -164,6 +168,64 @@ describe("an answer that something newer overtook", () => {
             change();
             await jest.advanceTimersByTimeAsync(10_000);
             expect(shown).toEqual([["before"], expected]);
+        });
+    });
+
+    describe("the user's own edit of a limited page that realtime shows", () => {
+        const params: FindParams = { orderBy: ["n", "asc"], limit: 2 };
+        const start = async () => {
+            for (let i = 1; i <= 4; i++) server.others.put(String(i), { title: `row ${i}`, state: "open", n: i * 10 });
+            const { posts } = tab();
+            let latest: LiveResult<Row> | undefined;
+            posts.observe(params, (result) => { latest = result; });
+            void posts.find();
+            await jest.advanceTimersByTimeAsync(50);
+            server.requests.length = 0;
+            return { posts, page: () => [latest?.data.map((row) => row.n), latest?.partial] };
+        };
+
+        it.each([
+            ["before the write is answered", 0, 50],
+            ["after it", 50, 0]
+        ])("is on it for certain once the frame is there, %s", async (_when, frame, answer) => {
+            const { posts, page } = await start();
+            server.state.frame = () => frame;
+            server.state.travel = () => [0, answer];
+            void posts.update("2", { n: 25 });
+            await jest.advanceTimersByTimeAsync(2_000);
+            expect(page()).toEqual([[10, 25], false]);
+            void posts.update("4", { n: 5 });
+            await jest.advanceTimersByTimeAsync(2_000);
+            expect(page()).toEqual([[5, 10], false]);
+            // An answer that a frame overtook has the query read anyway.
+            if (frame > answer) expect(server.requests).toEqual(["update", "update"]);
+        });
+
+        it("is not for certain by a frame that leaves out what the page is ordered by", async () => {
+            const { posts } = await start();
+            let latest: LiveResult<Row> | undefined;
+            posts.observe({ ...params, fields: ["title"] }, (result) => { latest = result; });
+            await jest.advanceTimersByTimeAsync(50);
+            expect(latest?.partial).toBe(false);
+            server.state.fault = (op) => op === "find" ? networkError() : undefined;
+            void posts.update("2", { n: 25 });
+            await jest.advanceTimersByTimeAsync(2_000);
+            expect(latest?.partial).toBe(true);
+        });
+
+        it("is not for certain by a frame that was on its way before it", async () => {
+            const { posts, page } = await start();
+            server.state.frame = () => 100;
+            server.others.put("1", { title: "changed" });
+            server.state.frame = () => 400;
+            void posts.update("2", { n: 25 });
+            await jest.advanceTimersByTimeAsync(50);
+            expect(page()).toEqual([[10, 25], true]);
+            server.state.travel = () => [0, 100];
+            await jest.advanceTimersByTimeAsync(60);
+            expect([page(), server.requests]).toEqual([[[10, 20], true], ["update", "find"]]);
+            await jest.advanceTimersByTimeAsync(1_000);
+            expect(page()).toEqual([[10, 25], false]);
         });
     });
 

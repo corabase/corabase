@@ -33,6 +33,7 @@ import {
     isExactlyEvaluable,
     isInOrder,
     isLocallySortable,
+    looseEquals,
     matchesParams,
     resolvePagination,
     runLocalQuery,
@@ -955,6 +956,10 @@ interface LiveFrame {
     page: PageOutline;
     /** For one row's subscription, the row: `rows` lacks it when there is none. */
     about?: string;
+    /** When it came, as {@link CollectionState.answersAsOf} has it. */
+    asOf?: number;
+    /** It may be from before a write made here, and the read is made again. */
+    doubted?: boolean;
     /** The differences a read has shown, and the read was made again for. */
     asked: Set<string>;
     timer?: ReturnType<typeof setTimeout>;
@@ -2823,7 +2828,7 @@ data: u.data as AnyRow })),
                 if (!ticket || ticket.unverified) return;
                 heardAt = this.tick();
                 const key = this.readKey(slug, { id });
-                if (!row || hasId(row)) this.noteFrame(slug, key, row ? [row] : [], outlineOf(row ? [row] : []), String(id));
+                if (!row || hasId(row)) this.noteFrame(slug, key, row ? [row] : [], outlineOf(row ? [row] : []), { about: String(id) });
                 if (!row) {
                     unkept = undefined;
                     if (!this.hasPending(slug, id)) this.removeLocalRow(slug, id, ticket, true);
@@ -3368,7 +3373,11 @@ data: u.data as AnyRow })),
                 if ("read" in source) continue;
             }
             this.noteETag(state, key, raw);
-            if ("write" in source) writes.push(this.noteConfirmed(slug, state, key, asOf, existing?.row ?? (source.created ? null : undefined)));
+            if ("write" in source) {
+                // Heard of since the write was sent, the row held may have it already.
+                const before = this.isInDoubt(state, key, source) ? undefined : existing?.row;
+                writes.push(this.noteConfirmed(slug, state, key, asOf, before ?? (source.created ? null : undefined)));
+            }
             if (projection && !existing) continue;
             this.noteRow(state, key, {
                 asOf,
@@ -3424,7 +3433,7 @@ data: u.data as AnyRow })),
         const snapshot = this.recordSnapshot(slug, params, result, ticket, asOf, sentAt === undefined);
         if (newest && this.isCurrent(ticket) && !ticket.unverified) {
             const page = outlineOf(rows, result.meta?.total);
-            if (sentAt === undefined) this.noteFrame(slug, key, rows, page);
+            if (sentAt === undefined) this.noteFrame(slug, key, rows, page, { asOf, doubted });
             else this.confirmAgainstFrames(slug, rowsById(rows), { key, page });
         }
         // A frame's rows are on other screens as well by now.
@@ -3448,13 +3457,13 @@ data: u.data as AnyRow })),
         });
     }
 
-    private noteFrame(slug: string, key: string, rows: readonly AnyRow[], page: PageOutline, about?: string): void {
+    private noteFrame(slug: string, key: string, rows: readonly AnyRow[], page: PageOutline, more: Pick<LiveFrame, "about" | "asOf" | "doubted">): void {
         const { frames } = this.collectionState(slug);
         const before = frames.get(key);
         if (before) this.cancelConfirm(before);
         frames.delete(key);
         if (!this.observerOf(slug, key)) return;
-        frames.set(key, { rows: rowsById(rows), page, about, asked: new Set(), confirming: false });
+        frames.set(key, { ...more, rows: rowsById(rows), page, asked: new Set(), confirming: false });
     }
 
     private cancelConfirm(frame: LiveFrame): void {
@@ -3499,6 +3508,9 @@ data: u.data as AnyRow })),
                     // Whatever it was, it has passed.
                     this.cancelConfirm(frame);
                     frame.asked.clear();
+                    // The same answer, so what it shows of a write holds for both.
+                    frame.asOf = this.collections.get(slug)?.answersAsOf.get(key);
+                    frame.doubted = false;
                 }
             }
             if (differs.length === 0) continue;
@@ -4254,36 +4266,67 @@ data: u.data as AnyRow })),
     }
 
     /**
-     * Whether a row that `snapshot` does not have may be on its page by now. A
-     * row that leaves a page, or goes to the end of it, makes room for one
-     * after it; and any row that comes, goes or moves shifts every later page.
+     * Whether a row that `snapshot` does not have may be on its page by now: a
+     * row was written since that came onto the page, left it, or crossed it.
+     * Only another answer tells then. A frame is one for the rows it has as
+     * they are now, for it has no time to go by ({@link FRAME_DELAY_MS}).
      */
     private mayMissRow(slug: string, params: FindParams | undefined, snapshot: QuerySnapshot, page: readonly AnyRow[]): boolean {
+        const first = isFirstPage(params, snapshot);
+        if (first && !snapshot.hasMore) return false;
         const state = this.collectionState(slug);
         const pending = this.pendingIds(slug);
-        const now = (key: string): AnyRow | null | undefined => state.rows.get(key)?.row;
+        const orderBy = params?.orderBy;
+        const query = buildQueryString(params);
+        const last = state.frames.get(query);
+        const frame = last?.asOf !== undefined && last.asOf === state.answersAsOf.get(query) ? last : undefined;
+        if (frame?.doubted) return true;
+        const now = (key: string): AnyRow | undefined => state.rows.get(key)?.row;
         /** The row as the snapshot saw it: `null` for none, `undefined` where that is not known. */
         const then = (key: string): AnyRow | null | undefined => {
-            if (!this.isNewerThan(slug, key, snapshot)) return now(key);
+            // Of a projection's row, what it is ordered by may not be there.
+            const [row, live] = [now(key), snapshot.rows ? undefined : frame?.rows.get(key)];
+            if (!this.isNewerThan(slug, key, snapshot) || (row && live && !contradicts(row, live))) return row;
             const change = this.changeSince(slug, key, snapshot.asOf);
             return change ? change.before : pending?.first.get(key)?.rollback?.rows?.[key];
         };
-        const hasStayed = (key: string): boolean => {
-            if (!this.isNewerThan(slug, key, snapshot)) return true;
+        /** Behind it for certain: rows that tie are the server's to order, and so are texts. */
+        const isAfter = (row: AnyRow, other: AnyRow) => isLocallySortable([row, other], orderBy) && !isInOrder([row, other], orderBy);
+        const inQuery = (row: AnyRow | null | undefined) => (row && matchesParams(row, params) ? row : undefined);
+        const moved = [...new Set([...state.confirmed.keys(), ...pending?.writes ?? []])].filter((key) => {
+            if (!this.isNewerThan(slug, key, snapshot)) return false;
             const before = then(key);
-            if (before === undefined) return false;
-            const [was, is] = [before, now(key)].map((row) => (row && matchesParams(row, params) ? row : undefined));
-            if (!was || !is) return was === is;
-            return isInOrder([was, is], params?.orderBy) && isInOrder([is, was], params?.orderBy);
+            if (before === undefined) return true;
+            const [was, is] = [inQuery(before), inQuery(now(key))];
+            if (!was || !is) return was !== is;
+            return (normalizeOrderBy(orderBy) ?? []).some(([field]) => !looseEquals(was[field], is[field]));
+        });
+        if (first && page.length < snapshot.limit) return true;
+        if (moved.length === 0) return false;
+        const served = snapshot.ids.map(String);
+        const [start, end] = [then(served[0]), then(served[served.length - 1])];
+        if (!orderBy || !start || !end) return true;
+        if (first) {
+            // What was never served comes after the last row that was, so the
+            // page is whole up to there, but for rows known from a later one.
+            const shown = new Set(page.map((row) => String(row.id)));
+            const bottom = now(String(page[page.length - 1].id));
+            if (!bottom || (moved.includes(String(bottom.id)) && !isAfter(end, bottom))) return true;
+            return moved.some((key) => {
+                const row = shown.has(key) ? undefined : inQuery(now(key));
+                return row !== undefined && !isAfter(row, bottom);
+            });
+        }
+        const sideOf = (row: AnyRow | undefined) => {
+            if (!row || isAfter(row, end)) return "after";
+            if (isAfter(start, row)) return "before";
+            return isAfter(row, start) && isAfter(end, row) ? "on" : undefined;
         };
-        if (!isFirstPage(params, snapshot)) return ![...state.confirmed.keys(), ...pending?.writes ?? []].every(hasStayed);
-        if (!snapshot.hasMore) return false;
-        if (page.length < snapshot.limit) return true;
-        const last = String(page[page.length - 1]?.id);
-        if (!params?.orderBy || hasStayed(last)) return false;
-        // What was never served comes after the last row that was.
-        const [shown, served] = [now(last), then(String(snapshot.ids[snapshot.ids.length - 1]))];
-        return !shown || !served || isInOrder([served, shown], params.orderBy);
+        return moved.some((key) => {
+            const before = then(key);
+            const side = sideOf(inQuery(now(key)));
+            return before === undefined || side === undefined || side !== (served.includes(key) ? "on" : sideOf(inQuery(before)));
+        });
     }
 
     /** Keep a change the server confirmed, for the answers from before it. Answers what is to be stored of it. */
