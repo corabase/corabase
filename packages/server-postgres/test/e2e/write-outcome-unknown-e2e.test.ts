@@ -10,6 +10,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer } from "node:http";
 import pg from "pg";
+import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 
@@ -35,6 +36,21 @@ const notesCollection: LegacyCollectionConfig = {
     }
 };
 
+/** What the hook of the table below does, set by each test. */
+let inHook: (write: (title: string) => Promise<unknown>) => Promise<unknown>;
+
+const hookedCollection: LegacyCollectionConfig = {
+    ...notesCollection,
+    name: "Hooked",
+    slug: "hooked",
+    table: "hooked",
+    callbacks: {
+        afterSave: async ({ context }) => {
+            await inHook((title) => context.data.notes.create({ title }));
+        }
+    }
+};
+
 describe("a write whose connection is lost while it commits", () => {
     let container: PgContainer;
     let admin: pg.Client;
@@ -57,8 +73,8 @@ describe("a write whose connection is lost while it commits", () => {
         return { status: response.status, code: parsed.error?.code, message: parsed.error?.message, retryAfter: response.headers.get("Retry-After") };
     }
 
-    async function titled(title: string): Promise<number> {
-        const { rows } = await admin.query<{ n: number }>("SELECT count(*)::int AS n FROM notes WHERE title = $1", [title]);
+    async function titled(title: string, table: "notes" | "hooked" = "notes"): Promise<number> {
+        const { rows } = await admin.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table} WHERE title = $1`, [title]);
         return rows[0].n;
     }
 
@@ -72,7 +88,7 @@ describe("a write whose connection is lost while it commits", () => {
         backend = await initializeCorabaseBackend({
             app,
             server: createServer(),
-            ...tablesFrom([notesCollection]),
+            ...tablesFrom([notesCollection, hookedCollection]),
             database: createPostgresAdapter({ connection: connection.db, connectionString: relay.url }),
             auth: { jwtSecret: JWT_SECRET, serviceKey: SERVICE_KEY, allowRegistration: true }
         });
@@ -128,6 +144,49 @@ describe("a write whose connection is lost while it commits", () => {
         expect(await send("POST", "/api/data/notes/bulk", { rows: [{ title: "early" }, { title: "early" }] }))
             .toMatchObject({ status: 503, code: "DATABASE_UNAVAILABLE", retryAfter: "5" });
         expect(await titled("early")).toBe(0);
+    });
+
+    it("with a hook that wrote through context.data", async () => {
+        inHook = async (write) => {
+            await write("from the hook");
+            relay.loseAnswerTo(COMMIT);
+        };
+        expect(await send("POST", "/api/data/hooked", { title: "hooked" })).toEqual(unknown);
+        expect([await titled("hooked", "hooked"), await titled("from the hook")]).toEqual([1, 1]);
+    });
+
+    it("lost under a hook's write, which the hook let pass: nothing was stored", async () => {
+        inHook = async (write) => {
+            relay.loseAnswerTo(/insert into "(public"\.")?notes"/i);
+            await write("let pass").catch(() => undefined);
+        };
+        expect(await send("POST", "/api/data/hooked", { title: "undone" })).toMatchObject({ status: 503, code: "DATABASE_UNAVAILABLE" });
+        expect([await titled("undone", "hooked"), await titled("let pass")]).toEqual([0, 0]);
+    });
+
+    it("a transaction of the application's own", async () => {
+        relay.loseAnswerTo(COMMIT);
+        await expect(connection.db.transaction((tx) => tx.execute(sql`INSERT INTO notes (id, title) VALUES (gen_random_uuid(), 'own')`)))
+            .rejects.toMatchObject({ statusCode: 504, code: "WRITE_OUTCOME_UNKNOWN" });
+        expect(await titled("own")).toBe(1);
+    });
+
+    it("one that a hook opened: the request is undone, and says that something may be stored", async () => {
+        inHook = async () => {
+            relay.loseAnswerTo(COMMIT);
+            await connection.db.transaction((tx) => tx.execute(sql`INSERT INTO notes (id, title) VALUES (gen_random_uuid(), 'own in a hook')`));
+        };
+        expect(await send("POST", "/api/data/hooked", { title: "around it" })).toEqual(unknown);
+        expect([await titled("around it", "hooked"), await titled("own in a hook")]).toEqual([0, 1]);
+    });
+
+    it("a list of statements run as one", async () => {
+        const list = (title: string) => backend.driver.admin?.executeSqlTransaction?.([`INSERT INTO notes (id, title) VALUES (gen_random_uuid(), '${title}')`]);
+        relay.loseAnswerTo(COMMIT);
+        await expect(list("listed")).rejects.toMatchObject({ statusCode: 504, code: "WRITE_OUTCOME_UNKNOWN" });
+        relay.loseAnswerTo(/insert into notes/i);
+        await expect(list("unlisted")).rejects.toMatchObject({ statusCode: 503, code: "DATABASE_UNAVAILABLE" });
+        expect([await titled("listed"), await titled("unlisted")]).toEqual([1, 0]);
     });
 
     it("lost while reading: the 503 it always was", async () => {

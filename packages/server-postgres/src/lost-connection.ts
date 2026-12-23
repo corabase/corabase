@@ -56,8 +56,14 @@ export function writeOutcomeUnknown(cause: unknown): ApiError {
     return error;
 }
 
-/** `503 DATABASE_UNAVAILABLE` for a write known to have been rolled back with its connection. */
+/**
+ * `503 DATABASE_UNAVAILABLE` for a write known to have been rolled back with
+ * its connection. Not when `cause` is the unknown outcome of a transaction the
+ * application ran inside this one, on a connection of its own: that write may
+ * be stored, and is what the caller has to hear of.
+ */
 export function writeNotServed(cause: unknown): ApiError {
+    if (cause instanceof ApiError && cause.code === "WRITE_OUTCOME_UNKNOWN") return cause;
     const error = new ApiError(503, "DATABASE_UNAVAILABLE", DATABASE_UNAVAILABLE_MESSAGE);
     error.cause = cause;
     return error;

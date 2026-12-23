@@ -8,7 +8,7 @@ import net from "node:net";
 /** How a connection fails: its socket reset, its session ended by the server, or no answer, the socket left open. */
 export type Failure = "reset" | "ended" | "silent";
 /** Where: before the login is answered, or at a statement that starts with this. */
-export type FailurePoint = "connecting" | "begin" | "select" | "commit";
+export type FailurePoint = "connecting" | "begin" | "select" | "commit" | "rollback";
 
 const message = (type: string, body: Buffer = Buffer.alloc(0)) => {
     const head = Buffer.alloc(5);

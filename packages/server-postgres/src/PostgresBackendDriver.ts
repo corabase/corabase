@@ -95,7 +95,7 @@ import { PgNotifyListener } from "./services/pg-notify-listener";
 import { diffDatabaseBranch, mergeDatabaseBranch } from "./branching/branch-diff";
 import { isPooledPool, pooledTransactionSettings, transactionSettingsConfig, transactionSettingsStatements } from "./connection";
 import { commitWithNextStatement, inTransaction, pipelineTarget, recordOutcome, runPipelinedTransaction, type PipelineStatement } from "./pipelined-transaction";
-import { connectionLossOf, writeOutcomeUnknown } from "./lost-connection";
+import { connectionLossOf, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
 import { assertTableWritable, assertViewReadable } from "./services/view-access";
 import { isReplicaFallbackError, type ReadRouter } from "./read-routing";
 import { poolStatsOf, sampleDatabaseHealth } from "./database-health";
@@ -3636,7 +3636,9 @@ export class PostgresBackendDriver implements DataDriver {
      * Run a sequence of statements atomically on a single connection.
      * On `pg.Pool` checks out one `PoolClient` so `BEGIN`/`COMMIT`/`ROLLBACK`
      * all bind to the same session and never leak an idle transaction back
-     * into the pool; on single-client handles (PGlite) runs directly in order.
+     * into the pool; on any other handle (PGlite, a single client, a pool of
+     * the application's own copy of pg) runs in a drizzle transaction. A lost
+     * connection is reported for what it did to them, as a request's is.
      */
     async executeSqlTransaction(statements: readonly string[]): Promise<void> {
         if (statements.length === 0) return;
@@ -3660,22 +3662,17 @@ export class PostgresBackendDriver implements DataDriver {
                     throw writeOutcomeUnknown(err);
                 }
                 await client.query("ROLLBACK").catch(() => { broken = true; });
-                throw err;
+                throw loss ? writeNotServed(err) : err;
             } finally {
                 client.release(broken);
             }
             return;
         }
-        await this.db.execute(drizzleSql.raw("BEGIN"));
-        try {
+        await this.db.transaction(async (tx) => {
             for (const stmt of statements) {
-                await this.db.execute(drizzleSql.raw(stmt));
+                await tx.execute(drizzleSql.raw(stmt));
             }
-            await this.db.execute(drizzleSql.raw("COMMIT"));
-        } catch (err) {
-            await this.db.execute(drizzleSql.raw("ROLLBACK")).catch(() => undefined);
-            throw err;
-        }
+        });
     }
 
     /**
