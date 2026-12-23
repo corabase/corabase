@@ -542,7 +542,13 @@ export class CorabaseRealtimeChannel {
         if (!this.joined || this.account !== account) return;
         this.trackedState = state;
 
-        await this.send("presence_track", { state });
+        try {
+            await this.send("presence_track", { state });
+        } catch (error) {
+            // Theirs who has left since: there is nobody to announce.
+            if (this.account !== account) return;
+            throw error;
+        }
 
         if (!this.joined || this.trackedState !== state) return;
         if (!this.heartbeat) {

@@ -1225,9 +1225,9 @@ export class CorabaseWebSocketClient {
     /**
      * Refuse what the account that just left had asked for and no socket had
      * sent yet. A frame says nothing about who queued it, and the next socket
-     * would send it as whoever signs in next. Subscriptions and channel
-     * memberships stay: those are this client's, and are served as whoever it
-     * is signed in as.
+     * would send it as whoever signs in next. A presence says who they are.
+     * Subscriptions and channel memberships stay, and what is read for them:
+     * those are this client's, and are served as whoever it is signed in as.
      *
      * @internal
      */
@@ -1235,7 +1235,7 @@ export class CorabaseWebSocketClient {
         this.departures++;
         const kept: QueuedFrame[] = [];
         for (const message of this.messageQueue as QueuedFrame[]) {
-            if (!this.expectsResponse(message) && message.type !== "broadcast") {
+            if (!this.expectsResponse(message) && message.type !== "broadcast" && message.type !== "presence_track") {
                 kept.push(message);
                 continue;
             }

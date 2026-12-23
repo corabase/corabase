@@ -333,6 +333,28 @@ describe("a channel still joined", () => {
         await channel.leave();
     });
 
+    it.each([
+        ["after a sign-out", async (tab: Tab) => { await tab.auth.signOut(); await signIn(tab, "bob"); }],
+        ["over the session", (tab: Tab) => signIn(tab, "bob")]
+    ])("sends nothing alice asked it to while the socket was down, once bob signs in %s", async (_how, change) => {
+        const { tab, channel } = await joined("alice");
+        server.down = true;
+        open()[0].close();
+        await flush();
+        const asked = [channel.track({ name: "alice, waiting" }), channel.broadcast("typing", { name: "alice" }).catch(() => undefined)];
+        await flush();
+        const before = Socket.opened.length;
+        server.down = false;
+        await change(tab);
+        await Promise.all(asked);
+        await flush();
+
+        expect(open()[0].account).toBe("bob");
+        expect(open()[0].of("join_channel")).toHaveLength(1);
+        expect(JSON.stringify(Socket.opened.slice(before).map(({ sent }) => sent))).not.toContain("alice");
+        await channel.leave();
+    });
+
     it("announces nobody while signed out", async () => {
         jest.useFakeTimers({ doNotFake: ["setImmediate", "queueMicrotask", "nextTick"] });
         try {
