@@ -27,6 +27,7 @@
         "packages/server-postgres/src/PostgresBackendDriver.ts",
         "packages/server-postgres/src/lost-connection.ts",
         "packages/server-postgres/src/pipelined-transaction.ts",
+        "packages/server-postgres/src/transaction-clients.ts",
         "packages/server-postgres/src/types/**",
         "packages/server-postgres/src/PostgresAdapter.ts",
         "packages/server-postgres/src/data-transformer.ts",

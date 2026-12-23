@@ -1,5 +1,5 @@
 ---
-sourceHash: 8895cf6b2c74bd10
+sourceHash: 18196bdcf774ec5a
 slug: it/docs/compatibility
 title: Compatibilità
 description: Ciò che Corabase garantisce tra le versioni e ciò che non garantisce — i sei contratti con versione, come fallisce ciascuno di essi e cosa potrebbe ancora cambiare in una minor.
@@ -267,6 +267,7 @@ cambiarli:
   `PostgresDriverInternals.rlsEnforcement`,
   `PostgresDriverInternals.provisionCdcForTables`,
   `PostgresDriverInternals.exposedInternalTables`,
+  `PostgresDriverInternals.exposedInternalRevokes`,
   `PostgresDriverInternals.withholdUnprotectedTables`: ciò che il driver
   Postgres conserva per il proprio avvio. `db`, `readDb`, `realtimeService`, `driver` e
   `poolManager`, che `openPostgresDriver()` ti dà accanto a questi, rientrano nella promessa.

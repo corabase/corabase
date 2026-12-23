@@ -274,7 +274,11 @@ export interface PostgresDriverInternals {
      * @outsidePromise What the driver keeps for its own boot.
      */
     exposedInternalTables?: string[];
-    /** The SQL that closes them. */
+    /**
+     * The SQL that closes them.
+     *
+     * @outsidePromise What the driver keeps for its own boot.
+     */
     exposedInternalRevokes?: string[];
     /**
      * Withhold every declared table of this source the database does not

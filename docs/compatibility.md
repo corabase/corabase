@@ -268,6 +268,7 @@ are tagged `@outsidePromise` in the types, and any release may change them:
   `PostgresDriverInternals.rlsEnforcement`,
   `PostgresDriverInternals.provisionCdcForTables`,
   `PostgresDriverInternals.exposedInternalTables`,
+  `PostgresDriverInternals.exposedInternalRevokes`,
   `PostgresDriverInternals.withholdUnprotectedTables`: what the Postgres
   driver keeps for its own boot. `db`, `readDb`, `realtimeService`, `driver`
   and `poolManager`, which `openPostgresDriver()` gives you beside them, are

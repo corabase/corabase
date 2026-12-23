@@ -1,5 +1,5 @@
 ---
-sourceHash: 8895cf6b2c74bd10
+sourceHash: 18196bdcf774ec5a
 slug: pt/docs/compatibility
 title: Compatibilidade
 description: O que o Corabase promete entre versões e o que não promete — os seis contratos versionados, como cada um falha e o que ainda pode mudar em uma versão minor.
@@ -270,6 +270,7 @@ Esses são marcados com `@outsidePromise` nos tipos, e qualquer versão pode mud
   `PostgresDriverInternals.rlsEnforcement`,
   `PostgresDriverInternals.provisionCdcForTables`,
   `PostgresDriverInternals.exposedInternalTables`,
+  `PostgresDriverInternals.exposedInternalRevokes`,
   `PostgresDriverInternals.withholdUnprotectedTables`: o que o driver do
   Postgres guarda para a própria inicialização. `db`, `readDb`, `realtimeService`, `driver` e
   `poolManager`, que `openPostgresDriver()` entrega junto deles, estão dentro da promessa.
