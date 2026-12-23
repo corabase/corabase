@@ -280,12 +280,13 @@ describe("a session of before the upgrade", () => {
         expect(browser.jar.map(cookie => cookie.name).sort()).toEqual(["__Host-corabase_refresh", LEGACY]);
     });
 
-    it("ends with a sign-out while the question is out, for good", async () => {
+    // One tossed for `/refresh` alone is not sent to `/logout`.
+    it.each([[["/"]], [["/", "/auth/refresh"]]])("ends with a sign-out while the question is out, for good, cookies tossed at %j", async paths => {
         const w = await world();
         const browser = w.browser();
         browser.receive(`${LEGACY}=${await w.older(w.victim.user.uid)}; Path=/; HttpOnly; Secure`);
         const planted = await w.older(w.mallory.user.uid);
-        browser.toss(LEGACY, planted, "/");
+        for (const path of paths) browser.toss(LEGACY, path === "/" ? planted : await w.older(w.mallory.user.uid), path);
         browser.answeredBy = url => url.includes("?") ? async () => {} : undefined;
         await browser.load();
         browser.answeredBy = () => undefined;
