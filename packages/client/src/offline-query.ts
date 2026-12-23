@@ -227,6 +227,8 @@ export function matchesOperator(rowValue: unknown, op: WhereFilterOp, filterValu
             if (isNullish(rowValue)) return false;
             return asArray(filterValue).some((v) => looseEquals(rowValue, v));
         case "not-in":
+            // Not in an empty list is true of every row, NULL included.
+            if (Array.isArray(filterValue) && filterValue.length === 0) return true;
             if (isNullish(rowValue)) return false;
             return !asArray(filterValue).some((v) => looseEquals(rowValue, v));
         case "array-contains": {
@@ -322,21 +324,46 @@ export function matchesWhere(row: Record<string, unknown>, where: FilterValues<s
     return true;
 }
 
-/** Evaluate a nested and/or tree. */
+/** Evaluate a nested `and` / `or` / `not` tree. */
 export function matchesLogical(
     row: Record<string, unknown>,
     condition: LogicalCondition | FilterCondition | undefined
 ): boolean {
     if (!condition) return true;
+    const answer = logicalAnswer(row, condition);
+    return answer === undefined || answer === true;
+}
+
+/**
+ * What the server's WHERE makes of a condition on this row: true, false, or
+ * SQL's NULL, which selects no row and stays NULL under a `not`. `undefined`
+ * for a group with no condition in it, which the server leaves out.
+ *
+ * `not` was evaluated as `and`, so a cached list filtered by `not(…)` showed
+ * exactly the rows it was written to leave out.
+ */
+function logicalAnswer(
+    row: Record<string, unknown>,
+    condition: LogicalCondition | FilterCondition
+): boolean | null | undefined {
     if ("type" in condition) {
-        const children = condition.conditions ?? [];
-        if (children.length === 0) return true;
-        return condition.type === "or"
-            ? children.some((c) => matchesLogical(row, c))
-            : children.every((c) => matchesLogical(row, c));
+        const answers = (condition.conditions ?? []).map((c) => logicalAnswer(row, c)).filter((a) => a !== undefined);
+        if (answers.length === 0) return undefined;
+        const decides = condition.type === "or";
+        const joined = answers.includes(decides) ? decides : answers.includes(null) ? null : !decides;
+        return condition.type === "not" && joined !== null ? !joined : joined;
     }
-    const op = toCanonicalOp(condition.operator) ?? condition.operator;
-    return matchesOperator(filterValueOf(row, condition.column), op as WhereFilterOp, condition.value);
+    const op = (toCanonicalOp(condition.operator) ?? condition.operator) as WhereFilterOp;
+    const value = filterValueOf(row, condition.column);
+    if (matchesOperator(value, op, condition.value)) return true;
+    return isNullish(value) && !answersForNull(op, condition.value) ? null : false;
+}
+
+/** Whether an operator has an answer for a NULL column: a null test, or a list with nothing in it. */
+function answersForNull(op: WhereFilterOp, filterValue: unknown): boolean {
+    if (op === "is-null" || op === "is-not-null") return true;
+    if (op === "==" || op === "!=") return isNullish(filterValue);
+    return (op === "in" || op === "not-in" || op === "array-contains-any") && Array.isArray(filterValue) && filterValue.length === 0;
 }
 
 /**
@@ -504,12 +531,14 @@ function whereNotExact(where: FilterValues<string> | undefined, rows?: Rows): bo
     return false;
 }
 
-/** The same question, through an `and(...)`/`or(...)` tree. */
-function logicalOrders(condition: LogicalCondition | FilterCondition | undefined, rows?: Rows, depth = 0): boolean {
+/** The same question, through an `and(...)`/`or(...)`/`not(...)` tree; a group or an operator from a newer server is not exact either. */
+function logicalNotExact(condition: LogicalCondition | FilterCondition | undefined, rows?: Rows, depth = 0): boolean {
     if (!condition || depth > 32) return false;
     if ("type" in condition) {
-        return (condition.conditions ?? []).some((c) => logicalOrders(c, rows, depth + 1));
+        if (condition.type !== "and" && condition.type !== "or" && condition.type !== "not") return true;
+        return (condition.conditions ?? []).some((c) => logicalNotExact(c, rows, depth + 1));
     }
+    if (toCanonicalOp(condition.operator) === undefined) return true;
     return ordersByCollation(condition.column, condition.operator, condition.value, rows);
 }
 
@@ -572,7 +601,7 @@ export function isExactlyEvaluable(params?: FindParams, rows?: Rows): boolean {
     // are — a wrong answer that is indistinguishable from a right one.
     if (params.vectorSearch) return false;
     if (whereNotExact(params.where, rows)) return false;
-    if (logicalOrders(params.logical, rows)) return false;
+    if (logicalNotExact(params.logical, rows)) return false;
     // A dotted key reaches through a relation — `applications.status` asks
     // about rows in another table. `matchesWhere` reads `row[field]` flat, so
     // the key resolves to `undefined` on every cached row and the condition
