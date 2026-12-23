@@ -32,7 +32,8 @@ things:
 - `POST /api/auth/register` signs nobody in. It answers `200 { confirmationRequired: true }`
   whether or not the address already has an account, in the same time, so it
   does not tell anyone which addresses are registered. An existing account that
-  never confirmed is mailed its link again; its password is not changed.
+  never confirmed is mailed its link again, at most once a minute; its password
+  is not changed. Too many requests for one address answer `429`.
 - `POST /api/auth/login` answers `403 EMAIL_NOT_CONFIRMED` for an unverified account,
   and only once the password is right, so the answer tells nobody but the
   password's holder that the address is unconfirmed. It mails the link again, at

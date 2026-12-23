@@ -134,10 +134,16 @@ it warns at boot. `http://localhost` does not need it.
 | Key | Default | |
 |-----|---------|--|
 | `cookieName` | `__rb_refresh` | `cora dev` adds a hash of the project's path, so projects on `localhost` keep separate sessions |
-| `domain` | current domain | |
+| `domain` | this host only | Set it only if you trust every app on a host under that domain: each can replace the cookie, and so sign a visitor in to an account of its own |
 | `path` | `/` | |
 | `sameSite` | `Lax` | `None` is only for a genuinely cross-site frontend |
 | `secure` | `true` | Secure by default; `AUTH_COOKIE_SECURE=false` for plain http |
+
+Unless `domain` is set or `secure` is `false`, each sign-in sets a second cookie
+with the same token, `__Host-corabase_refresh` (or `__Host-` and your
+`cookieName`). No other host can set a cookie of that name, so the server goes by
+it first. A proxy or CDN that forwards cookies by name has to forward both, and
+`__Host-corabase_refresh_trial`.
 
 :::caution[Table hooks do not fire for auth users]
 User creation and updates through the auth system — registration, admin user

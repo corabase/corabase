@@ -110,8 +110,9 @@ With password hashes:
   that account. A users table whose `id` column is a `uuid` takes only uuids.
 - **`email`** is required. `displayName`, `photoUrl`, `createdAt` (ISO 8601) and
   `roles` are optional; `emailVerified` is `false` unless given. An unverified
-  account is confirmed by the first magic link or reset it follows, and cannot
-  be signed into by a provider until then.
+  account is confirmed by the first magic link or reset it follows, or by a
+  sign-in through a provider that verified the address. That removes an imported
+  password, so import `emailVerified: true` where the other system knew.
 - **No email, and no password unless you bring the hash.** Nothing is mailed.
   A `password` field fails that account. An account with no `passwordHash`
   signs in by magic link, an email code, a provider, or a password reset.
@@ -201,9 +202,10 @@ Every endpoint that issues a session answers with the same envelope — `registe
 Send the access token back as `Authorization: Bearer <accessToken>`.
 `accessTokenExpiresAt` is epoch milliseconds.
 
-`POST /api/auth/refresh` answers with the same envelope, except that `user` is
-omitted entirely when the account cannot be re-read, so treat it as optional
-there.
+`POST /api/auth/refresh` answers with the same envelope. When the account or its
+revocation cannot be read, it answers `503` and the refresh token stays good for
+the next try. In cookie mode it can answer one `307` to its own address, which a
+browser follows by itself.
 
 `providerId` says how the session was signed in: `password`, `anonymous`,
 `magic-link`, `otp`, `mfa` (a sign-in finished with a second factor), or the
