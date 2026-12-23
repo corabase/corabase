@@ -333,9 +333,10 @@ export class WebhookDispatcher {
         id: string,
         entity: Record<string, unknown> | null,
         previousEntity?: Record<string, unknown> | null,
-        own = false
+        own = false,
+        schema = "public"
     ): Promise<WebhookDeliveryResult[]> {
-        const jobs = this.buildDeliveries(table, event, entity, previousEntity, own);
+        const jobs = this.buildDeliveries(table, event, entity, previousEntity, own, schema);
 
         // One delivery per matching webhook, so nothing here has an order to
         // keep but the results', which `Promise.all` keeps.
@@ -397,9 +398,10 @@ export class WebhookDispatcher {
         _id: string,
         entity: Record<string, unknown> | null,
         previousEntity?: Record<string, unknown> | null,
-        own = false
+        own = false,
+        schema = "public"
     ): Promise<void> {
-        const jobs = this.buildDeliveries(table, event, entity, previousEntity, own);
+        const jobs = this.buildDeliveries(table, event, entity, previousEntity, own, schema);
         if (jobs.length === 0) return;
 
         const ambient = currentAmbientTransaction();
@@ -699,7 +701,8 @@ export class WebhookDispatcher {
         event: "INSERT" | "UPDATE" | "DELETE",
         entity: Record<string, unknown> | null,
         previousEntity: Record<string, unknown> | null | undefined,
-        own: boolean
+        own: boolean,
+        schema: string
     ): QueuedDelivery[] {
         const matchingWebhooks = this.webhooks.filter(
             w => watches(w, table, own) && (w.events.includes(event) || w.events.includes("*"))
@@ -714,7 +717,7 @@ export class WebhookDispatcher {
                 table,
                 record: entity,
                 old_record: event === "UPDATE" ? previousEntity : undefined,
-                schema: "public",
+                schema,
                 timestamp: new Date().toISOString()
             }
         }));

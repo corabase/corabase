@@ -883,7 +883,8 @@ async function buildCorabaseBackend(
                 String(props.id),
                 props.values,
                 props.previousValues,
-                isOwnTable(props.table)
+                isOwnTable(props.table),
+                props.table.schema
             );
         },
         afterDelete: async (props: Parameters<NonNullable<TableHooks["afterDelete"]>>[0]) => {
@@ -894,7 +895,8 @@ async function buildCorabaseBackend(
                 String(props.id),
                 props.values,
                 undefined,
-                isOwnTable(props.table)
+                isOwnTable(props.table),
+                props.table.schema
             );
         }
     };

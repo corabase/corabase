@@ -257,6 +257,17 @@ name: "Test User" };
             expect(payload.schema).toBe("public");
         });
 
+        it("payload names the schema the table is in", async () => {
+            const dispatcher = makeDispatcher();
+            dispatcher.setWebhooks([makeWebhook()]);
+            mockFetch.mockImplementation(async () => respond(200));
+
+            await dispatcher.recordEntityChange("users", "INSERT", "id_1", { id: "id_1" }, undefined, false, "crm");
+            await dispatcher.flush();
+
+            expect(JSON.parse(mockFetch.mock.calls[0][1].body as string).schema).toBe("crm");
+        });
+
         it("UPDATE payload includes old_record", async () => {
             const dispatcher = makeDispatcher();
             dispatcher.setWebhooks([makeWebhook()]);
