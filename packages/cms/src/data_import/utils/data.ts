@@ -4,6 +4,7 @@ import { unflattenObject } from "./transforms";
 import { ColumnTarget, importColumns, wholeMapColumns } from "./import_columns";
 import { inferTypeFromValue, readNumberExactly } from "@corabase/inference";
 import { mergeDeep } from "@corabase/utils";
+import { numericKeyPart } from "@corabase/common";
 
 /** What the conversion asks of the collection registry: the collection a reference points into. */
 export type ImportCollectionLookup = Pick<CollectionRegistryController, "getCollection">;
@@ -319,7 +320,7 @@ export function processValueMapping(authController: AuthController,
         // A blank cell is no value — not a real zero, which `Number("")` is.
         const trimmed = value.trim();
         if (trimmed === "") return null;
-        const read = readNumberExactly(trimmed);
+        const read = readNumberExactly(trimmed) ?? longInteger(trimmed, usedProperty);
         if (read !== undefined) return read;
         return refuse(whyNotANumber(trimmed));
     } else if (from === "number" && to === "boolean") {
@@ -449,6 +450,18 @@ function readBooleanCell(cell: string): boolean | undefined {
     if (["true", "1", "yes", "y"].includes(normalised)) return true;
     if (["false", "0", "no", "n"].includes(normalised)) return false;
     return undefined;
+}
+
+/**
+ * An integer past 2^53 as its digits, for a column that holds one exactly: as a
+ * number it is its neighbour. The panel shows, exports and writes such a value
+ * as text.
+ */
+function longInteger(text: string, property: Property): string | number | undefined {
+    if (property.type !== "number") return undefined;
+    const { columnType } = property;
+    if (columnType !== "bigint" && columnType !== "bigserial" && columnType !== "numeric") return undefined;
+    return /^-?[1-9]/.test(text) ? numericKeyPart(text) : undefined;
 }
 
 /** Why a text is not a number `readNumberExactly` accepts. */

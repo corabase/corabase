@@ -196,6 +196,8 @@ const edgeCases = {
         property: { type: "map", properties: { a: { type: "string" }, at: { type: "date" } } },
         value: { a: "x", at: new Date("2024-03-05T10:20:30.000Z"), colour: "red", tags: ["k", null], "dotted.key": { deep: 1, none: {} } }
     },
+    // Past 2^53 the panel holds a bigint as its digits.
+    long_integer: { property: { type: "number", columnType: "bigint" }, value: "-9007199254740993" },
     unnamed_keys_below: {
         property: { type: "map", properties: { title: { type: "string" }, inner: { type: "map", properties: { b: { type: "number" } } } } },
         value: { title: "Outer", inner: { b: 1, more: [1, 2] } }
