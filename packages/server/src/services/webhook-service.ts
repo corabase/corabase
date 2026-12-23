@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from "crypto";
 import type { TableDescriptor } from "@corabase/types";
-import { CORABASE_INTERNAL_SCHEMAS, isCorabaseInternalTable } from "@corabase/common";
+import { CORABASE_INTERNAL_SCHEMAS, isCorabaseInternalTable, withheldTablesIn } from "@corabase/common";
+import { CORABASE_SCHEMA } from "@corabase/types";
 import { extractDbError, isDatabaseUnreachable } from "../api/errors";
 import { BlockedUrlError } from "./outbound-url-guard";
 import { createOutboundPost, type OutboundPost, type OutboundResponse } from "./outbound-post";
@@ -62,15 +63,23 @@ export const AUTH_TABLES_BESIDE_ACCOUNTS: readonly string[] = [
  * `public` unless told otherwise, and built-in auth keeps its sessions and
  * identities beside an auth table that has a schema of its own.
  *
+ * A declared table is the project's, in `cora` and with a name like
+ * `drizzle_notes` too, unless `cora` holds one of Corabase's by that name. One
+ * that is not declared there is taken for Corabase's: a table of ours missing
+ * from every list must not go out.
+ *
  * @param authTable the table built-in auth serves its accounts from.
+ * @param declared whether the project declares the table.
  */
 export function isCorabaseOwnTable(
     table: Pick<TableDescriptor, "schema" | "table" | "auth">,
-    authTable: Pick<TableDescriptor, "schema"> | undefined
+    authTable: Pick<TableDescriptor, "schema"> | undefined,
+    declared: boolean
 ): boolean {
-    return table.auth !== undefined
-        || CORABASE_INTERNAL_SCHEMAS.includes(table.schema)
-        || isCorabaseInternalTable(table.table, table.schema)
+    if (table.auth !== undefined) return true;
+    if (table.schema === CORABASE_SCHEMA) return !declared || withheldTablesIn(CORABASE_SCHEMA).includes(table.table);
+    return CORABASE_INTERNAL_SCHEMAS.includes(table.schema)
+        || (!declared && isCorabaseInternalTable(table.table, table.schema))
         // In `public` these names are the project's: Corabase puts none of its own there.
         || (table.schema !== "public" && table.schema === authTable?.schema && AUTH_TABLES_BESIDE_ACCOUNTS.includes(table.table));
 }

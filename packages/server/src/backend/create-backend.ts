@@ -863,7 +863,11 @@ async function buildCorabaseBackend(
     // keeps its exact identity.
     let activeWebhookDispatcher: WebhookDispatcher | undefined;
     const isOwnTable = (table: TableDescriptor | undefined): boolean =>
-        table !== undefined && isCorabaseOwnTable(table, tableRegistry.authTable()?.descriptor);
+        table !== undefined && isCorabaseOwnTable(
+            table, tableRegistry.authTable()?.descriptor,
+            // `servedCompiledTables` is the declarations alone, but for a project that declares nothing: there it is what introspection found.
+            declaredTables.tables.length > 0 && servedCompiledTables.some(({ descriptor }) => descriptor.slug === table.slug)
+        );
     const webhookMutationListener = {
         // Only the tables a webhook names: every other table keeps the
         // driver's fast write paths.

@@ -150,20 +150,34 @@ events: ["INSERT"] })]);
             const at = (schema: string, table: string) => ({ schema, table });
             const inPublic = { schema: "public", table: "members", auth: {} };
             const inApp = { schema: "app", table: "members", auth: {} };
-            expect(isCorabaseOwnTable(inPublic, inPublic)).toBe(true);
-            expect(isCorabaseOwnTable(inApp, inApp)).toBe(true);
-            expect(isCorabaseOwnTable(at("cora", "users"), undefined)).toBe(true);
+            expect(isCorabaseOwnTable(inPublic, inPublic, true)).toBe(true);
+            expect(isCorabaseOwnTable(inApp, inApp, true)).toBe(true);
+            expect(isCorabaseOwnTable(at("cora", "users"), undefined, true)).toBe(true);
             // Tables that releases before the `cora` schema left in `public`.
-            expect(isCorabaseOwnTable(at("public", "_rebase_history"), undefined)).toBe(true);
+            expect(isCorabaseOwnTable(at("public", "_rebase_history"), undefined, false)).toBe(true);
             // Built-in auth's sessions live beside an auth table with a schema of its own.
-            expect(isCorabaseOwnTable(at("app", "refresh_tokens"), inApp)).toBe(true);
+            expect(isCorabaseOwnTable(at("app", "refresh_tokens"), inApp, true)).toBe(true);
             // The same common names elsewhere are the project's.
-            expect(isCorabaseOwnTable(at("public", "jobs"), inPublic)).toBe(false);
-            expect(isCorabaseOwnTable(at("shop", "jobs"), inApp)).toBe(false);
-            expect(isCorabaseOwnTable(at("app", "orders"), inApp)).toBe(false);
+            expect(isCorabaseOwnTable(at("public", "jobs"), inPublic, true)).toBe(false);
+            expect(isCorabaseOwnTable(at("shop", "jobs"), inApp, true)).toBe(false);
+            expect(isCorabaseOwnTable(at("app", "orders"), inApp, true)).toBe(false);
             // Beside the auth table too: only auth's own tables are ever put there.
-            for (const table of ["jobs", "branches", "api_keys"]) expect(isCorabaseOwnTable(at("app", table), inApp)).toBe(false);
-            expect(isCorabaseOwnTable(at("public", "users"), undefined)).toBe(false);
+            for (const table of ["jobs", "branches", "api_keys"]) expect(isCorabaseOwnTable(at("app", table), inApp, true)).toBe(false);
+            expect(isCorabaseOwnTable(at("public", "users"), undefined, true)).toBe(false);
+        });
+
+        it("leaves a table of the project's out only for being one of Corabase's, wherever it is declared", () => {
+            const at = (schema: string, table: string) => ({ schema, table });
+            for (const [schema, table] of [["cora", "shipments"], ["public", "drizzle_notes"], ["public", "_auth_log"], ["shop", "_rebase_import"], ["cora", "drizzle_notes"]]) {
+                expect([schema, table, isCorabaseOwnTable(at(schema, table), undefined, true)]).toEqual([schema, table, false]);
+                // Not declared: a table of Corabase's that no list names yet, for all anybody can tell.
+                expect([schema, table, isCorabaseOwnTable(at(schema, table), undefined, false)]).toEqual([schema, table, true]);
+            }
+            for (const table of ["users", "refresh_tokens", "api_keys", "jobs", "webhooks", "oauth_clients"]) {
+                expect(isCorabaseOwnTable(at("cora", table), undefined, true)).toBe(true);
+            }
+            expect(isCorabaseOwnTable({ ...at("cora", "accounts"), auth: {} }, at("cora", "accounts"), true)).toBe(true);
+            expect(isCorabaseOwnTable(at("app", "refresh_tokens"), at("app", "members"), true)).toBe(true);
         });
 
         it("does not match different table", async () => {
