@@ -152,19 +152,22 @@ describe("db push overhead E2E", () => {
     }
 
     /**
-     * One of ours, and Atlas's own: it connects twice per plan, and a push
-     * that changes something plans twice (the dry-run the destructive gate
-     * reads, then the apply). 21 and 16 before the steps shared a connection.
+     * One for every step, one for the provisioning lock, and Atlas's own two
+     * for its plan. 21 and 16 before the steps shared a connection.
+     *
+     * The lock cannot share: only an open transaction keeps it behind a pooler
+     * that hands the server connection on after each one, and the steps begin
+     * and commit theirs, and build indexes CONCURRENTLY outside any.
      */
-    it("opens one connection of its own, however many steps it runs", async () => {
+    it("opens one connection for its steps and one for its lock, however many steps it runs", async () => {
         const fresh = await push();
         expect(fresh.result.exitCode, fresh.result.all).toBe(0);
-        expect(fresh.toApp.length, fresh.toApp.join("\n")).toBeLessThanOrEqual(5);
+        expect(fresh.toApp.length, fresh.toApp.join("\n")).toBeLessThanOrEqual(4);
 
         const unchanged = await push();
         expect(unchanged.result.exitCode, unchanged.result.all).toBe(0);
         expect(unchanged.result.all).toContain("Schema is synced");
-        expect(unchanged.toApp.length, unchanged.toApp.join("\n")).toBeLessThanOrEqual(3);
+        expect(unchanged.toApp.length, unchanged.toApp.join("\n")).toBeLessThanOrEqual(4);
     }, 180_000);
 
     it("starts no generator process: both generators run in the driver", async () => {

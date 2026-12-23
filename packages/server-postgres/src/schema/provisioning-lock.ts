@@ -72,6 +72,11 @@ export interface ProvisioningLockOptions {
     boot?: object;
     /** A word for a person: who is being waited for, or why there is no lock. */
     warn(message: string): void;
+    /**
+     * Whether the connection the work itself runs on is served while the lock
+     * is held, asked on that connection. Left out, one is opened to ask.
+     */
+    servesWork?(withinMs: number): Promise<boolean>;
     /** For the tests. */
     timing?: { sayAfterMs?: number; giveUpAfterMs?: number; answerWithinMs?: number };
 }
@@ -113,7 +118,8 @@ export async function holdProvisioningLock(connection: ClientConfig, options: Pr
             return null;
         }
         const outcome = await waitForLock(client, options);
-        if (outcome === "held" && !await servesAnother(connection, options.timing?.answerWithinMs ?? ANSWER_WITHIN_MS)) {
+        const servesWork = options.servesWork ?? (withinMs => servesAnother(connection, withinMs));
+        if (outcome === "held" && !await servesWork(options.timing?.answerWithinMs ?? ANSWER_WITHIN_MS)) {
             options.warn(
                 "The lock that keeps two processes from provisioning this database at once leaves no connection for the work itself. Going on without it: " +
                 "start one process at a time, give the pooler more than one server connection, or name the database itself in DATABASE_DIRECT_URL."

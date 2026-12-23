@@ -511,7 +511,27 @@ let releaseHeldLock: (() => Promise<void>) | null = null;
 export async function takeProvisioningLock(databaseUrl: string, purpose: string): Promise<void> {
     if (releaseHeldLock) return;
     const { holdProvisioningLock } = await import("./schema/provisioning-lock");
-    releaseHeldLock = await holdProvisioningLock({ connectionString: databaseUrl }, { purpose, warn: message => outWarn(chalk.yellow(`  ⚠️  ${message}`)) });
+    releaseHeldLock = await holdProvisioningLock({ connectionString: databaseUrl }, {
+        purpose,
+        warn: message => outWarn(chalk.yellow(`  ⚠️  ${message}`)),
+        servesWork: withinMs => appClientServed(databaseUrl, withinMs)
+    });
+}
+
+/**
+ * Whether this process's connection, which the steps after this run on, is
+ * served now. The question left waiting is answered once the lock is given
+ * back, before the next step's.
+ */
+async function appClientServed(databaseUrl: string, withinMs: number): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    const answered = openAppClient(databaseUrl, withinMs).then(client => client.query("SELECT 1")).then(() => true, () => false);
+    const late = new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), withinMs); });
+    try {
+        return await Promise.race([answered, late]);
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 /** Give the lock back early: nobody should wait on a question to a person. */

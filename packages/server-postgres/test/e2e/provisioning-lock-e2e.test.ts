@@ -9,6 +9,7 @@ import { createCorabaseBackend } from "@corabase/server";
 import { col, defineTable } from "@corabase/types";
 import { createPostgresAdapter, createPostgresBootstrapper, createPostgresDatabaseConnection } from "../../src/index.js";
 import { holdProvisioningLock, PROVISIONING_LOCK_KEY } from "../../src/schema/provisioning-lock.js";
+import { closeAppClients, takeProvisioningLock, withAppClient } from "../../src/cli-helpers.js";
 import { smallPooler } from "../helpers/small-pooler.js";
 import { CliProjects, type CliProject } from "./cli-project.js";
 
@@ -206,6 +207,25 @@ describe("provisioning one database from several processes", () => {
             await release?.();
             await pooler.close();
         }
+    }, 60_000);
+
+    it.each([[1, 0], [2, 1], [3, 1]])("runs a push's steps through a pooler with %i server connection(s), whether its lock can be kept or not", async (size, kept) => {
+        const project = await projects.create(`pooled_push_${size}`);
+        const pooler = await smallPooler(project.url, size);
+        try {
+            await takeProvisioningLock(pooler.url, "db push");
+            await expect.poll(() => holders(project)).toHaveLength(kept);
+            const step = withAppClient(pooler.url, async client => {
+                await client.query("BEGIN; CREATE TABLE made (id int); COMMIT");
+                return (await client.query("SELECT 'the step''s own answer' AS said")).rows;
+            });
+            expect(await step).toEqual([{ said: "the step's own answer" }]);
+            await expect.poll(() => holders(project)).toHaveLength(kept);
+        } finally {
+            await closeAppClients();
+            await pooler.close();
+        }
+        await expect.poll(() => holders(project)).toEqual([]);
     }, 60_000);
 
     it("holds a boot, a push and a migrate back until it is free", async () => {
