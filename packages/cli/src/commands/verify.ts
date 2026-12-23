@@ -263,7 +263,7 @@ function isUnfilteredRead(rule: SecurityRule): boolean {
 
 /** A read rule that returns every row to someone: an unfiltered one, or `access: "public"`. */
 function opensEveryRow(rule: SecurityRule): boolean {
-    return isUnfilteredRead(rule) || (rule.access === "public" && coversSelect(rule) && rule.mode !== "restrictive");
+    return isUnfilteredRead(rule) || (rule.access === "public" && !rule.condition && coversSelect(rule) && rule.mode !== "restrictive");
 }
 
 function describeRuleTarget(rule: Pick<SecurityRule, "roles">): string {

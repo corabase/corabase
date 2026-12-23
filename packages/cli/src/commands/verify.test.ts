@@ -12,7 +12,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { col, defineAuthTable, defineTable, rel, type AnyTableDef, type DefaultRls } from "@corabase/types";
+import { col, defineAuthTable, defineTable, policy, rel, type AnyTableDef, type DefaultRls } from "@corabase/types";
 
 import { createCorabaseApp, type TemplatePreset } from "./init";
 import { authRequiredFrom, pendingMigrations, runVerify, verifyCommand, type VerifyReport } from "./verify";
@@ -194,6 +194,12 @@ describe("cora verify: RLS coverage", () => {
             rls: "inherit"
         });
         schema([invoices], [{ operation: "select", access: "public" }]);
+        expect((await verify()).findings).toEqual([]);
+    });
+
+    it("accepts a tenant_id table that inherits a public read with a condition", async () => {
+        const invoices = defineTable("invoices", { columns: { id: col.uuid().primaryKey(), tenantId: col.text() }, rls: "inherit" });
+        schema([invoices], [{ operation: "select", access: "public", condition: policy.compare(policy.field("tenant_id"), "eq", policy.authUid()) }]);
         expect((await verify()).findings).toEqual([]);
     });
 
