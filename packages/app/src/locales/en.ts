@@ -570,6 +570,7 @@ export const en: CorabaseTranslations = {
     no_enum_values_configured: 'No enum values configured for property "{{property}}"',
     items_need_backfill: "Some items don't have order values. Initialize to enable drag-and-drop reordering.",
     kanban_order_not_configured: "Card order within a column is not saved on this board and resets when it reloads; moves between columns are saved. Set kanban.orderField in the table's customizeTable to keep it.",
+    kanban_rows_without_column: "Rows with no value in \"{{field}}\", not shown on this board: {{count}}",
     preview_items_count: "{{count}} items",
     preview_items_count_one: "{{count}} item",
     preview_fields_count: "{{count}} fields",

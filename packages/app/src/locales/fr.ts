@@ -562,6 +562,7 @@ export const fr: CorabaseTranslations = {
     no_enum_values_configured: "Aucune valeur enum configurée pour la propriété \"{{property}}\"",
     items_need_backfill: "Certains éléments n'ont pas de valeurs d'ordre. Initialisez-les pour permettre la réorganisation par glisser-déposer.",
     kanban_order_not_configured: "L'ordre des cartes dans une colonne n'est pas enregistré sur ce tableau et se réinitialise au rechargement ; les déplacements entre colonnes sont enregistrés. Définissez kanban.orderField dans le customizeTable de la table pour le conserver.",
+    kanban_rows_without_column: "Lignes sans valeur dans « {{field}} », absentes de ce tableau : {{count}}",
     preview_items_count: "{{count}} éléments",
     preview_items_count_one: "{{count}} élément",
     preview_fields_count: "{{count}} champs",

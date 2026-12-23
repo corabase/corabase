@@ -562,6 +562,7 @@ export const de: CorabaseTranslations = {
     no_enum_values_configured: "Keine Enum-Werte für Eigenschaft \"{{property}}\" konfiguriert",
     items_need_backfill: "Einige Elemente haben keine Reihenfolge. Initialisieren Sie sie, um das Verschieben per Drag-and-Drop zu aktivieren.",
     kanban_order_not_configured: "Die Reihenfolge der Karten innerhalb einer Spalte wird auf diesem Board nicht gespeichert und beim Neuladen zurückgesetzt; Verschiebungen zwischen Spalten werden gespeichert. Setzen Sie kanban.orderField im customizeTable der Tabelle, um sie zu behalten.",
+    kanban_rows_without_column: "Zeilen ohne Wert in „{{field}}“, nicht auf diesem Board: {{count}}",
     preview_items_count: "{{count}} Einträge",
     preview_items_count_one: "{{count}} Eintrag",
     preview_fields_count: "{{count}} Felder",

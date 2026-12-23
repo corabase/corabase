@@ -562,6 +562,7 @@ export const it: CorabaseTranslations = {
     no_enum_values_configured: "Nessun valore enumerativo configurato per \"{{property}}\"",
     items_need_backfill: "Alcuni elementi non hanno un ordine definito. Fai clic su 'Inizializza' per impostare l'ordine.",
     kanban_order_not_configured: "L'ordine delle schede all'interno di una colonna non viene salvato su questa bacheca e si azzera al ricaricamento; gli spostamenti tra colonne vengono salvati. Imposta kanban.orderField nel customizeTable della tabella per mantenerlo.",
+    kanban_rows_without_column: "Righe senza un valore in «{{field}}», non mostrate su questa bacheca: {{count}}",
     preview_items_count: "{{count}} elementi",
     preview_items_count_one: "{{count}} elemento",
     preview_fields_count: "{{count}} campi",

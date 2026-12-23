@@ -562,6 +562,7 @@ export const hi: CorabaseTranslations = {
     no_enum_values_configured: "प्रॉपर्टी \"{{property}}\" के लिए कोई एनम मान कॉन्फ़िगर नहीं किया गया है",
     items_need_backfill: "कुछ आइटम के क्रम मान नहीं होते हैं। खींचें-और-छोड़ें (Drag-and-drop) पुनर्रचना को सक्षम करने के लिए प्रारंभ करें।",
     kanban_order_not_configured: "इस बोर्ड पर किसी कॉलम के भीतर कार्डों का क्रम सहेजा नहीं जाता और रीलोड होने पर रीसेट हो जाता है; कॉलमों के बीच ले जाना सहेजा जाता है। क्रम बनाए रखने के लिए तालिका के customizeTable में kanban.orderField सेट करें।",
+    kanban_rows_without_column: "\"{{field}}\" में बिना मान वाली पंक्तियाँ, जो इस बोर्ड पर नहीं दिखतीं: {{count}}",
     preview_items_count: "{{count}} आइटम",
     preview_items_count_one: "{{count}} आइटम",
     preview_fields_count: "{{count}} फ़ील्ड",

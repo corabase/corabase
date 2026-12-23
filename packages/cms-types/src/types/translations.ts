@@ -706,6 +706,8 @@ export interface CorabaseTranslations {
     no_enum_values_configured: string;
     items_need_backfill: string;
     kanban_order_not_configured: string;
+    /** Above a board, how many rows have no value in the field its columns come from. */
+    kanban_rows_without_column?: string;
     /** A list in a one-line preview (a table cell, a card): `{{count}} items`. */
     preview_items_count?: string;
     preview_items_count_one?: string;

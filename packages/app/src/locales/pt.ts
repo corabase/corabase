@@ -567,6 +567,7 @@ export const pt: CorabaseTranslations = {
     no_enum_values_configured: "Nenhum valor enum configurado para a propriedade \"{{property}}\"",
     items_need_backfill: "Alguns itens não têm valores de ordem. Inicialize para ativar a reordenação por arrastar e soltar.",
     kanban_order_not_configured: "A ordem dos cartões dentro de uma coluna não é guardada neste quadro e é reposta ao recarregar; as mudanças entre colunas são guardadas. Defina kanban.orderField no customizeTable da tabela para a manter.",
+    kanban_rows_without_column: "Linhas sem valor em «{{field}}», que não aparecem neste quadro: {{count}}",
     preview_items_count: "{{count}} elementos",
     preview_items_count_one: "{{count}} elemento",
     preview_fields_count: "{{count}} campos",

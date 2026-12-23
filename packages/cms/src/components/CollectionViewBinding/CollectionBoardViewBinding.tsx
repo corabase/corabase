@@ -31,6 +31,7 @@ import {
     useAuthController,
     useCustomizationController,
     useData,
+    useDataChangeVersion,
     useCorabaseContext,
     useSnackbarController,
     useTranslation,
@@ -307,6 +308,29 @@ export function CollectionBoardViewBinding<M extends Record<string, unknown> = R
             }
         }).catch(e => console.warn("Failed to get ordered count:", e));
     }, [orderProperty, fullPath]); // Only re-run when these primitives change
+
+    // A row with nothing in the board's column belongs to none of its columns,
+    // so the board says how many of the rows it was asked for are not on it.
+    const [withoutColumnCount, setWithoutColumnCount] = useState(0);
+    const { filterValues, searchString } = tableController;
+    const filterKey = JSON.stringify(filterValues ?? {});
+    const changeVersion = useDataChangeVersion(fullPath, true);
+    useEffect(() => {
+        let current = true;
+        const accessor = dataClientRef.current.table(fullPath);
+        // Filtered by the column itself, they are not what was asked for.
+        if (!accessor.count || filterValues?.[columnProperty]) {
+            setWithoutColumnCount(0);
+            return;
+        }
+        accessor.count({
+            where: { ...filterValues, [columnProperty]: ["==", null] },
+            searchString
+        }).then(count => {
+            if (current) setWithoutColumnCount(count);
+        }).catch(e => console.warn("Failed to count the rows without a column:", e));
+        return () => { current = false; };
+    }, [fullPath, columnProperty, filterKey, searchString, changeVersion]);
 
     // Check if items need backfill (have no orderProperty values)
     const itemsNeedBackfill = useMemo(() => {
@@ -647,6 +671,19 @@ parentRowIds,
                             {t("initialize")}
                         </Button>}>
                         {t("items_need_backfill")}
+                    </Alert>
+                </div>
+            )}
+
+            {withoutColumnCount > 0 && !dataLoading && (
+                <div className="px-4 pt-2 flex-shrink-0">
+                    <Alert color="info"
+                        size="small"
+                        role={"status"}>
+                        {t("kanban_rows_without_column", {
+                            field: getPropertyInPath(collection.properties, columnProperty)?.name ?? columnProperty,
+                            count: withoutColumnCount
+                        })}
                     </Alert>
                 </div>
             )}
