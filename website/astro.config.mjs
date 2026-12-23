@@ -181,6 +181,7 @@ export default defineConfig({
                                 { label: "Which hop", slug: "docs/upgrading" },
                                 { label: "Before 1.0", slug: "docs/upgrading/0-43-to-1-0-before" },
                                 { label: "0.43 → 1.0", slug: "docs/upgrading/0-43-to-1-0" },
+                                { label: "1.0 smaller changes", slug: "docs/upgrading/0-43-to-1-0-smaller" },
                                 { label: "0.42 → 0.43", slug: "docs/upgrading/0-42-to-0-43" },
                                 { label: "0.41 → 0.42", slug: "docs/upgrading/0-41-to-0-42" },
                                 { label: "0.40 → 0.41", slug: "docs/upgrading/0-40-to-0-41" },

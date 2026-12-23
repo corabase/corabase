@@ -1,5 +1,5 @@
 ---
-sourceHash: 7d87026d7dbea553
+sourceHash: bbbe49da8ae29e87
 slug: pt/docs/upgrading/0-43-to-1-0-before
 title: Antes de atualizar para a 1.0
 sidebar_label: Antes da 1.0
@@ -49,9 +49,9 @@ Os pontos abaixo ele não pode resolver por você. Passe por eles antes de fazer
   mudar `cookieAuth.path`, desconecta os navegadores uma vez.
 - **`SHOW timezone` no seu banco de dados não diz `UTC`.** Desconecte todo mundo uma vez depois da
   atualização, de propósito: os horários de início das sessões abertas estão errados
-  ([como](/docs/upgrading/0-43-to-1-0/#a-database-whose-time-zone-is-not-utc)).
+  ([como](/docs/upgrading/0-43-to-1-0-smaller/#a-database-whose-time-zone-is-not-utc)).
 - **Uma conta tem o id `service`, `default`, `anonymous` ou `anon`.** Ela não consegue mais fazer login
-  ([como encontrá-la e movê-la](/docs/upgrading/0-43-to-1-0/#a-user-id-that-is-reserved)).
+  ([como encontrá-la e movê-la](/docs/upgrading/0-43-to-1-0-smaller/#a-user-id-that-is-reserved)).
 
 Se nenhum desses é o seu caso, as pessoas continuam conectadas.
 
@@ -62,15 +62,19 @@ Se nenhum desses é o seu caso, as pessoas continuam conectadas.
   linhas dele são SQL. Execute-o uma vez como dono, e os próximos deploys passam.
 - **Um login de relatórios ou uma ferramenta de BI lê as tabelas do próprio Corabase em `cora` sem uma
   permissão própria.** Ele a perde no primeiro push, migrate ou início. Conceda a permissão à role pelo
-  nome ([como](/docs/upgrading/0-43-to-1-0/#a-role-that-reads-corabases-own-tables)).
+  nome ([como](/docs/upgrading/0-43-to-1-0-smaller/#a-role-that-reads-corabases-own-tables)).
 - **A CI roda `cora doctor --policies` ou `rls-check --fail-on`.** Os dois encontram mais do que
   antes. Execute-os primeiro na sua branch.
 - **O seu próprio adaptador de autenticação responde com o uid `service` a um segredo dele.** Cada
   chamada dessas recebe um 401 depois da atualização. Passe o segredo como `serviceKey`
-  ([como](/docs/upgrading/0-43-to-1-0/#the-service-key-of-your-own-auth-adapter)).
+  ([como](/docs/upgrading/0-43-to-1-0-smaller/#the-service-key-of-your-own-auth-adapter)).
 - **Um script chama `cora api` ou `cora functions invoke` com `--field` ou `--raw-field`.** Os dois
-  nomes trocaram de significado, e o `cora upgrade` não os encontra. Troque-os no script
+  nomes trocaram de significado, e o `cora upgrade` lista os que encontra em scripts,
+  arquivos de CI e `package.json`. Troque-os ali
   ([exemplo](/docs/upgrading/0-43-to-1-0/#208---field-is-typed-and---raw-field-is-a-string)).
+- **A CI ou um script executa `cora db push --yes`.** Ele não aprova mais uma alteração que destrói dados, e
+  termina com código de saída 1. Passe `--allow-destructive` onde a remoção for intencional
+  ([exemplo](/docs/upgrading/0-43-to-1-0/#209-cora-db-push---yes-no-longer-approves-destructive-changes)).
 - **Você tem um `defineView` que não é materializado, no PostgreSQL 14 ou anterior.** Ele precisa
   do PostgreSQL 15. O próprio Corabase é testado no 18.
 - **Os seus testes montam um objeto `corabase` à mão.** O tipo agora exige todos os membros que um

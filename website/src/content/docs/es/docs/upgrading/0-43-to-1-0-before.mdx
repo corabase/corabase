@@ -1,5 +1,5 @@
 ---
-sourceHash: 7d87026d7dbea553
+sourceHash: bbbe49da8ae29e87
 slug: es/docs/upgrading/0-43-to-1-0-before
 title: Antes de actualizar a la 1.0
 sidebar_label: Antes de la 1.0
@@ -49,9 +49,9 @@ Los puntos de abajo no los puede hacer por ti. Repásalos antes de desplegar.
   cambiar `cookieAuth.path`, cierra la sesión de los navegadores una vez.
 - **`SHOW timezone` en tu base de datos no dice `UTC`.** Cierra a propósito la sesión de todos una
   vez después de actualizar: las horas de inicio de las sesiones abiertas son incorrectas
-  ([cómo](/docs/upgrading/0-43-to-1-0/#a-database-whose-time-zone-is-not-utc)).
+  ([cómo](/docs/upgrading/0-43-to-1-0-smaller/#a-database-whose-time-zone-is-not-utc)).
 - **Una cuenta tiene el id `service`, `default`, `anonymous` o `anon`.** Ya no puede iniciar sesión
-  ([cómo encontrarla y moverla](/docs/upgrading/0-43-to-1-0/#a-user-id-that-is-reserved)).
+  ([cómo encontrarla y moverla](/docs/upgrading/0-43-to-1-0-smaller/#a-user-id-that-is-reserved)).
 
 Si ninguno de estos es tu caso, la gente conserva su sesión.
 
@@ -62,16 +62,19 @@ Si ninguno de estos es tu caso, la gente conserva su sesión.
   líneas son SQL. Ejecútalo una vez como propietario, y los despliegues siguientes pasan.
 - **Un usuario de informes o una herramienta de BI lee las tablas propias de Corabase en `cora` sin
   un permiso propio.** Lo pierde en el primer push, migrate o arranque. Concede el permiso al rol por
-  su nombre ([cómo](/docs/upgrading/0-43-to-1-0/#a-role-that-reads-corabases-own-tables)).
+  su nombre ([cómo](/docs/upgrading/0-43-to-1-0-smaller/#a-role-that-reads-corabases-own-tables)).
 - **La CI ejecuta `cora doctor --policies` o `rls-check --fail-on`.** Los dos encuentran más que
   antes. Ejecútalos primero en tu rama.
 - **Tu propio adaptador de autenticación responde con el uid `service` a un secreto propio.** Cada
   una de esas llamadas recibe un 401 después de actualizar. Pasa el secreto como `serviceKey`
-  ([cómo](/docs/upgrading/0-43-to-1-0/#the-service-key-of-your-own-auth-adapter)).
+  ([cómo](/docs/upgrading/0-43-to-1-0-smaller/#the-service-key-of-your-own-auth-adapter)).
 - **Un script llama a `cora api` o `cora functions invoke` con `--field` o `--raw-field`.** Los dos
-  nombres han intercambiado su significado, y `cora upgrade` no los encuentra. Intercámbialos en el
-  script
+  nombres han intercambiado su significado, y `cora upgrade` enumera los que encuentra en scripts,
+  archivos de CI y `package.json`. Intercámbialos ahí
   ([ejemplo](/docs/upgrading/0-43-to-1-0/#208---field-is-typed-and---raw-field-is-a-string)).
+- **La CI o un script ejecuta `cora db push --yes`.** Ya no aprueba un cambio que destruye datos, y
+  termina con código de salida 1. Pasa `--allow-destructive` donde la eliminación sea intencionada
+  ([ejemplo](/docs/upgrading/0-43-to-1-0/#209-cora-db-push---yes-no-longer-approves-destructive-changes)).
 - **Tienes un `defineView` que no es materializado, en PostgreSQL 14 o anterior.** Necesita
   PostgreSQL 15. El propio Corabase se prueba con la 18.
 - **Tus tests construyen un objeto `corabase` a mano.** El tipo necesita ahora todos los miembros que

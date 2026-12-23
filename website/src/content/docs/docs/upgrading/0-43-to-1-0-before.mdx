@@ -48,9 +48,9 @@ It cannot do the points below for you. Go through them before you deploy.
   changing `cookieAuth.path`, signs browsers out once.
 - **`SHOW timezone` in your database does not say `UTC`.** Sign everybody out once after the
   upgrade, on purpose: the start times of the open sessions are wrong
-  ([how](/docs/upgrading/0-43-to-1-0/#a-database-whose-time-zone-is-not-utc)).
+  ([how](/docs/upgrading/0-43-to-1-0-smaller/#a-database-whose-time-zone-is-not-utc)).
 - **An account has the id `service`, `default`, `anonymous` or `anon`.** It can no longer sign
-  in ([how to find and move it](/docs/upgrading/0-43-to-1-0/#a-user-id-that-is-reserved)).
+  in ([how to find and move it](/docs/upgrading/0-43-to-1-0-smaller/#a-user-id-that-is-reserved)).
 
 If none of these is you, people stay signed in.
 
@@ -61,15 +61,19 @@ If none of these is you, people stay signed in.
   are SQL. Run that once as the owner, and later deploys pass.
 - **A reporting login or a BI tool reads Corabase's own tables in `cora` without a grant of its
   own.** It loses that at the first push, migrate or start. Grant the role by name
-  ([how](/docs/upgrading/0-43-to-1-0/#a-role-that-reads-corabases-own-tables)).
+  ([how](/docs/upgrading/0-43-to-1-0-smaller/#a-role-that-reads-corabases-own-tables)).
 - **CI runs `cora doctor --policies` or `rls-check --fail-on`.** Both find more than they
   did. Run them on your branch first.
 - **Your own auth adapter answers with the uid `service` for a secret of its own.** Every
   such call gets a 401 after the upgrade. Pass the secret as `serviceKey`
-  ([how](/docs/upgrading/0-43-to-1-0/#the-service-key-of-your-own-auth-adapter)).
+  ([how](/docs/upgrading/0-43-to-1-0-smaller/#the-service-key-of-your-own-auth-adapter)).
 - **A script calls `cora api` or `cora functions invoke` with `--field` or `--raw-field`.** The
-  two names have swapped meaning, and `cora upgrade` does not find them. Swap them in the script
+  two names have swapped meaning, and `cora upgrade` lists the ones it finds in scripts,
+  CI files and `package.json`. Swap them there
   ([example](/docs/upgrading/0-43-to-1-0/#208---field-is-typed-and---raw-field-is-a-string)).
+- **CI or a script runs `cora db push --yes`.** It no longer approves a change that destroys data, and
+  ends with exit code 1. Pass `--allow-destructive` where a drop is meant
+  ([example](/docs/upgrading/0-43-to-1-0/#209-cora-db-push---yes-no-longer-approves-destructive-changes)).
 - **You have a `defineView` that is not materialized, on PostgreSQL 14 or older.** It needs
   PostgreSQL 15. Corabase itself is tested on 18.
 - **Your tests build a `corabase` object by hand.** The type now needs every member that a

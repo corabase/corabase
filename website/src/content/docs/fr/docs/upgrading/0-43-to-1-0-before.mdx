@@ -1,5 +1,5 @@
 ---
-sourceHash: 7d87026d7dbea553
+sourceHash: bbbe49da8ae29e87
 slug: fr/docs/upgrading/0-43-to-1-0-before
 title: Avant de passer à la 1.0
 sidebar_label: Avant la 1.0
@@ -50,9 +50,9 @@ Elle ne peut pas faire à votre place les points ci-dessous. Parcourez-les avant
 - **`SHOW timezone` dans votre base de données ne répond pas `UTC`.** Déconnectez tout le
   monde une fois après la mise à niveau, volontairement : les heures de début des sessions
   ouvertes sont fausses
-  ([comment faire](/docs/upgrading/0-43-to-1-0/#a-database-whose-time-zone-is-not-utc)).
+  ([comment faire](/docs/upgrading/0-43-to-1-0-smaller/#a-database-whose-time-zone-is-not-utc)).
 - **Un compte a l'id `service`, `default`, `anonymous` ou `anon`.** Il ne peut plus se connecter
-  ([comment le trouver et le déplacer](/docs/upgrading/0-43-to-1-0/#a-user-id-that-is-reserved)).
+  ([comment le trouver et le déplacer](/docs/upgrading/0-43-to-1-0-smaller/#a-user-id-that-is-reserved)).
 
 Si aucun de ces cas n'est le vôtre, les utilisateurs restent connectés.
 
@@ -64,15 +64,19 @@ Si aucun de ces cas n'est le vôtre, les utilisateurs restent connectés.
   propriétaire, et les déploiements suivants passent.
 - **Un compte de reporting ou un outil de BI lit les tables propres à Corabase dans `cora` sans droit
   à lui.** Il le perd au premier push, migrate ou démarrage. Accordez le droit au rôle par son nom
-  ([comment faire](/docs/upgrading/0-43-to-1-0/#a-role-that-reads-corabases-own-tables)).
+  ([comment faire](/docs/upgrading/0-43-to-1-0-smaller/#a-role-that-reads-corabases-own-tables)).
 - **La CI exécute `cora doctor --policies` ou `rls-check --fail-on`.** Les deux trouvent plus
   de choses qu'avant. Exécutez-les d'abord sur votre branche.
 - **Votre propre adaptateur d'authentification répond avec l'uid `service` à un secret à lui.**
   Chaque appel de ce type reçoit un 401 après la mise à niveau. Passez le secret comme `serviceKey`
-  ([comment faire](/docs/upgrading/0-43-to-1-0/#the-service-key-of-your-own-auth-adapter)).
+  ([comment faire](/docs/upgrading/0-43-to-1-0-smaller/#the-service-key-of-your-own-auth-adapter)).
 - **Un script appelle `cora api` ou `cora functions invoke` avec `--field` ou `--raw-field`.** Les
-  deux noms ont échangé leur sens, et `cora upgrade` ne les trouve pas. Échangez-les dans le script
+  deux noms ont échangé leur sens, et `cora upgrade` liste ceux qu'il trouve dans les scripts,
+  les fichiers de CI et `package.json`. Échangez-les là
   ([exemple](/docs/upgrading/0-43-to-1-0/#208---field-is-typed-and---raw-field-is-a-string)).
+- **La CI ou un script exécute `cora db push --yes`.** Cela n'approuve plus un changement qui détruit des
+  données, et se termine avec le code de sortie 1. Passez `--allow-destructive` là où la suppression est
+  voulue ([exemple](/docs/upgrading/0-43-to-1-0/#209-cora-db-push---yes-no-longer-approves-destructive-changes)).
 - **Vous avez un `defineView` qui n'est pas matérialisé, sur PostgreSQL 14 ou plus ancien.**
   Il lui faut PostgreSQL 15. Corabase lui-même est testé sur la version 18.
 - **Vos tests construisent un objet `corabase` à la main.** Le type exige désormais chaque

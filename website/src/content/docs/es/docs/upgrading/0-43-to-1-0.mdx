@@ -1,5 +1,5 @@
 ---
-sourceHash: 4f2027ea3679e4ed
+sourceHash: 39808c68afcfe419
 slug: es/docs/upgrading/0-43-to-1-0
 title: Actualizar de 0.43 a 1.0
 sidebar_label: 0.43 → 1.0
@@ -14,7 +14,8 @@ notarías y qué hacer.
 
 Ningún import deja de funcionar y ninguna ruta se mueve. Lo que cambia es el comportamiento, sobre
 todo el de las cuentas y los hooks. Las secciones numeradas te piden algo, o cambian lo que hace tu
-aplicación. Los cambios menores vienen después.
+aplicación. El resto es más pequeño y tiene
+[su propia página](/docs/upgrading/0-43-to-1-0-smaller/).
 
 Actualiza los servidores antes que las aplicaciones. El SDK nuevo no pierde nada con un servidor
 0.43, pero una escritura que envía de nuevo todavía puede hacerse dos veces ahí.
@@ -100,6 +101,7 @@ enterarse y deja fuera aquellas en las que escribe.
 
 **A quién afecta:** a una aplicación con su propia pantalla para cambiar la dirección de correo, y a
 quien llama a `POST /api/auth/change-email`.
+`cora upgrade` enumera los sitios que encuentra.
 
 **Qué cambió:** la llamada necesita la contraseña actual de la cuenta. Un inicio de sesión reciente
 no la sustituye. Una cuenta que no tiene contraseña debe haber iniciado sesión en los últimos 10
@@ -133,6 +135,7 @@ contraseña nunca podrán pasar esta comprobación.
 
 **A quién afecta:** a una aplicación con su propia pantalla de seguridad: `mfa.enroll()`,
 `linkProvider()` y las rutas que hay detrás.
+`cora upgrade` enumera los sitios que encuentra.
 
 **Qué cambió:** las dos necesitan la contraseña actual, o un inicio de sesión en los últimos 10
 minutos para una cuenta que no tiene, como en la sección 201. Registrar un segundo o tercer factor
@@ -165,6 +168,7 @@ ninguna contraseña.
 
 **A quién afecta:** a una aplicación que permite a la gente crear sus propias claves de API o aprobar
 el inicio de sesión de un dispositivo, y a quien crea claves con la CLI.
+`cora upgrade` enumera los sitios que encuentra.
 
 **Qué cambió:** la persona debe haber iniciado sesión en los últimos 10 minutos o dar la
 contraseña actual. Una cuenta con un segundo factor debe además haberlo usado en esta sesión.
@@ -186,6 +190,7 @@ En la CLI, ejecuta otra vez `cora auth login` y después el comando antes de que
 
 **A quién afecta:** a una aplicación con inicio de sesión anónimo y `requireEmailVerification` que
 llama a `linkAnonymous()`. Sin `requireEmailVerification` no cambia nada.
+`cora upgrade` enumera los sitios que encuentra.
 
 **Qué cambió:** `linkAnonymous()` envía un enlace por correo y responde lo mismo que `signUp()`:
 `confirmationRequired: true` con `user`, `accessToken` y `refreshToken` a `null`. El
@@ -262,6 +267,7 @@ propio SQL de la función.
 
 **A quién afecta:** a los scripts que llaman a `cora api` o `cora functions invoke` con las
 opciones largas `--field` o `--raw-field`.
+`cora upgrade` enumera los sitios que encuentra.
 
 **Qué cambió:** los dos nombres largos han intercambiado su significado, para coincidir con `gh api`.
 Las opciones cortas no cambian: `-F` lleva tipo, `-f` es una cadena.
@@ -276,333 +282,26 @@ en stderr una línea que empieza por `!`.
 cora functions invoke create-order --field quantity=2 --raw-field sku=00123
 ```
 
+## 209. cora db push --yes ya no aprueba cambios destructivos
+
+**A quién afecta:** a la CI y a los scripts que ejecutan `cora db push --yes`, también con
+`--prune-policies`.
+
+**Qué cambió:** `--yes` se sigue aceptando, pero ya no aprueba un push que destruye datos. Solo lo hace
+`--allow-destructive`, o tu respuesta en una terminal. Un push que eliminaría o cambiaría algo que tu
+proyecto no declara se detiene, y ninguna opción lo aprueba.
+
+**El síntoma que verías:** código de salida 1, nada aplicado, y
+`--yes does not approve a change that destroys data`.
+
+**Qué hacer:** lee el plan y pasa después `--allow-destructive` en los scripts que sí deben eliminar
+algo:
+
+```bash
+cora db push --dry-run
+cora db push --allow-destructive
+```
+
 ---
 
-El resto es más pequeño. Lee los títulos y detente donde alguno trate de ti.
-
-### El inicio de sesión crea una segunda cookie
-
-**A quién afecta:** a una aplicación de navegador en modo cookie, el predeterminado, que tiene un
-proxy o una CDN delante de su API, que inicia sesión con su propio `fetch` desde otro origen, o que
-comparte su dominio con otras aplicaciones.
-
-El refresh token se guarda también en `__Host-corabase_refresh`. Ningún otro host puede crear esa
-cookie, y el servidor se guía primero por ella. Antes, una aplicación en un host vecino podía iniciar
-la sesión de un visitante en una cuenta suya.
-
-- **Un proxy que reenvía las cookies por nombre** debe dejar pasar `__Host-corabase_refresh` y
-  `__Host-corabase_refresh_trial` antes de que actualices, o cada recarga cierra la
-  sesión. Si defines un `cookieName`, los nombres son `__Host-` y el tuyo.
-- **Un inicio de sesión propio desde otro origen** tiene que enviar `Content-Type:
-  application/json`, o responde `403 CSRF_REFUSED`. El SDK lo hace.
-- **`cookieAuth.domain` y `secure: false`** significan que no hay segunda cookie. Deja `domain`
-  sin definir salvo que confíes en todas las aplicaciones bajo ese dominio. Quitar cualquiera de los
-  dos, o cambiar `cookieAuth.path`, cierra la sesión de los navegadores una vez.
-- **Un navegador que solo tiene la cookie antigua** recibe uno o dos `307` de `POST
-  /api/auth/refresh`, hacia la misma dirección. Los navegadores los siguen por sí solos.
-
-La protección es completa cuando han caducado los refresh tokens de la 0.43: 30 días después de la
-actualización, salvo que definas `JWT_REFRESH_EXPIRES_IN`. Para tenerla de inmediato, revoca las
-sesiones abiertas como en la sección siguiente.
-
-Haz que el tiempo en el que funcionan ambas versiones sea corto, y actualiza seguidas las
-aplicaciones de hosts vecinos: mientras aún responda un servidor de la 0.43, un host vecino puede
-hacer lo que podía antes.
-
-### Una base de datos cuya zona horaria no es UTC
-
-**A quién afecta:** a una base de datos donde `SHOW timezone` no dice `UTC`.
-
-Las horas de las sesiones se leían con el desfase de la base de datos, así que las sesiones podían
-sobrevivir a "cerrar sesión en todas partes", o terminar antes de tiempo. Las sesiones nuevas son
-correctas. Las horas de inicio ya guardadas no lo son: revoca una vez las sesiones abiertas después
-de actualizar. La gente vuelve a iniciar sesión en el plazo de una hora, cuando se agota su token de
-acceso.
-
-```sql
-UPDATE cora.refresh_tokens SET revoked = true WHERE NOT revoked;
-```
-
-### Los enlaces y códigos enviados por correo terminan con las sesiones
-
-Un cambio o restablecimiento de contraseña y "cerrar sesión en todas partes" anulan también los magic
-links, los códigos por correo y los enlaces de restablecimiento que esperan en una bandeja de
-entrada. Un inicio de sesión que estaba en curso mientras cambiaba la contraseña responde 401.
-
-Con `requireEmailVerification`, registrar otra vez una dirección envía su enlace como máximo una vez
-por minuto, y demasiadas solicitudes para una misma dirección responden 429. Dale al 429 un mensaje
-en tu formulario.
-
-### Una contraseña incorrecta tarda al menos un segundo
-
-Se rechaza en el mismo tiempo tenga o no cuenta la dirección. Los tests que
-inician sesión con una contraseña incorrecta se vuelven más lentos. `POST /api/auth/login` puede
-responder 429 mientras hay muchas contraseñas importadas en espera de comprobarse.
-
-### Un proveedor ya no cambia un nombre ni una foto
-
-Google, GitHub y los demás rellenan un nombre o una foto que está vacío, y nunca sobrescriben uno.
-Antes, cada inicio de sesión volvía a poner los del proveedor encima de lo que la persona había
-elegido.
-
-### Un administrador que cambia un correo empieza la dirección nueva desde cero
-
-La dirección nueva queda sin verificar, salvo que la misma petición diga `emailVerified: true`.
-Las invitaciones, los enlaces de restablecimiento y los códigos enviados a la dirección antigua dejan
-de funcionar, y los inicios de sesión con proveedor que avalaba la dirección antigua se desvinculan.
-Las sesiones se mantienen. Envía de nuevo la invitación después de corregir una dirección.
-
-### Tu propio repositorio de autenticación o almacén de dispositivos
-
-`updatePassword` recibe un tercer argumento, `replacing`: escribe el hash nuevo solo mientras ese
-siga guardado, y resuelve con `false` cuando no lo esté. `decide`, de un almacén de inicio de sesión
-de dispositivos, puede recibir `at`, la hora con la que fechar la aprobación. Los dos funcionan si los
-ignoras, pero entonces dos cambios en el mismo momento pueden deshacerse el uno al otro.
-
-### La clave de servicio de tu propio adaptador de autenticación
-
-**A quién afecta:** a un `AuthAdapter` o un `createCustomAuthAdapter` que responde con el uid
-`service` a un secreto propio, o que recibe ese secreto en otro encabezado.
-
-Pasa el secreto como `serviceKey` y envíalo como `Authorization: Bearer <key>`. Corabase lo
-reconoce antes de llamar a tu adaptador y da a la petición el rol `admin`, respondiera lo que
-respondiera el adaptador. Un adaptador que llame `service` a cualquier otro es rechazado.
-
-### Un id de usuario reservado
-
-**A quién afecta:** a una base de datos con una cuenta cuyo id es `service`, `default`, `anonymous` o
-`anon`, y a una aplicación cuyo `beforeUserCreate` elige los ids.
-
-Los hooks y las políticas confían en `service` por ese nombre, así que solo la clave de servicio
-puede actuar como tal. Una cuenta con uno de estos ids ya no puede iniciar sesión. Encuéntrala con
-esto (`cora.users` es el nombre de tabla predeterminado):
-
-```sql
-SELECT id, email FROM cora.users WHERE id::text IN ('service', 'default', 'anonymous', 'anon');
-```
-
-Crea la cuenta de nuevo con otro id, haz que sus filas apunten a él y borra la antigua. Un
-administrador que se haya quedado fuera puede usar la clave de servicio. Si `beforeUserCreate`
-elige uno de estos nombres, la respuesta es 400 `INVALID_ID`.
-
-### Un rol que lee las tablas propias de Corabase
-
-**A quién afecta:** a un usuario de informes o una herramienta de BI que lee una tabla de Corabase en
-`cora` sin un permiso propio, y a una base de datos en la que concediste a mano columnas de
-`cora.users` a `cora_user`.
-
-El primer push, migrate o arranque con aprovisionamiento retira lo que se había concedido a PUBLIC
-en estas tablas. Concede el permiso al rol por su nombre antes de actualizar:
-
-```sql
-GRANT SELECT ON cora.jobs TO reporting;
-```
-
-Un permiso sobre columnas de `cora.users` para `cora_user`, dado mientras esa tabla no tiene
-seguridad a nivel de fila, también se retira. Declara `rls` en la tabla de usuarios en su lugar.
-
-### El historial de una fila empieza con esa fila
-
-**A quién afecta:** a una tabla con historial que leen personas que no son administradoras.
-
-Antes veían todas las entradas guardadas bajo la clave, también las de una fila borrada antes de
-que se creara esta. Ahora ven las entradas desde que se creó la fila almacenada ahora. No se borra
-nada: la clave de servicio sigue obteniéndolas todas, igual que los
-[administradores que pueden leer todas las filas](/docs/backend/history/). Para los demás, algunas
-filas muestran menos de lo que quizá esperes:
-
-- Una fila restaurada por la 0.23 o anterior, o escrita con un upsert por la 0.22 o anterior, pierde sus entradas más antiguas.
-- Una fila enviada a la papelera o restaurada por SQL pierde lo que hubo antes.
-- Después de desactivar el borrado lógico, los borrados lógicos anteriores cuentan como eliminaciones.
-- Una entrada que un hook `afterSave` escribió antes de la actualización está delante de la creación
-  de su fila, y se omite.
-
-### Una tabla que el servidor no sirve es `TABLE_NOT_FOUND`
-
-Era `NOT_FOUND`, el código de una fila que falta, y `400 INVALID_BATCH_BODY` en un `_batch`.
-`findById()` lanza ahora un error cuando la tabla no está, donde devolvía `undefined`. Si
-gestionabas una tabla que falta por su código, compara con `TABLE_NOT_FOUND`.
-
-### Los problemas de la base de datos tienen códigos propios
-
-**A quién afecta:** a un cliente que no es el SDK, y a las alertas que cuentan los 500.
-
-Una base de datos que está en solo lectura, llena, o que desistió por un bloqueo, una sentencia o un
-interbloqueo responde 503 con un código `DATABASE_…` y `Retry-After`. La mayoría eran un 500.
-Inténtalo más tarde.
-
-Cuando se pierde la conexión mientras se confirma una escritura, la respuesta es `504
-WRITE_OUTCOME_UNKNOWN`: puede que la escritura se haya guardado. Envíala de nuevo con la
-clave de `details.idempotencyKey`. Si no hay ninguna, mira si se guardó, y envíala de nuevo solo si
-no. Los códigos están en [Códigos de error](/docs/backend/errors/).
-
-Un `db.transaction` tuyo falla con los mismos dos errores: `WRITE_OUTCOME_UNKNOWN` cuando su
-`COMMIT` ya había salido, `DATABASE_UNAVAILABLE` (503) cuando no se guardó nada. El error de Drizzle
-es la `cause`, y el de la propia base de datos es la `cause` de ese.
-
-Una restricción que se comprueba en el `COMMIT` responde como cualquier otra. El código que escribe
-en una transacción sobre `backend.driver` y capturaba ahí un `23505` en bruto recibe ahora un
-`ApiError` con el código `PG_23505`.
-
-### Un `bigint` por encima de 2^53 es una cadena
-
-**A quién afecta:** a una columna `col.bigint({ mode: "number" })` con valores por encima de
-9.007.199.254.740.991.
-
-Un valor así se redondeaba, de modo que dos ids podían leerse igual. Ahora es una cadena con sus
-dígitos, y también se acepta de vuelta como tal. Los valores menores son números, como antes. El tipo
-generado sigue diciendo `number`, así que comprueba con `typeof` antes de hacer cálculos, o léelo con
-`BigInt(value)`.
-
-### Una marca de tiempo de los años 1 a 99 conserva su año
-
-El año 0099 se sirve como 0099, donde la 0.43 lo servía como 1999.
-
-### Los ajustes de una tabla que tu código no declara
-
-`/api/admin/db/tables` responde 409 a una petición que guarda ajustes de una tabla, en un proyecto
-que declara sus tablas en código. Antes guardaba ajustes que nada leía. Declara la
-tabla en `backend/schema`.
-
-### `/health` se queda en 200 cuando una versión más nueva ha movido el esquema de autenticación
-
-Un servidor en marcha responde 200 con `"notices": ["auth_schema_newer"]`, donde respondía 503
-y salía del balanceador de carga. La 1.0 tiene el mismo esquema de autenticación que
-las versiones de la 0.40 a la 0.43, así que esas instancias siguen en 200 mientras actualizas. Solo la
-0.39 y anteriores responden 503. Si tu despliegue espera un 503, detén tú las instancias antiguas en
-cuanto las nuevas respondan 200.
-
-### Offline: las escrituras en cola esperan más
-
-**A quién afecta:** a una aplicación con `offline` activado.
-
-Una escritura en cola ya no se abandona porque el servidor no estuviera disponible, estuviera en solo
-lectura o no estuviera bien configurado. Un 401 la conserva hasta que su autor inicia sesión. Estas
-escrituras se quedan en `pending()` con un `lastError`, donde antes desaparecían con una llamada a
-`onSyncError`, así que muestra a la gente cuántas están esperando. Pídeles que recarguen las pestañas
-que estaban abiertas durante la actualización: una pestaña en la 0.43 comparte la cola y mantiene las
-reglas antiguas. Consulta
-[Cuando el servidor no puede responder](/docs/sdk/offline/#when-the-server-cannot-say).
-
-### Offline: filas guardadas con una clave temporal
-
-**A quién afecta:** a una aplicación con `offline` activado y una tabla con una clave identity `bigint`.
-
-Hasta la 0.43, una fila creada offline en una tabla así podía guardarse con una clave temporal
-negativa. Encuéntralas con esto, donde `made_at` es cuándo se creó la fila:
-
-```sql
-select id, to_timestamp(-id / 1e6) as made_at from orders where id < -1e15;
-```
-
-Una clave `integer` no puede contener un valor así. Las claves negativas tuyas, como -1 o -500,
-no las encuentra la consulta: esas déjalas como están.
-
-En una sola transacción, da a cada fila un número de
-`nextval(pg_get_serial_sequence('orders', 'id'))`: inserta una copia con la clave nueva, apunta a ella
-las columnas que la referencian y elimina la fila antigua. Si la tabla tiene otras columnas únicas,
-actualiza en su lugar la propia clave, con las claves foráneas en `ON UPDATE CASCADE`.
-
-### `cora db push` y `cora db migrate` fallan en dos casos más
-
-**A quién afecta:** a un despliegue que los ejecuta con un rol que no es propietario de las tablas.
-
-- **Quienes llaman aún pueden llegar a las tablas propias de Corabase**, como en la sección 198, y el
-  rol no puede cerrarlas. Se aplica todo, y el comando termina con el código de salida 1. Ejecuta una
-  vez el SQL de sus últimas líneas, como propietario.
-- **No se puede eliminar la política de una regla que editaste, renombraste o quitaste.** `cora db push`
-  no aplica ninguna política y termina con 1, donde antes avisaba y terminaba con 0. Hasta que la
-  política desaparezca, concede lo que concedía la regla antigua. Elimínala como su propietario y
-  ejecuta el comando otra vez.
-
-`cora db migrate` además aplica las reglas de acceso solo cuando la última migración está dentro, y
-termina con 1 cuando una tabla no las recibió.
-
-### `cora doctor --policies` compara lo que dice una política
-
-Comparaba el nombre, los roles y el comando de la política. Ahora compara también la condición, así que
-una comprobación en CI puede fallar por una política que alguien editó a mano. Ejecuta `cora db push`
-para volver a poner la regla declarada, o escribe la condición en el `rls` de la tabla.
-
-Cuando advierte de que una política es `uid() IS NOT NULL`, que se cumple también para visitantes sin
-sesión, ahora dice qué cambiar. Si la regla es tuya, sustituye el SQL en bruto y haz push:
-
-```typescript no-verify
-rls: [{ operation: "select", condition: policy.authenticated() }]
-```
-
-### Un trigger puede ejecutarse dos veces en un upsert
-
-**A quién afecta:** a una tabla con historial o hooks de guardado y un trigger `BEFORE INSERT` tuyo.
-
-Un upsert de una fila que ya existe puede ejecutar el trigger dos veces, porque el servidor intenta
-primero insertarla. Haz que el trigger pueda ejecutarse dos veces si cuenta algo o escribe en otro sitio.
-
-### Las vistas necesitan PostgreSQL 15
-
-Un `defineView` que no es materializado nunca funcionó en un servidor anterior: un push fallaba
-a medias. Ahora se rechaza antes de aplicar nada. Actualiza PostgreSQL, o declara la
-vista con `materialized: true`. Corabase se prueba con PostgreSQL 18.
-
-### Conexiones de Postgres
-
-Un proceso que solo ejecuta funciones o solo trabajos mantiene una conexión más, para enterarse de los
-cambios en roles, políticas y webhooks. Cuéntala si estás cerca de tu límite.
-
-### Docker Compose: dale tiempo al servidor para detenerse
-
-Docker detiene un servidor a los 10 segundos, lo que puede cortar webhooks y peticiones. Los proyectos
-nuevos le dan 20. Añade la línea al tuyo:
-
-```yaml
-services:
-  api:
-    stop_grace_period: 20s
-```
-
-### Hooks: una escritura rechazada se deshace entera
-
-**A quién afecta:** a un hook de tabla que captura el error de una escritura de `context.data` y
-continúa, y al código que escribe mediante `backend.driver` u `openPostgresDriver`.
-
-La fila, el historial, los trabajos, los webhooks y los eventos de tiempo real de la escritura
-rechazada se deshacen todos. Antes la fila se quedaba. Una escritura en `backend.driver` es una sola
-transacción con sus hooks, así que un `afterSave` que lanza un error se lleva la fila consigo, y un
-hook que captura una consulta fallida y sigue escribiendo recibe `TRANSACTION_ABORTED`. Haz en
-`afterCommit` lo que deba sobrevivir, y deja pasar el error de una consulta fallida.
-
-### Tipos: lo que el servidor siempre tiene ya no es opcional
-
-**A quién afecta:** a los tests y helpers que construyen un objeto `corabase` a mano.
-
-`functions`, `storage`, `rpc`, `admin`, `cron` y los demás miembros que un servidor siempre tiene son
-obligatorios en los tipos de `corabase`, del `context.client` de un hook y del contexto de un handler
-de cola. Tu `?.` sigue compilando. Añade los miembros que falten a un sustituto; para un hook,
-`createCallContext()` de `@corabase/server` construye un contexto entero.
-
-### Nombres con sucesor
-
-Los nombres antiguos siguen funcionando y avisan una vez. `cora upgrade` reescribe los del panel de
-administración, con una excepción.
-
-- `entity` es `adminRow` en los componentes, slots y hooks del panel: el registro tal como lo tiene el
-  panel, `{ id, path, values }`. `row` es siempre la fila que envía el servidor.
-- `entityId` es `rowId`, `parentEntityIds` es `parentRowIds`, y `highlightedEntities` es
-  `highlightedRows`. El [registro de cambios](/docs/changelog/) enumera el resto.
-- `onEntityClick(entity)` es `onRowClick(row, id)`. **Este te toca cambiarlo a ti**, porque
-  los argumentos son distintos.
-- Si anotas tu propio código con `RowViewBindingProps`, `DetailViewBindingProps` o
-  `EditViewBindingProps`, ejecuta `cora upgrade`: ahora los tipos exigen `adminRow`, `rowId` y
-  `parentRowIds`.
-- Un envoltorio que solo sustituye el nombre antiguo, como `<OriginalComponent {...props}
-  entity={x} />`, ya no tiene efecto. Sustituye el nuevo.
-
-### `cora upgrade` termina en ✓ solo cuando no queda nada por hacer
-
-Cuando te queda algo a ti, el resultado empieza con `⚠` y las últimas líneas enumeran cada sitio
-como `file:line` con lo que hay que escribir. El código de salida es 0 en los dos casos. Un script que
-busca `✓ Moved` debería leer `--json` y fallar cuando `nameLeftovers` o `slotLeftovers` no esté vacío.
-
-Consulta [`cora upgrade`](/docs/cli/#cora-upgrade) y [`cora doctor`](/docs/cli/) para los
-comandos, [Seguridad a nivel de fila](/docs/collections/security-rules/) para las condiciones que puede
-tener una regla, y [Solución de problemas](/docs/troubleshooting/) para lo que responden `/health` y `/livez`.
+El resto es más pequeño: [los cambios menores de la 1.0](/docs/upgrading/0-43-to-1-0-smaller/).
