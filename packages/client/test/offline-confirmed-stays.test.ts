@@ -343,6 +343,25 @@ describe("a page, and what was written since it was read", () => {
     });
 });
 
+describe("an open list, told of a page that may miss a row", () => {
+    const params: FindParams<Row> = { orderBy: ["n", "asc"], limit: 2 };
+
+    it("hears of it, and of its end as soon as the page is read", async () => {
+        const { posts } = tab();
+        await posts.find();
+        const heard: (boolean | undefined)[] = [];
+        posts.observe(params, ({ partial }) => { if (partial !== heard.at(-1)) heard.push(partial); });
+        await settle();
+        await posts.update(2, { n: 25 });
+        await settle();
+        // The first is this device's own answer.
+        expect(heard).toEqual([true, false, true]);
+        await posts.find(params);
+        await settle();
+        expect(heard).toEqual([true, false, true, false]);
+    });
+});
+
 describe("a count over a range, taken before writes that are queued", () => {
     const at = (day: number, ms = "000") => `2026-08-0${day}T00:00:00.${ms}Z`;
     const ranges: [string, FindParams<Row>, before: number, after: number][] = [

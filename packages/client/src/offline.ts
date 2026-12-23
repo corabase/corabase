@@ -2687,7 +2687,7 @@ data: u.data as AnyRow })),
                 // Every field the callback receives has to be in the
                 // signature, or a change to one of them is deduplicated away —
                 // a row settling from "saving" to saved is exactly that.
-                const signature = `${result.fromCache ? "c" : "s"}${result.hasPendingWrites ? "p" : "-"}${observer.error ? "e" : ""}`
+                const signature = `${result.fromCache ? "c" : "s"}${result.hasPendingWrites ? "p" : "-"}${result.partial ? "?" : ""}${observer.error ? "e" : ""}`
                     + this.signature(slug, result.data, result.meta.total);
                 if (observer.settled && signature === observer.signature) return;
                 observer.signature = signature;
