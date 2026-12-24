@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
-    Alert,
     BooleanSwitchWithLabel,
     Button,
     Card,
@@ -30,7 +29,7 @@ import {
     Typography,
     XIcon
 } from "@corabase/ui";
-import { ConfirmationDialog, useSnackbarController, useTranslation } from "@corabase/app";
+import { ConfirmationDialog, ErrorView, useSnackbarController, useTranslation } from "@corabase/app";
 import { ADMIN_SCOPES } from "@corabase/types";
 import {
     asBoolean,
@@ -225,10 +224,16 @@ export function RolesView() {
 
             <div className="flex-1 overflow-auto p-5 bg-surface-card">
                     <div className="flex flex-col gap-4">
-                        {rolesError && <Alert color="error">{rolesError}</Alert>}
-
                         {rolesLoading ? (
                             <div className="flex justify-center py-12"><CircularProgress size="small" /></div>
+                        ) : rolesError ? (
+                            <div className="flex justify-center py-12">
+                                <ErrorView
+                                    title={t("studio_users_roles_load_failed")}
+                                    error={rolesError}
+                                    onRetry={() => { void loadRoles(); }}
+                                />
+                            </div>
                         ) : roles.length === 0 ? (
                             <Card className="p-8 text-center flex flex-col items-center gap-3">
                                 <ShieldIcon className="w-8 h-8 text-text-disabled" />
