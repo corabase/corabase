@@ -115,9 +115,7 @@ La traduction est à venir. Le contenu ci-dessous est en anglais.
 
 ### Fixed
 
-- **`deleteWhere`, `updateWhere` and reads keep every condition of a filter group.** A value with a line break or a space at its end, or an empty list, made the server lose a condition, so a delete or an update reached rows the filter left out. A group the server cannot read is now a 400. Update the server for this one.
 - **`cora db push` leaves alone an index, table or enum with a comma, quote, brace or line break in its name.** A comma made it drop a hand-made index without asking, and a quote failed every push.
-- **`cora db push` no longer drops another application's table that your login has no grant on.** It did with `--allow-destructive` or `--yes`. An enum no table uses is left alone too.
 - **A schema named `rebase` that is not Corabase's is left alone.** Since 0.40, a push or a start renamed it to `cora`, with another application's tables in it.
 - **`cora db push` asks before a `DROP` that follows a default of several lines in the same statement.**
 - **`cora db push` keeps the UNIQUE constraints your tables do not declare.** Its plan names every hand-made `DEFAULT`, `NOT NULL`, `COLLATE` or `COMMENT` it removes, and `cora schema introspect` lists them too.
@@ -346,6 +344,20 @@ La traduction est à venir. Le contenu ci-dessous est en anglais.
 - **"Use another account" on the MCP consent page no longer submits the first account.** Disconnect, "sign out everywhere" and password changes also end an MCP sign-in or token refresh that is under way, and approving an application again with less access ends the wider access it had.
 - **Anonymous registrations can no longer block new MCP clients for good.** When the table of 5,000 clients is full, registrations over an hour old that nobody approved are removed.
 - **rls-check reports a policy that is true for everyone however it is written,** such as `auth.uid() IS NULL OR …` or `COALESCE(true, false)`, and judges a policy granted to a group role for every role in the group. An open policy is no longer lowered to medium because of a `RESTRICTIVE` policy that is itself always true.
+
+## [0.43.1] - 2026-12-23
+
+### Fixed
+
+- **`deleteWhere`, `updateWhere` and reads keep every condition of a filter group.** A value with a line break or a space at its end, or an empty list, made the server lose or misread a condition of an `or(…)`, `and(…)` or `not(…)`, so a delete or an update reached rows the filter left out. A group the server cannot read is now a 400. So is a filter that states no condition, from a live list or an `include`, where it was ignored and answered every row; an `include`'s `where` takes the same spellings as the top-level one. The fix is on the server: clients need no update.
+
+- **`cora db push` no longer drops what another application keeps in the same database.** With `--allow-destructive` or `--yes` it dropped a table your login has no grant on, and an enum no table uses. A table, index or enum with a comma, a quote or a brace in its name was dropped too, an index without asking, or it failed every push.
+
+### Security
+
+- **Whoever may create accounts can no longer make an administrator through `metadata`.** `POST /api/admin/users` wrote every key of the body's `metadata` that names a column of the users table into that column. A person or an API key holding only `users:write` could send `metadata: { roles: ["admin"] }` and create an administrator, or set a `.private()` or write-restricted column. Such a key is now refused with a 400 that names it: `VALIDATION_EXCLUDED_FIELDS` for a column auth keeps (`id` and `email` too) or nobody may write through the API, `FIELD_NOT_WRITABLE` for one your roles may not write. Other keys are stored as before. A `beforeUserCreate` hook can still give roles, by returning `roles` or `metadata.roles`, and can no longer set auth's other columns through `metadata`. Public sign-up was never open to this. If anyone but administrators holds `users:write` in your project, check who has the `admin` role.
+
+- **`getSql(c)` no longer returns a private column added while the server was running.** A `.private()` or `.access({ read })` column added, or dropped and added again, after the server had first read its table was returned until the next restart.
 
 ## [0.43.0] - 2026-12-22
 

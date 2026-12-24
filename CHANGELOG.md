@@ -106,9 +106,7 @@
 
 ### Fixed
 
-- **`deleteWhere`, `updateWhere` and reads keep every condition of a filter group.** A value with a line break or a space at its end, or an empty list, made the server lose a condition, so a delete or an update reached rows the filter left out. A group the server cannot read is now a 400. Update the server for this one.
 - **`cora db push` leaves alone an index, table or enum with a comma, quote, brace or line break in its name.** A comma made it drop a hand-made index without asking, and a quote failed every push.
-- **`cora db push` no longer drops another application's table that your login has no grant on.** It did with `--allow-destructive` or `--yes`. An enum no table uses is left alone too.
 - **A schema named `rebase` that is not Corabase's is left alone.** Since 0.40, a push or a start renamed it to `cora`, with another application's tables in it.
 - **`cora db push` asks before a `DROP` that follows a default of several lines in the same statement.**
 - **`cora db push` keeps the UNIQUE constraints your tables do not declare.** Its plan names every hand-made `DEFAULT`, `NOT NULL`, `COLLATE` or `COMMENT` it removes, and `cora schema introspect` lists them too.
