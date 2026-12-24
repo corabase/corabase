@@ -134,6 +134,32 @@ describe("inline editing a key inside a map", () => {
         expect(saves[0].values).toEqual({ tags: ["x"] });
     });
 
+    // The table reads the row again a moment after a save. Until then its own
+    // value of the map is the one before the save.
+    it("edits of two keys, the second after the first is saved but not read back, keep both", async () => {
+        const { result } = renderHook(() => useCollectionInlineEditor<Customer>({
+            path: "customers",
+            collection,
+            dataClient: fakeCorabaseData(),
+            context: fakeCorabaseContext()
+        }));
+        const edit = (propertyKey: string, value: unknown, data = entity) => act(async () => {
+            await result.current.onValueChange({
+                value,
+                propertyKey,
+                onValueUpdated: () => undefined,
+                setError: () => undefined,
+                data
+            } satisfies OnCellValueChangeParams<unknown, AdminRow<Customer>>);
+        });
+        await edit("address.street", "New St 1");
+        await edit("address.city", "Paris");
+        expect(saves[1].values).toEqual({ address: { street: "New St 1", city: "Paris" } });
+        // Read again, the row is what counts: somebody else may have changed it.
+        await edit("address.city", "Rome", { ...entity, values: { address: { street: "Theirs", city: "Paris" } } });
+        expect(saves[2].values).toEqual({ address: { street: "Theirs", city: "Rome" } });
+    });
+
     // Built from the row as it was, the second save put the street back.
     it("edits of two keys, the second before the first is saved, keep both", async () => {
         let answer: () => void = () => undefined;

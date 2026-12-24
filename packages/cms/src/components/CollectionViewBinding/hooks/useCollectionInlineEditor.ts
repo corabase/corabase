@@ -44,6 +44,12 @@ export function useCollectionInlineEditor<M extends Record<string, unknown>>({
     /** The last save of each column that has not landed. */
     const saves = useRef(new Map<string, ColumnSave>());
 
+    /**
+     * Each map or list as it was last stored, and the row it was edited in. The
+     * row is read again only a while after a save has landed.
+     */
+    const landed = useRef(new Map<string, { row: unknown; column: unknown }>());
+
     // Partial update payload builder: the edited column, whole.
     //
     // A cell can address a key *inside* a column — `address.street` for a map
@@ -80,6 +86,7 @@ export function useCollectionInlineEditor<M extends Record<string, unknown>>({
                 status: "existing"
             };
 
+            let storedColumn = columnValue;
             await saveRowWithCallbacks({
                 ...saveProps,
                 collection,
@@ -87,6 +94,7 @@ export function useCollectionInlineEditor<M extends Record<string, unknown>>({
                 context,
                 afterSave: (saved) => {
                     setError(undefined);
+                    storedColumn = getIn(saved.values, column) ?? columnValue;
                     onValueUpdated(getIn(saved.values, propertyKey));
                 },
                 afterSaveError: (e: Error) => {
@@ -95,10 +103,15 @@ export function useCollectionInlineEditor<M extends Record<string, unknown>>({
                     setError(e);
                 }
             });
-            return { ...row, [column]: columnValue };
+            if (typeof storedColumn === "object" && storedColumn !== null) landed.current.set(key, { row: entity.values, column: storedColumn });
+            else landed.current.delete(key);
+            return { ...row, [column]: storedColumn };
         };
 
-        const stored: Record<string, unknown> = entity.values ?? {};
+        const last = landed.current.get(key);
+        const stored: Record<string, unknown> = last && last.row === entity.values
+            ? { ...entity.values, [column]: last.column }
+            : entity.values ?? {};
         const before = saves.current.get(key);
         const entry: ColumnSave = {
             whole: column === propertyKey,
