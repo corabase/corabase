@@ -102,13 +102,23 @@ export function fileWebStream(filePath: string, range?: { start: number; end: nu
 const FILE_CHUNK_SIZE = 64 * 1024;
 
 /**
+ * Closes the file of a stream that was dropped unread: an in-process caller
+ * that looked only at the status. A handle left to garbage collection is a
+ * warning in Node today and an error in later versions.
+ */
+const droppedFiles = new FinalizationRegistry<FileHandle>(file => {
+    file.close().catch(() => undefined);
+});
+
+/**
  * An inclusive byte range of a file already open, as a web stream that reads a
  * chunk when it is asked for one. It owns the handle: closed at the end of the
- * range, on a failure, and when the reader leaves, even before the first chunk.
+ * range, on a failure, when the reader leaves, even before the first chunk, and
+ * when the stream is dropped.
  */
 export function openFileWebStream(file: FileHandle, range: { start: number; end: number }): ReadableStream<Uint8Array> {
     let position = range.start;
-    return new ReadableStream<Uint8Array>({
+    const stream = new ReadableStream<Uint8Array>({
         async pull(controller) {
             try {
                 const wanted = Math.min(FILE_CHUNK_SIZE, range.end + 1 - position);
@@ -129,6 +139,8 @@ export function openFileWebStream(file: FileHandle, range: { start: number; end:
             await file.close();
         }
     }, { highWaterMark: 0 });
+    droppedFiles.register(stream, file);
+    return stream;
 }
 
 /** A buffer already in memory as a web stream of views onto it, never copies. */

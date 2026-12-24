@@ -11,6 +11,8 @@ import * as fs from "node:fs";
 import fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { Hono } from "hono";
 import type { HonoEnv } from "../src/api/types";
 import { errorHandler } from "../src/api/errors";
@@ -82,5 +84,34 @@ describe("a file replaced or deleted during its download", () => {
 
         expect(opened.length).toBeGreaterThanOrEqual(6);
         expect(opened.filter(file => file.fd !== -1)).toEqual([]);
+    });
+
+    it("closes the file of an answer nobody read, and does not leave that to garbage collection", async () => {
+        let closed = 0;
+        const open = fsp.open;
+        const opening = jest.spyOn(fsp, "open").mockImplementation(async (...args) => {
+            const file = await open(...args);
+            const close = file.close;
+            file.close = () => {
+                closed++;
+                return close.call(file);
+            };
+            return file;
+        });
+
+        // An in-process caller that only wanted the status.
+        for (let i = 0; i < 20; i++) expect((await get()).status).toBe(200);
+        expect(closed).toBe(0);
+        // The spy keeps every handle it returned.
+        opening.mockClear();
+
+        setFlagsFromString("--expose_gc");
+        const collect: () => void = runInNewContext("gc");
+        for (let i = 0; i < 50 && closed < 19; i++) {
+            collect();
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        // The last one may still be on the stack.
+        expect(closed).toBeGreaterThanOrEqual(19);
     });
 });
