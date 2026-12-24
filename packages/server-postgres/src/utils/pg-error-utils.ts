@@ -470,7 +470,9 @@ export function pgErrorToFriendlyMessage(
     const violations = pgFieldViolations(pgError, options.table);
 
     const suffix = hint ? ` Hint: ${hint}` : "";
-    const tableRef = table ?? context;
+    // The table by the name the API has for it; another one, such as a table a
+    // trigger writes, by its SQL name.
+    const tableRef = options.table && options.table.table === table ? options.table.slug : table ?? context;
 
     /** `": <postgres said>"`, or nothing when the details are withheld. */
     const said = pgMessage ? `: ${pgMessage}` : "";
