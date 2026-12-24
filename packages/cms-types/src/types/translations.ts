@@ -2974,6 +2974,8 @@ export interface CorabaseTranslations {
     studio_api_explorer_read_only?: string;
     studio_api_explorer_array_of?: string;
     studio_api_explorer_request_failed?: string;
+    studio_api_explorer_invalid_json?: string;
+    studio_api_explorer_param_missing?: string;
     studio_api_explorer_network_error?: string;
     studio_api_explorer_path_params?: string;
     studio_api_explorer_query_params?: string;

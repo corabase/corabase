@@ -2769,6 +2769,8 @@ export const hi: CorabaseTranslations = {
     studio_api_explorer_read_only: "केवल पढ़ने योग्य",
     studio_api_explorer_array_of: "इनका ऐरे:",
     studio_api_explorer_request_failed: "रिक्वेस्ट विफल रही",
+    studio_api_explorer_invalid_json: "अनुरोध का मुख्य भाग मान्य JSON नहीं है: {{message}}",
+    studio_api_explorer_param_missing: "पहले {{name}} भरें।",
     studio_api_explorer_network_error: "नेटवर्क त्रुटि",
     studio_api_explorer_path_params: "पाथ पैरामीटर",
     studio_api_explorer_query_params: "क्वेरी पैरामीटर",

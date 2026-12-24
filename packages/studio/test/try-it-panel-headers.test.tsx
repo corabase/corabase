@@ -93,6 +93,26 @@ describe("a fresh Try-it request", () => {
     });
 });
 
+describe("a request that is not complete", () => {
+    it("asks for the id its path needs, instead of asking for the list", async () => {
+        const deletePost: ParsedEndpoint = {
+            ...listPosts, id: "delete-data-posts-id", method: "delete", path: "/data/posts/{id}",
+            parameters: [{ name: "id", in: "path", required: true }]
+        };
+        render(<TryItPanel endpoint={deletePost} apiUrl="http://api.test" getAuthToken={async () => null} user={null}/>);
+        const id = screen.getByLabelText(/^id/);
+        fireEvent.change(id, { target: { value: " " } });
+        fireEvent.click(screen.getByRole("button", { name: /Send Request/ }));
+        expect((await screen.findByRole("alert")).textContent).toBe("Fill in id first.");
+        expect(fetchMock).not.toHaveBeenCalled();
+
+        fireEvent.change(id, { target: { value: "7" } });
+        expect(screen.queryByRole("alert")).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: /Send Request/ }));
+        await waitFor(() => expect(String(fetchMock.mock.calls[0]?.[0])).toBe("http://api.test/data/posts/7"));
+    });
+});
+
 describe("running a request as another user", () => {
     it("offers an administrator the project's users and sends the chosen one's uid in x-corabase-impersonate", async () => {
         session.user = { uid: "admin-1", email: "admin@example.test", roles: ["admin"] };

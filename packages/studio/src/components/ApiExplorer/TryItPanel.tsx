@@ -73,6 +73,7 @@ export function TryItPanel({ endpoint, apiUrl, getAuthToken, user, basePath = ""
     const [chosenAuthMode, setAuthMode] = useState<"jwt" | "none">("jwt");
     const authMode = serviceIdentity ? "jwt" : chosenAuthMode;
     const [validationError, setValidationError] = useState<string | null>(null);
+    const [missingParam, setMissingParam] = useState<string | null>(null);
 
     // An administrator is offered the project's users; anyone else, only
     // themselves — the server lets nobody else run a request as someone.
@@ -115,11 +116,18 @@ export function TryItPanel({ endpoint, apiUrl, getAuthToken, user, basePath = ""
 
     const execute = useCallback(async () => {
         setValidationError(null);
+        // Without its id, the address is another endpoint's: a request for one
+        // row was answered with the list.
+        const missing = pathParamDefs.find(param => !pathParams[param.name]?.trim());
+        if (missing) {
+            setMissingParam(missing.name);
+            return;
+        }
         if (hasBody && body.trim()) {
             try {
                 JSON.parse(body);
             } catch (err: unknown) {
-                setValidationError(`Invalid JSON: ${err instanceof Error ? err.message : String(err)}`);
+                setValidationError(t("studio_api_explorer_invalid_json", { message: err instanceof Error ? err.message : String(err) }));
                 return;
             }
         }
@@ -174,7 +182,7 @@ time: elapsed });
         } finally {
             setLoading(false);
         }
-    }, [resolvedUrl, endpoint.method, hasBody, body, authMode, getAuthToken, customHeaders, selectedUser, currentUser?.uid, t]);
+    }, [pathParamDefs, pathParams, resolvedUrl, endpoint.method, hasBody, body, authMode, getAuthToken, customHeaders, selectedUser, currentUser?.uid, t]);
 
     return (
         <div className="flex flex-col h-full">
@@ -196,13 +204,22 @@ time: elapsed });
 
                 {/* Path Params */}
                 {pathParamDefs.length > 0 && (
-                    <ParamSection
-                        title={t("studio_api_explorer_path_params")}
-                        params={pathParamDefs}
-                        values={pathParams}
-                        onChange={(k, v) => setPathParams((prev) => ({ ...prev,
-[k]: v }))}
-                    />
+                    <div>
+                        <ParamSection
+                            title={t("studio_api_explorer_path_params")}
+                            params={pathParamDefs}
+                            values={pathParams}
+                            onChange={(k, v) => {
+                                setPathParams((prev) => ({ ...prev, [k]: v }));
+                                setMissingParam(null);
+                            }}
+                        />
+                        {missingParam && (
+                            <Typography role="alert" variant="caption" color="error" className="mt-1 block text-xs">
+                                {t("studio_api_explorer_param_missing", { name: missingParam })}
+                            </Typography>
+                        )}
+                    </div>
                 )}
 
                 {/* Query Params */}

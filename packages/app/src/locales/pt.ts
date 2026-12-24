@@ -2774,6 +2774,8 @@ export const pt: CorabaseTranslations = {
     studio_api_explorer_read_only: "somente leitura",
     studio_api_explorer_array_of: "Array de:",
     studio_api_explorer_request_failed: "A requisição falhou",
+    studio_api_explorer_invalid_json: "O corpo da requisição não é JSON válido: {{message}}",
+    studio_api_explorer_param_missing: "Preencha primeiro {{name}}.",
     studio_api_explorer_network_error: "Erro de rede",
     studio_api_explorer_path_params: "Parâmetros de caminho",
     studio_api_explorer_query_params: "Parâmetros de consulta",

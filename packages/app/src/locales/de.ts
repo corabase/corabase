@@ -2769,6 +2769,8 @@ export const de: CorabaseTranslations = {
     studio_api_explorer_read_only: "schreibgeschützt",
     studio_api_explorer_array_of: "Array aus:",
     studio_api_explorer_request_failed: "Anfrage fehlgeschlagen",
+    studio_api_explorer_invalid_json: "Der Anfragetext ist kein gültiges JSON: {{message}}",
+    studio_api_explorer_param_missing: "Füllen Sie zuerst {{name}} aus.",
     studio_api_explorer_network_error: "Netzwerkfehler",
     studio_api_explorer_path_params: "Pfadparameter",
     studio_api_explorer_query_params: "Query-Parameter",
