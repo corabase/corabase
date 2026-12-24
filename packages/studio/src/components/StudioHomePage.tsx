@@ -15,23 +15,6 @@ interface LiveSchemaStats {
     tableNames: string[];
 }
 
-const TOOL_READOUTS: Record<string, { label: string; value: string }> = {
-    "/s/tables": { label: "ENGINE", value: "DDL · ROWS · INDEXES" },
-    "/s/sql": { label: "QUERY", value: "SQL · EXPLAIN" },
-    "/s/rls": { label: "ACCESS", value: "POLICIES · SIMULATOR" },
-    "/s/schema": { label: "GRAPH", value: "ERD · RELATIONS" },
-    "/s/branches": { label: "SCHEMA", value: "BRANCH · DIFF" },
-    "/s/backups": { label: "SNAPSHOT", value: "DUMP · RESTORE" },
-    "/s/logs": { label: "STREAM", value: "LIVE TAIL" },
-    "/s/js": { label: "RUNTIME", value: "SDK · REPL" },
-    "/s/crons": { label: "SCHEDULE", value: "CRON · JOBS" },
-    "/s/storage": { label: "OBJECTS", value: "BUCKETS · RLS" },
-    "/s/api": { label: "SPEC", value: "OPENAPI · REST" },
-    "/s/webhooks": { label: "EVENTS", value: "DELIVERY · LOGS" },
-    "/s/users": { label: "IDENTITY", value: "USERS · ROLES" },
-    "/s/api-keys": { label: "TOKENS", value: "SCOPED · KEYS" }
-};
-
 /* ═══════════════════════════════════════════════════════════════
    Studio tool sections, derived from the registered Studio views
    ═══════════════════════════════════════════════════════════════ */
@@ -392,16 +375,6 @@ export function StudioHomePage({
                                 <div className="mt-3 pt-0">
                                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                                         {section.tools.map((tool) => {
-                                            const staticReadout = TOOL_READOUTS[tool.path];
-                                            const dynamicValue =
-                                                tool.path === "/s/tables" && schemaStats
-                                                    ? `${schemaStats.tables} TABLES · ${schemaStats.columns} COLS`
-                                                    : tool.path === "/s/rls" && schemaStats
-                                                        ? `${schemaStats.rlsProtected}/${schemaStats.tables} PROTECTED`
-                                                        : tool.path === "/s/schema" && schemaStats
-                                                            ? `${schemaStats.tables} NODES · ${schemaStats.relations} EDGES`
-                                                            : staticReadout?.value;
-
                                             return (
                                                 <Card
                                                     key={tool.path}
@@ -441,19 +414,6 @@ export function StudioHomePage({
                                                                 <Typography variant="caption" color="secondary" component="div" className="mt-0.5 line-clamp-2">
                                                                     {tool.description}
                                                                 </Typography>
-                                                            )}
-
-                                                            <div className="grow"/>
-
-                                                            {dynamicValue && (
-                                                                <div className="mt-3 pt-2.5 border-t border-hairline flex items-center justify-between gap-2">
-                                                                    <Typography variant="micro" color="disabled">
-                                                                        {staticReadout?.label ?? t("studio_home_module")}
-                                                                    </Typography>
-                                                                    <Typography variant="mono" color="secondary" className="text-xs truncate">
-                                                                        {dynamicValue}
-                                                                    </Typography>
-                                                                </div>
                                                             )}
                                                         </div>
                                                     </div>
