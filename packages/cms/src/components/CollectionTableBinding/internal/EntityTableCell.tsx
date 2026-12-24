@@ -374,6 +374,13 @@ export const RowTableCell = React.memo<RowTableCellProps>(
                     align={"start"}
                     className={"absolute inset-0 pointer-events-none"}>
                     <span role={"status"} className={"sr-only"}>{notice}</span>
+                {showError && <ErrorTooltip open={onHover || Boolean(selected)}
+                    title={error?.message ?? t("error")}
+                    align={"start"}
+                    className={"absolute inset-0 pointer-events-none"}>
+                    <span role={"alert"} className={"sr-only"}>{error?.message ?? t("error")}</span>
+                </ErrorTooltip>}
+
                 </Tooltip>}
 
                 {/*{disabled && onHover && disabledTooltip &&*/}
@@ -399,25 +406,9 @@ export const RowTableCell = React.memo<RowTableCellProps>(
                 )}
                 {...sortableAttrsWithoutTabIndex}
             >
-                {showError ? (
-                    <ErrorTooltip
-                        className={"flex h-full w-full"}
-                        align={"start"}
-                        title={error?.message ?? t("error")}>
-                        {result}
-                    </ErrorTooltip>
-                ) : result}
+                {result}
             </div>
-        ) : (
-            showError ? (
-                <ErrorTooltip
-                    className={"flex h-full w-full"}
-                    align={"start"}
-                    title={error?.message ?? t("error")}>
-                    {result}
-                </ErrorTooltip>
-            ) : result
-        );
+        ) : result;
 
         return sortableContent;
     }

@@ -126,6 +126,9 @@ function setup(property: StringProperty | NumberProperty | DateProperty, initial
             fireEvent.keyDown(editor(), { key: "Escape" });
             store.select(undefined);
         }),
+        /** Escape alone: whether the cell is left is the cell's doing. */
+        pressEscape: () => act(() => { fireEvent.keyDown(editor(), { key: "Escape" }); }),
+        isLeft: () => selected === undefined,
         /** The table stops drawing the row. */
         scrollAway: () => view.unmount(),
         shown: () => view.container.textContent,
@@ -136,7 +139,8 @@ function setup(property: StringProperty | NumberProperty | DateProperty, initial
         row: (value: unknown) => view.rerender(cell(value)),
         land: (index: number, stored?: unknown) => act(async () => { answers[index].land(stored); }),
         refuse: (index: number) => act(async () => { answers[index].refuse(); }),
-        notice: () => screen.queryByRole("status")?.textContent
+        notice: () => screen.queryByRole("status")?.textContent,
+        error: () => screen.queryByRole("alert")?.textContent
     };
 }
 
@@ -364,4 +368,68 @@ it("a value the server refused can be sent again", async () => {
     await wait(450);
     expect(cell.sent).toEqual(["ab", "abc", "ab"]);
     log.mockRestore();
+});
+
+describe("a save that was refused", () => {
+
+    it("does not take the editor from under the cursor", async () => {
+        const cell = setup(text, "a");
+        cell.type("b");
+        await wait(450);
+        const editor = cell.editor();
+        cell.type("c");
+        await cell.refuse(0);
+        expect(cell.error()).toBe("refused");
+        expect(cell.editor()).toBe(editor);
+        expect(editor.value).toBe("abc");
+        await wait(450);
+        await cell.land(1);
+        expect(cell.sent).toEqual(["ab", "abc"]);
+        expect(cell.editor()).toBe(editor);
+    });
+
+    it("is not said of the stored value once that is typed back", async () => {
+        const cell = setup(text, "a");
+        cell.type("b");
+        await wait(450);
+        await cell.refuse(0);
+        cell.set("a");
+        await wait(450);
+        expect(cell.sent).toEqual(["ab"]);
+        expect(cell.error()).toBeUndefined();
+    });
+
+    it("is not said of the stored value after Escape", async () => {
+        const cell = setup(text, "a");
+        cell.type("b");
+        await wait(450);
+        await cell.refuse(0);
+        // The message is an open tooltip, which takes the key.
+        cell.pressEscape();
+        expect(cell.isLeft()).toBe(true);
+        await wait(450);
+        expect(cell.sent).toEqual(["ab"]);
+        expect(cell.shown()).toBe("a");
+        expect(cell.error()).toBeUndefined();
+    });
+
+    it("is tried again when the same is typed again, with an earlier save not shown yet", async () => {
+        const cell = setup(text, "a");
+        cell.type("b");
+        await wait(450);
+        await cell.land(0);
+        cell.type("c");
+        await wait(450);
+        await cell.refuse(1);
+        cell.set("abcd");
+        cell.set("abc");
+        cell.leave();
+        await wait(450);
+        cell.enter();
+        cell.set("ab");
+        await wait(450);
+        cell.set("abc");
+        await wait(450);
+        expect(cell.sent).toEqual(["ab", "abc", "abc"]);
+    });
 });

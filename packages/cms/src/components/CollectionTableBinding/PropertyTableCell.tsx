@@ -187,7 +187,11 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
 
         const saveValues = async (typed: unknown) => {
             const written = toWrittenValue(typed);
-            if (isCurrent(typed) || isCurrent(written)) return;
+            if (isCurrent(typed) || isCurrent(written)) {
+                // Put back as it is stored: the refusal was of what is gone.
+                setError(undefined);
+                return;
+            }
             const write = startWrite(typed, written);
             const result = await validation.safeParseAsync(typed);
             if (!result.success) {
@@ -262,6 +266,7 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
             const before = cancel();
             setEdited(false);
             setValidationError(undefined);
+            setError(undefined);
             if (before && !isCurrent(before.value)) void send(before.value, startWrite(before.value, before.value));
         };
 
@@ -385,8 +390,14 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
 
         const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
             // The same: Escape in a list a cell opened closes the list.
-            if (event.key === "Escape" && !event.defaultPrevented
-                && event.target instanceof Node && event.currentTarget.contains(event.target)) cancelEdit();
+            if (event.key !== "Escape" || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+            // The message under the cell takes the key too, as any tooltip that
+            // is open does. It stays for as long as the cell is edited, so the
+            // cell could be neither cancelled nor left.
+            const taken = event.defaultPrevented;
+            if (taken && !validationError && !error && !updatedElsewhere) return;
+            cancelEdit();
+            if (taken) select(undefined);
         };
 
         let innerComponent: React.ReactNode | undefined;

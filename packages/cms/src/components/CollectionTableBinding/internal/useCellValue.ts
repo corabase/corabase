@@ -207,7 +207,9 @@ export function useCellValue({ value, selected, onFollow }: {
             failed: () => {
                 state.inFlight--;
                 state.writes = state.writes.filter(other => other !== write);
-                if (state.writes.length === 0) state.current = state.row;
+                // The refused value is not on its way any more: typed again, it is sent again.
+                const last = state.writes[state.writes.length - 1];
+                state.current = !last ? state.row : last.stored === undefined ? last.written : last.stored;
             }
         };
     }, [state, setElsewhere, follow, seen]);
