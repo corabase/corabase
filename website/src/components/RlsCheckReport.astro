@@ -31,21 +31,21 @@ const rule = "─".repeat(88);
     <div class="p-5 sm:p-6 overflow-x-auto">
         <pre class="font-mono text-2xs sm:text-xs leading-[1.65] text-tone-300 min-w-[46rem]"><span class="text-tone-max">$</span> npx @corabase/rls-check --role app_reader
 
-<span class="text-tone-max">rls-check 0.43.1</span><span class="text-tone-600">  ·  read-only Row-Level Security audit</span>
+<span class="text-tone-max">rls-check 0.43.1</span><span class="text-tone-500">  ·  read-only Row-Level Security audit</span>
 <span class="text-tone-700">{rule}</span>
 
-<span class="text-tone-600">Database  </span>db.acme.internal:5432/production
-<span class="text-tone-600">Server    </span>PostgreSQL 16.4
-<span class="text-tone-600">Platform  </span>PostgreSQL (no platform markers)
-<span class="text-tone-600">Exposed   </span>PUBLIC, app_reader (add yours with --role)
-<span class="text-tone-600">Scanned   </span>1 schema · 3 tables · 2 policies · 15 checks
+<span class="text-tone-500">Database  </span>db.acme.internal:5432/production
+<span class="text-tone-500">Server    </span>PostgreSQL 16.4
+<span class="text-tone-500">Platform  </span>PostgreSQL (no platform markers)
+<span class="text-tone-500">Exposed   </span>PUBLIC, app_reader (add yours with --role)
+<span class="text-tone-500">Scanned   </span>1 schema · 3 tables · 2 policies · 15 checks
 
 <span class="text-amber-400">Note</span>  <span class="text-tone-400">This scan connected as a role that row-level security cannot constrain — a
       superuser, a table owner, or a role with BYPASSRLS. That is why it can read the
       true catalog, and it is also why nothing below describes what this connection
       experiences. The findings are about what OTHER roles get.</span>
 
-<span class="text-rose-400">CRITICAL</span><span class="text-tone-600">  ·  3 findings</span>
+<span class="text-rose-400">CRITICAL</span><span class="text-tone-500">  ·  3 findings</span>
 <span class="text-tone-700">{rule}</span>
 
   <span class="text-rose-400">[critical]</span> <span class="text-tone-max">view-bypasses-rls</span>  <span class="text-cyan-300">public.billing_overview</span>
@@ -63,7 +63,7 @@ const rule = "─".repeat(88);
           <span class="text-emerald-400">ALTER VIEW "public"."billing_overview" SET (security_invoker = true);</span>
           <span class="text-emerald-400">-- Callers then need their own SELECT privilege on "public"."ledger", and the</span>
           <span class="text-emerald-400">-- policies there apply to them.</span>
-      <span class="text-tone-600">Docs    https://corabase.dev/docs/rls-check#view-bypasses-rls</span>
+      <span class="text-tone-500">Docs    https://corabase.dev/docs/rls-check#view-bypasses-rls</span>
 
   <span class="text-rose-400">[critical]</span> <span class="text-tone-max">policy-always-true</span>  <span class="text-cyan-300">public.documents · policy "documents_read"</span>
       Policy "documents_read" on public.documents is USING (true) for app_reader
@@ -80,7 +80,7 @@ const rule = "─".repeat(88);
           <span class="text-emerald-400">-- or, if unconditional access really is intended, drop the policy and say so</span>
           <span class="text-emerald-400">-- with an explicit grant instead:</span>
           <span class="text-emerald-400">-- DROP POLICY "documents_read" ON "public"."documents";</span>
-      <span class="text-tone-600">Docs    https://corabase.dev/docs/rls-check#policy-always-true</span>
+      <span class="text-tone-500">Docs    https://corabase.dev/docs/rls-check#policy-always-true</span>
 
   <span class="text-rose-400">[critical]</span> <span class="text-tone-max">rls-disabled</span>  <span class="text-cyan-300">public.invoices</span>
       public.invoices has row-level security disabled and is granted to app_reader
@@ -97,19 +97,19 @@ const rule = "─".repeat(88);
           <span class="text-emerald-400">-- so add the policy you intend in the same migration, for example:</span>
           <span class="text-emerald-400">-- CREATE POLICY "invoices_owner_select" ON "public"."invoices"</span>
           <span class="text-emerald-400">--     FOR SELECT TO "app_reader" USING ("user_id" = auth.uid());</span>
-      <span class="text-tone-600">Docs    https://corabase.dev/docs/rls-check#rls-disabled</span>
+      <span class="text-tone-500">Docs    https://corabase.dev/docs/rls-check#rls-disabled</span>
 
 <span class="text-tone-700">{rule}</span>
 <span class="text-tone-max">Summary</span>
 
-  <span class="text-rose-400">critical 3</span>   <span class="text-tone-600">high 0   medium 0   low 0   info 0</span>
-  <span class="text-tone-600">3 confirmed · 0 worth checking · 15 checks run against 3 tables in 1 schema</span>
-  <span class="text-tone-600">1 of 3 tables has row-level security disabled</span>
+  <span class="text-rose-400">critical 3</span>   <span class="text-tone-500">high 0   medium 0   low 0   info 0</span>
+  <span class="text-tone-500">3 confirmed · 0 worth checking · 15 checks run against 3 tables in 1 schema</span>
+  <span class="text-tone-500">1 of 3 tables has row-level security disabled</span>
 
-  <span class="text-tone-max">Exit code 1</span> <span class="text-tone-600">— at least one finding is "high" or worse (--fail-on high).</span>
-  <span class="text-tone-600">Scanned 2026-11-25T17:34:44.580Z · read-only, and nothing left this machine.</span>
+  <span class="text-tone-max">Exit code 1</span> <span class="text-tone-500">— at least one finding is "high" or worse (--fail-on high).</span>
+  <span class="text-tone-500">Scanned 2026-11-25T17:34:44.580Z · read-only, and nothing left this machine.</span>
 
-<span class="text-tone-600">rls-check is free and maintained by the team behind Corabase — https://corabase.dev</span>
+<span class="text-tone-500">rls-check is free and maintained by the team behind Corabase — https://corabase.dev</span>
 </pre>
     </div>
 </div>

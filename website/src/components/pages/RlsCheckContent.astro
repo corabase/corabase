@@ -64,8 +64,8 @@ const bySeverity = (["critical", "high", "medium"] as const).map((severity) => (
 }));
 
 const SEVERITY_STYLE: Record<string, string> = {
-    critical: "text-rose-400 border-rose-500/25 bg-rose-500/10",
-    high: "text-amber-300 border-amber-400/25 bg-amber-400/10",
+    critical: "text-rose-700 dark:text-rose-400 border-rose-500/25 bg-rose-500/10",
+    high: "text-amber-800 dark:text-amber-300 border-amber-400/25 bg-amber-400/10",
     medium: "text-tone-300 border-tone-600 bg-tone-800/60"
 };
 
@@ -172,7 +172,7 @@ import HeroBackdrop from "../HeroBackdrop.astro";
                         <span class={`inline-flex items-center px-2.5 py-1 rounded-full border text-2xs font-semibold uppercase tracking-wider ${SEVERITY_STYLE[severity]}`}>
                             {SEVERITY_LABEL[severity]}
                         </span>
-                        <span class="text-tone-600 text-sm">{checks.length} check{checks.length === 1 ? "" : "s"}</span>
+                        <span class="text-tone-400 text-sm">{checks.length} check{checks.length === 1 ? "" : "s"}</span>
                     </div>
 
                     <div class="space-y-3">
@@ -180,7 +180,7 @@ import HeroBackdrop from "../HeroBackdrop.astro";
                             <div class="frame p-6" id={check.id}>
                                 <div class="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 mb-2">
                                     <h3 class="text-tone-max leading-snug">{check.title}</h3>
-                                    <code class="flex-none font-mono text-2xs text-tone-500">{check.id}</code>
+                                    <code class="flex-none font-mono text-2xs text-tone-400">{check.id}</code>
                                 </div>
                                 <p class="text-sm text-tone-400 leading-relaxed">{check.description}</p>
                                 <a href={`${docsPage}#${check.id}`}
@@ -249,7 +249,7 @@ import HeroBackdrop from "../HeroBackdrop.astro";
             </div>
             <div class="rounded-2xl overflow-hidden ring-1 ring-tone-max/10 bg-[#09090b] island-dark">
                 <div class="px-4 py-2.5 border-b border-tone-max/5 flex items-center justify-between gap-2 bg-tone-900/50">
-                    <span class="text-xs font-mono text-tone-500">.github/workflows/ci.yml</span>
+                    <span class="text-xs font-mono text-tone-400">.github/workflows/ci.yml</span>
                     <button data-track-copy="rls-check-ci" data-command={CI_YAML}
                             class="copy-btn shrink-0 text-tone-500 hover:text-tone-max transition-colors"
                             aria-label="Copy the CI step" title="Copy to clipboard">

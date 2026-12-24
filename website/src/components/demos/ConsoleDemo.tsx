@@ -281,7 +281,7 @@ export function ConsoleDemo() {
                                 </div>
                                 <div className="flex items-center gap-4 border-t border-hairline px-3.5 py-2 font-mono text-[10.5px] text-tone-400">
                                     <span>CPU {18 + (tick % 5)}%</span><span>RAM 41%</span><span>0 restarts</span>
-                                    <span className="ml-auto text-emerald-400/90">RLS on 23/23 tables</span>
+                                    <span className="ml-auto text-emerald-700 dark:text-emerald-400/90">RLS on 23/23 tables</span>
                                 </div>
                             </div>
                             <div className="mt-2.5 grid grid-cols-3 gap-2 text-[12px] text-tone-200">
@@ -323,9 +323,9 @@ export function ConsoleDemo() {
                             <ul className="divide-y divide-tone-max/[0.05] font-mono text-[10.5px]">
                                 {feed.map((r, i) => (
                                     <li key={`${feedOffset}-${i}`} className={`flex items-center gap-2 px-3 py-[7px] ${i === 0 ? "animate-[console-demo-in_400ms_ease-out]" : ""}`}>
-                                        <span className={`w-11 flex-none ${r.method === "GET" ? "text-tone-400" : "text-cyan-300"}`}>{r.method}</span>
+                                        <span className={`w-11 flex-none ${r.method === "GET" ? "text-tone-400" : "text-cyan-700 dark:text-cyan-300"}`}>{r.method}</span>
                                         <span className="min-w-0 flex-1 truncate text-tone-200">{r.path}</span>
-                                        <span className={`flex-none ${r.status >= 400 ? "text-amber-300" : "text-emerald-400"}`}>{r.status}</span>
+                                        <span className={`flex-none ${r.status >= 400 ? "text-amber-800 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-400"}`}>{r.status}</span>
                                         <span className="w-10 flex-none text-right text-tone-500">{r.ms}ms</span>
                                         <span className="hidden sm:inline w-[86px] flex-none text-right text-tone-400">{r.role}</span>
                                     </li>
@@ -339,7 +339,7 @@ export function ConsoleDemo() {
                             <div key={label} className="rounded-lg border border-hairline bg-surface-sheet/70 px-3 py-2.5">
                                 <div className="flex items-center justify-between gap-2">
                                     <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-tone-400"><Icon size={12} />{label}</span>
-                                    <span className={`text-[10px] ${errors.startsWith("0") || errors === "live sockets" ? "text-tone-500" : "text-amber-300/90"}`}>{errors}</span>
+                                    <span className={`text-[10px] ${errors.startsWith("0") || errors === "live sockets" ? "text-tone-500" : "text-amber-800 dark:text-amber-300/90"}`}>{errors}</span>
                                 </div>
                                 <p className="mt-1.5 text-lg font-semibold tabular-nums text-tone-max">
                                     {fmt(base[range] + (label === "Realtime" ? (tick % 7) - 3 : tick * (label === "Data" ? 7 : 2)))}
