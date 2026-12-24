@@ -700,9 +700,11 @@ export function warnNarrowedTables(found: readonly NarrowedServedTable[]): void 
 }
 
 /**
- * One value for which rows the database lets each role read: every policy's
- * reading half, and which tables have row-level security on. The same value
- * after a change says that no query answers other rows because of it.
+ * One value for the policies that decide which rows each role reads: every
+ * policy's reading half, and which tables have row-level security on. Another
+ * value says that a query may answer other rows. The same value does not say
+ * that it answers the same ones: what a policy reads or calls (a membership
+ * table, a function replaced under its name) is not in it, nor is a GRANT.
  */
 export async function readPoliciesKey(run: RawSqlRunner): Promise<string> {
     const [found] = await run(`
