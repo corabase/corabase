@@ -36,7 +36,7 @@
  * table, as a column with an origin comes from a table the query names, and no
  * served table declares a readable column of that name.
  */
-import { AUTH_SECRET_NAMES, columnByKey, hasColumnAccessRules, restrictedKeys, type FieldViewer } from "@corabase/common";
+import { columnByKey, hasColumnAccessRules, restrictedKeys, type FieldViewer } from "@corabase/common";
 import type { TableDescriptor } from "@corabase/types";
 import { getTableColumns } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
@@ -170,8 +170,12 @@ export function callerSqlTable(table: RuntimeTable, defaultSchema: string): Call
  */
 function refusedSqlNames(descriptor: TableDescriptor, viewer: FieldViewer): Set<string> {
     const { refused } = restrictedKeys(descriptor, viewer, "read");
+    // What an auth table refuses whatever it declares: its secrets, in both spellings.
+    const secrets = descriptor.auth === undefined
+        ? undefined
+        : restrictedKeys({ ...descriptor, columns: [], relations: [] }, viewer, "read").refused;
     const names = new Set([...refused].filter(name =>
-        columnByKey(descriptor, name) === undefined || (descriptor.auth !== undefined && AUTH_SECRET_NAMES.has(name))));
+        columnByKey(descriptor, name) === undefined || secrets?.has(name)));
     for (const { key, column } of descriptor.columns) {
         if (refused.has(key)) names.add(column);
     }

@@ -70,6 +70,18 @@ describe("withoutUnreadableColumns, from the descriptors", () => {
         expect(rows).toEqual([{ id: "u", email: "a@b.c" }]);
     });
 
+    it("drops the password column of an auth table whose field of that name is another column", async () => {
+        const [people] = judged([defineAuthTable("users", {
+            columns: { id: col.uuid().primaryKey(), password_hash: col.text("legacy_note") },
+            rls: "admin-only"
+        })]);
+        const rows = [{ id: "u", password_hash: "$2b$" }];
+        // The physical column is there, so `declared` holds it, as for a table read before auth's columns were told apart.
+        const table = { ...people, declared: new Set([...people.declared, "password_hash"]) };
+        await withoutUnreadableColumns(rows, byName(["id", "password_hash"]), { roles: ["admin"] }, [table], new ColumnOrigins(), noCatalogue);
+        expect(rows).toEqual([{ id: "u" }]);
+    });
+
     it("judges by origin when the driver reports one: an alias does not hide a column, a same-named column of another table is kept", async () => {
         const catalogue = async (): Promise<Record<string, unknown>[]> => [
             { oid: 10, schema: "public", name: "staff", attnum: 3, column: "salary" },
