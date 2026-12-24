@@ -2872,10 +2872,10 @@ export interface CorabaseTranslations {
     import_stopped_at_rows?: string;
     import_failed_row?: string;
     import_retry_from_row?: string;
+    import_download_rows_left?: string;
     editor_table?: string;
     editor_table_description?: string;
     editor_table_size?: string;
-    import_download_rows_left?: string;
     editor_placeholder?: string;
     editor_switch_to_visual?: string;
     editor_switch_to_markdown?: string;
