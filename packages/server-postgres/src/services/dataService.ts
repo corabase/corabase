@@ -53,6 +53,11 @@ export class DataService implements DataRepository {
         this.persistService = new PersistService(db, registry, callContext);
     }
 
+    /** See {@link FetchService.readsOneSnapshot}. */
+    readsOneSnapshot(): void {
+        this.fetchService.readsOneSnapshot();
+    }
+
     // =============================================================
     // READ OPERATIONS - Delegated to FetchService
     // =============================================================

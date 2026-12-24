@@ -74,6 +74,25 @@ type ResolvedOrderKey = {
     neverNull?: boolean;
 };
 
+/** What decides which rows a count counts, the same for the page beside it. */
+interface CountedRead {
+    filter?: unknown;
+    logical?: LogicalCondition;
+    searchString?: string;
+    withDeleted?: WithDeleted;
+}
+
+const COUNTED = ["filter", "logical", "searchString", "withDeleted"] as const satisfies readonly (keyof CountedRead)[];
+
+/** A page's options, as far as they say where it starts and ends. */
+interface PageRead extends CountedRead {
+    limit?: number;
+    offset?: number;
+    startAfter?: Record<string, unknown>;
+    vectorSearch?: VectorSearchParams;
+    distinct?: boolean;
+}
+
 /**
  * Service for handling all row read operations.
  * Handles fetching, searching, counting, and filtering rows.
@@ -267,6 +286,46 @@ export class FetchService {
         private callContext?: ReadCallContextProvider
     ) {
         this.relationService = new RelationService(db, registry, callContext);
+    }
+
+    /**
+     * The last page this service read that ended its listing, and how many rows
+     * that listing holds: kept only where every read sees one snapshot.
+     */
+    private ended?: { path: string; read: CountedRead; total: number };
+    private oneSnapshot = false;
+
+    /**
+     * Every read from here on is in one REPEATABLE READ transaction, so a page
+     * that came back short has counted its listing already: {@link count},
+     * asked for the same rows, answers from it without another statement.
+     */
+    readsOneSnapshot(): void {
+        this.oneSnapshot = true;
+    }
+
+    /**
+     * Note the total a page gives away: fewer rows than its limit means it
+     * reached the end, `offset` rows further on than it started. An empty page
+     * past the end says only that the end is somewhere before it.
+     *
+     * Not where a `beforeQuery` runs: it is told whether it narrows a list or a
+     * count, and may answer each its own way.
+     */
+    private noteEnd(path: string, runtime: RuntimeTable, options: PageRead, rows: number): void {
+        this.ended = undefined;
+        if (!this.oneSnapshot || options.vectorSearch || options.distinct || options.startAfter) return;
+        const limit = FetchService.pageLimit(options);
+        const offset = options.offset && options.offset > 0 ? options.offset : 0;
+        if (!limit || rows >= limit || (rows === 0 && offset > 0)) return;
+        if (hasBeforeQuery(this.registry, runtime)) return;
+        this.ended = { path, read: options, total: offset + rows };
+    }
+
+    /** The rows a page asks for at most; none for a plain listing that names no limit. */
+    private static pageLimit(options: PageRead): number | undefined {
+        if (options.vectorSearch) return options.limit || 10;
+        return options.searchString ? options.limit || 50 : options.limit;
     }
 
     /**
@@ -1709,6 +1768,10 @@ target });
 
         const runtime = requireTableAt(effectivePath, this.registry);
         this.assertCallerMayRead(runtime.slug, options);
+        const ended = this.ended;
+        if (ended?.path === collectionPath && !options.vectorSearch && COUNTED.every(key => ended.read[key] === options[key])) {
+            return ended.total;
+        }
         const table = pgTableOf(runtime, this.registry);
 
         let query = this.db.select({ count: count() }).from(table).$dynamic();
@@ -2327,6 +2390,7 @@ target });
         // the lateral join the relational query API compiles a to-many into.
         const rows = (await this.fetchRowsWithConditionsRaw<M>(path, read))
             .map(row => toRestRow(row, runtime, this.registry));
+        this.noteEnd(collectionPath, runtime, options, rows.length);
 
         if (normalizedInclude) {
             await this.loadIncludes(rows, runtime, path, normalizedInclude);
@@ -2686,9 +2750,7 @@ _distance: vectorMeta.distanceSelect }).from(table).$dynamic()
             }
         }
 
-        const limitValue = options.vectorSearch
-            ? (options.limit || 10)
-            : options.searchString ? (options.limit || 50) : options.limit;
+        const limitValue = FetchService.pageLimit(options);
         if (limitValue) query = query.limit(limitValue);
 
         // Offset (numeric pagination)

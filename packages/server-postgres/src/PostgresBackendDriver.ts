@@ -4370,7 +4370,10 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
      * level, so it costs nothing.
      */
     async readTogether<T>(work: (driver: DataDriver) => Promise<T>): Promise<T> {
-        return this.withTransaction((delegate) => work(delegate), {
+        return this.withTransaction((delegate) => {
+            delegate.dataService.readsOneSnapshot();
+            return work(delegate);
+        }, {
             accessMode: "read only",
             isolationLevel: "repeatable read"
         });
