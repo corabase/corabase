@@ -237,6 +237,12 @@ export interface AuthHooks {
      *
      * The hook runs in the request path — keep it fast.
      * Heavy work should be offloaded to `onAuthenticated` (fire-and-forget).
+     *
+     * When it throws, or returns something without `tokens.accessToken`, the
+     * request is refused: a 500, or the answer of an `ApiError` it threw. The
+     * unchanged response is never served, and a sign-in's session is ended. A
+     * failed refresh leaves the session as it was. Catch what may fail and
+     * return the response yourself where signing in matters more.
      */
     transformAuthResponse?(
         response: AuthResponsePayload,

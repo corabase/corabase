@@ -461,8 +461,14 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
     /**
      * Apply the `transformAuthResponse` hook if provided.
      *
-     * Errors are caught and logged — the untransformed response is returned
-     * as a graceful fallback so auth never breaks due to a hook failure.
+     * An app may use it to take something out of the answer, so an answer it
+     * failed on is never served: the request is refused. The session a sign-in
+     * has just stored is ended with it, as nobody holds its tokens. A refresh
+     * asks the hook before it stores anything, and has nothing to end.
+     *
+     * An `ApiError` is the hook's own answer. Any other error is a fault, its
+     * status included: a 401 from a service the hook calls would sign the
+     * person out.
      */
     async function applyTransformHook(
         response: AuthResponsePayload,
@@ -471,14 +477,33 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         uid: string
     ): Promise<AuthResponsePayload> {
         if (!ops.transformAuthResponse) return response;
+        // Read first: the hook may change the object it is handed.
+        const { refreshToken } = response.tokens;
         try {
-            return await ops.transformAuthResponse(response, { uid, method, request });
+            const transformed = await ops.transformAuthResponse(response, { uid, method, request });
+            if (!isAuthResponse(transformed)) {
+                throw new Error("the hook returned no auth response: an object with `tokens.accessToken` is expected");
+            }
+            return transformed;
         } catch (err) {
             logger.error("[AuthHooks] transformAuthResponse error", {
                 error: err instanceof Error ? err.message : err
             });
-            return response;
+            if (method !== "refresh") {
+                await authRepo.deleteRefreshToken(await hashRefreshToken(refreshToken)).catch((error: unknown) => {
+                    logger.error("[Auth] Could not end the session of a refused sign-in", { uid, error });
+                });
+            }
+            throw err instanceof ApiError ? err : ApiError.internal("Could not complete the sign-in. Please try again.");
         }
+    }
+
+    /** Whether what a hook returned is an answer a client can sign in with. */
+    function isAuthResponse(value: unknown): boolean {
+        if (typeof value !== "object" || value === null || !("tokens" in value)) return false;
+        const { tokens } = value;
+        return typeof tokens === "object" && tokens !== null
+            && "accessToken" in tokens && typeof tokens.accessToken === "string" && tokens.accessToken !== "";
     }
 
     // ── Zod input schemas ──────────────────────────────────────────────
@@ -2050,6 +2075,33 @@ aal: sessionAal };
         );
         const newRefreshToken = generateRefreshToken();
 
+        const tokensOnlyResponse: AuthResponsePayload = {
+            tokens: {
+                accessToken: newAccessToken,
+                refreshToken: newRefreshToken,
+                accessTokenExpiresAt: jwt.getAccessTokenExpiry()
+            }
+        };
+        let refreshResponse: AuthResponsePayload = tokensOnlyResponse;
+        if (user) {
+            try {
+                const built = buildAuthResponse(user, roleIds, newAccessToken, newRefreshToken, sessionMethod);
+                // The client replaces its user with this one, so it says what
+                // `/me` says of an address change still waiting on its link.
+                refreshResponse = built.user
+                    ? { ...built, user: { ...built.user, pendingEmail: await livePendingEmail(authRepo, user.id) } }
+                    : built;
+            } catch (err: unknown) {
+                logger.warn("[Auth] Could not build enriched refresh response; returning tokens only", {
+                    error: err instanceof Error ? err.message : String(err)
+                });
+                refreshResponse = tokensOnlyResponse;
+            }
+        }
+        // Before the rotation: a hook that fails must leave the presented token
+        // good for the next try, or its outage signs everybody out.
+        const transformedResponse = await applyTransformHook(refreshResponse, "refresh", c.req.raw, storedToken.uid);
+
         // Rotate: mark the presented token superseded and mint its successor
         // into the same session. Note the ORDER and the absence of a delete —
         // the old row has to survive, because it is the only thing that can
@@ -2116,35 +2168,11 @@ aal: sessionAal };
             });
         });
 
-        const tokensOnlyResponse: AuthResponsePayload = {
-            tokens: {
-                accessToken: newAccessToken,
-                refreshToken: newRefreshToken,
-                accessTokenExpiresAt: jwt.getAccessTokenExpiry()
-            }
-        };
-        let refreshResponse: AuthResponsePayload = tokensOnlyResponse;
-        if (user) {
-            try {
-                const built = buildAuthResponse(user, roleIds, newAccessToken, newRefreshToken, sessionMethod);
-                // The client replaces its user with this one, so it says what
-                // `/me` says of an address change still waiting on its link.
-                refreshResponse = built.user
-                    ? { ...built, user: { ...built.user, pendingEmail: await livePendingEmail(authRepo, user.id) } }
-                    : built;
-            } catch (err: unknown) {
-                logger.warn("[Auth] Could not build enriched refresh response; returning tokens only", {
-                    error: err instanceof Error ? err.message : String(err)
-                });
-                refreshResponse = tokensOnlyResponse;
-            }
-        }
         if (ops.onAuthenticated && user) {
             ops.onAuthenticated(user, "refresh").catch(err => {
                 logger.error("[AuthHooks] onAuthenticated error", { error: err instanceof Error ? err.message : err });
             });
         }
-        const transformedResponse = await applyTransformHook(refreshResponse, "refresh", c.req.raw, storedToken.uid);
         const finalResponse = redactRefreshToken(transformedResponse, c, newRefreshToken, config.cookieAuth);
         return c.json(finalResponse);
     });
