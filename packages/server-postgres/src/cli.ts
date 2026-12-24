@@ -99,6 +99,7 @@ import type { ExistingConstraint } from "./schema/undeclarable-constraints";
 import { addsLabel, splitOffLabels } from "./schema/enum-labels";
 import { finishNewMigration, makeAuthTableCreateIdempotent } from "./schema/migration-post-process";
 import { acceptsExcludeFlag, buildAtlasArgs, migrateApplyArgs, readsRevisions, takesDevUrl } from "./schema/atlas-argv";
+import { atlasEnvironment, withoutAtlasAdvert } from "./schema/atlas-env";
 import { ensureAtlasRevisionsTable } from "./schema/atlas-revisions";
 import { createApplyReportFilter } from "./schema/atlas-apply-report";
 import { nextStepAfterDbGenerate } from "./schema/generate-next-step";
@@ -3592,7 +3593,8 @@ async function runAtlas(
         cwd: process.cwd(),
         stdout: opts.captureStdout || opts.omitPlanEcho ? "pipe" : "inherit",
         stderr: "pipe",
-        env
+        env: atlasEnvironment(env),
+        extendEnv: false
     });
     let stdoutText = "";
     if (opts.captureStdout) {
@@ -3606,7 +3608,7 @@ async function runAtlas(
     }
     let stderrText = "";
     subprocess.stderr?.on("data", (chunk: Buffer) => {
-        const text = chunk.toString();
+        const text = withoutAtlasAdvert(chunk.toString());
         stderrText += text;
         // Atlas has the URLs on its command line, and an error such as a URL
         // it cannot parse quotes one back, password and all.
@@ -3646,7 +3648,7 @@ async function runAtlas(
                 url: migrationsDirArg(),
                 read: readMigration,
                 // Which file it was went to stdout, which is the terminal's here.
-                validate: async () => (await execa(atlasBin, ["migrate", "validate", "--dir", migrationsDirArg()], { cwd: process.cwd(), reject: false, all: true })).all ?? ""
+                validate: async () => (await execa(atlasBin, ["migrate", "validate", "--dir", migrationsDirArg()], { cwd: process.cwd(), reject: false, all: true, env: atlasEnvironment(env), extendEnv: false })).all ?? ""
             }
         });
         const hint = atlasHint ?? diagnoseDbError({ message: stderrText }, databaseUrl);
