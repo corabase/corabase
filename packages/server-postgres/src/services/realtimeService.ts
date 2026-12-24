@@ -37,7 +37,7 @@ import { terminateIfBacklogged } from "./socket-liveness";
 import { noteServerClose, socketStats } from "./socket-stats";
 import { deriveRowAddress, getPrimaryKeys, type PrimaryKeyInfo } from "./collection-helpers";
 import type { RuntimeTable } from "../model/runtime-table";
-import { isNestedPath } from "./nested-path";
+import { isNestedPath, splitPathSegments } from "./nested-path";
 import { afterReadApplies, afterReadOnRows, resolveTableHooks } from "./table-hooks";
 import { canonicalValue, changeMayReach, compileListPrefilter, imageIndexKey, MAX_IMAGE_VALUE_LENGTH, type ListPrefilter, type RowChangeImage } from "./realtime-prefilter";
 import { ChannelHistoryStore, type ResolvedRetention } from "./channel-history";
@@ -377,6 +377,8 @@ type SubscriptionGroup = QueuedRefetch & {
      * schedules the group.
      */
     prefilter?: ListPrefilter;
+    /** The rows a nested path goes through, as {@link RealtimeService.groupsUnderRow} is keyed. */
+    under?: [slug: string, id: string][];
     /** A first read that has not begun, which a subscriber arriving now can share — see `firstFrame`. */
     opening?: Promise<FirstFrame>;
 };
@@ -806,6 +808,13 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * many hold it — the candidates `aliasPaths` considers, resolved once.
      */
     private subscribedPaths = new Map<string, { slug?: string; count: number }>();
+    /**
+     * The groups whose path goes through a row, by the row's collection, then
+     * its id: `posts/1/comments/7/replies` is under post 1 and under comment 7.
+     * What such a path shows depends on that row, which changes without any
+     * write to the rows shown.
+     */
+    private groupsUnderRow = new Map<string, Map<string, Set<SubscriptionGroup>>>();
 
     /**
      * How many subscriptions one socket may hold; set from config at boot. See
@@ -1082,6 +1091,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 if (!onPath) this.singleGroupsByPath.set(group.path, onPath = new Set());
                 onPath.add(group);
             }
+            this.indexUnderRows(group);
         }
         group.members.add(key);
 
@@ -1127,6 +1137,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         if (group.recountTimer) clearTimeout(group.recountTimer);
         this.refetchQueue.delete(group);
         this.groups.delete(group.key);
+        this.unindexUnderRows(group);
         const [index, address] = group.type === "collection"
             ? [this.collectionGroupsByPath, group.path]
             : [this.singleGroupsByAddress, `${group.path}\u0000${group.id}`];
@@ -1147,6 +1158,36 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 this.unscheduledPlainListGroups.delete(group.path);
                 this.listPathChangedAt.delete(group.path);
             }
+        }
+    }
+
+    private indexUnderRows(group: SubscriptionGroup): void {
+        group.under = undefined;
+        if (!isNestedPath(group.path)) return;
+        const segments = splitPathSegments(group.path);
+        const under: [string, string][] = [];
+        for (let i = 1; i < segments.length - 1; i += 2) {
+            const path = joinDataPath(segments.slice(0, i));
+            const slug = this.collectionSlugAt(path);
+            if (slug) under.push([slug, this.storedId(path, segments[i])]);
+        }
+        group.under = under;
+        for (const [slug, id] of under) {
+            let rows = this.groupsUnderRow.get(slug);
+            if (!rows) this.groupsUnderRow.set(slug, rows = new Map());
+            let groups = rows.get(id);
+            if (!groups) rows.set(id, groups = new Set());
+            groups.add(group);
+        }
+    }
+
+    private unindexUnderRows(group: SubscriptionGroup): void {
+        for (const [slug, id] of group.under ?? []) {
+            const rows = this.groupsUnderRow.get(slug);
+            const groups = rows?.get(id);
+            groups?.delete(group);
+            if (groups?.size === 0) rows?.delete(id);
+            if (rows?.size === 0) this.groupsUnderRow.delete(slug);
         }
     }
 
@@ -2322,6 +2363,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         for (const alias of aliases) {
             this.notifyPathUpdate(alias, alias, id, undefined, echoOf);
         }
+        this.notifyUnderRow(path, id, echoOf);
 
         // Broadcast to other instances via pg_notify (only for local mutations).
         // When CDC is active it IS the cross-instance channel — every instance
@@ -2443,6 +2485,25 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             : this.singleGroupsByAddress.get(`${notifyPath}\u0000${id}`);
         for (const group of singles ?? []) {
             if (!echoOf || !this.refetchIsDue(group)) this.scheduleGroupRefetch(group);
+        }
+    }
+
+    /**
+     * Ask what is open under a changed row to look again. A row that is
+     * deleted, that a policy no longer shows a subscriber, or that moved to
+     * another parent takes everything under it along, and one that comes back
+     * brings it back. Nobody whose rows stay the same is sent anything.
+     */
+    private notifyUnderRow(path: string, id: string, echoOf?: AppEmit): void {
+        if (this.groupsUnderRow.size === 0) return;
+        const rows = this.groupsUnderRow.get(this.collectionSlugAt(path) ?? "");
+        if (!rows) return;
+        // A change that names no row may be to any of them.
+        const changed = id === ANY_ROW ? [...rows.values()] : [rows.get(id) ?? []];
+        for (const groups of changed) {
+            for (const group of groups) {
+                if (!echoOf || !this.refetchIsDue(group)) this.scheduleGroupRefetch(group);
+            }
         }
     }
 
@@ -4493,6 +4554,7 @@ lastSeen: Date.now() });
         this.collectionGroupsByPath.clear();
         this.singleGroupsByAddress.clear();
         this.singleGroupsByPath.clear();
+        this.groupsUnderRow.clear();
         this.inProcessKeysById.clear();
         this.subscribedPaths.clear();
 
@@ -4750,6 +4812,8 @@ lastSeen: Date.now() });
         // A list's pre-filter read its table's columns and hooks, which the
         // apply may have changed: compiled again, against the new tables.
         for (const group of this.groups.values()) {
+            this.unindexUnderRows(group);
+            this.indexUnderRows(group);
             if (group.type !== "collection") continue;
             this.unindexPrefilter(group);
             this.unscheduledPlainListGroups.get(group.path)?.delete(group);
