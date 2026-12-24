@@ -166,6 +166,8 @@ describe("PersistService – composite key delete bug", () => {
 
     beforeEach(() => {
         db = createMockDb();
+        // A DELETE answers with the key of the row it removed.
+        db.returning.mockResolvedValue([{ project_id: "proj1", user_id: "user1" }]);
         setupRegistryMocks();
         dataService = new DataService(db, collectionRegistry);
     });

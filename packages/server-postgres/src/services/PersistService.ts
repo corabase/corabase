@@ -162,6 +162,14 @@ export interface RowFilter {
     logical?: LogicalCondition;
 }
 
+/** See {@link PersistService.delete}. */
+export interface DeleteRowOptions {
+    commitsTransaction?: boolean;
+    matching?: RowFilter;
+    hard?: boolean;
+    onDeleted?: (key: Record<string, unknown>) => void;
+}
+
 /** A row a filtered write read is not there under its filter any more. */
 export class RowLeftFilterError extends Error {}
 
@@ -421,12 +429,13 @@ export class PersistService {
      * filter the statement restates, so a row another write moved out of it is
      * kept — {@link RowLeftFilterError}. `options.hard`: a purge, which
      * empties the trash and so reaches a row under a parent that is in it.
+     * `options.onDeleted`: told the key of the row that went, as it was stored.
      */
     async delete(
         collectionPath: string,
         id: string | number,
         _databaseId?: string,
-        options?: { commitsTransaction?: boolean; matching?: RowFilter; hard?: boolean }
+        options?: DeleteRowOptions
     ): Promise<void> {
         // A nested address deletes *through* a relation, and what that removes
         // depends on who owns the target row.
@@ -475,10 +484,11 @@ export class PersistService {
         // `context.data.<c>.delete()` — which the platform says is safe to
         // catch — had aborted the whole transaction, and the write answered
         // TRANSACTION_ABORTED (or a 25P02 from the history entry after it).
-        let result;
+        const keys = Object.fromEntries(primaryKeys.map(({ fieldName }) => [fieldName, table[fieldName as keyof typeof table] as AnyPgColumn]));
+        let deleted: Record<string, unknown>[];
         try {
-            result = await inOwnTransactionUnlessUndoneWhole(this.db, tx => {
-                const statement = tx.delete(table).where(condition);
+            deleted = await inOwnTransactionUnlessUndoneWhole(this.db, tx => {
+                const statement = tx.delete(table).where(condition).returning(keys);
                 if (options?.commitsTransaction) commitWithNextStatement();
                 return statement;
             });
@@ -486,11 +496,12 @@ export class PersistService {
             throw this.toUserFriendlyError(error, runtime.slug, runtime, "delete");
         }
 
-        if ((result.rowCount ?? 0) === 0) {
+        if (deleted.length === 0) {
             const refusal = await this.explainZeroRowWrite(this.db, table, [condition], collectionPath, id, "delete");
             // Not there under the filter: moved out of it, or gone.
             throw options?.matching && refusal.statusCode === 404 ? new RowLeftFilterError() : refusal;
         }
+        options?.onDeleted?.(deleted[0]);
     }
 
     /**

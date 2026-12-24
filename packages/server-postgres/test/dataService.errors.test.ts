@@ -191,10 +191,7 @@ name: "Test" };
 
         it("should propagate database errors on delete", async () => {
             const dbError = new Error("Foreign key constraint");
-            // Fix: Mock the delete method since delete doesn't use returning()
-            db.delete.mockReturnValue({
-                where: jest.fn().mockRejectedValue(dbError)
-            });
+            db.returning.mockRejectedValue(dbError);
 
             await expect(
                 dataService.delete("test", 1)

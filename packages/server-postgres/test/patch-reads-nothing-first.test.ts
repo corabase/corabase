@@ -37,19 +37,25 @@ const hooked = defineTable("hooked", {
     hooks: { afterRead: ({ values }) => { served.push(String(values.id)); return values; } }
 });
 
+const keyed = defineTable("keyed", {
+    columns: { id: col.uuid().primaryKey(), ownerId: col.text().notNull(), title: col.text() },
+    rls: [...OWN]
+});
 const listed = defineView("listed", {
     query: "SELECT id, title FROM public.plain",
     columns: { id: col.integer().primaryKey(), title: col.text() }
 });
+const KEY = "c4ca4238-a0b9-4382-8dcc-509a6f75849b";
 
 let stand: PgliteStand;
 let statements: string[];
 
 beforeEach(async () => {
-    stand = await pgliteStand([plain, shared, hooked, listed], `
+    stand = await pgliteStand([plain, shared, hooked, keyed, listed], `
         INSERT INTO plain VALUES (1, 'ann', 'mine', 1), (2, 'bob', 'theirs', 1), (3, 'ann', 'also mine', 1);
         INSERT INTO shared VALUES (1, 'ann', 'mine'), (2, 'bob', 'theirs');
         INSERT INTO hooked VALUES (1, 'ann', 'mine');
+        INSERT INTO keyed VALUES ('${KEY}', 'ann', 'mine');
     `, { policies: true });
     statements = [];
     const query = stand.db.query.bind(stand.db);
@@ -117,6 +123,12 @@ describe("one row by its id, without If-Match", () => {
             const answer = await stand.rest(ann, `listed/${id}`, method, method === "PATCH" ? { title: "x" } : undefined);
             expect(answer).toMatchObject({ status: 405, body: { error: { code: "TABLE_READ_ONLY" } } });
         }
+    });
+
+    it("a deleted row's event names it by its stored key, however the caller spelled it", async () => {
+        const notified = jest.spyOn(stand.realtime, "notifyUpdate");
+        expect((await stand.rest(ann, `keyed/${KEY.toUpperCase()}`, "DELETE")).status).toBe(204);
+        expect(notified.mock.calls.map(([path, id, row]) => [path, id, row])).toEqual([["keyed", KEY, null]]);
     });
 
     it("If-Match still reads the row under a lock", async () => {

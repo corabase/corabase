@@ -3285,10 +3285,11 @@ export class PostgresBackendDriver implements DataDriver {
         const judged = precondition !== undefined && !(precondition.onlyPresence && !precondition.lock);
         if (!judged && !isNestedPath(targetPath) && !softDeleting && !runtime?.descriptor.history
             && !declaresAnyHook(hooks)) {
+            let deletedAddress = this.canonicalAddress(runtime, row.id);
             await this.dataService.delete(targetPath, row.id, undefined, {
-                commitsTransaction: this.lastWriteCommits(runtime)
+                commitsTransaction: this.lastWriteCommits(runtime),
+                onDeleted: (key) => { if (runtime) deletedAddress = deriveRowAddress(key, runtime, this.registry) || deletedAddress; }
             });
-            const deletedAddress = this.canonicalAddress(runtime, row.id);
             const notification = { path: targetPath, id: deletedAddress, row: null, databaseId: undefined };
             if (this._deferNotifications) this._pendingNotifications.push(notification);
             else await this.realtimeService.notifyUpdate(notification.path, notification.id, null, notification.databaseId);
