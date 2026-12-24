@@ -475,6 +475,7 @@ export default defineConfig({
                 PageFrame: "./src/components/starlight/PageFrame.astro",
                 PageTitle: "./src/components/starlight/PageTitle.astro",
                 Header: "./src/components/starlight/Header.astro",
+                MobileMenuFooter: "./src/components/starlight/MobileMenuFooter.astro",
                 SiteTitle: "./src/components/starlight/SiteTitle.astro",
                 Head: "./src/components/starlight/Head.astro"
             }
