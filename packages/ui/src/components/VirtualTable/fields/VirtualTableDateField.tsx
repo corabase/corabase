@@ -59,7 +59,11 @@ export function VirtualTableDateField(props: {
         updateValueRef.current(pending.value);
     }, []);
 
+    /** Escape was pressed on what is typed: the field, as it is left, has nothing to report of it. */
+    const cancelled = useRef(false);
+
     const onDateChange = (dateValue: Date | null) => {
+        if (cancelled.current) return;
         const pending = { value: dateValue ?? null };
         draftRef.current = pending;
         setDraft(pending);
@@ -84,12 +88,17 @@ export function VirtualTableDateField(props: {
             onKeyDown={(event) => {
                 // Cancels: what is typed and not written yet is not.
                 if (event.key !== "Escape") return;
+                cancelled.current = true;
                 clearTimeout(timerRef.current);
                 draftRef.current = null;
                 setDraft(null);
             }}
+            onInputCapture={() => {
+                cancelled.current = false;
+            }}
             onFocus={() => {
                 focusedRef.current = true;
+                cancelled.current = false;
                 setFocused(true);
             }}
             onBlur={() => {

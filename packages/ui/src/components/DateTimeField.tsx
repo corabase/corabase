@@ -224,6 +224,16 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
         return (tzDate.getTime() - utcDate.getTime()) / 60000;
     };
 
+    /**
+     * The input has no value. One typed in part (a day the month before it does
+     * not have, a segment deleted) has none either, and is not an emptied one:
+     * until it is a date the field has the one it was entered with.
+     */
+    const reportNoText = (input: HTMLInputElement) => {
+        const next = input.validity.badInput ? enteredWith.current?.value ?? null : null;
+        if (next?.getTime() !== value?.getTime()) onChange?.(next);
+    };
+
     // Handle input value change - convert from display timezone to UTC
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const inputValue = e.target.value;
@@ -231,7 +241,7 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
         setIsTyping(true);
 
         if (!inputValue) {
-            onChange?.(null);
+            reportNoText(e.target);
             return;
         }
 
@@ -324,7 +334,10 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
         enteredWith.current = value && text ? { text, value } : undefined;
     };
 
-    const handleBlur = () => {
+    const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+        // Emptied segment by segment: the browser reports the first one only,
+        // when the date was still there in part.
+        if (!e.target.value) reportNoText(e.target);
         setFocused(false);
         setIsTyping(false);
     };
