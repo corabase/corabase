@@ -2803,7 +2803,8 @@ roles: ["anon"] };
         }
 
         const last = rows[rows.length - 1];
-        const hasMore = offset + rows.length < total;
+        // A count reads no rows: there is no next page to it.
+        const hasMore = !collectionRequest.countOnly && offset + rows.length < total;
         const nextCursor = (hasMore && last)
             ? this.dataService.cursorFor?.(
                 notifyPath, last, normalizeDriverOrderBy(collectionRequest.orderBy, collectionRequest.order)
