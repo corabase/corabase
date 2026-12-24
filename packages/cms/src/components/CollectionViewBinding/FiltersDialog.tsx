@@ -116,6 +116,17 @@ export function FiltersDialog({
         onOpenChange(false);
     }, [localFilters, setFilterValues, fixedFilter, onOpenChange]);
 
+    // Enter in a field applies, as it does in the filter of a column's header.
+    // Not in a list opened from a field, which is drawn outside this element,
+    // nor on a key the field has used itself.
+    const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLElement>) => {
+        if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+        if (!(event.target instanceof HTMLInputElement) || event.target.type === "checkbox") return;
+        if (!event.currentTarget.contains(event.target)) return;
+        event.preventDefault();
+        handleApply();
+    }, [handleApply]);
+
     const handleClearAll = useCallback(() => {
         setLocalFilters({});
         setFieldsGeneration(generation => generation + 1);
@@ -173,7 +184,8 @@ export function FiltersDialog({
                         {t("no_filterable_properties")}
                     </Typography>
                 ) : (
-                    <div className="grid grid-cols-[minmax(0,1fr)] sm:grid-cols-[160px_minmax(0,1fr)] items-start">
+                    <div className="grid grid-cols-[minmax(0,1fr)] sm:grid-cols-[160px_minmax(0,1fr)] items-start"
+                        onKeyDown={handleKeyDown}>
                         {filterableProperties.map(([propertyKey, property], index) => {
                             const hasFilter = propertyKey in localFilters;
                             const rowBorder = index > 0 && cls("border-t", defaultBorderMixin);

@@ -92,3 +92,24 @@ describe("Filters → Clear all", () => {
         expect(screen.queryByText("Published")).toBeNull();
     });
 });
+
+describe("Filters → Enter in a field", () => {
+    it("applies the filters, as in the filter of a column's header", () => {
+        const setFilterValues = jest.fn<(filterValues?: FilterValues<string>) => void>();
+        renderDialog(setFilterValues);
+
+        fireEvent.change(titleField(), { target: { value: "Euler" } });
+        fireEvent.keyDown(titleField(), { key: "Enter" });
+
+        expect(setFilterValues).toHaveBeenCalledWith({ title: ["==", "Euler"], status: ["==", "published"] });
+    });
+
+    it("leaves the key to a control that is not a text field", () => {
+        const setFilterValues = jest.fn<(filterValues?: FilterValues<string>) => void>();
+        renderDialog(setFilterValues);
+
+        fireEvent.keyDown(screen.getAllByRole("combobox")[0], { key: "Enter" });
+
+        expect(setFilterValues).not.toHaveBeenCalled();
+    });
+});
