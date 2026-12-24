@@ -7,6 +7,7 @@ import { httpMethodToOperation } from "../auth/api-keys/http-operation";
 import { refuseSimulatedWrite } from "../auth/simulation-read-only";
 import {
     buildCompositeId,
+    columnByKey,
     evaluatePolicy,
     type FieldViewer,
     maskedColumns,
@@ -174,7 +175,10 @@ function restorableValues(
     const unreadable = restrictedKeys(table, viewer, "read").refused;
     const filled = new Set<string>();
     for (const column of table.columns) {
-        if (column.generated || column.rollup || column.stamp) filled.add(column.key).add(column.column);
+        if (!column.generated && !column.rollup && !column.stamp) continue;
+        filled.add(column.key);
+        // The SQL name may be the key of a column people do write.
+        if (!columnByKey(table, column.column)) filled.add(column.column);
     }
 
     const values: Record<string, unknown> = {};

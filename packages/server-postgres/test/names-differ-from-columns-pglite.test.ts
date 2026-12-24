@@ -12,7 +12,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import { col, defineTable, rel, type SecurityRule } from "@corabase/types";
 
-import { PLAIN, pgliteStand, type PgliteStand, type Row } from "./helpers/pglite-tables-stand";
+import { ADMIN, PLAIN, pgliteStand, type PgliteStand, type Row } from "./helpers/pglite-tables-stand";
 
 const all: [SecurityRule] = [{ operation: "all", access: "authenticated" }];
 
@@ -126,6 +126,30 @@ describe.each(["the same", "another"])("a schema whose columns have %s name", na
             await stand.db.exec(`UPDATE team SET "${n("hidden", "shown")}" = 'secret'`);
             expect(await ids("person?team.shown=eq.secret")).toEqual([]);
             expect(await ids("person?team.shown=eq.s1")).toEqual([1]);
+        });
+    });
+
+    describe("a rule on a column", () => {
+        it("closes that column and not the one keyed as its SQL name", async () => {
+            const { data } = await get("person?orderBy=id&limit=1");
+            expect(data).toEqual([{ id: 1, rank: 3, teamId: 1, teamCode: "c1", leads: "c1", grade: 30, phone: "***", line: "l1" }]);
+            expect((await get("person?grade=eq.30")).data).toHaveLength(1);
+            expect((await stand.rest(PLAIN, "person/1", "PATCH", { grade: 30 })).status).toBe(200);
+            expect((await stand.rest(PLAIN, "person/1", "PATCH", { pay: 30 })).status).toBe(400);
+            expect((await stand.rest(ADMIN, "team/1", "PATCH", { shown: "s1" })).status).toBe(200);
+        });
+
+        it("closes the relations that read that column", async () => {
+            expect(await get("person/1?include=samePay")).not.toHaveProperty("samePay");
+            expect(await get("person/1?include=sameGrade")).toMatchObject({ sameGrade: [{ id: 5 }] });
+        });
+
+        it("closes it in SQL run as the caller, where it has its SQL name", async () => {
+            const caller = await stand.driver.withAuth(PLAIN);
+            const [row] = await caller.sql(`SELECT * FROM person WHERE "${n("id", "num")}" = 1`);
+            expect(row).not.toHaveProperty(n("pay", "grade"));
+            expect(row).not.toHaveProperty(n("phone", "line"));
+            expect(row).toMatchObject({ [n("grade", "pay")]: 30, [n("line", "phone")]: "l1" });
         });
     });
 });

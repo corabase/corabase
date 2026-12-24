@@ -20,6 +20,8 @@ import {
     firstDuplicate,
     isColumnFieldOperation,
     isIntegerFamilyType,
+    columnByKey,
+    columnBySqlName,
     keyForColumn,
     normalizeInclude,
     normalizeWriteValues,
@@ -311,7 +313,7 @@ function assertCopiedColumnsReadable(
 ): void {
     if (relation.kind !== "via" || relation.cardinality !== "one" || relation.steps.length === 0) return;
     const name = soleStepColumn(relation.steps[0], "from");
-    const copied = name === undefined ? undefined : table.columns.find(column => column.column === name || column.key === name);
+    const copied = name === undefined ? undefined : columnBySqlName(table, name) ?? columnByKey(table, name);
     if (!copied || canReadColumn(copied, viewer)) return;
     const message = `'${relation.name}' on table '${table.slug}' copies a value of this row you may not read onto the related row, ` +
         "so it cannot be written with your roles.";

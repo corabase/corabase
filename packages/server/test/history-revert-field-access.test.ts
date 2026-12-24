@@ -219,7 +219,9 @@ describe("POST /:slug/:id/history/:historyId/revert — columns the database or 
             title: col.text(),
             slugged: col.text().generatedAlwaysAs(sql`lower(title)`),
             lineCount: col.integer().notNull().rollup("lines", { count: true }),
-            createdBy: col.text().onCreateUser(),
+            // Each is stored under the other's key.
+            createdBy: col.text("author").onCreateUser(),
+            author: col.text("createdBy"),
             updatedAt: col.timestamp({ withTimezone: true }).onUpdateNow(),
             touchedAt: col.timestamp({ withTimezone: true }).onUpdateNow().readOnly(),
             paymentRef: col.text().readOnly(),
@@ -232,12 +234,12 @@ describe("POST /:slug/:id/history/:historyId/revert — columns the database or 
     });
 
     const now = {
-        id: "i1", title: "New", slugged: "new", lineCount: 3, createdBy: "u-1",
+        id: "i1", title: "New", slugged: "new", lineCount: 3, createdBy: "u-1", author: "Ann",
         updatedAt: "2026-12-02T00:00:00.000Z", touchedAt: "2026-12-02T00:00:00.000Z",
         paymentRef: "pay_2", syncedAt: null, discount: 0
     };
     const old = {
-        ...now, title: "Old", slugged: "old", lineCount: 1, createdBy: "u-9",
+        ...now, title: "Old", slugged: "old", lineCount: 1, createdBy: "u-9", author: "Bea",
         updatedAt: "2026-12-01T00:00:00.000Z", touchedAt: "2026-12-01T00:00:00.000Z",
         paymentRef: "pay_1"
     };
@@ -271,7 +273,7 @@ describe("POST /:slug/:id/history/:historyId/revert — columns the database or 
         for (const roles of [["user"], ["admin"]]) {
             const { status, body, written } = await revertInvoice(roles, old);
             expect({ status, error: body.error }).toEqual({ status: 200, error: undefined });
-            expect(written).toEqual({ title: "Old" });
+            expect(written).toEqual({ title: "Old", author: "Bea" });
             // Not `syncedAt`: the row holds what the version held. Nor a
             // generated value, a rollup or a stamp: those follow the row.
             expect(body.meta?.dropped_fields).toEqual(["paymentRef"]);

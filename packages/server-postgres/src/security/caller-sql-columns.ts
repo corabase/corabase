@@ -36,7 +36,7 @@
  * table, as a column with an origin comes from a table the query names, and no
  * served table declares a readable column of that name.
  */
-import { hasColumnAccessRules, restrictedKeys, type FieldViewer } from "@corabase/common";
+import { AUTH_SECRET_NAMES, columnByKey, hasColumnAccessRules, restrictedKeys, type FieldViewer } from "@corabase/common";
 import type { TableDescriptor } from "@corabase/types";
 import { getTableColumns } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
@@ -163,9 +163,24 @@ export function callerSqlTable(table: RuntimeTable, defaultSchema: string): Call
     return made;
 }
 
+/**
+ * The SQL names `viewer` may not read on the table. `restrictedKeys` answers in
+ * the names of a request, where another column's key wins over a SQL name; a
+ * result of SQL has the SQL name, so each column is judged by its own key.
+ */
+function refusedSqlNames(descriptor: TableDescriptor, viewer: FieldViewer): Set<string> {
+    const { refused } = restrictedKeys(descriptor, viewer, "read");
+    const names = new Set([...refused].filter(name =>
+        columnByKey(descriptor, name) === undefined || (descriptor.auth !== undefined && AUTH_SECRET_NAMES.has(name))));
+    for (const { key, column } of descriptor.columns) {
+        if (refused.has(key)) names.add(column);
+    }
+    return names;
+}
+
 /** `rows` of `table`, without the columns it does not serve `viewer`. Changed in place and returned. */
 export function withServedColumnsOnly(rows: Record<string, unknown>[], { descriptor, declared }: CallerSqlTable, viewer: FieldViewer): Record<string, unknown>[] {
-    const { refused } = restrictedKeys(descriptor, viewer, "read");
+    const refused = refusedSqlNames(descriptor, viewer);
     for (const row of rows) {
         for (const name of Object.keys(row)) if (refused.has(name) || !declared.has(name)) delete row[name];
     }
@@ -198,9 +213,7 @@ export async function withoutUnreadableColumns(
     const refusedBy = new Map<string, Set<string>>();
     for (const { name, descriptor } of tables) {
         if (!hasColumnAccessRules(descriptor)) continue;
-        // `refused` holds the keys and the SQL names: the catalogue answers
-        // with the SQL name, which is the one that matters here.
-        const { refused } = restrictedKeys(descriptor, viewer, "read");
+        const refused = refusedSqlNames(descriptor, viewer);
         if (refused.size > 0) refusedBy.set(name, refused);
     }
 

@@ -56,7 +56,7 @@ import {
 import { sql as drizzleSql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, DatabaseError, Pool, type PoolClient } from "pg";
-import { sqlRows, anonymousWriteRefusedBy, applyStamps, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, joinDataPath, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, restrictedKeys, stampModifier, tenantOf, toCallbackError, updateStampKeys, warnDeprecated } from "@corabase/common";
+import { sqlRows, anonymousWriteRefusedBy, applyStamps, columnByKey, createStampKeys, hasColumnAccessRules, buildSdkData, callbackRefusal, createAccessorSlugResolver, detectJunctionTables, isCorabaseInternalTable, isSoftDeleteRestore, joinDataPath, maskedColumns, normalizeWriteValues, requireCallbackClient, resolveTenantWrite, restrictedKeys, stampModifier, tenantOf, toCallbackError, updateStampKeys, warnDeprecated } from "@corabase/common";
 import { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import { deriveRowAddress, getPrimaryKeys, isPresentKey, parseIdValues, tableKeys } from "./services/collection-helpers";
 import { isJunctionBackedRelation, isNestedPath, resolveNestedPath, splitPathSegments, type NestedPathHop } from "./services/nested-path";
@@ -1622,7 +1622,8 @@ export class PostgresBackendDriver implements DataDriver {
         const table = this.tableAt(path);
         const masked = table ? maskedColumns(table.descriptor, currentFieldViewer()) : [];
         if (masked.length === 0) return row;
-        const names = new Set(masked.flatMap(column => [column.key, column.column]));
+        // By its SQL name too, unless that is the key of another column.
+        const names = new Set(masked.flatMap(({ key, column }) => table && columnByKey(table.descriptor, column) ? [key] : [key, column]));
         return Object.fromEntries(Object.entries(row).filter(([name]) => !names.has(name)));
     }
 
