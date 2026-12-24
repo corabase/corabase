@@ -53,7 +53,7 @@ import { buildBaasSchema, readCatalogueSchema, type UndeclaredColumns } from "./
 import { authTableOf, describeUndeclaredColumns } from "./schema/undeclared-columns";
 import { diffGeneratedSchemaAgainstCatalogue, warnOnGeneratedSchemaDrift } from "./schema/generated-schema-diff";
 import type { TableMeta } from "./schema/introspect-db-logic";
-import { describeKept, describeSuperseded, describeUnconfirmed, findServedTableProtection, warnNarrowedTables, warnServedUnprotectedTables, withholdNamesakes, withholdUnprotectedTables } from "./security/served-table-protection";
+import { describeKept, describeSuperseded, describeUnconfirmed, findServedTableProtection, readPoliciesKey, warnNarrowedTables, warnServedUnprotectedTables, withholdNamesakes, withholdUnprotectedTables } from "./security/served-table-protection";
 import { assertAppRoleRestricted, assertRecordedRequestRoles, detectConnectionPosture, ensureAppRole, ensureAppRoleGrants, ensureConnectionInheritsAdminRole, findExposedGrants, findExposedInternalTables, findOtherRoleMembers, findUngrantableTables, openFrameworkTablesSql, proveRoleSwitch, readRecordedRequestRoles, recordRequestRoles, revokeUserRoleSql, roleHoldsTableGrants, settleAdminSwitch, validatePolicyPgRoles, warnOnAnonymousGrants, warnOnLegacyRlsFunctions, warnOnRoleSchemaCollision, CORABASE_USER_ROLE, type ManagedTable, type RawSqlRunner, type UnprotectedTable } from "./security/rls-enforcement";
 import { planTablePolicies } from "./schema/generate-postgres-ddl-logic";
 import { resolveRlsSettings, rlsConfigFromEnv, rlsHandoverNotes, type PostgresRlsConfig, type RlsSettings } from "./security/rls-settings";
@@ -2139,6 +2139,8 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
     /** What the database said of these tables when they were last read. */
     const columnsKey = (meta: Map<string, TableMeta> | undefined): string => JSON.stringify([...meta ?? []]);
     let servedColumns = columnsKey(ownCatalogue);
+    /** Which rows the database let each role read when that was last asked; not at boot. */
+    let servedPolicies: string | undefined;
     /** The refresh running now, which the next one waits for. */
     let refreshInFlight: Promise<unknown> = Promise.resolve();
     const refreshTables = async (
@@ -2183,6 +2185,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
             defaultSchema: pgConfig.introspectionSchema ?? "public"
         });
         const columns = columnsKey(catalogue.meta);
+        const policies = await readPoliciesKey(readCatalogue);
         patchPgNumericToNumber(catalogue.tables);
         const nextRegistry = () => buildTableRegistry({
             compiledTables: compiled,
@@ -2198,7 +2201,12 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
             const judged = nextRegistry();
             await judgeProtectionIn(judged, { serving });
             const withheldIn = (target: PostgresTableRegistry) => JSON.stringify([...target.withheld()].sort(([a], [b]) => a < b ? -1 : 1));
-            if (withheldIn(judged) === withheldIn(registry)) return { status: "served" };
+            if (withheldIn(judged) === withheldIn(registry)) {
+                // A list open now may hold rows its subscriber no longer reads.
+                if (policies !== servedPolicies) realtimeService.resyncSubscriptions();
+                servedPolicies = policies;
+                return { status: "served" };
+            }
         }
         warnUndeclared(catalogue.undeclared);
         const next = nextRegistry();
@@ -2285,6 +2293,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         internals.onTablesRefreshed?.();
         servedOwnKey = key;
         servedColumns = columns;
+        servedPolicies = policies;
         logger.info(databaseChanged
             ? `[PostgresRegistry] The database's tables changed; data source "${sourceKey}" read them again.`
             : `[PostgresRegistry] Data source "${sourceKey}" serves the edited schema: ${next.tables().length} table(s).`);

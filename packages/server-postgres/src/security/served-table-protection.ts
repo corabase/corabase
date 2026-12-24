@@ -698,3 +698,18 @@ export function warnNarrowedTables(found: readonly NarrowedServedTable[]): void 
         );
     }
 }
+
+/**
+ * One value for which rows the database lets each role read: every policy's
+ * reading half, and which tables have row-level security on. The same value
+ * after a change says that no query answers other rows because of it.
+ */
+export async function readPoliciesKey(run: RawSqlRunner): Promise<string> {
+    const [found] = await run(`
+        SELECT md5(concat(
+            (SELECT string_agg(concat_ws('|', p.polrelid, p.polname, p.polcmd, p.polpermissive, p.polroles::text, pg_get_expr(p.polqual, p.polrelid)), E'\\n' ORDER BY p.polrelid, p.polname)
+               FROM pg_policy p),
+            (SELECT string_agg(concat_ws('|', c.oid, c.relforcerowsecurity), E'\\n' ORDER BY c.oid) FROM pg_class c WHERE c.relrowsecurity)
+        )) AS key`);
+    return String(found?.key);
+}

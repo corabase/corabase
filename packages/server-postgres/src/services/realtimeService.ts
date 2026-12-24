@@ -4633,10 +4633,13 @@ lastSeen: Date.now() });
      * session that is not listening, so every change committed while it was
      * down — by another instance, psql, a cron — reached nobody here, and a
      * subscriber held its pre-gap rows until some later change to the same
-     * collection happened to arrive. Each refetch runs under the
-     * subscription's own scope, so this decides only who looks again.
+     * collection happened to arrive. And called when the tables or their
+     * policies changed, which is a change to what each list shows that no row
+     * announces. Each refetch runs under the subscription's own scope, so
+     * this decides only who looks again; they take their turns in the refetch
+     * queue, one read per group.
      */
-    private resyncSubscriptions(): void {
+    resyncSubscriptions(): void {
         for (const group of this.groups.values()) {
             this.scheduleGroupRefetch(group);
         }
@@ -4645,8 +4648,9 @@ lastSeen: Date.now() });
     /**
      * Read the served tables again into the maps a captured change is routed
      * by (table → served table, junction → the lists it links), after the
-     * registry's tables changed (a live schema apply). Nothing to do while
-     * change capture is off: the maps are built when it starts.
+     * registry's tables changed (a live schema apply, a push), and have every
+     * subscription look at the tables as they are now. The maps are left while
+     * change capture is off: they are built when it starts.
      */
     refreshTableMaps(): void {
         // A column the apply made private is one a subscription may no longer
@@ -4673,6 +4677,9 @@ lastSeen: Date.now() });
             this.indexPrefilter(group);
             if (this.unscheduledListGroups.get(group.path)?.has(group)) this.markListGroupUnscheduled(group);
         }
+        // One that failed over what the change put right has nothing else to
+        // ask it again, and the others may show a column that is gone.
+        this.resyncSubscriptions();
         if (!this.cdcTableMap) return;
         this.cdcTableMap = this.buildCdcTableMap();
         this.junctionLinkMap = buildJunctionLinkMap(this.registry);
