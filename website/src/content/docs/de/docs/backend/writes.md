@@ -1,5 +1,5 @@
 ---
-sourceHash: 033c18fba7c11053
+sourceHash: a1952b6b50c7ac95
 title: Schreiben über REST
 sidebar_label: Schreiben über REST
 description: Idempotenz-Schlüssel, bedingte Schreibvorgänge mit ETag und If-Match, Feldoperationen, Upserts auf einem natürlichen Schlüssel, return=minimal und tabellenübergreifende Batches.
@@ -150,7 +150,7 @@ der erste committet ist, liest, was dieser geschrieben hat, und wird mit `412` a
 
 ### Feldoperationen
 
-Der Wert einer Eigenschaft im Body eines `PATCH` kann eine Operation auf dem gespeicherten Wert
+Der Wert einer Spalte im Body eines `PATCH` kann eine Operation auf dem gespeicherten Wert
 statt eines einfachen Werts sein:
 
 ```bash
@@ -161,12 +161,12 @@ curl -X PATCH /api/data/posts/p1 -d '{
 }'
 ```
 
-| Operator | Eigenschaftstyp | Wird zu |
+| Operator | Spaltentyp | Wird zu |
 |----------|-----------------|---------|
-| `$inc` | `number` | `SET col = COALESCE(col, 0) + n` |
-| `$push` | `array` | `array_append(col, …)` oder eine jsonb-Verkettung |
-| `$pull` | `array` | `array_remove(col, …)` oder eine jsonb-Re-Aggregation |
-| `$merge` | `map` | `col || '…'::jsonb` (ein **flacher** Merge) |
+| `$inc` | Zahl | `SET col = COALESCE(col, 0) + n` |
+| `$push` | Array | `array_append(col, …)` oder eine jsonb-Verkettung |
+| `$pull` | Array | `array_remove(col, …)` oder eine jsonb-Re-Aggregation |
+| `$merge` | JSON-Objekt | `col || '…'::jsonb` (ein **flacher** Merge) |
 
 Der Sinn liegt im Lesevorgang, den der Aufrufer nicht mehr durchführen muss. Das Ausdrücken von
 `views + 1` als Wert bedeutet, ihn zuerst zu lesen, und zwei Anfragen, die jeweils `4` lesen,
@@ -174,32 +174,32 @@ eins addieren und `5` schreiben, enden bei `5` – ohne dass in einer der Antwor
 dass ein Inkrement verloren ging. Kompiliert in das Statement findet die Arithmetik innerhalb der Zeilensperre
 statt und kann nicht verloren gehen.
 
-Genau ein Operator pro Feld. Ein Operator auf einem Eigenschaftstyp, für den er nicht definiert
+Genau ein Operator pro Feld. Ein Operator auf einem Spaltentyp, für den er nicht definiert
 ist, ein unbekannter `$operator` oder ein Operand mit falscher Struktur führt zu einem `400`
 (`INVALID_FIELD_OPERATION`), der das Feld benennt – ein Tippfehler wird niemals als
 JSON-Dokument in die Spalte geschrieben.
 
-Eine `map` ist die Ausnahme, da ihr Wert ein JSON-Dokument *ist* und eigene
+Eine JSON-Objekt-Spalte ist die Ausnahme, da ihr Wert ein JSON-Dokument *ist* und eigene
 `$`-Schlüssel enthalten kann – etwa `$schema` und `$id` eines JSON-Schemas oder ein aus einer anderen Datenbank exportiertes Dokument. Bei einer
-`map` ist nur ein Objekt mit genau einem Schlüssel, der einer der obigen Operatoren ist,
+solchen Spalte ist nur ein Objekt mit genau einem Schlüssel, der einer der obigen Operatoren ist,
 eine Operation; jedes andere Objekt wird wie gesendet gespeichert, einschließlich der `$`-Schlüssel.
 `{ "meta": { "$merge": { … } } }` führt also einen Merge aus, und
 `{ "meta": { "$schema": "https://json-schema.org/draft/2020-12/schema" } }` wird
-gespeichert. Ein falsch geschriebener Operator auf einer `map` wird daher ebenfalls gespeichert; bei jedem anderen
-Typ wird er weiterhin abgelehnt. Der Offline-Client verfügt über kein Schema, um eine `map` von
-etwas anderem zu unterscheiden, daher lehnt er im Offline-Zustand einen solchen Wert als Feldoperation ab;
+gespeichert. Ein falsch geschriebener Operator wird dort daher ebenfalls gespeichert; bei jedem anderen
+Typ wird er weiterhin abgelehnt. Der Offline-Client verfügt über kein Schema, um eine solche Spalte von
+einer anderen zu unterscheiden, daher lehnt er im Offline-Zustand einen solchen Wert als Feldoperation ab;
 senden Sie ihn, sobald die Verbindung wiederhergestellt ist.
 
 Operationen gelten nur für Aktualisierungen: Bei einer Zeile, die
 noch nicht existiert, gibt es nichts zu bearbeiten, daher werden sie bei
 `POST`, bei `/bulk`-Erstellungen und bei Upserts abgelehnt.
 
-Eine Operation unterliegt der `validation` der Eigenschaft wie ein normaler Wert. Angehängte
-Elemente (pushed) werden nach den Elementregeln bewertet, zusammengeführte Schlüssel nach den Eigenschaften der Map,
+Eine Operation unterliegt den `.validate()`-Regeln der Spalte wie ein normaler Wert. Angehängte
+Elemente (pushed) werden nach den Elementregeln bewertet, zusammengeführte Schlüssel nach den eigenen Spalten des Objekts,
 und der Wert, den eine Operation *erzeugt*, nach den deklarierten Grenzen: `min`,
-`max`, `moreThan`, `lessThan`, `positive` und `negative` einer Zahl, `min`- und
-`max`-Elemente eines Arrays. Diese letzte Prüfung ist eine Bedingung im selben `UPDATE`, kein Lesevorgang
-davor. Bei `stock: { validation: { min: 0 } }` ist `{ "stock": { "$inc": -1 } }`
+`max`, `moreThan`, `lessThan`, `positive` und `negative` einer Zahl, `minItems` und
+`maxItems` eines Arrays. Diese letzte Prüfung ist eine Bedingung im selben `UPDATE`, kein Lesevorgang
+davor. Bei `stock: col.integer().validate({ min: 0 })` ist `{ "stock": { "$inc": -1 } }`
 erfolgreich, solange der Bestand mindestens 1 beträgt, und wird bei 0 mit dem `400`
 (`VALIDATION_CONSTRAINT`) abgewiesen, den auch `{ "stock": -1 }` erhält, unter Nennung des Felds und der
 Grenze. Zwei gleichzeitige Dekremente eines Bestands von 1 können nicht beide erfolgreich sein, da
@@ -334,7 +334,7 @@ POST /api/data/_batch
     { "op": "create", "table": "orders",
       "values": { "total": 40 }, "ref": "order" },
     { "op": "create", "table": "order_items",
-      "values": { "order_id": { "$ref": "order.id" }, "sku": "A-1" } },
+      "values": { "orderId": { "$ref": "order.id" }, "sku": "A-1" } },
     { "op": "update", "table": "stock",
       "id": "A-1", "values": { "count": { "$inc": -1 } } },
     { "op": "delete", "table": "carts", "id": "c-9" }

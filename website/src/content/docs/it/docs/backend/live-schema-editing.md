@@ -1,5 +1,5 @@
 ---
-sourceHash: d772c2b8455d5d57
+sourceHash: a936434125982f9a
 title: Modifica live dello schema
 description: Crea e modifica tabelle su un backend in esecuzione — la modifica viene scritta in backend/schema, prima salvata con commit nel repository, poi applicata.
 ---
@@ -429,6 +429,7 @@ Il processo che ha applicato la modifica la serve immediatamente: le sue route R
 descrittori `GET /api/schema/tables` e il pannello di amministrazione recepiscono la modifica
 senza riavvio. Le altre repliche, e questo processo dopo un riavvio, servono le tabelle
 con cui è stato compilato il bundle finché la pipeline non compila e distribuisce il commit.
+Una colonna che hai appena reso privata può ancora essere letta attraverso di loro fino ad allora.
 
 Pertanto, una modifica attende che quella precedente sia servita. Una modifica pianificata
 rispetto a tabelle rispetto a cui il repository è già più avanti committerebbe file di schema generati

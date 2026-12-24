@@ -1,5 +1,5 @@
 ---
-sourceHash: d772c2b8455d5d57
+sourceHash: a936434125982f9a
 title: Modification de schéma en direct
 description: Créez et modifiez des tables sur un backend en cours d'exécution — la modification est écrite dans backend/schema, d'abord commitée dans votre dépôt, puis appliquée.
 ---
@@ -429,7 +429,7 @@ Le processus qui a appliqué la modification la sert immédiatement : ses routes
 descripteurs `GET /api/schema/tables` et le panneau d'administration suivent la modification
 sans redémarrage. Les autres réplicas, ainsi que ce processus après un redémarrage, servent les
 tables avec lesquelles le bundle a été compilé jusqu'à ce que votre pipeline construise et déploie le
-commit.
+commit. Une colonne que vous venez de rendre privée peut encore être lue à travers eux jusque-là.
 
 Ainsi, une modification attend que la précédente soit servie. Une modification planifiée par rapport à
 des tables pour lesquelles le dépôt est déjà en avance commiterait des fichiers de schéma générés

@@ -1,5 +1,5 @@
 ---
-sourceHash: 6202372072729665
+sourceHash: cdc6a014a4065ae2
 title: Histórico de Entidades
 sidebar_label: Histórico de Entidades
 description: Rastreie cada alteração em suas entidades com uma trilha de auditoria completa — quem alterou o quê, quando e a entidade completa antes/depois.
@@ -113,7 +113,7 @@ indica qual é:
 | `2` | Apenas os `changed_fields`, cada um como a linha inteira continha |
 
 A visualização de histórico do admin e uma reversão leem ambos da mesma forma: a visualização mostra o
-valor anterior de cada campo alterado, e uma reversão grava os `values` da entrada escolhida,
+valor anterior de cada campo alterado, e uma reversão volta aos `values` da entrada escolhida,
 que são completos em ambos os formatos. Para reconstruir a linha como era antes de uma
 alteração com `format: 2`, pegue `values` e recoloque cada campo que
 `previous_values` contém.
@@ -195,7 +195,7 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 ```
 
 Grava os `values` da entrada de volta na linha por meio do fluxo normal de salvamento, de modo que a
-reversão é ela própria registrada como um `update`. Ela responde a linha salva sob `data`
+reversão é ela própria registrada como um `update`. Ela grava somente os campos que diferem da linha atual. Ela responde a linha salva sob `data`
 e `meta.reverted_from`, o id da entrada. Uma reversão nunca grava uma coluna que o chamador
 não possa ler: essas mantêm seu valor atual.
 

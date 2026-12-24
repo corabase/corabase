@@ -1,5 +1,5 @@
 ---
-sourceHash: 033c18fba7c11053
+sourceHash: a1952b6b50c7ac95
 title: Écriture via REST
 sidebar_label: Écriture via REST
 description: Clés d'idempotence, écritures conditionnelles avec ETag et If-Match, opérations de champ, upserts sur clé naturelle, return=minimal et lots multi-tables.
@@ -71,7 +71,7 @@ Le tag est comparé au sein de la transaction propre à l'écriture, après le v
 
 ### Opérations sur les champs
 
-La valeur d'une propriété dans le corps d'un `PATCH` peut être une opération sur la valeur stockée plutôt qu'une valeur brute :
+La valeur d'une colonne dans le corps d'un `PATCH` peut être une opération sur la valeur stockée plutôt qu'une valeur brute :
 
 ```bash
 curl -X PATCH /api/data/posts/p1 -d '{
@@ -81,22 +81,22 @@ curl -X PATCH /api/data/posts/p1 -d '{
 }'
 ```
 
-| Opérateur | Type de propriété | Devient |
+| Opérateur | Type de colonne | Devient |
 |----------|---------------|---------|
-| `$inc` | `number` | `SET col = COALESCE(col, 0) + n` |
-| `$push` | `array` | `array_append(col, …)`, ou une concaténation jsonb |
-| `$pull` | `array` | `array_remove(col, …)`, ou une ré-agrégation jsonb |
-| `$merge` | `map` | `col || '…'::jsonb` (une fusion **superficielle**) |
+| `$inc` | nombre | `SET col = COALESCE(col, 0) + n` |
+| `$push` | tableau | `array_append(col, …)`, ou une concaténation jsonb |
+| `$pull` | tableau | `array_remove(col, …)`, ou une ré-agrégation jsonb |
+| `$merge` | objet JSON | `col || '…'::jsonb` (une fusion **superficielle**) |
 
 L'intérêt réside dans la lecture que l'appelant n'a plus besoin d'effectuer. Exprimer `views + 1` sous forme de valeur implique de la lire au préalable, et deux requêtes qui lisent chacune `4`, ajoutent un et écrivent `5` finissent à `5` — sans que rien dans aucune réponse n'indique qu'un incrément a été perdu. Compilée dans l'instruction, l'opération arithmétique a lieu sous le verrou de la ligne et ne peut rien perdre.
 
-Exactement un opérateur par champ. Un opérateur sur un type de propriété pour lequel il n'est pas défini, un `$operator` inconnu ou un opérande au format incorrect renvoie un `400` (`INVALID_FIELD_OPERATION`) indiquant le champ concerné — une faute de frappe n'est jamais écrite dans la colonne sous forme de document JSON.
+Exactement un opérateur par champ. Un opérateur sur un type de colonne pour lequel il n'est pas défini, un `$operator` inconnu ou un opérande au format incorrect renvoie un `400` (`INVALID_FIELD_OPERATION`) indiquant le champ concerné — une faute de frappe n'est jamais écrite dans la colonne sous forme de document JSON.
 
-Le type `map` fait exception, car sa valeur *est* un document JSON et peut comporter ses propres clés en `$` — le `$schema` et `$id` d'un schéma JSON, un document exporté depuis une autre base de données. Sur un `map`, seul un objet comportant exactement une clé correspondant à l'un des opérateurs ci-dessus est une opération ; tout autre objet est stocké tel qu'envoyé, clés en `$` incluses. Ainsi, `{ "meta": { "$merge": { … } } }` fusionne, et `{ "meta": { "$schema": "https://json-schema.org/draft/2020-12/schema" } }` est stocké. Un opérateur mal orthographié sur un `map` est donc également stocké ; sur tous les autres types, il reste refusé. Le client hors ligne n'ayant pas de schéma pour distinguer un `map` d'autre chose, il refuse hors ligne une telle valeur en tant qu'opération de champ ; envoyez-la une fois la connexion rétablie.
+Une colonne d'objet JSON fait exception, car sa valeur *est* un document JSON et peut comporter ses propres clés en `$` — le `$schema` et `$id` d'un schéma JSON, un document exporté depuis une autre base de données. Sur une telle colonne, seul un objet comportant exactement une clé correspondant à l'un des opérateurs ci-dessus est une opération ; tout autre objet est stocké tel qu'envoyé, clés en `$` incluses. Ainsi, `{ "meta": { "$merge": { … } } }` fusionne, et `{ "meta": { "$schema": "https://json-schema.org/draft/2020-12/schema" } }` est stocké. Un opérateur mal orthographié y est donc également stocké ; sur tous les autres types, il reste refusé. Le client hors ligne n'ayant pas de schéma pour distinguer une telle colonne d'une autre, il refuse hors ligne une telle valeur en tant qu'opération de champ ; envoyez-la une fois la connexion rétablie.
 
 Les opérations s'appliquent uniquement aux mises à jour : sur une ligne qui n'existe pas encore, il n'y a rien sur quoi opérer, elles sont donc refusées sur `POST`, sur les créations `/bulk` et sur les upserts.
 
-Une opération est soumise à la `validation` de la propriété tout comme le serait une valeur. Les éléments ajoutés par push sont évalués selon les règles applicables aux éléments, les clés fusionnées selon les propriétés de la map, et la valeur *produite* par une opération selon les limites déclarées : `min`, `max`, `moreThan`, `lessThan`, `positive` et `negative` pour un nombre, nombre `min` et `max` d'éléments pour un tableau. Cette dernière vérification est une condition sur le même `UPDATE`, et non une lecture préalable. Sur `stock: { validation: { min: 0 } }`, `{ "stock": { "$inc": -1 } }` réussit tant que le stock est d'au moins 1 et est refusé à 0 avec le `400` (`VALIDATION_CONSTRAINT`) que recevrait `{ "stock": -1 }`, en nommant le champ et la contrainte. Deux décrémentations concurrentes d'un stock de 1 ne peuvent pas réussir toutes les deux, car la seconde est évaluée par rapport à la ligne validée par la première. Un nombre non défini équivaut à `0` et un tableau non défini à un tableau vide. Une opération refusée n'écrit rien, pas même les valeurs simples situées à côté dans le corps. Comme la vérification fait partie de l'instruction, elle s'applique également aux écritures en processus via `corabase.data`, qui contournent la validation au niveau de la requête.
+Une opération est soumise aux règles `.validate()` de la colonne tout comme le serait une valeur. Les éléments ajoutés par push sont évalués selon les règles applicables aux éléments, les clés fusionnées selon les colonnes propres de l'objet, et la valeur *produite* par une opération selon les limites déclarées : `min`, `max`, `moreThan`, `lessThan`, `positive` et `negative` pour un nombre, `minItems` et `maxItems` pour un tableau. Cette dernière vérification est une condition sur le même `UPDATE`, et non une lecture préalable. Sur `stock: col.integer().validate({ min: 0 })`, `{ "stock": { "$inc": -1 } }` réussit tant que le stock est d'au moins 1 et est refusé à 0 avec le `400` (`VALIDATION_CONSTRAINT`) que recevrait `{ "stock": -1 }`, en nommant le champ et la contrainte. Deux décrémentations concurrentes d'un stock de 1 ne peuvent pas réussir toutes les deux, car la seconde est évaluée par rapport à la ligne validée par la première. Un nombre non défini équivaut à `0` et un tableau non défini à un tableau vide. Une opération refusée n'écrit rien, pas même les valeurs simples situées à côté dans le corps. Comme la vérification fait partie de l'instruction, elle s'applique également aux écritures en processus via `corabase.data`, qui contournent la validation au niveau de la requête.
 
 ### Upsert sur une clé naturelle
 
@@ -172,7 +172,7 @@ POST /api/data/_batch
     { "op": "create", "table": "orders",
       "values": { "total": 40 }, "ref": "order" },
     { "op": "create", "table": "order_items",
-      "values": { "order_id": { "$ref": "order.id" }, "sku": "A-1" } },
+      "values": { "orderId": { "$ref": "order.id" }, "sku": "A-1" } },
     { "op": "update", "table": "stock",
       "id": "A-1", "values": { "count": { "$inc": -1 } } },
     { "op": "delete", "table": "carts", "id": "c-9" }

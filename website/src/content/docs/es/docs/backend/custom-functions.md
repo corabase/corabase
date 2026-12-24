@@ -1,5 +1,5 @@
 ---
-sourceHash: 1a6f0b9d40f93cf1
+sourceHash: 3aa72443c010f59a
 title: Funciones personalizadas
 sidebar_label: Funciones personalizadas
 description: Agrega endpoints de API de Hono personalizados junto con tus rutas CRUD de Corabase. Detección automática desde un directorio, con acceso completo a la instancia del backend.
@@ -43,7 +43,7 @@ Esto se monta en **`/api/functions/hello`**. El nombre del archivo (sin extensi�
 ```typescript
 import { createCorabaseClient } from "@corabase/client";
 
-const client = createCorabaseClient({ baseUrl: "http://localhost:3000" });
+const client = createCorabaseClient({ baseUrl: import.meta.env.VITE_API_URL }); // the URL `cora dev` printed
 
 const { message } = await client.functions.invoke<{ message: string }>(
     "hello",                 // the filename, without extension — one path segment
@@ -269,7 +269,7 @@ Leer `getUser(c)` **no** es un guard. Un emisor anónimo obtiene `undefined` y t
 
 ### Scopes y scopes de aplicación
 
-`requireAdmin` admite el rol `admin` y a nadie más. Para una acción a la que deba acceder un rol más restringido o una clave de API, protege la ruta con `requireScope`. Acepta un [scope](/docs/backend/roles-and-scopes/) integrado, o uno que la aplicación declare en `auth.scopes` en la colección de usuarios, como `"project:deploy": { label: "Deploy projects", target: "project" }`:
+`requireAdmin` admite el rol `admin` y a nadie más. Para una acción a la que deba acceder un rol más restringido o una clave de API, protege la ruta con `requireScope`. Acepta un [scope](/docs/backend/roles-and-scopes/) integrado, o uno que la aplicación declare en `auth.scopes` en la tabla de usuarios, como `"project:deploy": { label: "Deploy projects", target: "project" }`:
 
 ```typescript
 import { defineFunction, requireAuth, requireScope, hasScope } from "@corabase/server/functions";
@@ -336,7 +336,7 @@ export default defineFunction((app, { corabase }) => {
         const id = c.req.param("id");
         await corabase.dataAsAdmin.table<Record<string, unknown>>("jobs").update(id, {
             status: "published",
-            approved_at: new Date().toISOString(),
+            approvedAt: new Date().toISOString(),
         });
         return c.json({ success: true });
     });
@@ -386,8 +386,8 @@ Los valores son los de Postgres, con dos expresados como los expresa `/api/data`
 La sentencia se ejecuta en la propia transacción del emisor, como el rol restringido `cora_user` con su identidad — la transacción que abre el driver con alcance de usuario —, por lo que las reglas `rls` de tus tablas determinan cada fila, exactamente igual que lo hacen para el SDK. Una consulta que pida todas las filas obtendrá únicamente las del emisor.
 
 - **De solo lectura de forma predeterminada.** Pasa `{ write: true }` para insertar, actualizar o eliminar; las políticas de inserción y actualización siguen aplicando.
-- **El texto de la consulta es tuyo; los valores van en `params`** (`$1`, `$2`, …). La identidad del emisor reside en la configuración de la transacción, la cual puede ser modificada por SQL, por lo que una sentencia que pueda hacerlo — `SET`, `RESET`, `set_config`, `pg_settings`, `DO`, más de una sentencia — es rechazada con `400 SQL_NOT_ALLOWED` antes de ejecutarse. También se rechaza el texto que Corabase no puede leer exactamente como lo haría Postgres. Interpolar la entrada del usuario en el texto es la forma en que se pondría a prueba ese control; no lo hagas.
-- **Lo que comparte con el SDK.** Las políticas y tres reglas que Postgres mantiene para ambos: una [vista materializada](/docs/collections/views/#materialized-views) entrega sus filas únicamente a sus `roles`, una fila de una tabla que declara `tenant` no puede moverse a otro tenant excepto por un emisor con `bypassRoles` (`TENANT_IMMUTABLE`), y las funciones propias del servidor (`cora.record_history`, `cora.enqueue_job`) son rechazadas. Una columna que el emisor no tenga permiso de leer — `.private()`, o un `.access({ read })` del que carezca — se descarta de las filas, tal como la API la descarta, cuando es una referencia simple a la columna (`SELECT *`, `password_hash AS h`); un valor *calculado* a partir de ella (`md5(password_hash)`) no se reconoce, así que no realices cálculos a partir de ella.
+- **El texto de la consulta es tuyo; los valores van en `params`** (`$1`, `$2`, …). La identidad del emisor reside en la configuración de la transacción, la cual puede ser modificada por SQL, por lo que una sentencia que pueda hacerlo — `SET`, `RESET`, `set_config`, `pg_settings`, `DO`, `SELECT … INTO`, más de una sentencia — es rechazada con `400 SQL_NOT_ALLOWED` antes de ejecutarse. También se rechaza el texto que Corabase no puede leer exactamente como lo haría Postgres. Interpolar la entrada del usuario en el texto es la forma en que se pondría a prueba ese control; no lo hagas.
+- **Lo que comparte con el SDK.** Las políticas y tres reglas que Postgres mantiene para ambos: una [vista materializada](/docs/collections/views/#materialized-views) entrega sus filas únicamente a sus `roles`, una fila de una tabla que declara `tenant` no puede moverse a otro tenant excepto por un emisor con `bypassRoles` (`TENANT_IMMUTABLE`), y las funciones propias del servidor (`cora.record_history`, `cora.enqueue_job`) son rechazadas. Una columna que el emisor no tenga permiso de leer — `.private()`, o un `.access({ read })` del que carezca — se descarta de las filas, tal como la API la descarta, cuando es una referencia simple a la columna (`SELECT *`, `password_hash AS h`); un valor *calculado* a partir de ella (`md5(password_hash)`) y lo que devuelve una vista o una función no se reconocen: consulta [las columnas en tu propio SQL](/docs/collections/field-access/#columns-in-your-own-sql). Una tabla que el servidor retiene porque su seguridad a nivel de fila está desactivada se rechaza con `503 TABLE_WITHHELD`.
 - **Lo que no comparte.** `beforeQuery` y `afterRead`, validación, hooks de guardado e historial residen en Node y no se ejecutan.
 
 Desde un script, [`openCorabase`](/docs/backend/embedding-postgres-driver/) te ofrece lo mismo: `(await corabase.withAuth(user)).sql(…)`.
@@ -411,7 +411,7 @@ export default defineFunction((app) => {
 });
 ```
 
-Es `getSql(c)` con una identidad diferente: el rol restringido de solicitud, la rama de administrador de tus políticas, de solo lectura a menos que se especifique `{ write: true }`, y la misma protección `SQL_NOT_ALLOWED`. A diferencia del `corabase.sql()` del propietario, no puede ejecutar DDL, y del almacén de autenticación solo alcanza lo que un administrador alcanza mediante la colección de usuarios: las sesiones, claves y secretos de MFA quedan fuera del alcance del rol de solicitud, y los hashes de contraseñas se descartan de las filas. Una sentencia aislada cuesta un único viaje de ida y vuelta (round trip), al igual que `corabase.sql()`. Desde un script, `openCorabase()` también cuenta con esto.
+Es `getSql(c)` con una identidad diferente: el rol restringido de solicitud, la rama de administrador de tus políticas, de solo lectura a menos que se especifique `{ write: true }`, y la misma protección `SQL_NOT_ALLOWED`. A diferencia del `corabase.sql()` del propietario, no puede ejecutar DDL, y del almacén de autenticación solo alcanza lo que un administrador alcanza mediante la tabla de usuarios: las sesiones, claves y secretos de MFA quedan fuera del alcance del rol de solicitud, y los hashes de contraseñas se descartan de las filas. Una sentencia aislada cuesta un único viaje de ida y vuelta (round trip), al igual que `corabase.sql()`. Desde un script, `openCorabase()` también cuenta con esto.
 
 ### 4. `corabase.sql()` — SQL de propietario, y el único accesor exclusivo de Node
 
@@ -540,8 +540,8 @@ export default defineFunction((app, { corabase }) => {
         if (event.type === "checkout.session.completed") {
             const session = event.data.object;
             await corabase.dataAsAdmin.table("subscriptions").create({
-                user_id: session.client_reference_id,
-                stripe_id: session.subscription,
+                userId: session.client_reference_id,
+                stripeId: session.subscription,
                 status: "active",
             });
             // Fulfilment can outlive the response; the 200 tells Stripe to stop retrying.

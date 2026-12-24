@@ -1,5 +1,5 @@
 ---
-sourceHash: 6202372072729665
+sourceHash: cdc6a014a4065ae2
 title: Cronologia entità
 sidebar_label: Cronologia entità
 description: "Traccia ogni modifica apportata alle tue entità con un audit trail completo: chi ha modificato cosa, quando e l'entità completa prima e dopo."
@@ -113,7 +113,7 @@ della voce specifica il formato utilizzato:
 | `2` | Solo i `changed_fields`, ciascuno con il valore presente nell'intera riga |
 
 La vista della cronologia dell'admin e un'operazione di revert le interpretano entrambe allo stesso modo: la
-vista mostra il valore precedente di ogni campo modificato e il revert scrive i `values` della voce scelta,
+vista mostra il valore precedente di ogni campo modificato e il revert torna ai `values` della voce scelta,
 che sono completi in entrambi i formati. Per ricostruire la riga così com'era prima di una modifica con
 `format: 2`, prendi `values` e ripristina ciascun campo presente in `previous_values`.
 
@@ -195,7 +195,7 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 ```
 
 Riscrive i `values` della voce nella riga attraverso il normale percorso di salvataggio, quindi il
-revert stesso viene registrato come `update`. Restituisce la riga salvata sotto `data`
+revert stesso viene registrato come `update`. Scrive solo i campi che differiscono dalla riga attuale. Restituisce la riga salvata sotto `data`
 e `meta.reverted_from`, l'id della voce. Un'operazione di revert non scrive mai una colonna che il
 chiamante non è autorizzato a leggere: queste mantengono il loro valore attuale.
 

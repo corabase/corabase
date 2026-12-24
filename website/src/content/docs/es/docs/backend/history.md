@@ -1,5 +1,5 @@
 ---
-sourceHash: 6202372072729665
+sourceHash: cdc6a014a4065ae2
 title: Historial de entidades
 sidebar_label: Historial de entidades
 description: Rastrea cada cambio en tus entidades con un registro de auditoría completo — quién cambió qué, cuándo y la entidad completa antes y después.
@@ -113,7 +113,7 @@ de la entrada indica cuál es:
 | `2` | Solo los `changed_fields`, cada uno tal como lo tenía la fila completa |
 
 La vista del historial del admin y una reversión leen ambos de la misma manera: la vista muestra el
-valor anterior de cada campo modificado, y una reversión escribe los `values` de la entrada elegida,
+valor anterior de cada campo modificado, y una reversión vuelve a los `values` de la entrada elegida,
 que están completos en ambos formatos. Para reconstruir la fila tal como estaba antes de un
 cambio con `format: 2`, toma `values` y vuelve a colocar cada campo que contiene `previous_values`.
 
@@ -195,7 +195,7 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 ```
 
 Escribe los `values` de la entrada de vuelta en la fila a través de la ruta normal de guardado, por lo que la
-reversión en sí misma se registra como un `update`. Responde con la fila guardada bajo `data`
+reversión en sí misma se registra como un `update`. Solo escribe los campos que difieren de la fila actual. Responde con la fila guardada bajo `data`
 y `meta.reverted_from`, el id de la entrada. Una reversión nunca escribe una columna que el solicitante
 no pueda leer: esas mantienen su valor actual.
 

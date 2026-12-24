@@ -1,5 +1,5 @@
 ---
-sourceHash: 033c18fba7c11053
+sourceHash: a1952b6b50c7ac95
 title: Scrittura tramite REST
 sidebar_label: Scrittura tramite REST
 description: Chiavi di idempotenza, scritture condizionali con ETag e If-Match, operazioni sui campi, upsert su chiave naturale, return=minimal e batch cross-tabella.
@@ -148,7 +148,7 @@ della prima, legge quanto ha scritto e viene rifiutata con `412`.
 
 ### Operazioni sui campi
 
-Il valore di una proprietà nel corpo di una `PATCH` può essere un'operazione sul valore memorizzato
+Il valore di una colonna nel corpo di una `PATCH` può essere un'operazione sul valore memorizzato
 anziché un semplice valore:
 
 ```bash
@@ -159,12 +159,12 @@ curl -X PATCH /api/data/posts/p1 -d '{
 }'
 ```
 
-| Operatore | Tipo di proprietà | Diventa |
+| Operatore | Tipo di colonna | Diventa |
 |----------|---------------|---------|
-| `$inc` | `number` | `SET col = COALESCE(col, 0) + n` |
-| `$push` | `array` | `array_append(col, …)`, o una concatenazione jsonb |
-| `$pull` | `array` | `array_remove(col, …)`, o una ri-aggregazione jsonb |
-| `$merge` | `map` | `col || '…'::jsonb` (un merge **shallow**) |
+| `$inc` | numero | `SET col = COALESCE(col, 0) + n` |
+| `$push` | array | `array_append(col, …)`, o una concatenazione jsonb |
+| `$pull` | array | `array_remove(col, …)`, o una ri-aggregazione jsonb |
+| `$merge` | oggetto JSON | `col || '…'::jsonb` (un merge **shallow**) |
 
 Il vantaggio principale è la lettura che il chiamante non deve più effettuare. Esprimere `views + 1` come
 valore significa leggerlo prima, e due richieste che leggono ciascuna `4`, aggiungono uno e
@@ -172,32 +172,32 @@ scrivono `5` finiscono con `5` — senza che nessuna delle due risposte segnali 
 perso. Compilata nell'istruzione, l'aritmetica viene eseguita all'interno del lock di riga
 e non può fallire.
 
-Esattamente un operatore per campo. Un operatore su un tipo di proprietà su cui non è definito,
+Esattamente un operatore per campo. Un operatore su un tipo di colonna su cui non è definito,
 un `$operator` sconosciuto o un operando con un formato errato generano un `400`
 (`INVALID_FIELD_OPERATION`) che indica il campo — un errore di battitura non viene mai scritto nella
 colonna come documento JSON.
 
-La `map` fa eccezione, poiché il suo valore *è* un documento JSON e può contenere
+Una colonna di oggetti JSON fa eccezione, poiché il suo valore *è* un documento JSON e può contenere
 chiavi `$` proprie — ad esempio `$schema` e `$id` di un JSON Schema, o un documento esportato da un altro database. Su una
-`map`, solo un oggetto con esattamente una chiave che corrisponda a uno degli operatori sopra indicati è
+colonna simile, solo un oggetto con esattamente una chiave che corrisponda a uno degli operatori sopra indicati è
 considerato un'operazione; qualsiasi altro oggetto viene memorizzato così come inviato, chiavi `$` incluse. Quindi
 `{ "meta": { "$merge": { … } } }` esegue il merge, mentre
 `{ "meta": { "$schema": "https://json-schema.org/draft/2020-12/schema" } }` viene
-memorizzato. Un operatore digitato male su una `map` viene di conseguenza memorizzato anch'esso; su ogni altro
-tipo viene comunque rifiutato. Il client offline non ha uno schema per distinguere una `map` da
-qualsiasi altra cosa, quindi quando è offline rifiuta tale valore considerandolo un'operazione sul campo;
+memorizzato. Un operatore digitato male lì viene di conseguenza memorizzato anch'esso; su ogni altro
+tipo viene comunque rifiutato. Il client offline non ha uno schema per distinguere una colonna simile da
+qualsiasi altra, quindi quando è offline rifiuta tale valore considerandolo un'operazione sul campo;
 invialo una volta ripristinata la connessione.
 
 Le operazioni si applicano solo agli aggiornamenti: su una riga che
 non esiste ancora non c'è nulla su cui operare, quindi vengono rifiutate su
 `POST`, sulle creazioni `/bulk` e sugli upsert.
 
-Un'operazione risponde alla `validation` della proprietà esattamente come un valore. Gli elementi aggiunti con push
-sono valutati in base alle regole dell'elemento, le chiavi unite tramite merge in base alle proprietà della mappa,
+Un'operazione risponde alle regole `.validate()` della colonna esattamente come un valore. Gli elementi aggiunti con push
+sono valutati in base alle regole dell'elemento, le chiavi unite tramite merge in base alle colonne proprie dell'oggetto,
 e il valore che un'operazione *produce* in base ai limiti dichiarati: `min`,
-`max`, `moreThan`, `lessThan`, `positive` e `negative` di un numero, elementi `min` e
-`max` di un array. Quest'ultimo controllo è una condizione sulla stessa `UPDATE`, non una lettura
-preventiva. Su `stock: { validation: { min: 0 } }`, `{ "stock": { "$inc": -1 } }`
+`max`, `moreThan`, `lessThan`, `positive` e `negative` di un numero, `minItems` e
+`maxItems` di un array. Quest'ultimo controllo è una condizione sulla stessa `UPDATE`, non una lettura
+preventiva. Su `stock: col.integer().validate({ min: 0 })`, `{ "stock": { "$inc": -1 } }`
 ha successo finché la disponibilità è almeno 1 e viene rifiutato a 0 con l'errore `400`
 (`VALIDATION_CONSTRAINT`) restituito anche da `{ "stock": -1 }`, indicando il campo e il
 vincolo. Due decrementi concorrenti di uno stock pari a 1 non possono riuscire entrambi, poiché
@@ -334,7 +334,7 @@ POST /api/data/_batch
     { "op": "create", "table": "orders",
       "values": { "total": 40 }, "ref": "order" },
     { "op": "create", "table": "order_items",
-      "values": { "order_id": { "$ref": "order.id" }, "sku": "A-1" } },
+      "values": { "orderId": { "$ref": "order.id" }, "sku": "A-1" } },
     { "op": "update", "table": "stock",
       "id": "A-1", "values": { "count": { "$inc": -1 } } },
     { "op": "delete", "table": "carts", "id": "c-9" }

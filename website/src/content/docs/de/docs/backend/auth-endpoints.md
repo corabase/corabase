@@ -1,5 +1,5 @@
 ---
-sourceHash: 8f2043a560b72a98
+sourceHash: b21308e7028552d3
 title: Auth-Endpunkte und Tokens
 sidebar_label: Auth-Endpunkte
 description: Die Authentifizierungs-Routen, die das Corabase-Backend bereitstellt, ihre Antwortformate, Multi-Faktor-Authentifizierung, der Datenbankkontext für Policies, JWKS und Service-Keys.
@@ -64,7 +64,7 @@ selbst. Siehe [Rollen und Scopes](/docs/backend/roles-and-scopes/).
 |--------|------|-------------|
 | `GET` | `/api/admin/users` | Benutzer auflisten (paginiert). `?search=` gleicht einen Teil der E-Mail oder des Anzeigenamens ohne Berücksichtigung der Groß-/Kleinschreibung ab. Es gleicht auch jede Rolle ab, die der Benutzer innehat, sowie die uid |
 | `GET` | `/api/admin/users/pick` | Der Lesezugriff der Benutzerauswahl: `uid`, `displayName`, `email` und `photoURL` pro Benutzer, sonst nichts. Akzeptiert `?search=`, `?limit=` (standardmäßig 25) und `?offset=`, oder `?ids=a,b` für Benutzer, die ein gespeicherter Wert benennt. Antwortet bei `users:read` und auch für jeden, der in eine Collection mit einem [`userSelect`](/docs/collections/properties/)-Feld schreiben darf – damit ein Editor dieses ausfüllen kann. Eine als rohes SQL geschriebene Regel (`using` / `withCheck`, die das Policy-Modell nicht lesen kann) kann nicht im Voraus beurteilt werden und gilt hier als Verweigerung: In einer solchen Collection können nur Inhaber von `users:read` auswählen. Jeder andere erhält `403 SCOPE_MISSING` |
-| `POST` | `/api/admin/users` | Einen Benutzer erstellen. `invite: false` ohne `password` erstellt ihn ohne Passwort und sendet nichts |
+| `POST` | `/api/admin/users` | Einen Benutzer erstellen. `invite: false` ohne `password` erstellt ihn ohne Passwort und sendet nichts. `roles` ist ein eigenes Feld: Ein Schlüssel von `metadata`, der eine Spalte nennt, die Auth führt, oder eine, die der Aufrufer nicht schreiben darf, ergibt einen 400, der ihn nennt |
 | `POST` | `/api/admin/users/import` | Konten aus einem anderen System importieren und deren IDs beibehalten. Siehe [Konten importieren](#konten-importieren) |
 | `GET` | `/api/admin/users/:uid` | Einen Benutzer lesen |
 | `PUT` | `/api/admin/users/:uid` | Einen Benutzer aktualisieren. `{ disabled: true }` deaktiviert das Konto, ohne es zu löschen: Jede Anmeldung und Aktualisierung wird verweigert (`ACCOUNT_DISABLED`), die Sessions enden und jedes gehaltene Token wird abgelehnt; `false` aktiviert es wieder. Eine neue `email` ist nicht verifiziert, außer die Anfrage sendet auch `emailVerified: true`: Einladungen, Reset-Links und Codes an die alte Adresse funktionieren nicht mehr, und Anbieter-Anmeldungen, für die diese Adresse bürgte, werden gelöst. Sessions bleiben |
@@ -77,6 +77,7 @@ selbst. Siehe [Rollen und Scopes](/docs/backend/roles-and-scopes/).
 Alle Daten-API-Endpunkte erfordern einen gültigen `Authorization: Bearer <token>`-Header, wenn `requireAuth: true` gesetzt ist (Standard).
 
 ### Konten importieren
+
 `POST /api/admin/users/import` erstellt Konten, die bereits in einem anderen
 System existieren, unter den IDs, die sie dort haben, sodass jede Zeile, die eine davon
 referenziert, weiterhin dasselbe Konto benennt. Es erfordert `users:write`, genau wie `POST /api/admin/users`.
@@ -231,6 +232,7 @@ aus einem nativen `fetch` liefert `undefined`, was sich als „Anmeldung erfolgr
 :::
 
 ### Ändern einer E-Mail-Adresse
+
 Ein angemeldeter Benutzer
 überträgt das eigene Konto in zwei Schritten auf eine andere Adresse:
 
@@ -333,7 +335,7 @@ Anschließend über den Client:
 const profile = await client.auth.findUserByEmail("teammate@example.com");
 // → { uid, displayName, photoURL } | null   (never email/roles/metadata)
 if (profile) {
-    await client.data.team_members.create({ team_id, user_id: profile.uid });
+    await client.data.teamMembers.create({ teamId, userId: profile.uid });
 }
 ```
 
@@ -397,6 +399,7 @@ CREATE POLICY owner_access ON posts
 ```
 
 ## Asymmetrische Tokens und JWKS
+
 Standardmäßig werden Access-Tokens mit `jwtSecret` (HS256) signiert. Das funktioniert zwar, bedeutet aber,
 dass jede Komponente, die ein Token *verifizieren* muss, auch den Schlüssel besitzen muss, der Tokens *ausstellt* – ein
 Gateway oder ein Edge-Worker, der eine Session prüft, könnte somit auch Tokens fälschen – und

@@ -1,5 +1,5 @@
 ---
-sourceHash: 8f2043a560b72a98
+sourceHash: b21308e7028552d3
 title: Endpoints de autenticação e tokens
 sidebar_label: Endpoints de autenticação
 description: As rotas de autenticação montadas pelo backend do Corabase, seus formatos de resposta, autenticação multifator, o contexto de banco de dados visto por uma política, JWKS e chaves de serviço.
@@ -64,7 +64,7 @@ ele próprio. Veja [Funções e escopos](/docs/backend/roles-and-scopes/).
 |--------|---------|-----------|
 | `GET` | `/api/admin/users` | Listar usuários (paginado). `?search=` faz correspondência sem distinção entre maiúsculas e minúsculas de parte do e-mail ou do nome de exibição. Também corresponde a qualquer função que o usuário possua e ao uid |
 | `GET` | `/api/admin/users/pick` | A leitura do seletor de usuários: `uid`, `displayName`, `email` e `photoURL` por usuário, nada mais. Aceita `?search=`, `?limit=` (25 por padrão) e `?offset=`, ou `?ids=a,b` para os usuários nomeados por um valor armazenado. Responde a `users:read` e também a qualquer pessoa que possa gravar em uma coleção com um campo [`userSelect`](/docs/collections/properties/) — para que um editor possa preenchê-lo. Uma regra escrita como SQL puro (`using` / `withCheck` que o modelo de política não consegue ler) não pode ser avaliada com antecedência, portanto conta como recusa aqui: em tal coleção, apenas os detentores de `users:read` podem selecionar. Qualquer outra pessoa recebe `403 SCOPE_MISSING` |
-| `POST` | `/api/admin/users` | Criar um usuário. `invite: false` sem `password` o cria sem senha e não envia nada |
+| `POST` | `/api/admin/users` | Criar um usuário. `invite: false` sem `password` o cria sem senha e não envia nada. `roles` é um campo próprio: uma chave de `metadata` que nomeia uma coluna mantida pela autenticação, ou uma que quem chama não pode gravar, é um 400 que a nomeia |
 | `POST` | `/api/admin/users/import` | Importar contas de outro sistema, mantendo seus IDs. Veja [Importando contas](#importando-contas) |
 | `GET` | `/api/admin/users/:uid` | Ler um usuário |
 | `PUT` | `/api/admin/users/:uid` | Atualizar um usuário. `{ disabled: true }` desativa a conta sem excluí-la: todo login e atualização são recusados (`ACCOUNT_DISABLED`), suas sessões são encerradas e todos os tokens que ela possui são recusados; `false` a reativa. Um novo `email` fica não verificado, a menos que a requisição também envie `emailVerified: true`: convites, links de redefinição e códigos enviados ao endereço antigo deixam de funcionar, e os logins por provedor que esse endereço garantia são desvinculados. As sessões permanecem |
@@ -335,7 +335,7 @@ Em seguida, a partir do cliente:
 const profile = await client.auth.findUserByEmail("teammate@example.com");
 // → { uid, displayName, photoURL } | null   (never email/roles/metadata)
 if (profile) {
-    await client.data.team_members.create({ team_id, user_id: profile.uid });
+    await client.data.teamMembers.create({ teamId, userId: profile.uid });
 }
 ```
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 1a6f0b9d40f93cf1
+sourceHash: 3aa72443c010f59a
 title: Funções Personalizadas
 sidebar_label: Funções Personalizadas
 description: Adicione endpoints de API Hono personalizados junto às suas rotas CRUD do Corabase. Descoberta automática a partir de um diretório, com acesso total à instância do backend.
@@ -45,7 +45,7 @@ diretório é verificado em vez de importado, de modo que o observador não pode
 ```typescript
 import { createCorabaseClient } from "@corabase/client";
 
-const client = createCorabaseClient({ baseUrl: "http://localhost:3000" });
+const client = createCorabaseClient({ baseUrl: import.meta.env.VITE_API_URL }); // the URL `cora dev` printed
 
 const { message } = await client.functions.invoke<{ message: string }>(
     "hello",                 // the filename, without extension — one path segment
@@ -271,7 +271,7 @@ Ler `getUser(c)` **não** é um guard. Um chamador anônimo recebe `undefined` e
 
 ### Escopos e escopos de aplicação
 
-`requireAdmin` admite a role `admin` e ninguém mais. Para uma ação que uma role mais restrita ou uma chave de API deva alcançar, proteja a rota com `requireScope`. Ele aceita um [escopo](/docs/backend/roles-and-scopes/) integrado ou um que a aplicação declare sob `auth.scopes` na coleção de usuários, como `"project:deploy": { label: "Deploy projects", target: "project" }`:
+`requireAdmin` admite a role `admin` e ninguém mais. Para uma ação que uma role mais restrita ou uma chave de API deva alcançar, proteja a rota com `requireScope`. Ele aceita um [escopo](/docs/backend/roles-and-scopes/) integrado ou um que a aplicação declare sob `auth.scopes` na tabela de usuários, como `"project:deploy": { label: "Deploy projects", target: "project" }`:
 
 ```typescript
 import { defineFunction, requireAuth, requireScope, hasScope } from "@corabase/server/functions";
@@ -338,7 +338,7 @@ export default defineFunction((app, { corabase }) => {
         const id = c.req.param("id");
         await corabase.dataAsAdmin.table<Record<string, unknown>>("jobs").update(id, {
             status: "published",
-            approved_at: new Date().toISOString(),
+            approvedAt: new Date().toISOString(),
         });
         return c.json({ success: true });
     });
@@ -388,8 +388,8 @@ Os valores são os do Postgres, com dois formatados como `/api/data` os formata:
 A instrução é executada na própria transação do chamador, como a role restrita `cora_user` com a identidade dele — a transação que o driver com escopo de usuário abre — de modo que as regras de `rls` das suas tabelas decidem cada linha, exatamente como fazem para o SDK. Uma consulta que solicita todas as linhas obtém as do chamador.
 
 - **Somente leitura por padrão.** Passe `{ write: true }` para inserir, atualizar ou excluir; as políticas de inserção e atualização ainda se aplicam.
-- **O texto da consulta é seu; os valores vão em `params`** (`$1`, `$2`, …). A identidade do chamador reside nas configurações de transação, que o SQL pode alterar; portanto, uma instrução que poderia fazê-lo — `SET`, `RESET`, `set_config`, `pg_settings`, `DO`, mais de uma instrução — é recusada com `400 SQL_NOT_ALLOWED` antes de ser executada. O mesmo vale para um texto que o Corabase não consegue ler exatamente como o Postgres leria. Interpolar entradas do usuário no texto é como essa proteção seria testada; não faça isso.
-- **O que ele compartilha com o SDK.** As políticas e três regras que o Postgres mantém para ambos: uma [view materializada](/docs/collections/views/#materialized-views) serve suas linhas apenas para suas `roles`, uma linha de uma tabela que declara `tenant` não pode ser movida para outro tenant, exceto por um chamador com `bypassRoles` (`TENANT_IMMUTABLE`), e as próprias funções do servidor (`cora.record_history`, `cora.enqueue_job`) são recusadas. Uma coluna que o chamador não pode ler — `.private()` ou um `.access({ read })` do qual ele não dispõe — é removida das linhas, assim como a API a remove, quando for uma referência simples à coluna (`SELECT *`, `password_hash AS h`); um valor *computado* a partir dela (`md5(password_hash)`) não é reconhecido, portanto não faça computações a partir dele.
+- **O texto da consulta é seu; os valores vão em `params`** (`$1`, `$2`, …). A identidade do chamador reside nas configurações de transação, que o SQL pode alterar; portanto, uma instrução que poderia fazê-lo — `SET`, `RESET`, `set_config`, `pg_settings`, `DO`, `SELECT … INTO`, mais de uma instrução — é recusada com `400 SQL_NOT_ALLOWED` antes de ser executada. O mesmo vale para um texto que o Corabase não consegue ler exatamente como o Postgres leria. Interpolar entradas do usuário no texto é como essa proteção seria testada; não faça isso.
+- **O que ele compartilha com o SDK.** As políticas e três regras que o Postgres mantém para ambos: uma [view materializada](/docs/collections/views/#materialized-views) serve suas linhas apenas para suas `roles`, uma linha de uma tabela que declara `tenant` não pode ser movida para outro tenant, exceto por um chamador com `bypassRoles` (`TENANT_IMMUTABLE`), e as próprias funções do servidor (`cora.record_history`, `cora.enqueue_job`) são recusadas. Uma coluna que o chamador não pode ler — `.private()` ou um `.access({ read })` do qual ele não dispõe — é removida das linhas, assim como a API a remove, quando for uma referência simples à coluna (`SELECT *`, `password_hash AS h`); um valor *computado* a partir dela (`md5(password_hash)`) e o que uma view ou uma função retorna não são reconhecidos: veja [as colunas no seu próprio SQL](/docs/collections/field-access/#columns-in-your-own-sql). Uma tabela que o servidor retém porque a segurança em nível de linha dela está desativada é recusada com `503 TABLE_WITHHELD`.
 - **O que ele não compartilha.** `beforeQuery` e `afterRead`, validação, hooks de salvamento e histórico residem no Node e não são executados.
 
 A partir de um script, [`openCorabase`](/docs/backend/embedding-postgres-driver/) oferece o mesmo: `(await corabase.withAuth(user)).sql(…)`.
@@ -413,7 +413,7 @@ export default defineFunction((app) => {
 });
 ```
 
-Trata-se de `getSql(c)` com uma identidade diferente: a role de requisição restrita, o braço admin de suas políticas, somente leitura a menos que `{ write: true }`, e a mesma proteção `SQL_NOT_ALLOWED`. Diferente de `corabase.sql()` do proprietário (owner), ele não pode executar DDL e, do armazenamento de autenticação, alcança apenas o que um administrador alcança por meio da coleção de usuários: sessões, chaves e segredos de MFA são retidos da role de requisição, e o hash de senha é removido das linhas. Uma instrução individual custa um round trip, assim como `corabase.sql()`. A partir de um script, `openCorabase()` também conta com isso.
+Trata-se de `getSql(c)` com uma identidade diferente: a role de requisição restrita, o braço admin de suas políticas, somente leitura a menos que `{ write: true }`, e a mesma proteção `SQL_NOT_ALLOWED`. Diferente de `corabase.sql()` do proprietário (owner), ele não pode executar DDL e, do armazenamento de autenticação, alcança apenas o que um administrador alcança por meio da tabela de usuários: sessões, chaves e segredos de MFA são retidos da role de requisição, e o hash de senha é removido das linhas. Uma instrução individual custa um round trip, assim como `corabase.sql()`. A partir de um script, `openCorabase()` também conta com isso.
 
 ### 4. `corabase.sql()` — SQL de proprietário (owner) e o único acessador exclusivo para Node
 
@@ -542,8 +542,8 @@ export default defineFunction((app, { corabase }) => {
         if (event.type === "checkout.session.completed") {
             const session = event.data.object;
             await corabase.dataAsAdmin.table("subscriptions").create({
-                user_id: session.client_reference_id,
-                stripe_id: session.subscription,
+                userId: session.client_reference_id,
+                stripeId: session.subscription,
                 status: "active",
             });
             // Fulfilment can outlive the response; the 200 tells Stripe to stop retrying.

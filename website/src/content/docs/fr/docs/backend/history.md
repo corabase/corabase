@@ -1,5 +1,5 @@
 ---
-sourceHash: 6202372072729665
+sourceHash: cdc6a014a4065ae2
 title: Historique des entités
 sidebar_label: Historique des entités
 description: Suivez chaque modification apportée à vos entités avec une piste d'audit complète — qui a modifié quoi, quand, ainsi que l'entité complète avant/après.
@@ -113,7 +113,7 @@ de l'entrée indique de quel format il s'agit :
 | `2` | Les `changed_fields` uniquement, chacun tel qu'il figurait dans la ligne entière |
 
 La vue d'historique de l'administration et un rétablissement lisent les deux de la même manière : la vue affiche la
-valeur précédente de chaque champ modifié, et un rétablissement écrit les `values` de l'entrée choisie,
+valeur précédente de chaque champ modifié, et un rétablissement revient aux `values` de l'entrée choisie,
 qui sont complètes dans les deux formats. Pour reconstruire la ligne telle qu'elle était avant une
 modification en `format: 2`, prenez `values` et replacez-y chaque champ contenu dans `previous_values`.
 
@@ -194,7 +194,7 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 ```
 
 Réécrit les `values` de l'entrée dans la ligne via le chemin d'enregistrement normal, de sorte que le
-rétablissement soit lui-même enregistré en tant qu'`update`. Il renvoie la ligne enregistrée sous `data`
+rétablissement soit lui-même enregistré en tant qu'`update`. Il n'écrit que les champs qui diffèrent de la ligne actuelle. Il renvoie la ligne enregistrée sous `data`
 et `meta.reverted_from`, l'id de l'entrée. Un rétablissement n'écrit jamais une colonne que l'appelant
 ne peut pas lire : celles-ci conservent leur valeur actuelle.
 

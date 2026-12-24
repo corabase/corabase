@@ -1,5 +1,5 @@
 ---
-sourceHash: 8f2043a560b72a98
+sourceHash: b21308e7028552d3
 title: Points de terminaison d'authentification et jetons
 sidebar_label: Points de terminaison d'authentification
 description: Les routes d'authentification montées par le backend Corabase, la structure de leurs réponses, l'authentification multifacteur, le contexte de base de données vu par une stratégie, JWKS et clés de service.
@@ -64,7 +64,7 @@ lui-même. Voir [Rôles et scopes](/docs/backend/roles-and-scopes/).
 |--------|------|-------------|
 | `GET` | `/api/admin/users` | Lister les utilisateurs (paginé). `?search=` correspond à une partie insensible à la casse de l'e-mail ou du nom d'affichage. Il correspond également à tout rôle attribué à l'utilisateur, ainsi qu'à l'uid |
 | `GET` | `/api/admin/users/pick` | La lecture du sélecteur d'utilisateurs : `uid`, `displayName`, `email` et `photoURL` par utilisateur, rien d'autre. Prend en charge `?search=`, `?limit=` (25 par défaut) et `?offset=`, ou `?ids=a,b` pour les utilisateurs désignés par une valeur stockée. Répond à `users:read`, ainsi qu'à toute personne autorisée à écrire dans une collection dotée d'un champ [`userSelect`](/docs/collections/properties/) — afin qu'un éditeur puisse en renseigner un. Une règle écrite en SQL brut (`using` / `withCheck` que le modèle de stratégie ne peut pas lire) ne pouvant pas être évaluée à l'avance, elle compte ici comme un refus : sur une telle collection, seuls les détenteurs de `users:read` peuvent effectuer une sélection. Tous les autres reçoivent `403 SCOPE_MISSING` |
-| `POST` | `/api/admin/users` | Créer un utilisateur. `invite: false` sans `password` le crée sans mot de passe et n'envoie rien |
+| `POST` | `/api/admin/users` | Créer un utilisateur. `invite: false` sans `password` le crée sans mot de passe et n'envoie rien. `roles` est un champ à part : une clé de `metadata` qui nomme une colonne que tient l'authentification, ou une que l'appelant n'a pas le droit d'écrire, donne un 400 qui la nomme |
 | `POST` | `/api/admin/users/import` | Importer des comptes depuis un autre système, en conservant leurs identifiants. Voir [Importation de comptes](#importation-de-comptes) |
 | `GET` | `/api/admin/users/:uid` | Lire un utilisateur |
 | `PUT` | `/api/admin/users/:uid` | Mettre à jour un utilisateur. `{ disabled: true }` désactive le compte sans le supprimer : chaque connexion et rafraîchissement est refusé (`ACCOUNT_DISABLED`), ses sessions prennent fin et chaque jeton qu'il détient est refusé ; `false` le réactive. Un nouvel `email` n'est pas vérifié, sauf si la requête envoie aussi `emailVerified: true` : les invitations, liens de réinitialisation et codes envoyés à l'ancienne adresse cessent de fonctionner, et les connexions par fournisseur dont cette adresse se portait garante sont détachées. Les sessions restent |
@@ -335,7 +335,7 @@ Ensuite, depuis le client :
 const profile = await client.auth.findUserByEmail("teammate@example.com");
 // → { uid, displayName, photoURL } | null   (never email/roles/metadata)
 if (profile) {
-    await client.data.team_members.create({ team_id, user_id: profile.uid });
+    await client.data.teamMembers.create({ teamId, userId: profile.uid });
 }
 ```
 

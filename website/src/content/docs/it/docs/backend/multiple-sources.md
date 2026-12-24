@@ -1,5 +1,5 @@
 ---
-sourceHash: 36d8e03f5b8a4ff8
+sourceHash: 1432dbae9020e3d2
 title: Database e bucket multipli
 sidebar_label: Più sorgenti
 description: Instrada le tabelle verso diversi database e le colonne di archiviazione verso diversi bucket, e configura ciascuno di essi dall'ambiente.
@@ -356,6 +356,9 @@ un altro database non può stare nella stessa transazione, quindi lì tre cose s
 - **Webhook.** Una consegna viene messa in coda subito dopo il commit e non insieme a esso. Un
   crash nel mezzo la fa perdere.
 - **Cronologia.** `history: true` conserva voci solo per le tabelle del database predefinito. Per una tabella in un altro database non viene registrato nulla, l'avvio lo dice, e `GET /api/data/<table>/<id>/history` risponde 400, come per una tabella senza cronologia.
+
+Un server in esecuzione viene a sapere di una modifica dello schema solo nel suo database predefinito. Una modifica alle
+tabelle di un altro database viene letta alla modifica successiva di quello predefinito, o a un riavvio.
 
 ## Controllo degli accessi allo storage
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: d772c2b8455d5d57
+sourceHash: a936434125982f9a
 title: Live-Schema-Bearbeitung
 description: Erstellen und Ändern von Tabellen auf einem laufenden Backend – die Änderung wird in backend/schema geschrieben, zuerst in Ihr Repository committet und anschließend angewendet.
 ---
@@ -429,7 +429,8 @@ Was gleich bleibt, wenn es aktiviert ist:
 Der Prozess, der die Änderung angewendet hat, liefert sie sofort aus: Seine REST-Routen, die
 `GET /api/schema/tables`-Deskriptoren und das Admin-Panel folgen der Bearbeitung
 ohne Neustart. Andere Replikate sowie dieser Prozess nach einem Neustart liefern die
-Tabellen aus, mit denen das Bundle gebaut wurde, bis Ihre Pipeline den Commit baut und ausrollt.
+Tabellen aus, mit denen das Bundle gebaut wurde, bis Ihre Pipeline den Commit baut und ausrollt. Eine Spalte, die Sie gerade privat
+gemacht haben, kann bis dahin über sie noch gelesen werden.
 
 Eine Änderung wartet also darauf, dass die vorherige ausgeliefert wurde. Eine Änderung, die gegen
 Tabellen geplant wurde, denen das Repository bereits voraus ist, würde generierte Schema-Dateien committen,

@@ -1,5 +1,5 @@
 ---
-sourceHash: d349264af51ad096
+sourceHash: d707c0e47d2abc99
 title: El endpoint remoto de MCP
 sidebar_label: Endpoint remoto de MCP
 description: Sirve MCP desde un backend desplegado en /mcp, para que las personas que usan tu app puedan conectar Claude o Cursor como ellas mismas — OAuth con pantalla de consentimiento, diecisiete herramientas bajo tres alcances, cada llamada bajo su propia seguridad a nivel de fila.
@@ -173,8 +173,8 @@ junto con instrucciones para activarlo.
   [clave personal](/docs/backend/api-keys/#personal-keys) como su propietario, una clave de servicio
   como `api-key:<id>`.
 - **El vocabulario del SDK, las respuestas de REST.** Las herramientas aceptan lo que acepta el SDK —
-  `where` (`{"status": ["==", "paid"]}`), `orderBy` (`["created_at", "desc"]` o
-  `"created_at:desc"`), `limit`, `offset`, `searchString`, y `data` para una
+  `where` (`{"status": ["==", "paid"]}`), `orderBy` (`["createdAt", "desc"]` o
+  `"createdAt:desc"`), `limit`, `offset`, `searchString`, y `data` para una
   escritura — y leen a través de la ruta `GET /api/data/<table>`, por lo que una fila se devuelve
   como la entrega REST (fechas ISO, un `belongsTo` como su clave foránea, p. ej.
   `authorId`) y puede enviarse de vuelta en una actualización sin cambios. `query_table`
@@ -241,7 +241,7 @@ createCorabaseBackend({
             description: "Orders not yet shipped, oldest first. Optionally for one customer.",
             inputSchema: {
                 type: "object",
-                properties: { customer_id: { type: "string" } },
+                properties: { customerId: { type: "string" } },
                 additionalProperties: false
             },
             requiredScope: "data:read",
@@ -250,9 +250,9 @@ createCorabaseBackend({
                 // The caller's own driver: every query runs as them, under their RLS.
                 const db = await mcpCallerDriver(ctx);
                 const filter: FilterValues<string> = { status: ["==", "open"] };
-                if (args.customer_id) filter.customer_id = ["==", args.customer_id];
-                const rows = await db.fetchCollection({ path: "orders", filter, orderBy: "created_at", order: "asc", limit: 100 });
-                if (rows.length === 0 && args.customer_id) throw new McpToolError("That customer has no open orders.");
+                if (args.customerId) filter.customerId = ["==", args.customerId];
+                const rows = await db.fetchCollection({ path: "orders", filter, orderBy: "createdAt", order: "asc", limit: 100 });
+                if (rows.length === 0 && args.customerId) throw new McpToolError("That customer has no open orders.");
                 return { orders: rows };
             }
         }]

@@ -1,5 +1,5 @@
 ---
-sourceHash: d772c2b8455d5d57
+sourceHash: a936434125982f9a
 title: Edición de esquemas en vivo
 description: "Cree y modifique tablas en un backend en ejecución: la edición se escribe en backend/schema, se confirma primero en su repositorio y luego se aplica."
 ---
@@ -429,7 +429,7 @@ El proceso que aplicó el cambio lo sirve de inmediato: sus rutas REST, los
 descriptores de `GET /api/schema/tables` y el panel de administración incorporan
 la edición sin reiniciar. Otras réplicas, y este proceso tras un reinicio, servirán las
 tablas con las que se compiló el bundle hasta que su pipeline compile y despliegue el
-commit.
+commit. Una columna que acabas de hacer privada todavía se puede leer a través de ellos hasta entonces.
 
 Por lo tanto, un cambio espera a que el anterior sea servido. Un cambio planificado contra
 tablas respecto a las cuales el repositorio ya va por delante generaría commits de archivos de esquema

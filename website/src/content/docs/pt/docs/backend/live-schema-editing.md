@@ -1,5 +1,5 @@
 ---
-sourceHash: d772c2b8455d5d57
+sourceHash: a936434125982f9a
 title: Edição de esquema em tempo real
 description: Crie e altere tabelas em um backend em execução — a edição é gravada em backend/schema, commitada no seu repositório primeiro e depois aplicada.
 ---
@@ -429,7 +429,7 @@ O processo que aplicou a alteração passa a servi-la imediatamente: suas rotas 
 descritores de `GET /api/schema/tables` e o painel de administração refletem a edição
 sem necessidade de reiniciar. Outras réplicas, e este processo após um reinício, servem as
 tabelas com as quais o bundle foi compilado até que sua esteira construa e faça o deploy do
-commit.
+commit. Até lá, uma coluna que você acabou de tornar privada ainda pode ser lida por meio deles.
 
 Portanto, uma alteração aguarda até que a anterior seja servida. Uma alteração planejada contra
 tabelas das quais o repositório já está à frente commitaria arquivos de esquema gerados

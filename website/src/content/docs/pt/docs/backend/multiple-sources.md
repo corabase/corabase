@@ -1,5 +1,5 @@
 ---
-sourceHash: 36d8e03f5b8a4ff8
+sourceHash: 1432dbae9020e3d2
 title: Múltiplos Bancos de Dados e Buckets
 sidebar_label: Múltiplas Fontes
 description: Direcione tabelas para diferentes bancos de dados e colunas de armazenamento para diferentes buckets, e configure cada um a partir do ambiente.
@@ -356,6 +356,9 @@ outro banco de dados não pode estar em uma mesma transação com elas, então t
 - **Webhooks.** Uma entrega é enfileirada logo depois do commit, e não junto com ele. Uma queda
   entre uma coisa e outra a perde.
 - **Histórico.** `history: true` guarda entradas somente para tabelas do banco de dados padrão. Para uma tabela em outro banco de dados nada é registrado, a inicialização avisa, e `GET /api/data/<table>/<id>/history` responde 400, como para uma tabela sem histórico.
+
+Um servidor em execução só fica sabendo de uma mudança de schema no seu banco de dados padrão. Uma mudança nas tabelas
+de outro banco é lida na próxima mudança do padrão, ou em uma reinicialização.
 
 ## Controle de acesso ao armazenamento
 

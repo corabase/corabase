@@ -1,5 +1,5 @@
 ---
-sourceHash: 36d8e03f5b8a4ff8
+sourceHash: 1432dbae9020e3d2
 title: Mehrere Datenbanken und Buckets
 sidebar_label: Mehrere Quellen
 description: Tabellen an verschiedene Datenbanken und Storage-Spalten an verschiedene Buckets weiterleiten und jede einzelne über die Umgebung konfigurieren.
@@ -349,6 +349,9 @@ Tabelle einer anderen Datenbank kann nicht in derselben Transaktion mit ihnen st
 - **Webhooks.** Eine Zustellung wird unmittelbar nach dem Commit eingereiht und nicht zusammen mit
   ihm. Bei einem Absturz dazwischen geht sie verloren.
 - **Historie.** `history: true` führt Einträge nur für Tabellen der Standarddatenbank. Für eine Tabelle in einer anderen Datenbank wird nichts aufgezeichnet, der Start sagt das, und `GET /api/data/<table>/<id>/history` antwortet mit 400, wie bei einer Tabelle ohne Historie.
+
+Ein laufender Server erfährt von einer Schemaänderung nur in seiner Standarddatenbank. Eine Änderung an den Tabellen
+einer anderen Datenbank wird bei der nächsten Änderung der Standarddatenbank gelesen, oder bei einem Neustart.
 
 ## Zugriffskontrolle für Storage
 

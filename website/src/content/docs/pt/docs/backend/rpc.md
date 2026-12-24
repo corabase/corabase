@@ -1,5 +1,5 @@
 ---
-sourceHash: ab41709812406ade
+sourceHash: d4f26bc0ecb29385
 title: Funções SQL como RPC
 sidebar_label: Funções SQL (RPC)
 description: "Exponha uma função Postgres em POST /api/rpc/<name> com defineRpc: declarada por função, argumentos validados, executada como o chamador sob row-level security, e as públicas com rate limit."
@@ -131,6 +131,11 @@ A resposta segue o tipo de retorno da função, assim como no PostgREST:
 | `void` | `null` |
 
 Os valores são formatados da mesma forma que em `/api/data`: um `timestamptz` em RFC 3339, um `bigint` como número quando couber, um `numeric` como número, um array como array, um `bytea` como texto base64. `NaN` e um `numeric` grande demais para um double são `null`. Retorne `text` onde cada dígito importa. [`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller) mantém um `numeric` como texto.
+
+Uma linha de uma tabela que você declara tem as colunas que essa tabela serve a quem chama, com os seus nomes SQL: nenhuma
+coluna `.private()`, nenhuma fechada à role dele e nenhuma que a tabela não declare. Uma função que deva entregar mais
+retorna `TABLE (…)` ou um tipo próprio. A que retorna uma tabela que o servidor retém responde `503 TABLE_WITHHELD`, antes
+de ser executada.
 
 ## Como quem ela é executada
 
