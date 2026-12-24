@@ -1251,9 +1251,19 @@ export async function lookupProjectId(ref: string, client: CloudClient): Promise
     return row?.id === undefined ? undefined : String(row.id);
 }
 
-/** Like `lookupProjectId`, but exits with guidance when the ref matches nothing. */
+/**
+ * Like `lookupProjectId`, but exits with guidance when the ref matches nothing,
+ * and says what failed when the lookup did. Most commands call it before their
+ * own `try`: a control plane that answered 500 printed the two words of its
+ * status alone, and under `--json` nothing on stdout.
+ */
 export async function resolveProjectRef(ref: string, client: CloudClient): Promise<string> {
-    const id = await lookupProjectId(ref, client);
+    let id: string | undefined;
+    try {
+        id = await lookupProjectId(ref, client);
+    } catch (error) {
+        reportError(error, `Failed to look up the project ${ref}`);
+    }
     if (id === undefined) {
         fail(
             `No project with slug ${chalk.bold(ref)}.`,

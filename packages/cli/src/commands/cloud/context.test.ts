@@ -17,6 +17,7 @@ import {
     initOutputMode,
     projectHost,
     refuseDirectLink,
+    resolveProjectRef,
     resolveCloudUrl,
     setJsonModeForTest,
     type CloudClient,
@@ -160,6 +161,29 @@ deployTargets: [] }));
  * says yes, the most explicit winning, and human text otherwise. Every
  * spelling of no counts as no.
  */
+describe("resolveProjectRef", () => {
+    afterEach(() => {
+        setJsonModeForTest(false);
+        vi.restoreAllMocks();
+    });
+
+    // Called before a command's own `try`: the refusal was "✗ Internal Server
+    // Error" and no more, and under --json nothing reached stdout.
+    it("says what failed when the control plane fails the lookup, on stdout under --json", async () => {
+        const client = fakeCloudClient({
+            collection: () => ({ find: () => { throw Object.assign(new Error("Internal Server Error"), { status: 500 }); } })
+        });
+        vi.spyOn(process, "exit").mockImplementation(code => { throw new Error(`exit ${code}`); });
+        const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+        setJsonModeForTest(true);
+
+        await expect(resolveProjectRef("shop", client)).rejects.toThrow("exit 1");
+        const { error } = JSON.parse(String(stdout.mock.calls[0][0]));
+        expect(error.message).toContain("Failed to look up the project shop (500)");
+        expect(error.status).toBe(500);
+    });
+});
+
 describe("initOutputMode", () => {
     const before = process.env.CORABASE_JSON;
     afterEach(() => {
