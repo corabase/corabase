@@ -1,4 +1,6 @@
 import type { CollectionConfig, TableAccessor, AdminRow } from "@corabase/cms-types";
+import { getPrimaryKeys } from "@corabase/cms-types";
+import { idOfRow } from "@corabase/app";
 import { findEntitiesByIds } from "../../util/find_entities_by_ids";
 import { changedValues } from "./changed_values";
 
@@ -49,6 +51,27 @@ export interface ImportSaveError extends Error {
      * name it the way the file does: from 1, counted from the first row.
      */
     failedRow?: number;
+}
+
+/**
+ * The rows of an import into a table keyed on several columns. The file's `id`
+ * is those columns joined, for whoever reads it: the table has no such column,
+ * and a row that carried it was refused. What a row is stored under is in its
+ * key columns. A file without them still names a stored row by its `id`, and
+ * so does one whose key is a relation, which is no text to join.
+ */
+function rowsByTheirKeys(rows: Partial<AdminRow<any>>[], collection: CollectionConfig): Partial<AdminRow<any>>[] {
+    const keys = getPrimaryKeys(collection);
+    return rows.map(row => {
+        const values: Record<string, unknown> = { ...row.values };
+        const joinable = keys.every(key => typeof values[key] !== "object" || values[key] instanceof Date);
+        return { ...row, id: (joinable ? idOfRow(values, collection) : undefined) ?? row.id };
+    });
+}
+
+/** Creates for such a table, without the joined id. */
+function withoutId(row: Partial<AdminRow<any>>): Partial<AdminRow<any>> {
+    return { ...row, id: undefined };
 }
 
 /** The row a bulk write takes: the values, with the chosen id as a column. */
@@ -158,6 +181,8 @@ function toUserCreationRow(entity: Partial<AdminRow<any>>): Record<string, unkno
 /** What an import writes to, for a batch: the collection, and the columns that carry a part of a map. */
 interface ImportTarget {
     collection: CollectionConfig;
+    /** Its rows are keyed on several columns: see {@link rowsByTheirKeys}. */
+    compositeKey: boolean;
     splitColumns: readonly string[];
 }
 
@@ -225,7 +250,8 @@ async function writeBatch(accessor: ImportAccessor,
         : batch.map((entity, index) => ({ entity, index }));
     const usersCollection = isAuthCollection(target?.collection);
     const updates = rows.filter(({ changes }) => changes && Object.keys(changes).length > 0);
-    const creates = rows.filter(({ changes }) => !changes);
+    const creates = rows.filter(({ changes }) => !changes)
+        .map(row => target?.compositeKey ? { ...row, entity: withoutId(row.entity) } : row);
 
     if (accessor.createMany && !bulkUnsupported.current) {
         const createMany = accessor.createMany.bind(accessor);
@@ -267,7 +293,7 @@ async function writeBatch(accessor: ImportAccessor,
             const values = usersCollection
                 ? toUserCreationRow({ values: entity.values })
                 : entity.values ?? {};
-            await accessor.create(values, entity.id);
+            await accessor.create(values, target?.compositeKey ? undefined : entity.id);
         } catch (e) {
             // Without `/bulk` there is no upsert, so the preview's promise is
             // honoured the only way left: a row that collided on an id the user
@@ -320,11 +346,15 @@ export async function saveImportedRows(dataClient: { table(slug: string): Import
          * (`address.city`). The stored map keeps its other keys.
          */
         splitColumns?: readonly string[];
+        /** Asked before each batch: the import was cancelled, and sends no more. */
+        shouldStop?: () => boolean;
     } = {}): Promise<void> {
 
     console.debug("Saving imported data", offset, batchSize);
 
     const accessor = dataClient.table(path);
+    const compositeKey = collection !== undefined && getPrimaryKeys(collection).length > 1;
+    if (compositeKey) data = rowsByTheirKeys(data, collection);
 
     // Lowered for the rest of the import when a batch is refused for its
     // size — a server or proxy configured below the byte cap — so an import
@@ -332,10 +362,11 @@ export async function saveImportedRows(dataClient: { table(slug: string): Import
     let maxRows = Math.max(1, batchSize);
     let start = offset;
     while (start < data.length) {
+        if (shouldStop()) return;
         const batch = data.slice(start, batchEnd(data, start, maxRows, maxBatchBytes));
         const written = { count: 0 };
         try {
-            await writeBatch(accessor, batch, bulkUnsupported, written, collection && { collection, splitColumns });
+            await writeBatch(accessor, batch, bulkUnsupported, written, collection && { collection, compositeKey, splitColumns });
         } catch (e) {
             if (written.count === 0 && batch.length > 1 && isTooLarge(e)) {
                 maxRows = Math.max(1, Math.floor(batch.length / 2));
@@ -346,8 +377,6 @@ export async function saveImportedRows(dataClient: { table(slug: string): Import
                 committed: start + written.count,
                 failedFrom: start + written.count,
                 failedTo: start + batch.length,
-        /** Asked before each batch: the import was cancelled, and sends no more. */
-        shouldStop?: () => boolean;
                 ...(located ? { failedRow: located.row, message: located.message } : {})
             }) as ImportSaveError;
         }
@@ -357,4 +386,3 @@ export async function saveImportedRows(dataClient: { table(slug: string): Import
 
     onBatchCommitted(data.length);
 }
-        if (shouldStop()) return;
