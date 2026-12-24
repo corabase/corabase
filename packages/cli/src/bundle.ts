@@ -17,6 +17,7 @@ import fs from "fs";
 import path from "path";
 import { projectStateWritePath } from "./utils/project-files";
 import { spawnSync } from "child_process";
+import type { ResultPromise } from "execa";
 import chalk from "chalk";
 import {
     BUNDLE_FORMAT_VERSION,
@@ -1233,36 +1234,72 @@ force: true });
     fs.mkdirSync(outDir, { recursive: true });
 }
 
+/** The build before this one: see {@link setAsideOutDir}. */
+interface PreviousBuild {
+    /** Put it back in place of the half-written output. Answers whether there was one. */
+    restore(): boolean;
+    discard(): void;
+    /** Await `step`, and put the build back if Ctrl-C or a kill ends this process during it. */
+    guard(step: ResultPromise): Promise<void>;
+}
+
 /**
- * {@link cleanOutDir}, keeping the last build until this one has compiled.
+ * {@link cleanOutDir}, keeping the last build until this one is written.
  *
  * A type error is the usual way a build fails, and it used to take the bundle
- * a `cora start` on the same machine restarts from. `restore` puts it back in
- * place of the half-written output, and answers whether there was one.
+ * a `cora start` on the same machine restarts from.
  */
-function setAsideOutDir(projectRoot: string, outDir: string): { restore(): boolean; discard(): void } {
-    const aside = path.join(projectStateWritePath(projectRoot), "previous-bundle");
-    fs.rmSync(aside, { recursive: true, force: true });
+function setAsideOutDir(projectRoot: string, outDir: string): PreviousBuild {
     const relative = path.relative(projectRoot, outDir);
+    const asideRoot = path.join(projectStateWritePath(projectRoot), "previous-bundle");
+    const aside = path.join(asideRoot, relative.split(path.sep).join("__"));
+    const isBuild = (dir: string): boolean => fs.existsSync(path.join(dir, "manifest.json"));
     let kept = false;
-    if (relative !== "" && !relative.startsWith("..") && fs.existsSync(path.join(outDir, "manifest.json"))) {
-        try {
-            fs.mkdirSync(path.dirname(aside), { recursive: true });
-            fs.renameSync(outDir, aside);
-            kept = true;
-        } catch {
-            // A mounted directory cannot be moved: built over, as before.
+    if (relative !== "" && !relative.startsWith("..")) {
+        // Set aside by a build that was killed, which left nothing better.
+        kept = isBuild(aside) && !isBuild(outDir);
+        if (!kept) fs.rmSync(aside, { recursive: true, force: true });
+        if (!kept && isBuild(outDir)) {
+            try {
+                fs.mkdirSync(path.dirname(aside), { recursive: true });
+                fs.renameSync(outDir, aside);
+                kept = true;
+            } catch {
+                // A mounted directory cannot be moved: built over, as before.
+            }
         }
     }
     cleanOutDir(projectRoot, outDir);
+    const restore = (): boolean => {
+        if (!kept) return false;
+        kept = false;
+        fs.rmSync(outDir, { recursive: true, force: true });
+        fs.renameSync(aside, outDir);
+        fs.rmSync(asideRoot, { recursive: true, force: true });
+        return true;
+    };
     return {
-        restore: () => {
-            if (!kept) return false;
-            fs.rmSync(outDir, { recursive: true, force: true });
-            fs.renameSync(aside, outDir);
-            return true;
+        restore,
+        discard: () => {
+            kept = false;
+            fs.rmSync(asideRoot, { recursive: true, force: true });
         },
-        discard: () => fs.rmSync(aside, { recursive: true, force: true })
+        guard: async step => {
+            const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+            const stopped = (signal: NodeJS.Signals): void => {
+                // Before the files it is writing are replaced.
+                step.kill("SIGKILL");
+                restore();
+                for (const each of signals) process.off(each, stopped);
+                process.kill(process.pid, signal);
+            };
+            for (const each of signals) process.on(each, stopped);
+            try {
+                await step;
+            } finally {
+                for (const each of signals) process.off(each, stopped);
+            }
+        }
     };
 }
 
@@ -1521,6 +1558,19 @@ export function describeDepConflicts(conflicts: DeclaredDepConflict[]): string {
 }
 
 export async function buildBundle(options: BuildBundleOptions): Promise<BuildBundleResult> {
+    const build: { previous?: PreviousBuild } = {};
+    try {
+        return await writeBundle(options, build);
+    } catch (error) {
+        // Refused after it compiled: two buckets that read one variable, say.
+        if (build.previous?.restore()) {
+            say(options, chalk.dim(`  ${options.outDir ?? DEFAULT_BUNDLE_DIR}/ still holds the last build.`));
+        }
+        throw error;
+    }
+}
+
+async function writeBundle(options: BuildBundleOptions, build: { previous?: PreviousBuild }): Promise<BuildBundleResult> {
     const { projectRoot, app, appName } = options;
 
     /* Two of this project's manifests want versions of one package that no
@@ -1650,20 +1700,19 @@ export async function buildBundle(options: BuildBundleOptions): Promise<BuildBun
     }
 
     const aliases = await readProjectPaths(projectRoot);
-    const previous = setAsideOutDir(projectRoot, outDir);
+    const previous = build.previous = setAsideOutDir(projectRoot, outDir);
     const tsconfigPath = await writeBundleTsconfig(projectRoot, outDir, includes, aliases, options);
 
     const { execa } = await import("execa");
     try {
-        await execa(tsc, ["-p", tsconfigPath], { cwd: projectRoot,
-stdio: toolStdio(options.quietStdout) });
+        await previous.guard(execa(tsc, ["-p", tsconfigPath], { cwd: projectRoot,
+stdio: toolStdio(options.quietStdout) }));
     } catch {
         const left = previous.restore()
             ? `, and ${path.relative(projectRoot, outDir)}/ still holds the last build that compiled`
             : "";
         throw new Error(`TypeScript compilation failed — the bundle was not written${left}.`);
     }
-    previous.discard();
 
     // Node resolves these files directly, so their specifiers must be complete.
     const normalized = normalizeEsmSpecifiers(outDir, {
@@ -1814,6 +1863,8 @@ stdio: toolStdio(options.quietStdout) });
         `${JSON.stringify(manifest, null, 2)}\n`,
         "utf8"
     );
+
+    previous.discard();
 
     // The project's registry settings, credentials as `${VAR}` references only,
     // so a private package installs on the pod as it does on this machine.
