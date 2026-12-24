@@ -402,7 +402,8 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
                     className={cls(
                         "w-full outline-hidden bg-transparent leading-normal text-sm px-3",
                         // Room for the adornments drawn over the input's right end.
-                        pickerButton ? (clearable ? "pr-14" : "pr-12") : (clearable ? "pr-12" : ""),
+                        // The clear button is there only while there is a date to clear.
+                        clearable && value ? "pr-24" : clearable ? "pr-14" : pickerButton ? "pr-12" : "",
                         "rounded-lg",
                         {
                             "min-h-[28px]": size === "smallest",
