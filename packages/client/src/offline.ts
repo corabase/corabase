@@ -271,8 +271,8 @@ export interface OfflineApi {
     /**
      * Drop the current user's queued mutations AND their local rows.
      * Destructive: queued writes are lost, not replayed. For "discard my
-     * offline changes" flows, not for sign-out (scoping already isolates
-     * users).
+     * offline changes" flows, and before `signOut()` on a shared computer:
+     * the next user is never served these rows, but they stay on the device.
      *
      * With `{ orphaned: true }`, drop the writes queued while nobody was
      * signed in, and the local rows they were applied to, instead — the
