@@ -790,6 +790,27 @@ function requestWillBeLogged(c: Context<HonoEnv>): boolean {
     return typeof c.get === "function" && c.get("requestLogged") === true;
 }
 
+/** A request body that could not be read: the caller's fault, or nobody's. Never the server's 500. */
+function unreadableBodyAnswer(error: CorabaseApiError, c: Context<HonoEnv>): DeclaredErrorAnswer | undefined {
+    // `c.req.formData()` and `parseBody()` throw a bare `TypeError` for a body
+    // that is not the form its content type says.
+    if (error.name === "TypeError" && /^(?:Failed to parse body as FormData|Content-Type was not one of)/.test(error.message)) {
+        return {
+            status: 400,
+            code: "BAD_REQUEST",
+            message: "The request body is not a complete form. Send it as `multipart/form-data`, with its boundary named in the Content-Type header.",
+            expected: false
+        };
+    }
+    // The sender left before the body had arrived: a closed tab, a phone out of
+    // range. Nobody reads this answer; the request log and the 5xx count do,
+    // and every upload a visitor gave up on was an unhandled error to them.
+    if (error.code === "ECONNRESET" && error.message === "aborted" && c.req.raw?.signal?.aborted) {
+        return { status: 499, code: "CLIENT_CLOSED_REQUEST", message: "The client went away before its request had arrived.", expected: true };
+    }
+    return undefined;
+}
+
 /**
  * Hono error-handling middleware (`app.onError`).
  * Converts any error into the canonical `{ error: { message, code } }` shape.
@@ -817,7 +838,7 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
     // An error that chose its own answer — `ApiError`, or the browser-safe
     // `CorabaseApiError` a collection callback throws. The same predicate the
     // WebSocket servers use; see `declaredErrorAnswer`.
-    const answer = declaredErrorAnswer(error);
+    const answer = declaredErrorAnswer(error) ?? unreadableBodyAnswer(error, c);
     if (answer) {
         // Operational errors — log at warn, unless the error declares itself a
         // routine outcome (see ApiError.expected), which would otherwise put a
