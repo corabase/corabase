@@ -123,3 +123,27 @@ it("a frame's own total stands, whatever was confirmed around it", async () => {
     await posts.delete("3");
     expect((await posts.find(page)).meta).toMatchObject({ total: 2, hasMore: false });
 });
+
+afterEach(restoreNavigator);
+
+/** The same for a row created here: in the frame's total already, and on a page after the one the frame has. */
+it.each<[string, FindParams]>([
+    ["in an order", { limit: 2, orderBy: ["n", "asc"] }],
+    ["in the server's own", { limit: 2 }],
+    ["of some columns", { limit: 2, orderBy: ["n", "asc"], fields: ["n"] }]
+])("a frame's own total stands when a row was just created, for a list %s", async (_, page) => {
+    const server = fakeServer();
+    for (const n of [1, 2, 3]) server.rows.set(`p${n}`, { id: `p${n}`, n });
+    const { posts } = manager(server);
+    await posts.find();
+    const said: (number | undefined)[] = [];
+    posts.listen!(page, ({ meta }: { meta: { total?: number } }) => { said.push(meta.total); }, () => undefined);
+    await posts.create({ n: 9 }, "p9");
+    server.listeners[0]({ data: [{ id: "p1", n: 1 }, { id: "p2", n: 2 }], meta: { total: 4, limit: 2, offset: 0, hasMore: true } });
+    await settle();
+    expect(said.at(-1)).toBe(4);
+    // One the server has not heard of is not in it.
+    setNavigatorOnLine(false);
+    await posts.create({ n: 10 }, "p10");
+    expect((await posts.find(page)).meta.total).toBe(5);
+});

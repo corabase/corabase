@@ -3073,8 +3073,9 @@ data: u.data as AnyRow })),
         if (sorted && (added > 0 || !isInOrder(rows, params?.orderBy))) sortRows(rows, params?.orderBy);
 
         const elsewhere = this.movedElsewhere(slug, params, snapshot, seen);
-        const total = Math.max(rows.length, snapshot.total - removed + added + elsewhere);
         const page = fitToLimit(rows, snapshot.limit, added, sorted);
+        const counted = this.countedInFrame(slug, snapshot, rows, sorted ? page : []);
+        const total = Math.max(rows.length - counted, snapshot.total - removed + added - counted + elsewhere);
         return {
             data: page,
             meta: answerMeta(snapshot, total, page.length < rows.length, elsewhere < 0 ? page.length : undefined),
@@ -3154,7 +3155,8 @@ data: u.data as AnyRow })),
         if (sorted) sortRows(rows, params!.orderBy!);
         const page = fitToLimit(rows, snapshot.limit, added, sorted);
         const elsewhere = this.movedElsewhere(slug, params, snapshot, seen);
-        const total = Math.max(rows.length, snapshot.total - removed + added + elsewhere);
+        const counted = this.countedInFrame(slug, snapshot, rows, sorted ? page : []);
+        const total = Math.max(rows.length - counted, snapshot.total - removed + added - counted + elsewhere);
 
         return {
             data: page as M[],
@@ -4439,6 +4441,19 @@ data: u.data as AnyRow })),
             if (before !== undefined && after !== undefined) changes.push([before, after]);
         }
         return this.movedBy(params, changes);
+    }
+
+    /**
+     * How many of the `rows` added to a frame its total has already. A frame
+     * may be from after a write confirmed at about the same time, and does not
+     * say so when the row is on a later page: only one that its order puts on
+     * the `placed` page, and that is not there, is known to be missing from it.
+     */
+    private countedInFrame(slug: string, { frame, hasMore, ids }: QuerySnapshot, rows: readonly AnyRow[], placed: readonly AnyRow[]): number {
+        if (!frame || !hasMore) return 0;
+        const served = new Set(ids.map(String));
+        const here = new Set(placed);
+        return rows.filter((row) => !served.has(String(row.id)) && !here.has(row) && !this.hasPending(slug, String(row.id))).length;
     }
 
     /** How many rows the queue adds to (or removes from) a server-side count. */
