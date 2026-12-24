@@ -71,6 +71,22 @@ imported passwords wait to be checked.
 Google, GitHub and the others fill a name or photo that is empty, and never overwrite one.
 Before, every sign-in put the provider's back over what the person had chosen.
 
+## A sign-in is refused when `transformAuthResponse` fails
+
+The unchanged answer used to be sent. Now a hook that throws, or that returns something
+without `tokens.accessToken`, makes the request a 500 (or the answer of the `ApiError` it
+threw). Return the response you were given, changed or not: a flat `{ accessToken }` is
+refused. A hook that only adds extras should catch its own errors and return the response
+unchanged. When the hook fails on a registration or a password change, the account or the new
+password stands, and the person signs in again. A failed refresh keeps the session.
+
+## Google sign-in needs the `email` scope
+
+An ID token without an email address answers 401 `OAUTH_ERROR`, also for an account that is
+already linked. It used to make an account with an empty address. If you ask Google for the
+token yourself, request `openid email`. A provider you wrote may leave the email out for an
+identity that is already linked, not for a new one.
+
 ## An administrator who changes an email starts the new address from nothing
 
 The new address is unverified unless the same request says `emailVerified: true`.

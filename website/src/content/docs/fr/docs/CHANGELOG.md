@@ -190,7 +190,7 @@ La traduction est à venir. Le contenu ci-dessous est en anglais.
 - **Reverting a user to an older version follows the rules of any other edit of a user.** The last administrator stays one, and an address in use is refused.
 - **A provider identity linked by two accounts at once goes to one of them;** the other gets a 409.
 - **Signing in right after a password reset or "sign out everywhere" works when the clocks of your servers differ.** A server some seconds behind refused the new session until it had caught up.
-- **The user routes for administrators answer 400 to a field of the wrong type,** and name it. `POST /api/admin/users` answered 500 to `null`, and `PUT` could store a number as an email address.
+- **The user routes for administrators answer 400 to a malformed field,** and name it, when they create or edit a user or reset a password. `POST /api/admin/users` answered 500 to `null`, and `PUT` could store a number as an email address.
 - **A profile without a photo can be saved, and clearing the photo removes it.**
 - **The notice that an email change is waiting survives a session refresh.** `POST /api/auth/refresh` reports `pendingEmail` as `/api/auth/me` does.
 - **`transformAuthResponse` also runs after a password change and when a guest links a provider,** with the methods `login` and `oauth`.
@@ -365,6 +365,10 @@ La traduction est à venir. Le contenu ci-dessous est en anglais.
 - **A wrong password is refused after the same time whether or not the address has an account.** It took longer for an account imported with a bcrypt hash. Someone with several networks may still tell that an address was imported and has not signed in since. Checking an imported password no longer holds up other requests.
 - **A policy changed by hand in the database is no longer passed over.** `cora doctor` shows it beside what its rule makes, a server that provisions nothing warns about it, and one that puts it back says so and prints what it was.
 - **A signed-out access token no longer passes a second-factor challenge or approves an MCP application.**
+- **An AI client's access ends with its owner's sessions, to the second.** An MCP access token issued in the same second as a password change or a disable kept working for up to an hour.
+- **Signing out everywhere holds when the clocks of your servers and the database differ.** A token signed by a server whose clock ran ahead could outlive it by the difference.
+- **A sign-in whose `transformAuthResponse` hook fails is refused.** The unchanged answer was sent, with whatever the hook was there to remove. A failed refresh keeps the session. If your hook only adds extras, catch its errors and return the response as it came.
+- **A provider sign-in without an email address no longer creates an account.** A Google ID token without the `email` scope made one with an empty address, and the next such sign-in could be matched to it.
 - **`refreshTokenReuse: "revoke-session"` ends the session on a replayed token however many refreshes have happened since.**
 - **A caller can no longer choose its own rate-limit bucket.** Rotating addresses inside one IPv6 /64, a port appended by a proxy, or `::ffff:1.2.3.4` for `1.2.3.4` each bought a new allowance, on sign-in too. IPv6 callers are counted per /64.
 - **A used platform sign-in token stays used.** With a short `rateLimit.windowMs` and counts in memory it could be used again before it expired.

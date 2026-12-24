@@ -216,7 +216,7 @@ the ID you got. Read the response header.
 | `MFA_REQUIRED` | 401 | The password was right and the account has a verified second factor, so sign-in is only half done. `details` carries a short-lived token scoped to the MFA challenge — it is not a session. | Open a challenge and answer it; the challenge response issues the session. |
 | `NO_SESSION` | 401 | No session cookie or refresh token was presented. Normal on a first page load. | Sign in. |
 | `NOT_ANONYMOUS` | 400 | An upgrade-from-anonymous route was called by a real account, or `DELETE /api/admin/guests/:uid` named one. | Nothing to upgrade. To delete an account, use `DELETE /api/admin/users/:uid`. |
-| `OAUTH_ERROR` | 401 | The OAuth provider refused, or returned an error. | Retry the flow; the message carries the provider's reason. |
+| `OAUTH_ERROR` | 401 | The OAuth provider refused, returned an error, or shared no email address. | Retry the flow; the message carries the provider's reason. |
 | `PERSONAL_KEYS_DISABLED` | 403 | Personal API keys are off on this backend. | Set `personalKeys: true` in the auth table's `auth` options (`defineAuthTable`). |
 | `PERSONAL_KEY_NEEDS_ACCOUNT` | 403 | The service key or a guest session tried to use the personal-key routes. Neither has an account for a key to act as. | Sign in to an account, or create a service key under `/api/admin/api-keys`. |
 | `PLATFORM_TOKENS_OFF` | 401 | An `rpt_` platform token reached a server that does not accept them: `CORABASE_PLATFORM_TOKEN_KEY` and `CORABASE_PLATFORM_TOKEN_AUDIENCE` are not set. | The platform hosting the app sets both when it deploys; redeploy, or sign in to the app another way. |
@@ -240,7 +240,7 @@ the ID you got. Read the response header.
 | `EMAIL_UNCHANGED` | 400 | `POST /auth/change-email` named the account's current address. | Nothing to change. |
 | `ANONYMOUS_USER` | 403 | A guest asked to change its email address; a guest has none of its own. | Make it an account first (`POST /auth/anonymous/link`). |
 | `MFA_NOT_ENROLLED` | 400 | Recovery codes were asked for an account with no verified second factor. | Enrol a factor first. |
-| `HOOK_REJECTED` | 400 | A `beforeUserCreate`, `beforeLogin`, `beforeUserDelete` or `beforeEmailChange` hook threw. The message is the hook's; a hook that chose a 4xx status answers with it. This is the code of the auth hooks; a table hook answers `CALLBACK_REJECTED`. | See the message. |
+| `HOOK_REJECTED` | 400 | A `beforeUserCreate`, `beforeLogin`, `beforeUserDelete` or `beforeEmailChange` hook threw. The message is the hook's; a hook that chose a 4xx status answers with it. This is the code of the auth hooks; a table hook answers `CALLBACK_REJECTED`. A `transformAuthResponse` that fails answers 500 `INTERNAL_ERROR` instead, or what the `ApiError` it threw says. | See the message. |
 | `INVALID_JSON` | 400 | The request body is not JSON. | Send a JSON body. |
 | `SELF_DISABLE` | 400 | An administrator tried to disable their own account. | Ask another administrator. |
 | `NOT_SUPPORTED` | 501 | This backend's auth repository cannot do what was asked (disable accounts, change an address). Also: the driver of the database a table is in has no such operation. | Restart the server so the column is added, or use a repository that supports it. |

@@ -210,8 +210,10 @@ the widget's own `cf-turnstile-response` / `h-captcha-response` header. Both are
 accepted; set `tokenField` to use a different body key.
 
 **`login` is not protected by default.** A challenge on every sign-in taxes every
-real user, and credential stuffing is what the rate limiter and account lockout
-are for. Add it to `routes` if you want it.
+real user. The rate limiter bounds each IP address to 200 sign-ins and registrations in
+15 minutes; it does not count per account, and accounts are never locked. Add `login` to
+`routes` against guessing spread over many addresses, or refuse a sign-in yourself by
+throwing from `beforeLogin`.
 
 `POST /auth/anonymous/link`, where a guest gets an email and a password, counts
 as registration: it takes the `register` challenge and runs `beforeUserCreate`,
