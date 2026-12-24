@@ -231,14 +231,14 @@ function DefaultValuesField({
             aria-label={ariaLabel}
             placeholder={defaultValueLabel}
             value={defaultValue ?? ""}
-            onChange={(event) => onValueChange(event.target.value)}/>;
+            onChange={(event) => onValueChange(event.target.value || undefined)}/>;
     } else if (property.type === "number") {
         return <TextField size={"medium"}
             type={"number"}
             aria-label={ariaLabel}
             value={defaultValue ?? ""}
             placeholder={defaultValueLabel}
-            onChange={(event) => onValueChange(event.target.value)}/>;
+            onChange={(event) => onValueChange(event.target.value || undefined)}/>;
     } else if (property.type === "boolean") {
         return <BooleanSwitchWithLabel
             value={defaultValue ?? null}
@@ -258,7 +258,7 @@ function DefaultValuesField({
             size={"medium"}
             value={defaultValue ?? undefined}
             onChange={(dateValue: Date | null) => {
-                onValueChange(dateValue);
+                onValueChange(dateValue ?? undefined);
             }}
             clearable={true}
         />

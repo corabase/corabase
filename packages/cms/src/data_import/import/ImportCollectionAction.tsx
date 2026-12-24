@@ -66,11 +66,14 @@ export function ImportCollectionAction<M extends Record<string, unknown>, USER e
 
     const importConfig = useImportConfig();
 
+    const { setDefaultValues } = importConfig;
     const handleClickOpen = useCallback(() => {
         setOpen(true);
+        // They were set for the file of the last import.
+        setDefaultValues({});
         onAnalyticsEvent?.("import_open");
         setStep("initial");
-    }, [onAnalyticsEvent]);
+    }, [onAnalyticsEvent, setDefaultValues]);
 
     const handleClose = useCallback(() => {
         setOpen(false);
