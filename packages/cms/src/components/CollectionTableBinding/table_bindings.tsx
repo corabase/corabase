@@ -91,22 +91,7 @@ export function getTableBindingForProperty(
 
     if (isAStorageProperty) {
         return {
-            Component: ({ validationError, error, disabled, selected, openPopup, property, entity, path, internalValue, size, updateValue, propertyKey }: TableFieldBindingProps) => (
-                <TableStorageUpload
-                    error={validationError ?? error}
-                    disabled={disabled}
-                    focused={selected}
-                    selected={selected}
-                    openPopup={openPopup}
-                    property={property as StringProperty | ArrayProperty}
-                    entity={entity}
-                    path={path}
-                    value={internalValue as string | string[] | null}
-                    previewSize={getPreviewSizeFrom(size)}
-                    updateValue={updateValue}
-                    propertyKey={propertyKey}
-                />
-            ),
+            Component: StorageBindingComponent,
             includeActions: false,
             showExpandIcon: true,
             fullHeight: true,
@@ -221,16 +206,7 @@ export function getTableBindingForProperty(
         }
     } else if (property.type === "boolean") {
         return {
-            Component: ({ propertyKey, error, validationError, disabled, selected, internalValue, updateValue }: TableFieldBindingProps) => (
-                <VirtualTableSwitch
-                    name={property.name ?? propertyKey}
-                    error={validationError ?? error}
-                    disabled={disabled}
-                    focused={selected}
-                    internalValue={internalValue as boolean}
-                    updateValue={updateValue}
-                />
-            )
+            Component: SwitchBindingComponent
         };
     } else if (property.type === "date") {
         return {
@@ -243,26 +219,7 @@ export function getTableBindingForProperty(
     } else if (property.type === "reference") {
         if ((property as ReferenceProperty).path) {
             return {
-                Component: ({ propertyKey, internalValue, updateValue, disabled, size, property, selected, open, onOpenChange }: TableFieldBindingProps) => {
-                    return (
-                    <TableReferenceField
-                        name={propertyKey}
-                        selected={selected}
-                        open={open}
-                        onOpenChange={onOpenChange}
-                        internalValue={internalValue as RowReference}
-                        updateValue={updateValue}
-                        disabled={disabled}
-                        size={size}
-                        path={(property as ReferenceProperty).path!}
-                        multiselect={false}
-                        previewProperties={(property as ReferenceProperty).admin?.previewProperties}
-                        includeId={(property as ReferenceProperty).admin?.includeId}
-                        includeRowLink={(property as ReferenceProperty).admin?.includeRowLink}
-                        fixedFilter={(property as ReferenceProperty).admin?.fixedFilter}
-                    />
-                    );
-                },
+                Component: ReferenceBindingComponent,
                 opener: "dialog",
                 allowScroll: false
             };
@@ -324,24 +281,7 @@ export function getTableBindingForProperty(
                 const refOfProp = ofProp as ReferenceProperty;
                 if (refOfProp.path) {
                     return {
-                        Component: ({ propertyKey, disabled, internalValue, updateValue, size, selected, open, onOpenChange }: TableFieldBindingProps) => (
-                            <TableReferenceField
-                                name={propertyKey}
-                                selected={selected}
-                                open={open}
-                                onOpenChange={onOpenChange}
-                                disabled={disabled}
-                                internalValue={internalValue as RowReference[]}
-                                updateValue={updateValue}
-                                size={size}
-                                multiselect={true}
-                                path={refOfProp.path!}
-                                previewProperties={refOfProp.admin?.previewProperties}
-                                fixedFilter={refOfProp.admin?.fixedFilter}
-                                includeId={refOfProp.admin?.includeId}
-                                includeRowLink={refOfProp.admin?.includeRowLink}
-                            />
-                        ),
+                        Component: ReferencesBindingComponent,
                         opener: "dialog",
                         allowScroll: false
                     };
@@ -351,6 +291,91 @@ export function getTableBindingForProperty(
     }
 
     return undefined;
+}
+
+// The editors below are drawn at rest too, so each is one component for good.
+// Made inside `getTableBindingForProperty`, selecting the cell made another one
+// and React replaced the editor: the click that selected a switch fell on an
+// element that was gone, and leaving a cell dropped the file still uploading.
+
+/** Stable component for boolean cells. */
+function SwitchBindingComponent({ propertyKey, property, error, validationError, disabled, selected, internalValue, updateValue }: TableFieldBindingProps) {
+    return (
+        <VirtualTableSwitch
+            name={property.name ?? propertyKey}
+            error={validationError ?? error}
+            disabled={disabled}
+            focused={selected}
+            internalValue={internalValue as boolean}
+            updateValue={updateValue}
+        />
+    );
+}
+
+/** Stable component for file cells. */
+function StorageBindingComponent({ validationError, error, disabled, selected, openPopup, property, entity, path, internalValue, size, updateValue, propertyKey }: TableFieldBindingProps) {
+    return (
+        <TableStorageUpload
+            error={validationError ?? error}
+            disabled={disabled}
+            focused={selected}
+            selected={selected}
+            openPopup={openPopup}
+            property={property as StringProperty | ArrayProperty}
+            entity={entity}
+            path={path}
+            value={internalValue as string | string[] | null}
+            previewSize={getPreviewSizeFrom(size)}
+            updateValue={updateValue}
+            propertyKey={propertyKey}
+        />
+    );
+}
+
+/** Stable component for reference cells. */
+function ReferenceBindingComponent({ propertyKey, internalValue, updateValue, disabled, size, property, selected, open, onOpenChange }: TableFieldBindingProps) {
+    const { path, admin } = property as ReferenceProperty;
+    return (
+        <TableReferenceField
+            name={propertyKey}
+            selected={selected}
+            open={open}
+            onOpenChange={onOpenChange}
+            internalValue={internalValue as RowReference}
+            updateValue={updateValue}
+            disabled={disabled}
+            size={size}
+            path={path!}
+            multiselect={false}
+            previewProperties={admin?.previewProperties}
+            includeId={admin?.includeId}
+            includeRowLink={admin?.includeRowLink}
+            fixedFilter={admin?.fixedFilter}
+        />
+    );
+}
+
+/** Stable component for cells with a list of references. */
+function ReferencesBindingComponent({ propertyKey, internalValue, updateValue, disabled, size, property, selected, open, onOpenChange }: TableFieldBindingProps) {
+    const { path, admin } = (property as ArrayProperty).of as ReferenceProperty;
+    return (
+        <TableReferenceField
+            name={propertyKey}
+            selected={selected}
+            open={open}
+            onOpenChange={onOpenChange}
+            disabled={disabled}
+            internalValue={internalValue as RowReference[]}
+            updateValue={updateValue}
+            size={size}
+            multiselect={true}
+            path={path!}
+            previewProperties={admin?.previewProperties}
+            fixedFilter={admin?.fixedFilter}
+            includeId={admin?.includeId}
+            includeRowLink={admin?.includeRowLink}
+        />
+    );
 }
 
 /**
