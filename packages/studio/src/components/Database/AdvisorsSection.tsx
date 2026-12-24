@@ -93,7 +93,7 @@ export function AdvisorsSection({ onCount }: { onCount?: (count: number) => void
             const list = isRecord(raw) && Array.isArray(raw.findings) ? raw.findings : [];
             const parsed = list.map(parseFinding).filter((finding): finding is AdvisorFinding => finding !== null);
             setFindings(parsed);
-            onCount?.(parsed.filter(finding => finding.severity !== "info").length);
+            onCount?.(parsed.length);
             setErrors(isRecord(raw) && Array.isArray(raw.errors)
                 ? raw.errors.filter(isRecord).map(entry => ({ category: asString(entry.category), message: asString(entry.message) }))
                 : []);
