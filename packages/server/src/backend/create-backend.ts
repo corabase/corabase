@@ -101,6 +101,7 @@ import { withBackendServiceKey } from "../auth/adapter-service-key";
 import { ApiError, errorHandler } from "../api/errors";
 import { createSchemaDriftDetector } from "../api/schema-drift";
 import { installRootErrorHandler, installUnmatchedApiEnvelope } from "../api/root-error-handler";
+import { answerThrownValues } from "../api/thrown-values";
 import { recordMountPath } from "../api/mount-path";
 import type { HonoEnv } from "../api/types";
 import { logger, setLogLevel } from "../utils/logger";
@@ -4856,6 +4857,7 @@ async function buildCorabaseBackend(
      */
     const group = (router?: Hono<HonoEnv>, identitySwap: "refused" | "honoured" = "refused"): Hono<HonoEnv> => {
         const composed = new Hono<HonoEnv>();
+        composed.use("/*", answerThrownValues);
         composed.use("/*", provideServices);
         composed.use("/*", identitySwap === "honoured" ? reportSimulatedContext() : refuseUnhonouredImpersonation([]));
         return router ? composed.route("/", router) : composed;

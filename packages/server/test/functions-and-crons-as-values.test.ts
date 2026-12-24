@@ -9,6 +9,7 @@ import { declareCrons, defineCron, defineFunction, initializeCorabaseBackend, lo
 import { _resetCorabaseMock } from "../src/singleton";
 import type { CorabaseBackendConfig } from "../src/init";
 import type { HonoEnv } from "../src/api/types";
+import { logger } from "../src/utils/logger";
 import { requireImporter } from "./helpers/require-importer";
 import { tablesFrom } from "./helpers/tables";
 
@@ -111,6 +112,29 @@ describe("functions as values", () => {
 
         const listed = await (await app.request("/api/functions", asService)).json() as { functions: { name: string; endpoint: string }[] };
         expect(listed.functions).toEqual([{ name: "hello", endpoint: "/api/functions/hello" }]);
+    });
+
+    it.each([
+        ["a string", () => "no stock left", "no stock left"],
+        ["the error object an SDK returned", () => ({ message: "row refused", code: "23505" }), "row refused"],
+        ["an object without a message", () => ({ reason: "closed" }), "{\"reason\":\"closed\"}"],
+        ["nothing", () => undefined, "undefined"],
+        ["a null-prototype object that cannot be written", () => Object.assign(Object.create(null), { size: 1n }), "Object"],
+        ["a Response", () => new Response("taken", { status: 409 }), "Response with status 409"]
+    ])("a function that throws %s answers the 500 envelope and is logged", async (_name, value, logged) => {
+        const error = jest.spyOn(logger, "error").mockImplementation(() => undefined);
+        const { app } = await boot({
+            functions: { broken: defineFunction((router) => { router.get("/", () => { throw value(); }); }) }
+        });
+
+        const res = await app.request("/api/functions/broken");
+        expect(res.status).toBe(500);
+        expect(await res.json()).toMatchObject({ error: { code: "INTERNAL_ERROR", message: "Internal Server Error" } });
+        const said = error.mock.calls.map(([line, fields]) => `${line} ${String(fields?.errorMessage ?? fields?.error)}`);
+        expect(said).toEqual([
+            expect.stringContaining(logged),
+            expect.stringContaining(logged)
+        ]);
     });
 
     it("`functions: await loadFunctions(dir)` serves what `functionsDir: dir` serves", async () => {
