@@ -106,7 +106,7 @@ export function EntityDisplayHeader<M extends Record<string, unknown>>({
                 {subtitle && (
                     <Typography variant={"body2"}
                         color={"secondary"}
-                        className={"min-w-0 m-0"}>
+                        className={"min-w-0 m-0 break-words"}>
                         {subtitle}
                     </Typography>
                 )}
