@@ -412,6 +412,19 @@ async function removeStalePartials(dir: string): Promise<void> {
     }
 }
 
+/** Remove what this process was writing in `dir` when it is stopped: a dump is as large as the database. */
+export function discardOwnPartials(dir: string): void {
+    let names: string[] = [];
+    try {
+        names = fs.readdirSync(dir);
+    } catch {
+        // Not made yet.
+    }
+    for (const name of names) {
+        if (PARTIAL_FILE.test(name) && name.includes(`.${process.pid}-`)) discardPartialDump(path.join(dir, name));
+    }
+}
+
 const TEMP_DIR_PREFIX = "corabase-backup-";
 
 /** A directory `mkdtemp` made for {@link createDump}, and what it can hold. */
