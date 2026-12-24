@@ -907,6 +907,10 @@ const oldestFirst = (entries: OfflineCacheRecord[]): OfflineCacheRecord[] => [..
 /** How long after a read of the store that failed it is read again. */
 const STORE_RETRY_WAITS_MS = [50, 250];
 
+/** How long after a sent write could not be taken out of the store that is tried again, and the longest that doubles to. */
+const SENT_RETRY_MS = 250;
+const MAX_SENT_RETRY_MS = 60_000;
+
 /** A snapshot as read back from the store, its projected rows revived. */
 function readSnapshot(value: unknown): QuerySnapshot {
     const snapshot = value as QuerySnapshot;
@@ -1372,6 +1376,10 @@ export class OfflineManager {
      * {@link inTurn}.
      */
     private queueTurn: Promise<unknown> = Promise.resolve();
+    /** Writes that were sent and may still be in the store, by mutation id: {@link dropSent}. */
+    private readonly sent = new Map<string, ScopeTicket>();
+    private sentTimer?: ReturnType<typeof setTimeout>;
+    private sentWait = SENT_RETRY_MS;
     /** The writes being made now — see {@link inLine}. */
     private readonly writing = new Set<WriteInLine>();
     /** How many `onConflict` callbacks are running. */
@@ -1906,6 +1914,7 @@ export class OfflineManager {
         this.disposed = true;
         this.connectivity.dispose();
         clearTimeout(this.othersQueueTimer);
+        clearTimeout(this.sentTimer);
         for (const timer of this.repeatTimers) clearTimeout(timer);
         try {
             this.channel?.close();
@@ -5869,11 +5878,46 @@ data: u.data as AnyRow })),
         // Under the scope it was queued in: computed from the current one, a
         // replay acknowledged after a change of user dequeued a key that did
         // not exist, and the write was sent again when its user came back.
-        await this.changeQueueAnyway(ticket, [op.mutationId], () => ({ remove: [op.mutationId], result: undefined }));
+        this.sent.set(op.mutationId, ticket);
+        await this.dropSent(ticket);
         if (!this.isCurrent(ticket)) return;
         // No broadcast per item: draining a queue of fifty would be fifty
         // messages to every other tab. The flush announces itself once, at the end.
         this.afterQueueChange(false);
+    }
+
+    /**
+     * Take what was sent out of the queue. What the store fails to remove is
+     * gone from the queue in memory, and tried again here until it is gone
+     * there too: a later visit would send it once more, over whatever was
+     * written since.
+     */
+    private dropSent(ticket: ScopeTicket): Promise<void> {
+        return this.inTurn(async () => {
+            const ids = [...this.sent].filter(([, of]) => of.scope === ticket.scope).map(([id]) => id);
+            if (ids.length === 0) return;
+            const step: QueueStep<undefined> = { remove: ids, result: undefined };
+            try {
+                await this.changeQueue(ticket, ids, () => step);
+            } catch {
+                if (this.isCurrent(ticket)) this.mirror([], step, ids);
+                this.dropSentLater();
+                return;
+            }
+            for (const id of ids) this.sent.delete(id);
+            this.sentWait = SENT_RETRY_MS;
+        });
+    }
+
+    private dropSentLater(): void {
+        if (this.sentTimer !== undefined || this.disposed) return;
+        this.sentTimer = setTimeout(() => {
+            this.sentTimer = undefined;
+            const scopes = new Map([...this.sent.values()].map((ticket) => [ticket.scope, ticket]));
+            for (const ticket of scopes.values()) void this.dropSent(ticket);
+        }, this.sentWait);
+        unref(this.sentTimer);
+        this.sentWait = Math.min(this.sentWait * 2, MAX_SENT_RETRY_MS);
     }
 
     /** Replay uses unwrapped clients: a failure must never re-enqueue itself. */
