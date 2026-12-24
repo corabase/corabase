@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { StorageListResult } from "@corabase/types";
 import { useEnTranslation } from "./en-translation";
@@ -42,7 +42,7 @@ jest.mock("@corabase/app", () => ({
     useSnackbarController: () => ({ open: snackbarOpen }),
     useApiBase: () => "http://api.test/api",
     useApiConfig: () => ({ apiUrl: "http://api.test", getAuthToken: async () => "token" }),
-    ErrorView: () => null
+    ErrorView: ({ error }: { error: React.ReactNode }) => <div role="alert">{error}</div>
 }));
 
 jest.mock("react-router", () => ({
@@ -94,8 +94,26 @@ describe("uploading in the storage browser", () => {
 
         await drop(["first.txt", "second.txt"]);
 
-        await waitFor(() => expect(errors()).toEqual(["upload of second.txt refused"]));
+        await waitFor(() => expect(errors()).toEqual(["second.txt: upload of second.txt refused"]));
         expect(await screen.findByText("first.txt")).toBeTruthy();
+    });
+
+    it("says a dropped file is uploading until it is there", async () => {
+        store = folder(["existing.txt"]);
+        let arrive = () => {};
+        store.putObject.mockImplementationOnce(({ key }) => new Promise<void>(resolve => {
+            arrive = () => { store.objects.add(key); resolve(); };
+        }));
+        render(<StorageView/>);
+        await screen.findByText("existing.txt");
+
+        await drop(["film.mov"]);
+        const button = await screen.findByRole("button", { name: "Uploading…" });
+        expect((button as HTMLButtonElement).disabled).toBe(true);
+
+        await act(async () => arrive());
+        expect(await screen.findByText("film.mov")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Uploading…" })).toBeNull();
     });
 });
 
@@ -163,5 +181,44 @@ describe("the storage list view", () => {
         expect(row).not.toBeNull();
         expect(row!.className).not.toMatch(/(^|\s)bg-surface-card(\s|$)/);
         expect(row!.closest("tbody")!.className).not.toMatch(/(^|\s)bg-surface-card(\s|$)/);
+    });
+});
+
+describe("the storage browser on a phone", () => {
+    /** Lays every element out at this width: jsdom lays out nothing. */
+    function setViewWidth(width: number) {
+        jest.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({
+            width, height: 600, top: 0, left: 0, right: width, bottom: 600, x: 0, y: 0, toJSON: () => ({})
+        }));
+    }
+    /** Whether the element, or what it is in, has the class that takes it off the page. */
+    const isHidden = (element: HTMLElement) => element.closest(".hidden") !== null;
+
+    afterEach(() => { jest.restoreAllMocks(); });
+
+    it("gives the files the whole width, and the folders behind a button", async () => {
+        setViewWidth(375);
+        store = folder(["report.pdf"]);
+        render(<StorageView/>);
+        const file = await screen.findByText("report.pdf");
+        const root = within(screen.getByLabelText("Folders")).getByText("Root");
+        expect(isHidden(file)).toBe(false);
+        expect(isHidden(root)).toBe(true);
+
+        fireEvent.click(screen.getByRole("button", { name: "Storage" }));
+        expect(isHidden(root)).toBe(false);
+        fireEvent.click(root);
+        expect(isHidden(root)).toBe(true);
+        expect(isHidden(file)).toBe(false);
+    });
+});
+
+describe("a storage that cannot be read", () => {
+    it("does not leave the folder list loading beside the reason", async () => {
+        store = folder([]);
+        store.listObjects.mockRejectedValue(new Error("Failed to fetch"));
+        render(<StorageView/>);
+        await screen.findByText("Failed to fetch");
+        expect(screen.getByLabelText("Folders").children).toHaveLength(1);
     });
 });

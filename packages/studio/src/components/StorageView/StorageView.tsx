@@ -55,6 +55,7 @@ import { useStorageSource, useStorageSources, useSnackbarController, ErrorView, 
 import { DEFAULT_STORAGE_SOURCE_KEY, isPublicStorageKey, type DownloadConfig, type StorageReference, type StorageSource } from "@corabase/types";
 import { classifyLoadFailure, type LoadFailure } from "../load-failure";
 import { LoadFailureView } from "../load-failure-view";
+import { SidebarToggle, useNarrowView } from "../SidebarPanels";
 import { useVisibleFileMetadata } from "./useVisibleFileMetadata";
 import { StoragePoliciesPanel } from "./StoragePoliciesPanel";
 import { useSearchParams } from "react-router";
@@ -757,6 +758,9 @@ const StorageFilesBrowser = () => {
 
     // Upload
     const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
+    const [viewRef, narrow] = useNarrowView();
+    /** In a narrow view: the folder list is shown, in place of the files. */
+    const [sideOpen, setSideOpen] = useState(false);
 
     // Multi-selection
     const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
@@ -1045,10 +1049,13 @@ const StorageFilesBrowser = () => {
         try {
             for (const file of uploadFiles) {
                 const key = currentPath ? `${currentPath}/${file.name}` : file.name;
-                await storageSourceRef.current.putObject({
-                    file,
-                    key
-                });
+                try {
+                    await storageSourceRef.current.putObject({ file, key });
+                } catch (e) {
+                    if (uploadFiles.length === 1) throw e;
+                    // Which of them it was: the ones before it are uploaded.
+                    throw new Error(`${file.name}: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+                }
             }
         } finally {
             // Listed whether or not every file made it: the ones uploaded
@@ -1120,8 +1127,10 @@ message: e instanceof Error ? e.message : String(e) });
     }, [newFolderName, currentPath, apiConfig, apiBase, snackbarController, fetchContents, folders, selectedSourceKey, t]);
 
     // Drag-and-drop on main view
+    const [dropsUploading, setDropsUploading] = useState(0);
     const handleDropFiles = useCallback(async (droppedFiles: File[]) => {
         if (droppedFiles.length === 0) return;
+        setDropsUploading(count => count + 1);
         try {
             await handleUpload(droppedFiles);
         } catch (e) {
@@ -1129,6 +1138,8 @@ message: e instanceof Error ? e.message : String(e) });
                 type: "error",
                 message: e instanceof Error ? e.message : String(e)
             });
+        } finally {
+            setDropsUploading(count => count - 1);
         }
     }, [handleUpload, snackbarController]);
 
@@ -1646,12 +1657,19 @@ message: e instanceof Error ? e.message : String(e) });
     );
     const openFromSide = (path: string) => {
         setTab("files");
+        setSideOpen(false);
         if (path !== currentPath) handleNavigate(path);
     };
 
     return (
-        <div className="flex h-full w-full bg-surface-card overflow-hidden text-text-primary dark:text-text-primary-dark">
-            <aside className={cls("w-60 shrink-0 flex flex-col border-r bg-surface-card", defaultBorderMixin)}>
+        <div ref={viewRef} className={cls("flex h-full w-full bg-surface-card overflow-hidden text-text-primary dark:text-text-primary-dark", narrow && "flex-col")}>
+            {narrow && <SidebarToggle label={t("studio_tool_storage")} open={sideOpen} onOpenChange={setSideOpen}/>}
+            <aside className={cls(
+                "flex flex-col bg-surface-card",
+                narrow ? "flex-1 min-h-0" : "w-60 shrink-0 border-r",
+                defaultBorderMixin,
+                narrow && !sideOpen && "hidden"
+            )}>
                 <div className={cls("h-[42px] px-3 border-b bg-surface-sheet flex items-center justify-between gap-2 shrink-0", defaultBorderMixin)}>
                     <div className="flex items-center gap-2 min-w-0">
                         <LucideIconByName name="HardDrive" size={14} className="text-text-secondary dark:text-text-secondary-dark shrink-0"/>
@@ -1717,7 +1735,7 @@ message: e instanceof Error ? e.message : String(e) });
                         <HomeIcon size={14} className="shrink-0 text-text-disabled dark:text-text-disabled-dark"/>
                         <span className="truncate text-[13px]">{t("studio_storage_root")}</span>
                     </button>
-                    {rootListed === null ? (
+                    {rootListed === null ? !failure && (
                         <div className="flex items-center justify-center py-6"><CircularProgress size="small"/></div>
                     ) : rootListed.map(folder => {
                         const key = folderKey(folder.fullPath);
@@ -1737,7 +1755,7 @@ message: e instanceof Error ? e.message : String(e) });
                 </nav>
             </aside>
 
-            <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            <main className={cls("flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden", narrow && sideOpen && "hidden")}>
                 {/* Identity: where this is */}
                 <div className="h-[42px] px-4 flex items-center justify-between gap-4 bg-surface-sheet shrink-0">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -1805,7 +1823,7 @@ message: e instanceof Error ? e.message : String(e) });
                     </div>
                 ) : (
                     <div className="flex-1 flex min-h-0">
-                        <div className="flex-1 flex flex-col min-w-0">
+                        <div className={cls("flex-1 flex flex-col min-w-0", narrow && selectedFile && "hidden")}>
                             {/* Toolbar */}
                             <div className="px-4 py-2 flex items-center justify-between gap-3 shrink-0">
                                 <div className="flex items-center gap-2 min-w-0">
@@ -1842,8 +1860,15 @@ message: e instanceof Error ? e.message : String(e) });
                                     <Button size="small" variant="outlined" onClick={openNewFolder} startIcon={<FolderPlusIcon/>}>
                                         {t("studio_storage_new_folder")}
                                     </Button>
-                                    <Button size="small" color="primary" variant="filled" onClick={() => setUploadDialogOpen(true)} startIcon={<UploadCloudIcon/>}>
-                                        {t("studio_storage_upload")}
+                                    <Button
+                                        size="small"
+                                        color="primary"
+                                        variant="filled"
+                                        onClick={() => setUploadDialogOpen(true)}
+                                        disabled={dropsUploading > 0}
+                                        startIcon={dropsUploading > 0 ? <CircularProgress size="smallest"/> : <UploadCloudIcon/>}
+                                    >
+                                        {dropsUploading > 0 ? t("studio_storage_uploading") : t("studio_storage_upload")}
                                     </Button>
                                 </div>
                             </div>
@@ -1875,7 +1900,7 @@ message: e instanceof Error ? e.message : String(e) });
                         </div>
 
                         {selectedFile && (
-                            <div className="w-80 lg:w-96 shrink-0">
+                            <div className={narrow ? "w-full" : "w-80 lg:w-96 shrink-0"}>
                                 <FilePreviewPanel
                                     file={withLinkFacts(withMetadata(selectedFile), selectedLink)}
                                     link={selectedLink}
