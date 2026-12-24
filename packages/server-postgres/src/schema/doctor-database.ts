@@ -10,6 +10,7 @@ import chalk from "chalk";
 import type { TableDescriptor } from "@corabase/types";
 import { resolveTableJunctions } from "@corabase/common";
 import { resolveAuthSchema } from "../auth/schema-version";
+import { CONNECT_TIMEOUT_MS } from "../cli-helpers";
 import type { PreflightFinding } from "../security/database-preflight";
 import type { ManagedTable, RawSqlRunner } from "../security/rls-enforcement";
 import type { RlsSettings } from "../security/rls-settings";
@@ -114,7 +115,7 @@ export async function runDatabasePreflight(schemaDir: string, databaseUrl?: stri
     const { cliRlsSettings } = await import("../security/rls-settings");
     const { Pool } = await import("pg");
 
-    const pool = new Pool({ connectionString: databaseUrl });
+    const pool = new Pool({ connectionString: databaseUrl, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
     pool.on("error", () => undefined);
     try {
         const run: RawSqlRunner = async (text) => (await pool.query(text)).rows as Record<string, unknown>[];

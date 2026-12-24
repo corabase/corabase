@@ -422,14 +422,21 @@ const appClients = new Map<string, Promise<PgClient>>();
 
 type PgClient = import("pg").Client;
 
-async function openAppClient(databaseUrl: string, connectionTimeoutMillis?: number): Promise<PgClient> {
+/**
+ * How long a command waits for the server to answer. Without one a connection
+ * no firewall lets through waits for the operating system's own, over a
+ * minute, at every step. Long enough for a database that scaled to zero.
+ */
+export const CONNECT_TIMEOUT_MS = 30_000;
+
+async function openAppClient(databaseUrl: string, connectionTimeoutMillis = CONNECT_TIMEOUT_MS): Promise<PgClient> {
     const open = appClients.get(databaseUrl);
     if (open) return open;
     const opening = (async () => {
         const { Client } = await import("pg");
         const client = new Client({
             connectionString: databaseUrl,
-            ...(connectionTimeoutMillis ? { connectionTimeoutMillis } : {})
+            connectionTimeoutMillis
         });
         // A connection can die while it sits idle between steps — Atlas runs
         // for seconds with this one open. Unheard, that `error` is an uncaught
@@ -471,16 +478,12 @@ async function openAppClient(databaseUrl: string, connectionTimeoutMillis?: numb
  * the session — `SET LOCAL` inside their own transaction, or `RESET` — and one
  * that fails part-way through a transaction it opened is rolled back here, so
  * the next step does not meet `current transaction is aborted`.
- *
- * @param options.connectionTimeoutMillis applies only when this call is the one
- *        that connects.
  */
 export async function withAppClient<T>(
     databaseUrl: string,
-    step: (client: PgClient) => Promise<T>,
-    options: { connectionTimeoutMillis?: number } = {}
+    step: (client: PgClient) => Promise<T>
 ): Promise<T> {
-    const client = await openAppClient(databaseUrl, options.connectionTimeoutMillis);
+    const client = await openAppClient(databaseUrl);
     try {
         return await step(client);
     } catch (err) {

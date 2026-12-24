@@ -691,7 +691,7 @@ export async function restoreCommand(rawArgs: string[]): Promise<void> {
     print("");
 
     // Before anything is downloaded, and in `db push`'s words: see backupCommand.
-    await checkDatabaseConnectivity(baseConnection);
+    await checkDatabaseConnectivity(baseConnection, { mayBeMissing: args["--create-db"] === true });
 
     // Resolve the local file to restore from (download object-storage keys).
     // Also resolve the `.globals.sql` roles sidecar so cluster roles can be

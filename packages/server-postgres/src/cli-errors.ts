@@ -132,6 +132,37 @@ export function closedDatabaseName(err: unknown): string | null {
 }
 
 /**
+ * The database the server says it does not have (3D000), or null.
+ *
+ * By the code alone: Atlas's stderr names its scratch database in the same
+ * sentence, and that one is not the reader's to create.
+ */
+export function missingDatabaseName(err: unknown): string | null {
+    if (!err || typeof err !== "object") return null;
+    if ("code" in err && err.code === "3D000") {
+        const message = "message" in err && typeof err.message === "string" ? err.message : "";
+        return /database "(.+)" does not exist/.exec(message)?.[1] ?? "";
+    }
+    return "cause" in err ? missingDatabaseName(err.cause) : null;
+}
+
+/** What the operating system says when nothing answers, as opposed to refusing. */
+const NO_ANSWER = new Set(["ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "EHOSTDOWN", "ENETDOWN"]);
+
+/**
+ * Whether nothing answered at the address: a firewall, an allowlist, a VPN
+ * that is off. `pg` says its own connection timeout without a code.
+ */
+export function isNoAnswer(err: unknown): boolean {
+    if (!err || typeof err !== "object") return false;
+    if ("code" in err && typeof err.code === "string" && NO_ANSWER.has(err.code)) return true;
+    if ("message" in err && typeof err.message === "string"
+        && /^(?:timeout expired|Connection terminated due to connection timeout)$/.test(err.message)) return true;
+    if (err instanceof AggregateError && err.errors.some(isNoAnswer)) return true;
+    return "cause" in err && isNoAnswer(err.cause);
+}
+
+/**
  * Detect PostgreSQL "cannot drop ... because other objects depend on it"
  * (error code 2BP01, dependent_objects_still_exist). This is the failure that
  * strands a declarative `db push` half-applied when a collection is removed but
@@ -287,6 +318,53 @@ function formatHostNotFoundBanner(databaseUrl: string, host: string, err: unknow
         `    • A name from docker-compose.yml only resolves between its\n` +
         `      containers: from this machine, use localhost\n` +
         `    • Check this machine's network or VPN\n` +
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
+    );
+}
+
+/**
+ * Format a diagnostic banner for a server that answers nothing at all.
+ */
+function formatNoAnswerBanner(databaseUrl: string, err: unknown): string {
+    return (
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `  ❌  PostgreSQL at ${parseHostInfo(databaseUrl)} does not answer\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `\n` +
+        driverReasonLine(err) +
+        `  Nothing there accepted or refused the connection. Common fixes:\n` +
+        `\n` +
+        `    • Check this machine's network or VPN\n` +
+        `    • Allow this machine's address in the database's firewall\n` +
+        `      or IP allowlist\n` +
+        `    • Check the host and port in ${connectionStringPlace(databaseSource())}\n` +
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
+    );
+}
+
+/**
+ * Format a diagnostic banner for a server that has no database of that name.
+ */
+function formatMissingDatabaseBanner(databaseUrl: string, database: string, err: unknown): string {
+    // `cora db branch switch` named it, so the branch is what is gone.
+    const fixes = databaseSource() === "branch"
+        ? "    • Leave the branch: cora db branch switch --off\n"
+        : `    • Create it, connected to the server's postgres database:\n` +
+          `        CREATE DATABASE "${(database || "<name>").replace(/"/g, '""')}";\n` +
+          `    • Or correct the name in ${connectionStringPlace(databaseSource())}\n`;
+    return (
+        `\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `  ❌  Database "${database}" does not exist at ${parseHostInfo(databaseUrl)}\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `\n` +
+        driverReasonLine(err) +
+        `  The server is running, and has no database of that name:\n` +
+        `\n` +
+        fixes +
         `\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n`
     );
@@ -669,13 +747,19 @@ const warnedUrls = new Set<string>();
  *
  * Exits with code 1 and a friendly banner on known failure modes.
  * On unknown errors, logs a warning and allows the caller to proceed.
+ *
+ * @param options.mayBeMissing the caller creates the database itself
+ *        (`db restore --create-db`), so its absence is not a failure.
  */
-export async function checkDatabaseConnectivity(databaseUrl: string): Promise<void> {
+export async function checkDatabaseConnectivity(databaseUrl: string, options: { mayBeMissing?: boolean } = {}): Promise<void> {
+    const waiting = setTimeout(() => {
+        outWarn(chalk.gray(`  Waiting for PostgreSQL at ${parseHostInfo(databaseUrl)} to answer…`));
+    }, 3_000);
     try {
         // On the command's own connection, which every step after this uses
         // too — so a probe that passes leaves it open rather than closing a
         // connection the next step would reopen. See `withAppClient`.
-        await withAppClient(databaseUrl, client => client.query("SELECT 1"), { connectionTimeoutMillis: 5000 });
+        await withAppClient(databaseUrl, client => client.query("SELECT 1"));
     } catch (err: unknown) {
         if (isEconnrefused(err)) {
             outError(formatConnectionRefusedBanner(databaseUrl, err));
@@ -699,11 +783,23 @@ export async function checkDatabaseConnectivity(databaseUrl: string): Promise<vo
             outError(formatClosedDatabaseBanner(databaseUrl, closed, err));
             process.exit(1);
         }
+        if (isNoAnswer(err)) {
+            outError(formatNoAnswerBanner(databaseUrl, err));
+            process.exit(1);
+        }
+        const missingDatabase = missingDatabaseName(err);
+        if (missingDatabase !== null) {
+            if (options.mayBeMissing) return;
+            outError(formatMissingDatabaseBanner(databaseUrl, missingDatabase, err));
+            process.exit(1);
+        }
         if (warnedUrls.has(databaseUrl)) return;
         warnedUrls.add(databaseUrl);
         // Unknown error — warn but don't block; let the downstream tool surface details
         outWarn(chalk.yellow(`  ⚠  Could not verify database connectivity: ${err instanceof Error ? err.message : String(err)}`));
         outWarn(chalk.gray("    Proceeding anyway — the command may fail if the database is unreachable."));
+    } finally {
+        clearTimeout(waiting);
     }
 }
 
@@ -732,6 +828,13 @@ export function diagnoseDbError(err: unknown, databaseUrl?: string): string | nu
     const closed = closedDatabaseName(err);
     if (closed) {
         return formatClosedDatabaseBanner(databaseUrl || "", closed, err);
+    }
+    if (isNoAnswer(err)) {
+        return formatNoAnswerBanner(databaseUrl || "", err);
+    }
+    const missingDatabase = missingDatabaseName(err);
+    if (missingDatabase !== null) {
+        return formatMissingDatabaseBanner(databaseUrl || "", missingDatabase, err);
     }
     if (isDependencyDropError(err)) {
         return formatDependencyDropBanner();

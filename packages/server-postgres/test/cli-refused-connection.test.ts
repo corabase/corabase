@@ -12,21 +12,27 @@ import fs from "fs";
 import net from "net";
 import os from "os";
 import path from "path";
+import { jest } from "@jest/globals";
+import { checkDatabaseConnectivity } from "../src/cli-errors";
 
 const packageRoot = path.resolve(__dirname, "..");
 const repoRoot = path.resolve(packageRoot, "..", "..");
 
-/** A Postgres that answers every login with 28P01. */
+/** A Postgres that answers every login with what `refusal` says. */
+let refusal = { code: "28P01", message: 'password authentication failed for user "app"' };
+let connections = 0;
 function refusingServer(): net.Server {
-    const fields = ["SFATAL", "VFATAL", "C28P01", 'Mpassword authentication failed for user "app"'].map(field => `${field}\0`).join("") + "\0";
-    const body = Buffer.from(fields);
-    const message = Buffer.alloc(5 + body.length);
-    message.write("E", 0);
-    message.writeInt32BE(4 + body.length, 1);
-    body.copy(message, 5);
     return net.createServer(socket => {
+        connections += 1;
         socket.on("error", () => undefined);
-        socket.once("data", () => socket.end(message));
+        socket.once("data", () => {
+            const body = Buffer.from(["SFATAL", "VFATAL", `C${refusal.code}`, `M${refusal.message}`].map(field => `${field}\0`).join("") + "\0");
+            const message = Buffer.alloc(5 + body.length);
+            message.write("E", 0);
+            message.writeInt32BE(4 + body.length, 1);
+            body.copy(message, 5);
+            socket.end(message);
+        });
     });
 }
 
@@ -80,3 +86,43 @@ it.each(["push", "migrate"])("db %s reports a wrong password once, and not as a 
     expect(output.match(/Authentication failed for user/g)).toHaveLength(1);
     expect(status).toBe(1);
 }, 60_000);
+
+// It was asked three times, a minute and a quarter each where nothing answers.
+it("doctor asks a database that opens no connection once", async () => {
+    connections = 0;
+    const { status, output } = await driver("doctor");
+
+    expect(output.match(/Authentication failed for user/g)).toHaveLength(1);
+    expect(output).toContain("RLS policies, search on large tables: not checked");
+    expect(connections).toBe(1);
+    expect(status).toBe(1);
+}, 60_000);
+
+describe("a database the server does not have", () => {
+    beforeAll(() => { refusal = { code: "3D000", message: 'database "shop" does not exist' }; });
+
+    // It warned that the connection "could not be verified", went on "anyway",
+    // and stopped on the same sentence with nothing to do about it.
+    it.each([["db", "push"], ["db", "migrate"], ["db", "branch", "list"]])("%s %s says so once, and how to create it", async (...command) => {
+        const { status, output } = await driver(...command);
+
+        expect(output).toContain('Database "shop" does not exist at 127.0.0.1');
+        expect(output).toContain('CREATE DATABASE "shop";');
+        expect(output).not.toContain("Proceeding anyway");
+        expect(output).not.toContain("SELECT");
+        expect(status).toBe(1);
+    }, 60_000);
+
+    it("is no failure for a restore that creates it", async () => {
+        const exit = jest.spyOn(process, "exit").mockImplementation(() => { throw new Error("exited"); });
+        const said = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        try {
+            await expect(checkDatabaseConnectivity(url, { mayBeMissing: true })).resolves.toBeUndefined();
+            expect(said).not.toHaveBeenCalled();
+            await expect(checkDatabaseConnectivity(url)).rejects.toThrow("exited");
+        } finally {
+            exit.mockRestore();
+            said.mockRestore();
+        }
+    });
+});

@@ -63,6 +63,29 @@ describe("the connection-refused banner", () => {
 });
 
 /**
+ * An address nothing answers at: a firewall, a VPN that is off. It was "could
+ * not verify database connectivity", then over a minute at each later step.
+ */
+describe("the no-answer banner", () => {
+    it.each([
+        ["pg's own timeout", new Error("timeout expired")],
+        ["the pool's", new Error("Connection terminated due to connection timeout")],
+        ["the operating system's", Object.assign(new Error("connect ETIMEDOUT 10.0.0.1:5432"), { code: "ETIMEDOUT" })],
+        ["no route, one attempt per address", new AggregateError([Object.assign(new Error("connect EHOSTUNREACH"), { code: "EHOSTUNREACH" })], "")],
+        ["under Drizzle's wrapper", new Error("Failed query: SELECT 1", { cause: new Error("timeout expired") })]
+    ])("covers %s", (_case, error) => {
+        const banner = diagnoseDbError(error, URL_) ?? "";
+        expect(banner).toContain("PostgreSQL at db.internal:6543 does not answer");
+        expect(banner).toContain("firewall");
+        expect(banner).not.toContain("secret");
+    });
+
+    it("is not a statement that ran too long", () => {
+        expect(diagnoseDbError(new Error("canceling statement due to statement timeout"), URL_)).toBeNull();
+    });
+});
+
+/**
  * Boot's first database call is the schema provisioning, not `initializeDriver`
  * — so the diagnosis above has to be reachable one step earlier. That is
  * `verifyConnection`, and it has to survive both wrappers between the
