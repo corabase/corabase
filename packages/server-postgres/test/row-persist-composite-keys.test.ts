@@ -371,7 +371,7 @@ describe("FetchService – cursor pagination combined with filters", () => {
         // Leave either as `>` and the "next" page walks back over rows the
         // caller has already seen.
         const { sql, params } = lastWhereCondition(db);
-        expect(sql).toBe('("name" < $1 or ("name" = $2 and "id" < $3))');
+        expect(sql).toBe('("name" <= $1 and ("name" < $2 or "id" < $3))');
         expect(params).toEqual(["Alpha", "Alpha", 20]);
 
         // The ORDER BY must agree with the comparison, and always end on the

@@ -1,4 +1,4 @@
-import { and, asc, Column, count, desc, eq, getTableColumns, gt, is, isNotNull, isNull, lt, or, sql, SQL } from "drizzle-orm";
+import { and, asc, Column, count, desc, eq, getTableColumns, gt, gte, is, isNotNull, isNull, lt, lte, or, sql, SQL } from "drizzle-orm";
 import { AnyPgColumn, PgTable, PgTimestamp, PgTimestampString } from "drizzle-orm/pg-core";
 import { FilterValues, INCLUDE_COUNT_KEY, isPercentileFraction, JUNCTION_PIVOT_KEY, MAX_INCLUDE_DEPTH, OrderByTuple, type RelationDescriptor, LogicalCondition, type FilterCondition, parseRelationAggregateSort } from "@corabase/types";
 import { isTimeZoneName } from "@corabase/types";
@@ -43,6 +43,7 @@ import { andSoftDelete, withSoftDelete, type WithDeleted } from "./soft-delete";
 import { relationScope, visibleParents } from "./parent-visibility";
 import { beforeQueryCondition, beforeQueryConditions, hasBeforeQuery, type ReadCallContextProvider } from "./read-scope";
 import { hasAfterRead, resolveTableHooks } from "./table-hooks";
+import { isViewTable } from "./view-access";
 import { ApiError, base64Of, logger } from "@corabase/server";
 import { parseJsonKeepingIntegers } from "../utils/exact-json";
 import { int8AsNumber } from "../utils/result-rows";
@@ -69,6 +70,8 @@ type ResolvedOrderKey = {
     nulls?: NullsPlacement;
     target: AnyPgColumn | SQL;
     cursorTarget?: SQL;
+    /** Postgres holds this key to NOT NULL, so a cursor over it has no NULLs to page through. */
+    neverNull?: boolean;
 };
 
 /**
@@ -1269,6 +1272,8 @@ target });
                     if (!key.cursorTarget && !(key.field in cursorValues) && is(key.target, Column)) {
                         key.cursorTarget = FetchService.onCursorRow(table, key.target, keyColumns, cursorKey);
                     }
+                    // A view's key is a declaration only; a table's is a constraint.
+                    key.neverNull = is(key.target, Column) && key.target.primary && !isViewTable(runtime.descriptor);
                 }
                 const values = resolved.map(({ field, cursorTarget }) => cursorTarget
                     // An aggregate is not stored on the row, so the cursor
@@ -1566,11 +1571,18 @@ target });
                 : or(isNotNull(target), and(isNull(target), rest))!;
         }
 
-        return nullsLast
-            // NULLS LAST, so the NULLs are still ahead of a non-null cursor row.
-            ? or(after(target, value), isNull(target), and(eq(target, value), rest))!
-            // NULLS FIRST, so they are behind it and nothing has to admit them.
-            : or(after(target, value), and(eq(target, value), rest))!;
+        // NULLS LAST, so the NULLs are still ahead of a non-null cursor row.
+        if (nullsLast && !keys[index].neverNull) {
+            return or(after(target, value), isNull(target), and(eq(target, value), rest))!;
+        }
+        // NULLS FIRST, so they are behind it and nothing has to admit them; and
+        // a primary key holds none. "At the cursor's value or past it" is then
+        // true of every row wanted, and it is stated on its own because that is
+        // where Postgres can start reading the index from: an `OR` alone is
+        // only a filter, and each page walked over all the pages before it.
+        // Not past the value and not before it is the tie.
+        const from = direction === "asc" ? gte(target, value) : lte(target, value);
+        return and(from, or(after(target, value), rest))!;
     }
 
     /**
