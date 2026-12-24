@@ -132,7 +132,7 @@ For a real deployment, prefer baking both into an image, which also pins exactly
 what runs:
 
 ```dockerfile
-FROM corabase/server:0.43.0
+FROM corabase/server:0.43.1
 COPY dist-bundle /bundle
 ```
 
@@ -347,7 +347,7 @@ containers works. Two things to get right everywhere:
 
 ```toml
 [build]
-  dockerfile = "Dockerfile"   # FROM corabase/server:0.43.0 + COPY dist-bundle /bundle
+  dockerfile = "Dockerfile"   # FROM corabase/server:0.43.1 + COPY dist-bundle /bundle
 
 [http_service]
   internal_port = 8080
@@ -547,7 +547,7 @@ processes. See [Split processes](/docs/deployment/split-processes/).
 ## Upgrading
 
 ```yaml
-image: corabase/server:0.43.0
+image: corabase/server:0.43.1
 ```
 
 Restart. Your bundle is unchanged. Within a runtime contract major, a bundle that

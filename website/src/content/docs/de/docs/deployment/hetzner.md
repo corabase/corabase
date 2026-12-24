@@ -1,5 +1,5 @@
 ---
-sourceHash: dc76d210ab5d4f44
+sourceHash: 6044a38b4b506315
 title: Corabase auf Hetzner Cloud bereitstellen
 description: Stellen Sie ein Corabase-Projekt auf einem einzelnen Hetzner-Cloud-Server mit eigener Docker-Compose-Datei und Caddy für HTTPS bereit oder provisionieren Sie es mit Terraform für Hosting in der EU.
 sidebar_label: Hetzner Cloud
@@ -113,7 +113,7 @@ ssh root@<server-ip> 'cd /opt/my-app && docker compose restart api'
 
 Das manuelle Kopieren eines Verzeichnisses auf einen Server ist für eine einzelne Instanz völlig in Ordnung. Darüber hinaus sollten Sie Ansätze wählen, die ohne diesen Schritt auskommen:
 
-- **In ein Image packen:** `FROM corabase/server:0.43.0`, danach `COPY --chown=node:node dist-bundle /bundle`, und die Bereitstellung über das Ändern eines Tags durchführen.
+- **In ein Image packen:** `FROM corabase/server:0.43.1`, danach `COPY --chown=node:node dist-bundle /bundle`, und die Bereitstellung über das Ändern eines Tags durchführen.
 - **Über HTTP bereitstellen:** Setzen Sie `CORABASE_BUNDLE_URL`, und die Runtime lädt das Bundle bei jedem Start herunter und entpackt es. Das unten stehende Terraform-Modul verfährt so, und das Helm-Chart nutzt denselben Mechanismus.
 
 ## Terraform
@@ -126,7 +126,7 @@ Bis 0.41 lag das Modul unter `//infra/terraform-hcloud-rebase`; ein `ref` von `v
 
 ```hcl
 module "corabase" {
-  source = "git::https://github.com/corabase/corabase.git//infra/terraform-hcloud-corabase?ref=v0.43.0"
+  source = "git::https://github.com/corabase/corabase.git//infra/terraform-hcloud-corabase?ref=v0.43.1"
 
   domain          = "api.example.com"
   cors_origins    = ["https://app.example.com"]
@@ -134,7 +134,7 @@ module "corabase" {
   admin_email     = "you@example.com"
 
   bundle_url      = "https://storage.example.com/bundles/app-1.4.0.tar.gz"
-  runtime_version = "0.43.0" # required with bundle_url: `latest` is refused at plan
+  runtime_version = "0.43.1" # required with bundle_url: `latest` is refused at plan
 
   s3_bucket            = "example-uploads"
   s3_access_key_id     = var.s3_access_key_id

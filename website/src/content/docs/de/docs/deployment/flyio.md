@@ -1,5 +1,5 @@
 ---
-sourceHash: 7b07a24ba9052bfe
+sourceHash: 6e4fc02e47b5cb51
 title: Corabase auf Fly.io bereitstellen
 description: Erfahren Sie, wie Sie Corabase mit Fly.io weltweit bereitstellen oder auf europäische Rechenzentren beschränken.
 sidebar_label: Fly.io
@@ -38,7 +38,7 @@ cora build
 Committed Sie ein dreizeiliges `Dockerfile` im Projekt-Root:
 
 ```dockerfile title="Dockerfile"
-FROM corabase/server:0.43.0
+FROM corabase/server:0.43.1
 COPY dist-bundle /bundle
 ```
 

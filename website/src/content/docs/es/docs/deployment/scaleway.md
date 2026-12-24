@@ -1,5 +1,5 @@
 ---
-sourceHash: 1ab5aee9fb380588
+sourceHash: 4ad1170ffb480b4d
 title: Despliegue de Corabase en Scaleway
 description: Aprenda cómo desplegar Corabase en Scaleway para obtener una infraestructura en la nube segura con sede en Francia utilizando Serverless Containers.
 sidebar_label: Scaleway
@@ -34,7 +34,7 @@ cora build
 Serverless Containers extrae imágenes de un registro, así que integre el bundle en una imagen derivada. Tres líneas, y fija con exactitud lo que se ejecuta:
 
 ```dockerfile title="Dockerfile"
-FROM corabase/server:0.43.0
+FROM corabase/server:0.43.1
 COPY dist-bundle /bundle
 ```
 

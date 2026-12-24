@@ -1,5 +1,5 @@
 ---
-sourceHash: 57a69e87cf51c013
+sourceHash: 013e4df3709d6044
 title: Déployer Corabase sur Google Cloud Platform
 description: Déployez votre instance Corabase en toute sécurité sur GCP à l'aide de Cloud SQL et Cloud Run, en ciblant les régions de centres de données de l'UE.
 sidebar_label: Google Cloud
@@ -34,7 +34,7 @@ cora build
 Cloud Run récupère les images depuis un registre, vous devez donc intégrer le bundle dans une image dérivée. Trois lignes suffisent, et cela fige exactement ce qui s'exécute :
 
 ```dockerfile title="Dockerfile"
-FROM corabase/server:0.43.0
+FROM corabase/server:0.43.1
 COPY dist-bundle /bundle
 ```
 

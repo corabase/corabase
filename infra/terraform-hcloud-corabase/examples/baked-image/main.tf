@@ -3,7 +3,7 @@
 #
 #   corabase build
 #   cat > Dockerfile <<'EOF'
-#   FROM corabase/server:0.43.0
+#   FROM corabase/server:0.43.1
 #   COPY dist-bundle /bundle
 #   EOF
 #   docker build -t registry.example.com/my-app:1.4.0 .

@@ -1,6 +1,6 @@
 {
   "name": "@corabase/codegen",
-  "version": "0.43.0",
+  "version": "0.43.1",
   "description": "Generate a typed JS SDK from the table definitions of Corabase, the open-source Postgres BaaS",
   "keywords": [
     "corabase",

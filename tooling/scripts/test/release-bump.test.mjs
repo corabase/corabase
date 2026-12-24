@@ -98,6 +98,21 @@ test("an added export is not breaking", () => {
     }), 0);
 });
 
+test("a baseline of the packages' old scope is compared under the new one", () => {
+    const old = SURFACE_BEFORE.replace("@corabase/server", "@rebasepro/server");
+    assert.equal(run({ version: "0.13.1", before: { [SURFACE]: old }, now: { [SURFACE]: SURFACE_BEFORE } }), 0);
+});
+
+test("an export that names the old scope is not lost by staying as it is", () => {
+    const naming = `${SURFACE_BEFORE}\nconst MODULE_ALIASES { @rebasepro/app, @rebasepro/ui }`;
+    assert.equal(run({ version: "0.13.1", before: { [SURFACE]: naming }, now: { [SURFACE]: naming } }), 0);
+    assert.equal(run({
+        version: "0.13.1",
+        before: { [SURFACE]: naming },
+        now: { [SURFACE]: naming.replace("@rebasepro/app, ", "") }
+    }), 1);
+});
+
 test("a removed export cannot ship as a patch", () => {
     assert.equal(run({
         version: "0.13.1",
