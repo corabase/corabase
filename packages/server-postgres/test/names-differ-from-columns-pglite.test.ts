@@ -114,4 +114,18 @@ describe.each(["the same", "another"])("a schema whose columns have %s name", na
             expect((await get("friend?a=eq.3")).data).toEqual([{ a: 3, b: 1 }]);
         });
     });
+
+    describe("a field of a related table in a request", () => {
+        it("is the one with that key", async () => {
+            expect(await ids("person?team.title=eq.Red")).toEqual([1]);
+            expect(await ids("team?people.rank=eq.2")).toEqual([2]);
+            expect(await ids(`team?orderBy=${encodeURIComponent("max(people.rank)")}:asc`)).toEqual([2, 1]);
+        });
+
+        it("is not a private one that is stored under its name", async () => {
+            await stand.db.exec(`UPDATE team SET "${n("hidden", "shown")}" = 'secret'`);
+            expect(await ids("person?team.shown=eq.secret")).toEqual([]);
+            expect(await ids("person?team.shown=eq.s1")).toEqual([1]);
+        });
+    });
 });

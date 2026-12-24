@@ -160,6 +160,14 @@ const relationColumn = (
     column: string
 ): AnyPgColumn | undefined => columnOfTable(table, owner, column);
 
+/**
+ * The column a *request* names on `owner`: by its key, which is what the API
+ * calls it. The SQL name is only a fallback. With `title` stored as "name" and
+ * `name` as "title", looking for the SQL name first read the other column.
+ */
+const requestedColumn = (table: PgTable<any>, owner: RuntimeTable, name: string): AnyPgColumn | undefined =>
+    columnAtKey(table, name) ?? relationColumn(table, owner, name);
+
 /** Whether a name a request sent is that of a column `owner` does not declare, by key or by SQL name. */
 const namesUndeclared = (table: PgTable<any>, owner: RuntimeTable, name: string): boolean =>
     undeclaredColumnsOf(table).has(columnKeyOf(owner, name));
@@ -1104,7 +1112,7 @@ export class DrizzleConditionBuilder {
         const targetColumn = namesHiddenFromCaller(target.descriptor, registry.relatedTables()).has(path.fieldKey)
             || namesUndeclared(targetTable, target, path.fieldKey)
             ? undefined
-            : relationColumn(targetTable, target, path.fieldKey) ?? columnAtKey(targetTable, path.fieldKey);
+            : requestedColumn(targetTable, target, path.fieldKey);
         if (!targetColumn) {
             const answer = unknownRelationTargetField(
                 { field, relationKey: path.relationKey, fieldKey: path.fieldKey },
@@ -1905,8 +1913,7 @@ export class DrizzleConditionBuilder {
             const column = namesHiddenFromCaller(target.descriptor).has(spec.field)
                 || namesUndeclared(targetTable, target, spec.field)
                 ? undefined
-                : relationColumn(targetTable, target, spec.field)
-                    ?? columnAtKey(targetTable, spec.field);
+                : requestedColumn(targetTable, target, spec.field);
             if (!column) {
                 const validFields = listedColumnKeys(targetTable, target.descriptor);
                 throw ApiError.badRequest(
