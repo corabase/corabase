@@ -230,7 +230,8 @@ export function mountOtpRoutes(deps: {
         response: AuthResponsePayload,
         method: TransformAuthResponseContext["method"],
         request: Request,
-        uid: string
+        uid: string,
+        refusal?: string
     ) => Promise<AuthResponsePayload>;
     /** Built by the caller, as for magic link. Absent when captcha is off. */
     captchaMiddleware?: MiddlewareHandler<HonoEnv>;
@@ -408,7 +409,8 @@ export function mountOtpRoutes(deps: {
         }
 
         const authResponse = buildAuthResponse(user, roleIds, accessToken, refreshToken, "otp") as AuthResponsePayload;
-        const transformedResponse = await applyTransformHook(authResponse, "otp", c.req.raw, user.id);
+        const transformedResponse = await applyTransformHook(authResponse, "otp", c.req.raw, user.id,
+            "The code has been used, but this device could not be signed in. Ask for a new code.");
         return c.json(redactRefreshToken(transformedResponse, c, refreshToken, config.cookieAuth));
     });
 }

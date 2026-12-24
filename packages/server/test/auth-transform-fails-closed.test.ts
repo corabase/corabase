@@ -8,7 +8,9 @@
 import { describe, it, expect, beforeAll, beforeEach, jest } from "@jest/globals";
 import type { AuthHooks } from "../src/auth/auth-hooks";
 import { ApiError } from "../src/api/errors";
+import { hashToken } from "../src/auth/admin-user-ops";
 import { configureJwt } from "../src/auth/jwt";
+import { otpTokenMaterial } from "../src/auth/otp-routes";
 import { oauthCodeFlowSchema } from "../src/auth/oauth-code-flow";
 import { logger } from "../src/utils/logger";
 import { identityWorld, MEMBER_PASSWORD } from "./helpers/identity-world";
@@ -37,6 +39,8 @@ async function world(cookieAuth = false) {
     const w = await identityWorld({
         authHooks,
         allowAnonymous: true,
+        enableMagicLink: true,
+        enableEmailOtp: true,
         ...(cookieAuth ? { cookieAuth: {} } : {}),
         oauthProviders: [{
             id: "acme",
@@ -105,6 +109,22 @@ describe("transformAuthResponse fails closed", () => {
         expect(res.status).toBe(500);
         expect(res.json.error.code).toBe("INTERNAL_ERROR");
         expect(w.store.refreshTokens).toEqual([]);
+    });
+
+    it.each([
+        ["magic-link", "link-token", { token: "link-token" }, "The link has been used, but this device could not be signed in. Ask for a new link."],
+        ["otp", otpTokenMaterial("me@corp.com", "123456"), { email: "me@corp.com", code: "123456" }, "The code has been used, but this device could not be signed in. Ask for a new code."]
+    ])("%s: what was mailed is spent, and the refusal says so", async (door, material, body, message) => {
+        const { w, state } = await world();
+        const { user } = await w.member("me@corp.com");
+        await w.repository.createMagicLinkToken(user.uid, hashToken(material), new Date(Date.now() + 60_000));
+        state.now = down;
+        const res = await w.call("POST", `/auth/${door}/verify`, body);
+        expect(res.status).toBe(500);
+        expect(res.json.error.message).toBe(message);
+
+        state.now = "works";
+        expect((await w.call("POST", `/auth/${door}/verify`, body)).status).toBe(400);
     });
 
     it("answers with the status of an ApiError the hook throws", async () => {

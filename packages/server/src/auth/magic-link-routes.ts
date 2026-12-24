@@ -55,7 +55,8 @@ export function mountMagicLinkRoutes(deps: {
         response: AuthResponsePayload,
         method: TransformAuthResponseContext["method"],
         request: Request,
-        uid: string
+        uid: string,
+        refusal?: string
     ) => Promise<AuthResponsePayload>;
     /**
      * Built by the caller so a misconfiguration fails the boot once, rather
@@ -230,7 +231,8 @@ export function mountMagicLinkRoutes(deps: {
         }
 
         const authResponse = buildAuthResponse(user, roleIds, accessToken, refreshToken, "magic-link") as AuthResponsePayload;
-        const transformedResponse = await applyTransformHook(authResponse, "magic-link", c.req.raw, user.id);
+        const transformedResponse = await applyTransformHook(authResponse, "magic-link", c.req.raw, user.id,
+            "The link has been used, but this device could not be signed in. Ask for a new link.");
         return c.json(redactRefreshToken(transformedResponse, c, refreshToken, config.cookieAuth));
     });
 }
