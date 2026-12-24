@@ -158,7 +158,8 @@ function DiagramCanvas({ catalog, focusTable = null, alwaysFocus = false, highli
                         }}
                         nodeColor={(node) => ((node.data as TableNodeData).isJunction ? (isDark ? "#3b2f6b" : "#ede9fe") : (isDark ? "#2b2d4a" : "#eef2ff"))}
                         maskColor={isDark ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.08)"}
-                        className="!bg-surface-card !border !border-hairline !shadow-sm !rounded-lg"
+                        // Above the legend, which stands in the same corner.
+                        className="!mb-14 !bg-surface-card !border !border-hairline !shadow-sm !rounded-lg"
                     />
                 )}
             </ReactFlow>
