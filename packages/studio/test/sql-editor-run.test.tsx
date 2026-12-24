@@ -594,6 +594,25 @@ describe("closing a tab", () => {
         expect((screen.getByLabelText("SQL") as HTMLTextAreaElement).value).toBe("SELECT a_long_query_being_written");
     });
 
+    it("brings back a tab whose query ended while it was closed as one that can run", async () => {
+        let answer: (rows: unknown[]) => void = () => undefined;
+        executeSql.mockImplementation(sql => sql.includes("slow")
+            ? new Promise(resolve => { answer = resolve; })
+            : Promise.resolve([]));
+        render(<SQLEditor/>);
+        await typeSql("SELECT slow");
+        fireEvent.click(screen.getByLabelText(label("studio_sql_new_tab")));
+        fireEvent.click(screen.getByText("Query 1"));
+        fireEvent.click(await idleRunButton());
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        fireEvent.click(closes()[0]);
+        await act(async () => answer([]));
+
+        act(() => snackbar.open.mock.calls[0]?.[0].action?.onClick());
+        expect(screen.queryByText(label("studio_sql_executing_query"))).toBeNull();
+        expect(screen.getByRole<HTMLButtonElement>("button", { name: label("studio_sql_run") }).disabled).toBe(false);
+    });
+
     it("offers nothing when nothing is lost", async () => {
         render(<SQLEditor/>);
         await screen.findByLabelText("SQL");

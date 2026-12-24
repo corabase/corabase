@@ -887,7 +887,9 @@ role: connection.role });
                 action: {
                     label: t("undo"),
                     onClick: () => {
-                        setTabs(prev => [...prev.slice(0, tabIndex), closed, ...prev.slice(tabIndex)]);
+                        // Its run may have ended meanwhile, with no tab to say so to.
+                        const ended = closed.loading && !tabsRunningRef.current.has(closed.id);
+                        setTabs(prev => [...prev.slice(0, tabIndex), ended ? { ...closed, loading: false } : closed, ...prev.slice(tabIndex)]);
                         showTab(closed);
                     }
                 }
