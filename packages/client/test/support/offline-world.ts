@@ -7,7 +7,7 @@
  * once, with another request it is a 422. A refused write frees its key. One
  * that arrives while the first is still being worked on is a 409 of its own.
  */
-import { CorabaseApiError, type WriteOptions } from "@corabase/types";
+import { CorabaseApiError, type FindParams, type WriteOptions } from "@corabase/types";
 import { fakeTableClient } from "./fake-table";
 import { networkError, type Row } from "./offline-fake-server";
 import { OfflineManager, type OfflineConfig } from "../../src/offline";
@@ -111,8 +111,9 @@ export function offlineWorld(options: WorldOptions = {}) {
         }
     };
     const insert = (table: string, data: Row, id: unknown, upsert = false): Row => {
-        checkReferences(table, data);
+        // An id that is none of the column's is refused before any key is looked up.
         const assigned = idFor(table, id ?? data.id);
+        checkReferences(table, data);
         const existing = rows(table).get(String(assigned));
         if (existing && !upsert) throw new CorabaseApiError("Duplicate key", { status: 409, code: "PG_23505" });
         const row = { ...(existing ?? {}), ...data, id: assigned };
@@ -183,6 +184,9 @@ export function offlineWorld(options: WorldOptions = {}) {
         }))
     );
 
+    const matching = (table: string, { where, logical }: FindParams): (string | number)[] =>
+        runLocalQuery([...rows(table).values()], { where, logical, limit: rows(table).size }).data.map((row) => row.id as string | number);
+
     const client = (table: string) => fakeTableClient<Row>({
         find: (params) => serve({ table, op: "find" }, () => {
             comparable(...valuesIn(params?.where));
@@ -214,6 +218,15 @@ export function offlineWorld(options: WorldOptions = {}) {
                 // The second time a row is named, it is gone.
                 if (ids.some((id) => !rows(table).has(String(id))) || new Set(ids.map(String)).size < ids.length) throw notFound();
                 for (const id of ids) rows(table).delete(String(id));
+            }),
+        updateWhere: (query: FindParams, data: Row, o?: WriteOptions) =>
+            serve({ table, op: "updateWhere", id: matching(table, query), data, key: o?.idempotencyKey },
+                () => matching(table, query).map((id) => change(table, id, data))),
+        deleteWhere: (query: FindParams, o?: WriteOptions) =>
+            serve({ table, op: "deleteWhere", id: matching(table, query), key: o?.idempotencyKey }, () => {
+                const ids = matching(table, query);
+                for (const id of ids) rows(table).delete(String(id));
+                return ids.length;
             })
     } as Parameters<typeof fakeTableClient<Row>>[0], table);
 
