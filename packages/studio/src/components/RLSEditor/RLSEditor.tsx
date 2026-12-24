@@ -22,6 +22,7 @@ import { useCorabaseContext, ErrorView, useTranslation } from "@corabase/app";
 import { CORABASE_INTERNAL_SCHEMAS, JUNCTION_TABLES_SQL } from "@corabase/common";
 import { SidebarPanels } from "../SidebarPanels";
 import { readPolicyRoles } from "./policyListing";
+import { readReachableOwnTables } from "./requestReach";
 import { DirectRlsPoliciesPanel } from "./DirectRlsPoliciesPanel";
 import { classifyTableClient, mapsTable, servedJunctionsOf, TablePolicies, type TableCategory } from "./TablePolicies";
 
@@ -176,6 +177,8 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
         }, { replace: true });
     }, [setSearchParams]);
     const [junctionTableNames, setJunctionTableNames] = useState<Set<string>>(new Set());
+    /** Tables of Corabase's schema a request can reach; `undefined` when unknown. See {@link readReachableOwnTables}. */
+    const [reachableOwnTables, setReachableOwnTables] = useState<ReadonlySet<string>>();
     // Read by the catalogue fetch through a ref: react-router hands out a new
     // `setSearchParams` whenever the query changes, and the fetch must not run
     // again because a table was picked.
@@ -250,11 +253,12 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
             `;
 
             // Asked for together: none of them needs another's answer.
-            // Junction detection is best-effort.
-            const [tablesResult, policiesResult, junctionResult] = await Promise.all([
+            // Junction detection is best-effort, and so is who reaches our own tables.
+            const [tablesResult, policiesResult, junctionResult, reachable] = await Promise.all([
                 databaseAdmin.executeSql(tablesSql),
                 databaseAdmin.executeSql(policiesSql),
-                databaseAdmin.executeSql(JUNCTION_TABLES_SQL).catch(() => undefined)
+                databaseAdmin.executeSql(JUNCTION_TABLES_SQL).catch(() => undefined),
+                readReachableOwnTables(databaseAdmin.executeSql.bind(databaseAdmin))
             ]);
 
             const extractRows = (result: unknown): Record<string, unknown>[] => {
@@ -308,6 +312,7 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
 
             const sortedTables = Object.values(tableMap).sort((a, b) => a.tableName.localeCompare(b.tableName));
             setTables(sortedTables);
+            setReachableOwnTables(reachable);
 
             // Detect junction tables (where all columns are FKs)
             if (junctionResult) {
@@ -367,11 +372,12 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
         const enabled = tables.filter(t => t.rlsEnabled).length;
         const withPolicies = tables.filter(t => t.policies.length > 0).length;
         const totalPolicies = tables.reduce((sum, t) => sum + t.policies.length, 0);
-        // Corabase's own schema is left out: no role a request runs as holds a
-        // grant on those tables, so RLS has nothing to protect there.
-        const exposed = tables.filter(t => !t.rlsEnabled && t.schemaName !== CORABASE_SCHEMA).length;
+        // In Corabase's own schema, only those a request can reach: on the rest
+        // RLS has nothing to protect.
+        const exposed = tables.filter(t => !t.rlsEnabled
+            && (t.schemaName !== CORABASE_SCHEMA || !reachableOwnTables || reachableOwnTables.has(t.tableName))).length;
         return { total, enabled, withPolicies, totalPolicies, exposed };
-    }, [tables]);
+    }, [tables, reachableOwnTables]);
 
     return (
         <div className="flex h-full w-full bg-surface-card overflow-hidden text-text-primary dark:text-text-primary-dark">

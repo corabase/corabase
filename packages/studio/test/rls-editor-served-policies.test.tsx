@@ -301,6 +301,42 @@ describe("the info tab's warning about tables without RLS", () => {
         expect(screen.queryByText(label("studio_rls_without_rls_body"))).toBeNull();
     });
 
+    it("counts a table in Corabase's schema that a request can reach: the project's, or ours with a grant left open", async () => {
+        const asked = executeSql.getMockImplementation();
+        executeSql.mockImplementation(async (sql: string) => sql.includes("has_table_privilege")
+            ? { rows: [{ reachable: "invoices" }, { reachable: "api_keys" }] }
+            : { rows: [] });
+        try {
+            await openInfo([
+                { schemaname: "public", tablename: "posts", rowsecurity: true },
+                { schemaname: "cora", tablename: "invoices", rowsecurity: false },
+                { schemaname: "cora", tablename: "api_keys", rowsecurity: false },
+                { schemaname: "cora", tablename: "jobs", rowsecurity: false }
+            ]);
+            expect(await screen.findByText(label("studio_rls_without_rls").replace("{{count}}", "2"))).toBeTruthy();
+        } finally {
+            if (asked) executeSql.mockImplementation(asked);
+        }
+    });
+
+    it("counts them all when the database does not say who reaches them", async () => {
+        const asked = executeSql.getMockImplementation();
+        executeSql.mockImplementation(async (sql: string) => {
+            if (sql.includes("has_table_privilege")) throw new Error("permission denied");
+            return { rows: [] };
+        });
+        try {
+            await openInfo([
+                { schemaname: "public", tablename: "posts", rowsecurity: true },
+                { schemaname: "cora", tablename: "invoices", rowsecurity: false },
+                { schemaname: "cora", tablename: "jobs", rowsecurity: false }
+            ]);
+            expect(await screen.findByText(label("studio_rls_without_rls").replace("{{count}}", "2"))).toBeTruthy();
+        } finally {
+            if (asked) executeSql.mockImplementation(asked);
+        }
+    });
+
     it("still counts the project's own", async () => {
         await openInfo([
             { schemaname: "public", tablename: "posts", rowsecurity: false },
