@@ -55,14 +55,15 @@ export async function assertMfaSatisfied(authRepo: AuthRepository, uid: string, 
 
     if (!(await authRepo.hasVerifiedMfaFactors(uid))) return;
 
-    // The first factor was accepted under this mark, whose date is the
-    // store's: on a server some seconds behind it, a token dated by the server
-    // would read as ended by a sign-out from before it. The caller checks after
-    // this that nothing was ended meanwhile.
+    // Dated by the last sign-out everywhere the first factor was accepted
+    // after, or by none: any later one then ends it. A date of this server's
+    // would be compared with the store's, and its clock may run ahead of that
+    // one or behind it. The caller checks after this that nothing was ended
+    // meanwhile.
     const mark = await authRepo.getTokensValidAfter?.(uid);
     const factors = (await authRepo.getMfaFactors(uid)).filter(f => f.verified);
     const details: MfaRequiredDetails = {
-        mfaToken: await jwt.generateMfaPendingToken(uid, undefined, new Date(Math.max(Date.now(), mark?.getTime() ?? 0))),
+        mfaToken: await jwt.generateMfaPendingToken(uid, undefined, mark ?? new Date(0)),
         factors: factors.map(f => ({ id: f.id,
 factorType: f.factorType,
 friendlyName: f.friendlyName }))

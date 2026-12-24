@@ -161,21 +161,21 @@ describe.each([
     });
 });
 
-it("lets a second factor be presented after a sign-out everywhere, on a server 30 s behind the database", async () => {
+it.each([30, -30])("lets a second factor be presented until the next sign-out everywhere, on a server %i s from the database's time", async (skew) => {
     const email = `${randomUUID()}@corp.test`;
-    const { uid, access } = await signUp(-30, email);
+    const { uid, access } = await signUp(skew, email);
     const factor = await repo.createMfaFactor(uid, "totp", "sealed");
     await repo.verifyMfaFactor(factor.id);
-    expect((await call(-30, "DELETE", "/sessions", undefined, access)).status).toBe(200);
+    expect((await call(skew, "DELETE", "/sessions", undefined, access)).status).toBe(200);
 
-    const { code, mfaToken } = await call(-30, "POST", "/login", { email, password: PASSWORD });
+    const { code, mfaToken } = await call(skew, "POST", "/login", { email, password: PASSWORD });
     expect(code).toBe("MFA_REQUIRED");
-    expect(await call(-30, "POST", "/mfa/challenge", { factorId: factor.id }, mfaToken)).toMatchObject({ status: 200 });
+    expect(await call(skew, "POST", "/mfa/challenge", { factorId: factor.id }, mfaToken)).toMatchObject({ status: 200 });
 
-    // And a later sign-out still ends it.
-    databaseNow += 60 * SECOND;
+    // And the next sign-out ends it, though the server's clock says it was before.
+    databaseNow += 5 * SECOND;
     await repo.setTokensValidAfter(uid, new Date(databaseNow));
-    expect(await call(-30, "POST", "/mfa/challenge", { factorId: factor.id }, mfaToken)).toMatchObject({ status: 401, code: "SESSION_REVOKED" });
+    expect(await call(skew, "POST", "/mfa/challenge", { factorId: factor.id }, mfaToken)).toMatchObject({ status: 401, code: "SESSION_REVOKED" });
 });
 
 it("dates a device's approval and an MCP code by the same clock as the sign-out", async () => {
