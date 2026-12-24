@@ -619,4 +619,19 @@ describe("a query Postgres refuses", () => {
         expect(shown).toContain("Perhaps you meant \"name\".");
         executeSql.mockImplementation(async () => []);
     });
+
+    it("numbers the line in the editor for a selection whose parameters were filled in", async () => {
+        executeSql.mockImplementation(async (sql) => {
+            if (!sql.includes("nme")) return [];
+            throw Object.assign(new Error("column \"nme\" does not exist"), { code: "SQL_ERROR", details: { position: 8 } });
+        });
+        render(<SQLEditor/>);
+        await typeSql("select 1;\n\nselect nme from invoices where id = :id");
+        fireEvent.change(screen.getByLabelText(label("studio_sql_params_value_for").replace("{{name}}", "id")), { target: { value: "7" } });
+        editorSelection = "select nme from invoices where id = :id";
+        fireEvent.click(screen.getByRole("button", { name: label("studio_sql_run") }));
+
+        expect((await screen.findByText(/does not exist/)).textContent).toContain("Line 3: select nme");
+        executeSql.mockImplementation(async () => []);
+    });
 });

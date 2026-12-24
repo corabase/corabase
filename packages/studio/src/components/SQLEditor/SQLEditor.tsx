@@ -1066,9 +1066,10 @@ execTime: Math.round(performance.now() - start) });
 
     /**
      * Run `statement` — exactly the text the person ran, the selection or the
-     * whole of `buffer` — and keep `buffer` in the history.
+     * whole of `buffer`, `typed` with its placeholders filled in — and keep
+     * `buffer` in the history.
      */
-    const executeRun = useCallback((statement: string, buffer: string) => runOnce(activeTab.id, async () => {
+    const executeRun = useCallback((statement: string, buffer: string, typed: string) => runOnce(activeTab.id, async () => {
         const limited = autoLimit ? withAutoLimit(statement, AUTO_LIMIT) : null;
         const sqlToRun = limited ?? statement;
 
@@ -1131,7 +1132,7 @@ planAnalyzed: false });
         } catch (e: unknown) {
             updateActiveTab(abort?.signal.aborted
                 ? { cancelled: true }
-                : { error: describeSqlError(e, statement, buffer, line => t("studio_sql_error_line", { line })) || t("studio_sql_error_executing") });
+                : { error: describeSqlError(e, statement, buffer, line => t("studio_sql_error_line", { line }), typed) || t("studio_sql_error_executing") });
         } finally {
             if (abort && runAbortRef.current.get(tabId) === abort) {
                 runAbortRef.current.delete(tabId);
@@ -1159,11 +1160,11 @@ planAnalyzed: false });
         if (statement === null) return;
 
         if (needsDestructiveConfirmation(statement)) {
-            setPendingRun({ statement, run: () => executeRun(statement, buffer) });
+            setPendingRun({ statement, run: () => executeRun(statement, buffer, typed) });
             return;
         }
 
-        executeRun(statement, buffer);
+        executeRun(statement, buffer, typed);
     }, [currentEditorText, executeRun, withParameters]);
 
     // Global keybindings
