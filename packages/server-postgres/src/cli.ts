@@ -99,7 +99,7 @@ import type { ExistingConstraint } from "./schema/undeclarable-constraints";
 import { addsLabel, splitOffLabels } from "./schema/enum-labels";
 import { finishNewMigration, makeAuthTableCreateIdempotent } from "./schema/migration-post-process";
 import { acceptsExcludeFlag, buildAtlasArgs, migrateApplyArgs, readsRevisions, takesDevUrl } from "./schema/atlas-argv";
-import { atlasEnvironment, withoutAtlasAdvert } from "./schema/atlas-env";
+import { atlasEnvironment, createAtlasAdvertFilter } from "./schema/atlas-env";
 import { ensureAtlasRevisionsTable } from "./schema/atlas-revisions";
 import { createApplyReportFilter } from "./schema/atlas-apply-report";
 import { nextStepAfterDbGenerate } from "./schema/generate-next-step";
@@ -3612,17 +3612,20 @@ async function runAtlas(
         subprocess.stdout?.on("end", () => process.stdout.write(report.flush()));
     }
     let stderrText = "";
-    subprocess.stderr?.on("data", (chunk: Buffer) => {
-        const text = withoutAtlasAdvert(chunk.toString());
+    const advert = createAtlasAdvertFilter();
+    const showStderr = (text: string): void => {
         stderrText += text;
         // Atlas has the URLs on its command line, and an error such as a URL
         // it cannot parse quotes one back, password and all.
         process.stderr.write(redactConnectionPasswords(text));
-    });
+    };
+    const stderrDecoder = new TextDecoder();
+    subprocess.stderr?.on("data", (chunk: Buffer) => showStderr(advert.push(stderrDecoder.decode(chunk, { stream: true }))));
     try {
         try {
             await subprocess;
         } finally {
+            showStderr(advert.flush());
             if (scratchTypes.given.length > 0) await takeScratchTypesBack(devDatabaseUrl);
         }
     } catch {

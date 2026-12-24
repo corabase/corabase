@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { atlasEnvironment, withoutAtlasAdvert } from "../src/schema/atlas-env";
+import { atlasEnvironment, createAtlasAdvertFilter } from "../src/schema/atlas-env";
 
 /**
  * `cora db push`, run by a coding agent, ended in Atlas telling that agent to
@@ -47,18 +47,39 @@ describe("atlasEnvironment", () => {
     );
 });
 
-describe("withoutAtlasAdvert", () => {
+describe("createAtlasAdvertFilter", () => {
     // As Atlas 1.4.4 printed it at the end of a `cora db generate`.
     const advert = "\nAtlas Pro can lint your new migration for unsafe changes,\nsuch as destructive or table-locking operations, before it ships.\n\n" +
         "Get started for free by running the following command:\n\n\tatlas login\n\nOr, visit the website to learn more about Atlas Pro:\n\n\thttps://atlasgo.io/versioned/lint\n";
+    const shown = (...chunks: string[]): string => {
+        const filter = createAtlasAdvertFilter();
+        return chunks.map(chunk => filter.push(chunk)).join("") + filter.flush();
+    };
 
     it("takes the offer out and leaves the rest", () => {
-        expect(withoutAtlasAdvert(advert)).toBe("");
-        expect(withoutAtlasAdvert(`Error: checksum mismatch\n${advert}`)).toBe("Error: checksum mismatch\n");
+        expect(shown(advert)).toBe("");
+        expect(shown(advert.trimEnd())).toBe("");
+        expect(shown(`Error: checksum mismatch\n${advert}`)).toBe("Error: checksum mismatch\n");
+        expect(shown(`one\n${advert.slice(1)}two\n`)).toBe("one\ntwo\n");
     });
 
-    it("leaves an error alone, one that names Atlas Pro included", () => {
-        const error = "Error: Atlas Pro can be used after: atlas login\n";
-        expect(withoutAtlasAdvert(error)).toBe(error);
+    it("takes it out wherever the pipe cuts it", () => {
+        const text = `Error: checksum mismatch\n${advert}You have a checksum error\n\n`;
+        const wanted = "Error: checksum mismatch\nYou have a checksum error\n\n";
+        for (let cut = 0; cut <= text.length; cut++) expect(shown(text.slice(0, cut), text.slice(cut))).toBe(wanted);
+        expect(shown(...text)).toBe(wanted);
+    });
+
+    it("leaves every other text as it was, one that names Atlas Pro included", () => {
+        for (const error of [
+            "Error: Atlas Pro can be used after: atlas login\n",
+            "Atlas Pro can check this statement.\nError: no such table\n\n\n",
+            `Atlas Pro can read this:\n${"line\n".repeat(40)}`,
+            "no newline at the end",
+            "\n\n"
+        ]) {
+            expect(shown(error)).toBe(error);
+            expect(shown(...error)).toBe(error);
+        }
     });
 });
