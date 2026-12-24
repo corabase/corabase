@@ -100,7 +100,7 @@ function memoryDriver(tables: Record<string, Row[]>) {
 // ---------------------------------------------------------------------------
 
 interface FakeCollection {
-    find: (params?: FindParams) => Promise<FindResult>;
+    find?: (params?: FindParams) => Promise<FindResult>;
     findById?: (id: string | number) => Promise<Row | undefined>;
     count?: (params?: FindParams) => Promise<number>;
     listen?: (params: FindParams | undefined, onUpdate: (result: FindResult) => void, onError?: (error: Error) => void) => () => void;
@@ -122,7 +122,7 @@ function fakeClient(collections: Record<string, FakeCollection>) {
         requested.push(slug);
         const fake = collections[slug];
         return fakeSdkTable(slug, {
-            find: fake.find,
+            find: fake.find ?? notAvailable("find"),
             findById: fake.findById ?? notAvailable("findById"),
             count: fake.count ?? notAvailable("count"),
             listen: fake.listen ?? notAvailable("listen"),
@@ -591,6 +591,30 @@ describe("row hooks given new arguments", () => {
         const during = seen.slice(from);
         expect(during.length).toBeGreaterThan(0);
         expect(during.map(result => [result.rows.length, result.loading])).toEqual(during.map(() => [2, true]));
+    });
+
+    it("useRowCount shows neither the previous filter's count nor the previous collection's", async () => {
+        let answer: () => Promise<number> = async () => 214;
+        const { client } = fakeClient({
+            posts: { count: () => answer() },
+            authors: { count: () => new Promise<number>(() => undefined) }
+        });
+        const seen: UseRowCountResult[] = [];
+        const read = (status: string) => () => useRowCount("posts", { status: ["==", status] });
+        const view = render(tree(client, <Seen seen={seen} read={read("draft")}/>));
+        await waitFor(() => expect(seen.at(-1)).toEqual({ count: 214, loading: false }));
+
+        answer = () => new Promise<number>(() => undefined);
+        let from = seen.length;
+        view.rerender(tree(client, <Seen seen={seen} read={read("published")}/>));
+        expect(seen.slice(from)).toEqual(seen.slice(from).map(() => ({ loading: true })));
+
+        answer = async () => 3;
+        view.rerender(tree(client, <Seen seen={seen} read={read("sent")}/>));
+        await waitFor(() => expect(seen.at(-1)).toEqual({ count: 3, loading: false }));
+        from = seen.length;
+        view.rerender(tree(client, <Seen seen={seen} read={() => useRowCount("authors")}/>));
+        expect(seen.slice(from)).toEqual(seen.slice(from).map(() => ({ loading: true })));
     });
 
     it("useAggregate shows neither the previous params' result nor their error while new params load", async () => {
