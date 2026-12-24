@@ -9,7 +9,7 @@ import { Pool } from "pg";
 import { sql as drizzleSql } from "drizzle-orm";
 import { RealtimeProvider, CollectionSubscriptionConfig, SingleSubscriptionConfig, DrizzleClient, type PgSqlDatabase } from "../interfaces";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
-import { deserializeFilter, joinCompositeId, joinDataPath, normalizeDriverOrderBy, OrderBySpecError, parseOrderBySpecStrict, splitCompositeId, UnknownFilterOperatorError } from "@corabase/common";
+import { deserializeFilter, joinCompositeId, joinDataPath, normalizeDriverOrderBy, normalizeInclude, OrderBySpecError, parseOrderBySpecStrict, splitCompositeId, UnknownFilterOperatorError } from "@corabase/common";
 import { SNAPSHOT_COLUMN, applyAuthContext, snapshotOf } from "../security/rls-enforcement";
 import type { RequestIdentity } from "../security/rls-settings";
 import { withFieldViewer } from "./field-viewer";
@@ -4870,7 +4870,10 @@ lastSeen: Date.now() });
         if (event.op === "TRUNCATE") {
             // Every link is gone, so every list of this relation that is
             // subscribed to has changed — whichever parent it belongs to.
-            for (const link of links) await this.notifyEveryListOf(link, null);
+            for (const link of links) {
+                await this.notifyEveryListOf(link, null);
+                this.notifyRowsIncluding(link);
+            }
             return true;
         }
 
@@ -4888,6 +4891,7 @@ lastSeen: Date.now() });
                     `📡 [CDC] Junction row on ${event.table} does not name '${link.sourceColumn}'/'${link.targetColumn}' — refreshing every list of ${link.parentSlug}.${link.relationKey}.`
                 );
                 await this.notifyEveryListOf(link, { _corabase_invalidated: true });
+                this.notifyRowsIncluding(link);
                 continue;
             }
 
@@ -4904,9 +4908,34 @@ lastSeen: Date.now() });
                 /* broadcast */ false,
                 /* origin */ "cdc"
             );
+            this.notifyRowsIncluding(link, String(sourceId));
         }
 
         return true;
+    }
+
+    /**
+     * Ask the single-row subscriptions that include `link`'s relation to look
+     * again: `listenById(1, …, { include: ["tags"] })` shows the links of row
+     * 1, and a link writes the junction table only. `id` is the row at the
+     * link's source end, or absent when the change does not say.
+     */
+    private notifyRowsIncluding(link: JunctionLink, id?: string): void {
+        const rows = id === undefined
+            ? this.singleGroupsByPath.get(link.parentSlug)
+            : this.singleGroupsByAddress.get(`${link.parentSlug}\u0000${id}`);
+        for (const group of rows ?? []) {
+            if (this.includesRelation(group.include, link.relationKey)) this.scheduleGroupRefetch(group);
+        }
+    }
+
+    private includesRelation(include: IncludeSpec | undefined, relation: string): boolean {
+        try {
+            const asked = normalizeInclude(include);
+            return asked !== undefined && (asked.wildcard || Object.hasOwn(asked.tree, relation));
+        } catch {
+            return false; // Not an include: its own read says so.
+        }
     }
 
     /**
