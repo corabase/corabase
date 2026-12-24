@@ -16,7 +16,9 @@ jest.mock("@corabase/app", () => {
     const translation = { t: (key: string, vars?: { count?: number }) => vars?.count === undefined ? key : `${key} ${vars.count}`, i18n: { language: "en" } };
     return {
         useTranslation: () => translation,
-        ErrorView: () => null
+        ErrorView: () => null,
+        ConfirmationDialog: ({ title, body, onAccept }: { title: React.ReactNode, body: React.ReactNode, onAccept: () => void }) =>
+            <div role="alertdialog">{title}{body}<button onClick={onAccept}>accept it</button></div>
     };
 });
 
@@ -64,8 +66,13 @@ describe("the SQL console's sidebar", () => {
         tab("studio_sql_sidebar_snippets");
         fireEvent.click(row("Top posts"));
         expect(select).toHaveBeenLastCalledWith("select 1");
+        // Asked about by name first: a team's snippet is deleted for the team.
         fireEvent.click(row("studio_sql_sidebar_delete_snippet"));
+        expect(remove).not.toHaveBeenCalled();
+        expect(screen.getByRole("alertdialog").textContent).toContain("Top posts");
+        fireEvent.click(row("accept it"));
         expect(remove).toHaveBeenCalledWith("s1");
+        expect(screen.queryByRole("alertdialog")).toBeNull();
         expect(select).toHaveBeenCalledTimes(1);
         tab("studio_sql_sidebar_history");
         fireEvent.click(row("select 2"));
@@ -105,8 +112,13 @@ describe("the JS console's sidebar", () => {
         tab("studio_sql_sidebar_snippets");
         fireEvent.click(row("Find posts"));
         expect(select).toHaveBeenLastCalledWith("return 1");
+        // Asked about by name first: a team's snippet is deleted for the team.
         fireEvent.click(row("delete"));
+        expect(remove).not.toHaveBeenCalled();
+        expect(screen.getByRole("alertdialog").textContent).toContain("Find posts");
+        fireEvent.click(row("accept it"));
         expect(remove).toHaveBeenCalledWith("s1");
+        expect(screen.queryByRole("alertdialog")).toBeNull();
         expect(select).toHaveBeenCalledTimes(1);
         tab("studio_sql_sidebar_history");
         fireEvent.click(row("return 2"));

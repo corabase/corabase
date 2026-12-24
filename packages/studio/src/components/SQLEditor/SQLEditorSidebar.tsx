@@ -1,7 +1,7 @@
 
 import React, { useMemo, useState } from "react";
 import { Chip, cls, defaultBorderMixin, HeartIcon, IconButton, iconSize, SearchBar, Tab, Tabs, Trash2Icon, Typography } from "@corabase/ui";
-import { useTranslation } from "@corabase/app";
+import { ConfirmationDialog, useTranslation } from "@corabase/app";
 import { SchemaBrowser } from "./SchemaBrowser";
 import type { TableInfo } from "./sql_editor_types";
 import { coveringButton } from "../../utils/covering_button";
@@ -41,6 +41,7 @@ function SnippetCard({ snippet, onSelect, onDelete, onToggleFavorite }: {
     onToggleFavorite?: (snippet: Snippet) => void;
 }) {
     const { t } = useTranslation();
+    const [asking, setAsking] = useState(false);
     return (
         <div
             className={cls("group p-2 rounded-lg border bg-surface-card hover:bg-surface-card-hover transition-colors cursor-pointer relative flex items-start gap-1", defaultBorderMixin)}
@@ -70,10 +71,30 @@ function SnippetCard({ snippet, onSelect, onDelete, onToggleFavorite }: {
                 aria-label={t("studio_sql_sidebar_delete_snippet")}
                 size="smallest"
                 className="relative text-text-disabled dark:text-text-disabled-dark hover:text-red-500"
-                onClick={() => onDelete(snippet.id)}
+                onClick={() => setAsking(true)}
             >
                 <Trash2Icon size={iconSize.smallest}/>
             </IconButton>
+            {asking && (
+                <ConfirmationDialog
+                    open
+                    title={t("studio_sql_sidebar_delete_snippet")}
+                    body={
+                        <div className="flex items-center gap-2 min-w-0">
+                            <Typography variant="body2" className="break-words min-w-0">{snippet.name}</Typography>
+                            {snippet.visibility === "team" && (
+                                <Chip size="smallest" className="shrink-0">{t("studio_sql_snippet_team")}</Chip>
+                            )}
+                        </div>
+                    }
+                    acceptLabel={t("delete")}
+                    onAccept={() => {
+                        setAsking(false);
+                        onDelete(snippet.id);
+                    }}
+                    onCancel={() => setAsking(false)}
+                />
+            )}
         </div>
     );
 }

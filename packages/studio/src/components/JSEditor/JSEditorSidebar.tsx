@@ -1,6 +1,6 @@
 
 import React, { useState } from "react";
-import { useTranslation } from "@corabase/app";
+import { ConfirmationDialog, useTranslation } from "@corabase/app";
 import { tableAccessExpression, type TableInfo } from "./table_access";
 import {
     ChevronRightIcon,
@@ -347,6 +347,7 @@ function CollectionItem({ collection, onInsertCode, onInsertText }: { collection
 
 function SnippetItem({ snippet, onSelect, onDelete }: { snippet: JSSnippet; onSelect: (code: string) => void; onDelete: (id: string) => void }) {
     const { t } = useTranslation();
+    const [asking, setAsking] = useState(false);
     return (
         <div
             className={cls("group p-2 rounded border hover:border-hairline-strong bg-surface-card transition-all cursor-pointer relative", defaultBorderMixin)}
@@ -362,10 +363,23 @@ function SnippetItem({ snippet, onSelect, onDelete }: { snippet: JSSnippet; onSe
             <IconButton aria-label={t("delete")}
                 size="smallest"
                 className="absolute right-1 top-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 text-text-disabled hover:text-red-500 transition-opacity"
-                onClick={() => onDelete(snippet.id)}
+                onClick={() => setAsking(true)}
             >
                 <Trash2Icon size={iconSize.smallest}/>
             </IconButton>
+            {asking && (
+                <ConfirmationDialog
+                    open
+                    title={t("studio_sql_sidebar_delete_snippet")}
+                    body={<Typography variant="body2" className="break-words">{snippet.name}</Typography>}
+                    acceptLabel={t("delete")}
+                    onAccept={() => {
+                        setAsking(false);
+                        onDelete(snippet.id);
+                    }}
+                    onCancel={() => setAsking(false)}
+                />
+            )}
         </div>
     );
 }
