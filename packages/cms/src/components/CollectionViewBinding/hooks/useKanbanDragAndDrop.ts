@@ -4,6 +4,7 @@ import { CorabaseContext, AnalyticsController, AdminCollection, CorabaseData, Ad
 import { saveRowWithCallbacks, SaveRowWithCallbacksProps, useSnackbarController, useTranslation } from "@corabase/app";
 import { BoardItem } from "@corabase/ui";
 import { BoardDataController } from "../useBoardDataController";
+import { trackUnsavedWrite } from "../../../util/unsaved_writes";
 import { generateKeyBetween } from "fractional-indexing";
 
 /**
@@ -196,6 +197,7 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
             });
         const move = { stored, column: writesColumn };
         moves.current.set(key, move);
+        const answered = trackUnsavedWrite();
         const isLast = () => moves.current.get(key) === move;
         try {
             await stored;
@@ -210,6 +212,7 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
             // Moved again since, it is on its way to where it is shown.
             if (isLast()) boardDataController.refreshAll();
         } finally {
+            answered();
             if (isLast()) moves.current.delete(key);
         }
     }, [collection, columnProperty, orderProperty, context, dataClient, boardDataController, analyticsController, fullPath, snackbarController, t, onOrderNotKept]);

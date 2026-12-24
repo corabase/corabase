@@ -138,6 +138,8 @@ describe("useKanbanDragAndDrop — a card moved twice", () => {
         expect(mockSent.map(sent => sent.values)).toEqual([{ status: "doing" }, { status: "doing" }]);
         await act(async () => { mockSent[0].land(); });
         expect(mockSent[2].values).toEqual({ status: "done" });
+        // Closing the page now would lose the second move.
+        expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
         // Its first move is stored, and it is not there any more.
         expect(settleMove).not.toHaveBeenCalled();
         await act(async () => { mockSent[2].land(); });

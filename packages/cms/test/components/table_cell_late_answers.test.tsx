@@ -43,16 +43,25 @@ import { SelectableTableContext } from "../../src/components/SelectableTable/Sel
 
 const text: StringProperty = { type: "string", name: "Title" };
 const number: NumberProperty = { type: "number", name: "Price" };
-const date: DateProperty = { type: "date", name: "Made", mode: "date" };
+const date: DateProperty = { type: "date", name: "Made", mode: "date", columnType: "date" };
+const time: DateProperty = { type: "date", name: "Seen", mode: "date_time", columnType: "timestamp" };
+const lower: StringProperty = { type: "string", name: "Code", validation: { lowercase: true, trim: true } };
+
+/** Whether closing the page asks first. */
+const asksBeforeClosing = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
 /** Lets the timers up to `ms` and the promises they start run. */
 const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+
+const unanswered: (() => void)[] = [];
 
 beforeEach(() => {
     jest.useFakeTimers();
     toasts.length = 0;
 });
 afterEach(async () => {
+    // What a test left unanswered would keep the page of the next one open.
+    await act(async () => { unanswered.splice(0).forEach(land => land()); });
     await wait(0);
     jest.useRealTimers();
 });
@@ -80,6 +89,7 @@ function setup(property: StringProperty | NumberProperty | DateProperty, initial
         onValueChange: ({ value, onValueUpdated, setError }: OnCellValueChangeParams<unknown, AdminRow<Record<string, unknown>>>) => {
             sent.push(value);
             return new Promise<void>((resolve, reject) => {
+                unanswered.push(resolve);
                 answers.push({
                     land: (stored = value) => {
                         onValueUpdated(stored);
@@ -181,7 +191,7 @@ describe("a table cell whose saves answer late", () => {
     });
 
     it("keeps the date typed since", async () => {
-        const cell = setup(date, new Date(2024, 4, 5));
+        const cell = setup(date, new Date("2024-05-05"));
         fireEvent.focus(cell.editor());
         cell.set("2024-05-06");
         await wait(450);
@@ -189,10 +199,10 @@ describe("a table cell whose saves answer late", () => {
         await wait(450);
         cell.set("2024-05-08");
         await cell.land(0);
-        cell.row(new Date(2024, 4, 6));
+        cell.row(new Date("2024-05-06"));
         expect(cell.editor().value).toBe("2024-05-08");
         await wait(450);
-        expect(cell.sent).toEqual([6, 7, 8].map(day => new Date(2024, 4, day)));
+        expect(cell.sent).toEqual([6, 7, 8].map(day => new Date(`2024-05-0${day}`)));
     });
 
     it("saves at once what was typed when it is left", async () => {
@@ -332,6 +342,84 @@ describe("Escape", () => {
         await wait(450);
         expect(cell.sent).toEqual([]);
         expect(cell.shown()).toBe("theirs");
+    });
+});
+
+// Written back, it went through the column's rules: `  MiXed ` came back as
+// `mixed`, and a time stored to the microsecond without its last three digits.
+describe("a value Escape could not write back as it was", () => {
+
+    it("is not saved over until the cell is left", async () => {
+        const cell = setup(lower, "  MiXed ");
+        cell.set("New");
+        await wait(2000);
+        expect(cell.sent).toEqual([]);
+        cell.leave();
+        await wait(0);
+        expect(cell.sent).toEqual(["new"]);
+    });
+
+    it("stays as it was on Escape", async () => {
+        const cell = setup(lower, "  MiXed ");
+        cell.set("New");
+        await wait(2000);
+        cell.escape();
+        await wait(450);
+        expect(cell.sent).toEqual([]);
+        expect(cell.shown()).toBe("  MiXed ");
+    });
+
+    it("is a time too, whose microseconds the page does not have", async () => {
+        const cell = setup(time, new Date(2024, 4, 5, 10, 30));
+        fireEvent.focus(cell.editor());
+        cell.set("2024-05-06T11:00");
+        await wait(2000);
+        expect(cell.sent).toEqual([]);
+        cell.leave();
+        await wait(0);
+        expect(cell.sent).toEqual([new Date(2024, 4, 6, 11, 0)]);
+    });
+
+    it("is saved over when the row scrolls out of the table", async () => {
+        const cell = setup(lower, "  MiXed ");
+        cell.set("New");
+        await wait(2000);
+        cell.scrollAway();
+        await wait(0);
+        expect(cell.sent).toEqual(["new"]);
+    });
+
+    it("does not replace what is held with somebody else's, unsaid", async () => {
+        const cell = setup(lower, "  MiXed ");
+        cell.set("New");
+        await wait(2000);
+        cell.row("theirs");
+        expect(cell.editor().value).toBe("New");
+        cell.leave();
+        await wait(0);
+        expect(cell.sent).toEqual(["new"]);
+    });
+});
+
+describe("closing the page", () => {
+
+    it("asks first while something typed is not stored", async () => {
+        const cell = setup(text, "a");
+        expect(asksBeforeClosing()).toBe(false);
+        cell.type("b");
+        expect(asksBeforeClosing()).toBe(true);
+        await wait(450);
+        expect(asksBeforeClosing()).toBe(true);
+        await cell.land(0);
+        expect(asksBeforeClosing()).toBe(false);
+    });
+
+    it("does not ask after Escape", async () => {
+        const cell = setup(text, "a");
+        cell.type("b");
+        cell.escape();
+        await wait(450);
+        expect(asksBeforeClosing()).toBe(false);
     });
 });
 

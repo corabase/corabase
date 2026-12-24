@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deepEqual as equal } from "fast-equals";
 import { RowReference, RowRelation } from "@corabase/cms-types";
+import { trackUnsavedWrite } from "../../../util/unsaved_writes";
 
 /**
  * Whether two values are the same choice. A relation comes back with more of
@@ -35,6 +36,12 @@ export interface CellValue {
     /** The editor's value, with nothing written yet. */
     edit: (typed: unknown) => void;
     /**
+     * Keeps what a pause in the typing reports until the cell is left, where
+     * `edit` and a save would leave Escape nothing to go back to. False when
+     * nothing was typed: a value picked is saved at once.
+     */
+    hold: (typed: unknown, canBePutBack: (entered: unknown) => boolean) => boolean;
+    /**
      * Escape: the edit is given up. Answers the value to write back when what
      * was typed is stored already, as it is after every pause.
      */
@@ -60,12 +67,14 @@ export interface CellValue {
  * keeps the edit and says the value was updated elsewhere, as a field of the
  * record's form does.
  */
-export function useCellValue({ value, selected, onFollow }: {
+export function useCellValue({ value, selected, onFollow, onLeave }: {
     /** The value the row has. */
     value: unknown;
     selected: boolean;
     /** The cell took over a value it had not written itself. */
     onFollow: () => void;
+    /** The cell is left with a value it held back. */
+    onLeave: (typed: unknown) => void;
 }): CellValue {
 
     const [internalValue, setInternalValue] = useState<unknown>(value);
@@ -89,10 +98,35 @@ export function useCellValue({ value, selected, onFollow }: {
         /** What the cell held when it was selected. */
         entered: value,
         /** Something typed since then was saved. */
-        typedSaved: false
+        typedSaved: false,
+        /** What was typed, and waits for the cell to be left. */
+        held: undefined as { typed: unknown } | undefined,
+        /** Lets the page close again, while something typed is not sent. */
+        sent: undefined as (() => void) | undefined
     }).current;
+    const onLeaveRef = useRef(onLeave);
+    onLeaveRef.current = onLeave;
     const selectedRef = useRef(selected);
     selectedRef.current = selected;
+
+    const setTyping = useCallback((typing: boolean) => {
+        state.typing = typing;
+        if (typing) {
+            state.sent ??= trackUnsavedWrite();
+        } else {
+            state.held = undefined;
+            state.sent?.();
+            state.sent = undefined;
+        }
+    }, [state]);
+
+    const leave = useCallback(() => {
+        const { held } = state;
+        setTyping(false);
+        if (held) onLeaveRef.current(held.typed);
+    }, [state, setTyping]);
+
+    useEffect(() => leave, [leave]);
 
     const setElsewhere = useCallback((elsewhere: { value: unknown } | undefined) => {
         state.elsewhere = elsewhere;
@@ -142,12 +176,12 @@ export function useCellValue({ value, selected, onFollow }: {
             return;
         }
         // The editor has reported what it held as it went: nothing is typed.
-        state.typing = false;
+        leave();
         // One in flight decides when it lands.
         if (!state.elsewhere || state.inFlight > 0) return;
         if (state.overwritten) setElsewhere(undefined);
         else follow(state.elsewhere.value);
-    }, [selected, state, follow, setElsewhere]);
+    }, [selected, state, follow, setElsewhere, leave]);
 
     useEffect(() => {
         if (selected || !shownWhenLeft) return;
@@ -157,36 +191,45 @@ export function useCellValue({ value, selected, onFollow }: {
 
     const isCurrent = useCallback((candidate: unknown) => equal(candidate, state.current), [state]);
 
-    const onTyping = useCallback(() => {
-        state.typing = true;
-    }, [state]);
+    const onTyping = useCallback(() => setTyping(true), [setTyping]);
 
     const edit = useCallback((typed: unknown) => {
         // A value picked is an act of its own, which Escape does not undo.
         if (state.typing) state.typedSaved = true;
-        state.typing = false;
+        setTyping(false);
         setInternalValue(typed);
+    }, [state, setTyping]);
+
+    const hold = useCallback((typed: unknown, canBePutBack: (entered: unknown) => boolean) => {
+        if (!selectedRef.current || !state.typing || canBePutBack(state.entered)) return false;
+        state.held = { typed };
+        setInternalValue(typed);
+        return true;
     }, [state]);
 
     const cancel = useCallback(() => {
-        state.typing = false;
+        const wasHeld = state.held !== undefined;
+        setTyping(false);
+        if (wasHeld) setInternalValue(state.current);
         if (!state.typedSaved) return undefined;
         state.typedSaved = false;
         const before = state.elsewhere ? state.elsewhere.value : state.entered;
         setShownWhenLeft(undefined);
         setInternalValue(before);
         return { value: before };
-    }, [state]);
+    }, [state, setTyping]);
 
     const startWrite = useCallback((typed: unknown, written: unknown) => {
         const write: CellWrite = { typed, written };
         state.writes.push(write);
+        const answered = trackUnsavedWrite();
         state.current = written;
         state.inFlight++;
         state.overwritten = true;
         if (!equal(typed, written)) setShownWhenLeft({ typed, value: written });
         return {
             landed: (stored?: unknown) => {
+                answered();
                 state.inFlight--;
                 write.stored = stored;
                 const { elsewhere } = state;
@@ -205,6 +248,7 @@ export function useCellValue({ value, selected, onFollow }: {
                 }
             },
             failed: () => {
+                answered();
                 state.inFlight--;
                 state.writes = state.writes.filter(other => other !== write);
                 // The refused value is not on its way any more: typed again, it is sent again.
@@ -214,5 +258,5 @@ export function useCellValue({ value, selected, onFollow }: {
         };
     }, [state, setElsewhere, follow, seen]);
 
-    return { internalValue, updatedElsewhere, isCurrent, onTyping, edit, cancel, startWrite };
+    return { internalValue, updatedElsewhere, isCurrent, onTyping, edit, hold, cancel, startWrite };
 }

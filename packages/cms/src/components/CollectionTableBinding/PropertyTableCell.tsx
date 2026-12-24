@@ -173,10 +173,11 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
             setEdited(false);
             onValueUpdated();
         }, [onValueUpdated]);
-        const { internalValue, updatedElsewhere, isCurrent, onTyping, edit, cancel, startWrite } = useCellValue({
+        const { internalValue, updatedElsewhere, isCurrent, onTyping, edit, hold, cancel, startWrite } = useCellValue({
             value,
             selected,
-            onFollow
+            onFollow,
+            onLeave: (typed) => void saveValues(typed)
         });
 
         // What a save writes: the value with the string transforms the
@@ -184,6 +185,13 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
         // form writes it. Validation judges the same transformed value.
         const toWrittenValue = useCallback((typed: unknown): unknown =>
             applyValueTransforms({ value: typed }, { value: property }).value, [property]);
+
+        // Escape writes back what a pause has saved over. A text the column
+        // would write otherwise, and a time stored to the microsecond and read
+        // to the millisecond, cannot be: they are saved over as the cell is left.
+        const canBePutBack = (stored: unknown): boolean => stored instanceof Date
+            ? property.type === "date" && property.columnType === "date"
+            : toWrittenValue(stored) === stored;
 
         const saveValues = async (typed: unknown) => {
             const written = toWrittenValue(typed);
@@ -257,6 +265,7 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
         const updateValue = (newValue: unknown) => {
             const typed = newValue === undefined ? null : newValue;
             setEdited(true);
+            if (!gone.current && hold(typed, canBePutBack)) return;
             edit(typed);
             void saveValues(typed);
         };
