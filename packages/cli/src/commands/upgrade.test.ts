@@ -12,7 +12,7 @@ import path from "path";
 import { execFileSync } from "child_process";
 import net from "net";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { cloudLinked, nextStepsLine, npmFailure, upgradeCommand, type UpgradeIo } from "./upgrade";
+import { cloudLinked, nextStepsLine, npmFailure, npmViewVersion, upgradeCommand, type UpgradeIo } from "./upgrade";
 
 class Exited extends Error {
     constructor(readonly code: number) {
@@ -829,7 +829,30 @@ describe("cora upgrade with the development database running", () => {
     });
 });
 
+describe("npmViewVersion", () => {
+    // npm retries after 10 and 60 seconds by default: `cora init` and `cora
+    // upgrade` without a network said nothing for 70 seconds.
+    it("asks once more at most, and at once", () => {
+        const args = npmViewVersion("@corabase/server@1.0.0");
+        expect(args.slice(0, 3)).toEqual(["view", "@corabase/server@1.0.0", "version"]);
+        expect(args).toContain("--fetch-retries=1");
+        expect(args).toContain("--fetch-retry-mintimeout=1000");
+        expect(args).toContain("--fetch-retry-maxtimeout=1000");
+    });
+});
+
 describe("npmFailure", () => {
+    it("gives the failure, not a warning about npm's configuration or a bare code above it", () => {
+        const stderr = [
+            'npm warn Unknown env config "store-dir". This will error in a future major version of npm.',
+            "npm error code ENOTFOUND",
+            "npm error syscall getaddrinfo",
+            "npm error errno ENOTFOUND",
+            "npm error network request to https://registry.npmjs.org/@corabase%2fserver failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org"
+        ].join("\n");
+        expect(npmFailure(Object.assign(new Error("Command failed"), { stderr }))).toContain("reason: getaddrinfo ENOTFOUND");
+    });
+
     it("prints npm's reason, not the command line that failed", () => {
         const err = Object.assign(new Error("Command failed with exit code 1: npm view '@corabase/cli@nope' version"), {
             stderr: "npm error code E404\nnpm error 404 No match found for version nope\nnpm error 404\nnpm error A complete log of this run can be found in: /x.log\n"

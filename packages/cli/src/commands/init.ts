@@ -27,6 +27,7 @@ import { AGENT_KEYS, AGENTS, type AgentKey, reportRootPointers, resolveAgentName
 import { writeRootPointers } from "../utils/root-pointer";
 import { configureAgents, printAgentSetup, promptForAgents, retargetScaffoldMcpConfig } from "./agent-setup";
 import { RESOURCE_GRAPH_FILENAME } from "../resources/derive";
+import { npmFailure, npmViewVersion } from "./upgrade";
 
 import { ExitCode } from "../cli-contract";
 const access = promisify(fs.access);
@@ -1544,7 +1545,7 @@ const RELEASE_PROBE_PACKAGE = "@corabase/server";
 
 async function probeRelease(version: string): Promise<ReleaseProbe> {
     try {
-        const { stdout } = await execa("npm", ["view", `${RELEASE_PROBE_PACKAGE}@${version}`, "version"]);
+        const { stdout } = await execa("npm", npmViewVersion(`${RELEASE_PROBE_PACKAGE}@${version}`));
         if (stdout.trim() === version) return { kind: "published" };
         // npm answers an unpublished version with empty output rather than an
         // error on some registries. Empty is a gap, not a success.
@@ -1554,12 +1555,8 @@ async function probeRelease(version: string): Promise<ReleaseProbe> {
         if (/E404|404 Not Found|No match(ing)? version/i.test(text)) {
             return { kind: "gap", found: "nothing" };
         }
-        return { kind: "unreachable", reason: firstLine(text) || "the registry could not be reached" };
+        return { kind: "unreachable", reason: npmFailure(error) || "the registry could not be reached" };
     }
-}
-
-function firstLine(text: string): string {
-    return text.split("\n").map(l => l.trim()).filter(Boolean)[0] ?? "";
 }
 
 async function replacePlaceholders(options: InitOptions) {

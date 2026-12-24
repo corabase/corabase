@@ -240,7 +240,7 @@ const defaultIo: UpgradeIo = {
     // mapping — answers the question rather than whatever the CLI was run from.
     npmView: async (spec, cwd) => {
         try {
-            return (await execa("npm", ["view", spec, "version"], { cwd })).stdout;
+            return (await execa("npm", npmViewVersion(spec), { cwd })).stdout;
         } catch (err) {
             throw new Error(npmFailure(err));
         }
@@ -260,11 +260,22 @@ const defaultIo: UpgradeIo = {
 };
 
 /**
+ * npm's arguments to ask the registry for the version `spec` resolves to.
+ *
+ * One quick retry, not npm's own two after 10 and 60 seconds: with no network
+ * they are 70 silent seconds before a command says so.
+ */
+export function npmViewVersion(spec: string): string[] {
+    return ["view", spec, "version", "--fetch-retries=1", "--fetch-retry-mintimeout=1000", "--fetch-retry-maxtimeout=1000", "--fetch-timeout=10000"];
+}
+
+/**
  * The one line of a failed `npm view` worth printing.
  *
  * execa's own message is the command line that failed, which says nothing the
  * reader does not know. npm's stderr says why — `404 No match found for version
- * nosuchtag` — under an `npm error code E404` line that says less.
+ * nosuchtag` — under lines that say less (`code E404`, `syscall connect`) and
+ * warnings about the reader's npm configuration, which are not the failure.
  */
 export function npmFailure(err: unknown): string {
     const stderr = typeof err === "object" && err !== null && "stderr" in err && typeof err.stderr === "string"
@@ -272,8 +283,9 @@ export function npmFailure(err: unknown): string {
         : "";
     const reason = stderr
         .split("\n")
+        .filter(line => !/^npm (?:warn|WARN)\b/.test(line))
         .map(line => line.replace(/^npm (?:error|ERR!)\s*/, "").trim())
-        .find(line => line !== "" && !/^code\s/.test(line) && !/^\d{3}$/.test(line));
+        .find(line => line !== "" && !/^(?:code|syscall|errno|type)\s/.test(line) && !/^\d{3}$/.test(line));
     return reason ?? (err instanceof Error ? err.message : String(err));
 }
 
