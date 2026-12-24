@@ -1,5 +1,5 @@
 ---
-sourceHash: a7cd37b1ca49158b
+sourceHash: 0f586148ebcffd67
 title: Seguridad a nivel de fila
 sidebar_label: Seguridad a nivel de fila
 description: "Cada tabla declara su postura de rls — admin-only, inherit o una lista de reglas — y Corabase la compila en políticas de seguridad a nivel de fila de Postgres. Formas de reglas, condiciones abreviadas, defaultRls y qué falla de forma cerrada."
@@ -37,8 +37,8 @@ al compilador sin una postura utilizable es rechazada. Consulta
 
 :::note[¿Vienes de collections?]
 `rls` reemplaza a `securityRules`, y es obligatorio. Una regla escrita para
-`securityRules` es una entrada válida de `rls` tal como está. La guía de actualización para esta
-versión cubre `defaultSecurityRules` y `disableDefaultPolicies`.
+`securityRules` es una entrada válida de `rls` tal como está. [Actualización de 0.30 a 0.31](/docs/upgrading/0-30-to-0-31/)
+cubre `defaultSecurityRules` y `disableDefaultPolicies`.
 :::
 
 ## Las posturas
@@ -315,7 +315,7 @@ export const tasks = defineTable("tasks", {
     rls: [
         {
             operation: "select",
-            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id = cora.uid())",
+            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id::text = cora.uid())",
         },
         { operation: "update", mode: "restrictive", using: "{is_locked} = false", withCheck: "{is_locked} = false" },
     ],
@@ -327,6 +327,9 @@ siguen funcionando: el SQL directo de una regla se reescribe a `cora.*` al compi
 base de datos mudada a 0.40 conserva `rebase` como esquema de compatibilidad con
 envoltorios, para el SQL escrito fuera de tus tablas. Consulta
 [Actualizar de 0.39 a 0.40](/docs/upgrading/0-39-to-0-40/).
+
+`cora.uid()` es texto. Una forma abreviada o una condición estructurada convierte la columna con la que se compara;
+en SQL directo, escribe tú la conversión para una columna uuid o entera, como `m.user_id::text` arriba.
 
 El SQL sin formato es aplicado únicamente por Postgres: el CMS no puede evaluarlo. Prefiere una
 condición abreviada o estructurada siempre que sea posible expresar lo mismo.

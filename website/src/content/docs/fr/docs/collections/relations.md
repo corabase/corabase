@@ -1,5 +1,5 @@
 ---
-sourceHash: 9f48a353e0e7024a
+sourceHash: da1b5abc2396e7e0
 title: Relations
 sidebar_label: Relations
 description: "Liez des tables avec rel.belongsTo, hasOne, hasMany, manyToMany et via : clés étrangères liées ou dérivées, tables de jonction avec colonnes _pivot, règles de suppression, règles de nommage et jointures multi-sauts."
@@ -29,7 +29,7 @@ export const posts = defineTable("posts", {
 La cible est un thunk, `() => users`, de sorte que deux tables peuvent pointer l'une vers l'autre quel que soit l'ordre de chargement de leurs modules. Aucune n'a besoin d'annotation de type : ce que retourne le thunk est vérifié lors de la compilation du schéma, et une relation dont la cible n'est ni une table ni une vue du schéma y est refusée.
 
 :::note[Vous venez des collections ?]
-Les relations ne sont plus des propriétés. La colonne de clé étrangère d'un `belongsTo` est dérivée de la relation, ou liée à une colonne que vous déclarez. Le guide de mise à niveau de cette version présente les correspondances.
+Les relations ne sont plus des propriétés. La colonne de clé étrangère d'un `belongsTo` est dérivée de la relation, ou liée à une colonne que vous déclarez. [Mise à niveau de 0.30 à 0.31](/docs/upgrading/0-30-to-0-31/) présente les correspondances.
 :::
 
 ## Les cinq types
@@ -124,7 +124,7 @@ export const authors = defineTable("authors", {
 `hasMany` accepte un `orderBy` : l'ordre dans lequel les lignes associées sont renvoyées lorsque l'appelant n'en spécifie aucun. Il s'agit d'une ou plusieurs clés de tri, chacune sous la forme `[column, "asc" | "desc", nulls?]`, désignant les colonnes de la cible :
 
 ```ts
-posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["published_at", "desc"]] }),
+posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["publishedAt", "desc"]] }),
 ```
 
 L'ordre déclaré s'applique à un include, à la lecture d'une relation à parent unique et à un listage imbriqué (`/api/data/authors/1/posts`) chaque fois que l'appelant ne spécifie aucun ordre. L'`orderBy` d'un appelant le remplace plutôt que de l'étendre. La clé de la cible par ordre croissant termine toujours le tri, garantissant ainsi des pages stables. Une `limit` d'include par parent conserve les premières lignes de cet ordre, et un listage imbriqué pagine dessus, avec un offset ou un curseur.

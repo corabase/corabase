@@ -1,5 +1,5 @@
 ---
-sourceHash: ced7264e604e5b19
+sourceHash: af6fe3c229e7332a
 title: Exécuter plusieurs instances
 sidebar_label: Plusieurs instances
 description: Chaque élément d'état qu'un processus Corabase conserve pour lui-même, et le paramètre qui le partage — ce qu'il faut configurer avant qu'un second réplica, un déploiement progressif ou un déploiement scindé ne reçoive du trafic.
@@ -28,7 +28,7 @@ Passez en revue la liste ci-dessous avant que la deuxième instance ne commence 
 | Vue des journaux de Studio | Un tampon circulaire des 10 000 dernières lignes | Rien — envoyez stdout vers un agrégateur de journaux |
 | Minuteurs Cron | Chaque processus qui exécute le planificateur | Réservé dans la base de données : une exécution par créneau. `CORABASE_CRON_SCHEDULER` choisit où résident les minuteurs |
 | Audit RLS planifié | Chaque processus qui le prend en charge | `CORABASE_RLS_AUDIT=false` sur tous sauf un |
-| `index.html` d'une application statique | Lu une fois par processus | Redémarrer chaque instance lorsque le build change |
+| Les fichiers d'une application statique | Le disque propre de l'instance | Une nouvelle image ou un nouveau bundle sur chaque instance, ou un volume partagé |
 | `/metrics` | Chaque processus compte ses propres métriques | Scraper chaque instance |
 
 Les sections ci-dessous expliquent le comportement de chaque élément lorsqu'il reste configuré par processus.
@@ -69,7 +69,7 @@ L'audit RLS planifié fait exception : il n'est pas réservé, chaque processus 
 
 ## Applications statiques
 
-Un processus qui sert le frontend ou le CMS (`CORABASE_SERVE_STATIC`, activé par défaut) lit le fichier `index.html` de chaque application une fois et le conserve en mémoire. Remplacer le build sur un volume partagé n'affecte pas un processus en cours d'exécution : il continue de servir l'ancien document, qui fait référence à des fragments (chunks) qui n'existent peut-être plus. Déployez un nouveau build en redémarrant chaque instance ou via un déploiement progressif — ce qu'une nouvelle image ou un nouveau bundle fait de toute façon. Avec un CDN en amont et `CORABASE_SERVE_STATIC=false`, cela ne s'applique pas.
+Un processus qui sert le frontend ou le CMS (`CORABASE_SERVE_STATIC`, activé par défaut) lit le build depuis son propre disque, et une nouvelle image ou un nouveau bundle apporte un nouveau build. Un build remplacé sur un volume partagé est servi sans redémarrage. Tant que deux builds sont en ligne à la fois, une page venant d'une instance peut demander à une autre un fragment (chunk) que celle-ci n'a pas ; gardez donc ce temps court. Avec un CDN en amont et `CORABASE_SERVE_STATIC=false`, cela ne s'applique pas.
 
 ## Métriques
 
@@ -78,3 +78,5 @@ Un processus qui sert le frontend ou le CMS (`CORABASE_SERVE_STATIC`, activé pa
 ## Provisionnement au démarrage
 
 Chaque instance exécute la passe additive de schéma au démarrage (`CORABASE_MIGRATE_ON_BOOT=ensure`). Les instances ayant le même rôle peuvent l'exécuter en même temps : elle est conçue pour tolérer qu'un pair crée la même table un instant auparavant. Dans un déploiement scindé, exactement un seul rôle effectue le provisionnement et tous les autres sont définis sur `none` — consultez [Split processes](/docs/deployment/split-processes/).
+
+Quand une nouvelle version change le `rls` d'une table, les instances de l'ancienne version continuent de servir la table pendant le déploiement, sous les politiques qui sont alors dans la base de données. Une ancienne instance qui redémarre entre-temps ne le fait pas. Avec le provisionnement activé, elle remet ses propres politiques plus anciennes, jusqu'au démarrage d'une instance de la nouvelle version. Avec `CORABASE_PROVISION=false`, elle peut refuser la table avec `503 TABLE_WITHHELD`, parce que les politiques qu'elle attend ont disparu.

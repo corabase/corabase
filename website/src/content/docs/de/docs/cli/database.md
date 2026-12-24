@@ -1,5 +1,5 @@
 ---
-sourceHash: 577da85f3d431b83
+sourceHash: 5d2d07c4f33120b9
 title: Datenbank-Befehle
 sidebar_label: Datenbank-Befehle
 description: Die cora db-Befehle – push, generate und migrate, Backups und Wiederherstellungen, Abrufen einer Kopie, der Connection-String, die verwaltete Entwicklungsdatenbank und Branches.
@@ -292,6 +292,16 @@ benennt das Schema in einer Transaktion um und legt das Kompatibilitätsschema `
 an; zuvor prüft er, ob `cora_user` existiert oder angelegt werden kann, und verweigert
 mit dem auszuführenden SQL, wenn nicht – bevor irgendetwas geändert wird. Auf einer
 Datenbank, die schon auf `cora` ist, bringt er nur das Kompatibilitätsschema auf Stand.
+
+Ein Schema `rebase` ohne eigene Tabellen oder Funktionen von Corabase darin gilt als das einer anderen Anwendung
+und bleibt mit einer Warnung unberührt. Gehört es Ihnen, benennen Sie es um und pushen Sie erneut:
+
+```sql
+-- Only if there is already a new `cora`, without users:
+ALTER SCHEMA cora RENAME TO cora_unused;
+
+ALTER SCHEMA rebase RENAME TO cora;
+```
 
 `--revert` ist der Weg zurück, für ein Rollback auf 0.39: Er entfernt das
 Kompatibilitätsschema (verweigert und nennt es, wenn etwas Ihres davon abhängt),

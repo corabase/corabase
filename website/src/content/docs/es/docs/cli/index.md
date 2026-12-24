@@ -1,5 +1,5 @@
 ---
-sourceHash: 12e6b8aad13159bf
+sourceHash: 98e1046bdea026c8
 title: Referencia de la CLI de Corabase
 sidebar_label: CLI
 description: cora, la CLI de Corabase — comandos para la inicialización de proyectos, generación de esquemas, migraciones de bases de datos y generación del SDK.
@@ -57,7 +57,7 @@ cora dev
 
 Inicia tanto el frontend como el backend con recarga en caliente (hot reloading), y regenera el esquema de Drizzle y los tipos del SDK (`generated/sdk/`) al iniciar y en cada guardado bajo `backend/schema/`. El backend que inicia también expone el [endpoint MCP remoto](/docs/ai/remote-mcp/) en `/mcp` sin necesidad de configuración, a menos que una línea `CORABASE_MCP_ENABLED` en la shell o en `.env` determine lo contrario; la línea `MCP:` del banner imprime su URL, y [`cora mcp connect`](/docs/cli/project/#cora-mcp) conecta un cliente de IA a él.
 
-Ambos puertos se derivan de la ruta del proyecto para que varios proyectos de Corabase puedan ejecutarse
+Solo se ejecuta un `cora dev` por proyecto: el segundo se rechaza e indica cuál es el primero. Ambos puertos se derivan de la ruta del proyecto para que varios proyectos de Corabase puedan ejecutarse
 en paralelo. Usa las URLs que imprime `cora dev`. Fija uno con `cora dev --port 3001`.
 
 Una aplicación estática en `corabase.json` sin paso de compilación (sin `build`, y donde `output` es
@@ -143,7 +143,7 @@ cora start
 ```
 
 Lee `PORT` y el resto de `.env`, a diferencia de `cora dev`, en el `NODE_ENV` que
-establezcan. Un `.env` generado por el andamiaje indica `development`, por lo que la primera cuenta en registrarse
+establezcan. Después de `cora eject` ejecuta el servidor propio del proyecto, aunque haya un `dist-bundle/` antiguo. Un `.env` generado por el andamiaje indica `development`, por lo que la primera cuenta en registrarse
 sigue convirtiéndose en administrador, y `cora start` lo indica al principio; define `NODE_ENV=production`
 para un servidor de producción. `cora start --bundle ./dist-bundle` ejecuta un bundle en otra ubicación.
 

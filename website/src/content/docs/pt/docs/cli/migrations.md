@@ -1,5 +1,5 @@
 ---
-sourceHash: 62eabec55719a3b3
+sourceHash: 3bf30a4d60038650
 slug: pt/docs/cli/migrations
 title: "Migrações"
 sidebar_label: "Migrações"
@@ -33,6 +33,9 @@ cora db generate
   `--baseline <version>` necessária para bancos que o boot já configurou previamente. Migrações
   posteriores não recebem a sugestão de baseline, pois aplicar baseline em migrações destrutivas
   pularia seus comandos `DROP`; execuções que não geram novas migrações apenas relatam esse fato.
+- Escreve dois arquivos quando você acrescenta um rótulo a um enum e o usa na mesma mudança:
+  `<version>_<name>_enum_labels.sql` e depois o resto. O PostgreSQL recusa um rótulo na
+  transação que o acrescenta. Mantenha os dois, nessa ordem.
 
 **Restrições CHECK adicionadas manualmente em migrações são removidas pela migração seguinte.** O comando `db generate`
 compara seus arquivos de migração e não o banco de dados, e o Atlas não possui mecanismos para desconsiderar
@@ -73,6 +76,9 @@ cora db migrate
   temporariamente a partir da regra sob outro nome, em uma transação revertida,
   e compara o que o Postgres armazenou, à semelhança do `db push --dry-run`. Políticas com
   divergências não recebem a marcação e o boot seguinte as reaplica em sua respectiva tabela
+- Nomeia cada migração que não executou por ser mais antiga que a primeira que este banco de dados executou.
+  Um arquivo assim nunca é executado aqui. Renomeie-o para que a versão dele fique por último, execute
+  `atlas migrate hash` como acima e migre de novo
 
 A flag `--refuse-destructive`
 interrompe o processo em caso de risco. Ela executa uma simulação prévia das migrações pendentes. Se alguma

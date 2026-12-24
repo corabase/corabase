@@ -1,5 +1,5 @@
 ---
-sourceHash: 5565ae2ca966b811
+sourceHash: 7c18bb1983fe8865
 title: Acesso a campos
 sidebar_label: Acesso a campos
 description: "Permissões de leitura e gravação por coluna por função com .access(), colunas que nunca saem do servidor com .private() e colunas que clientes não podem gravar com .readOnly(). Um chamador liberado pelas políticas da linha ainda assim não recebe uma coluna que suas funções não possam ler."
@@ -274,6 +274,18 @@ de tenant e sua chave não pode ser alterada. O Row-level security continua vale
 Leituras por meio de `corabase.dataAsAdmin` possuem a função `admin`, de modo que regras de função não ocultam
 nada delas. `[]` ainda oculta — inclusive de `dataAsAdmin`. Use [`corabase.sql()`](/docs/backend/custom-functions)
 se precisar da coluna bruta.
+
+## Colunas no seu próprio SQL
+
+`.private()` e `.access({ read })` valem para as colunas próprias de uma tabela. O SQL executado como quem chama, com
+`getSql(c)`, ainda retorna o valor quando ele passa por uma view, uma função, um `UNION`, uma conversão de tipo ou uma
+referência à linha inteira (`SELECT t FROM t`). Deixe a coluna fora da view ou da função.
+
+Se nenhuma consulta de quem chama pode alcançar o valor, guarde-o em uma tabela própria com `rls: "admin-only"`, e crie as
+views sobre essa tabela `WITH (security_invoker = true)`: uma view comum lê como o seu proprietário e pula as regras. Não
+revogue de `cora_user` a permissão sobre a coluna. A API precisa dela, e o Corabase a concede de novo.
+
+Um [RPC](/docs/backend/rpc/#what-it-answers) que retorna uma linha de uma tabela está sujeito às regras da tabela.
 
 ## Validação
 

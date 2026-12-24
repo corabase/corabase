@@ -1,5 +1,5 @@
 ---
-sourceHash: 71408345ce9a3e35
+sourceHash: b3968ea20b37f651
 title: Schema-Generierung
 sidebar_label: Schema-Generierung
 description: Generieren Sie Drizzle-ORM-Schemas aus den Tabellen in backend/schema, erstellen Sie SQL-Migrationen, introspektieren Sie eine bestehende Datenbank in defineTable-Dateien und halten Sie Ihre Datenbank mit der Corabase-CLI synchron.
@@ -196,6 +196,9 @@ cora db push
   Ein Plan, der etwas löscht oder ändert, das das Projekt nicht deklariert, stoppt den Push,
   und kein Flag genehmigt ihn. Dasselbe gilt für einen Plan, den Corabase nicht vollständig lesen konnte, oder für eine Anweisung darin, die es nicht kennt. Ein Push, der an dieser Stelle abbricht, löscht seine temporäre
   `<db>_dev_diff`-Datenbank beim Beenden
+- Führt den Plan in einer Transaktion aus, sodass ein fehlgeschlagener Push nichts ändert. Neue Enum-Labels sind
+  die Ausnahme: PostgreSQL lehnt ein Label in der Transaktion ab, die es hinzufügt, daher werden sie zuerst
+  committet. Schlägt der Rest fehl, bleiben sie, und der nächste Push macht dort weiter
 - Schaltet Row-Level-Security für jede deklarierte Tabelle ein, einschließlich Junctions, direkt nach der
   Schemaänderung und vor jedem Schritt, der fehlschlagen kann, sodass ein unvollständiger Push eine neue Tabelle
   hinterlässt, die jede Anfrage verweigert, anstatt für alle offen zu sein

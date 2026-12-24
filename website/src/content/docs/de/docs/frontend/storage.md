@@ -1,5 +1,5 @@
 ---
-sourceHash: 1a23311806c5dc31
+sourceHash: 3c62796b6010adc3
 title: Storage & Datei-Uploads
 sidebar_label: Storage & Datei-Uploads
 description: Fügen Sie Ihren Collections Datei-Upload-Felder hinzu, verwalten Sie Dateien programmatisch und leiten Sie Uploads an verschiedene Storage-Backends weiter.
@@ -17,22 +17,18 @@ Corabase bietet integrierte Unterstützung für Datei-Uploads in Collection-Form
 
 ## Datei-Upload-Felder
 
-Ein Dateifeld ist eine String-Property mit einem `storage`-Block oder ein Array davon für mehrere Dateien. [Datei-Upload-Felder](/docs/collections/file-uploads/) beschreibt die Deklaration: alle `storage`-Optionen und welche davon serverseitig erzwungen werden und nicht nur vom Uploader des Panels.
+Ein Dateifeld ist eine `col.storage()`-Spalte, mit `.multiple()` für mehrere Dateien. [Datei-Upload-Felder](/docs/collections/file-uploads/) beschreibt die Deklaration: alle `storage`-Optionen und welche davon serverseitig erzwungen werden und nicht nur vom Uploader des Panels.
 
 ## Multi-Backend-Storage
 
-Wenn für Ihr Backend mehrere Storage-Backends konfiguriert sind (z. B. lokal + S3 + GCS), können Sie einzelne Properties mithilfe von `storageSource` an bestimmte Backends weiterleiten:
+Wenn für Ihr Backend mehrere Storage-Backends konfiguriert sind (z. B. lokal + S3 + GCS), können Sie die Dateien jeder Spalte mit `source`, dem Schlüssel des Buckets in `backend/resources.ts`, an eines davon senden:
 
 ```typescript
-image: {
-    type: "string",
-    name: "Product Image",
-    storage: {
-        storageSource: "firebase",     // Routes to the "firebase" backend
-        storagePath: "products/{id}",
-        acceptedFiles: ["image/*"],
-    }
-}
+image: col.storage({
+    source: "firebase",     // the bucket called "firebase"
+    path: "products/{id}/",
+    accept: ["image/*"],
+}),
 ```
 
 ### Frontend Direct Sources
@@ -55,12 +51,12 @@ import type { CorabaseStorageSource } from "@corabase/app";
 
 | Property | Typ | Beschreibung |
 |----------|------|-------------|
-| `key` | `string` | Eindeutiger Bezeichner – muss mit `storageSource` in den Property-Konfigurationen übereinstimmen |
+| `key` | `string` | Eindeutiger Bezeichner – muss mit dem `source` der Spalte übereinstimmen |
 | `engine` | `string` | Name der Storage-Engine (z. B. `"firebase"`, `"gcs"`, `"s3"`) |
 | `transport` | `"server" \| "direct"` | `"server"` leitet Anfragen über das Backend weiter; `"direct"` lädt direkt über den Browser hoch |
 | `source` | `StorageSource` | Client-seitige `StorageSource`-Implementierung (erforderlich für den `"direct"`-Transport) |
 
-Das System ermittelt automatisch die korrekte Quelle pro Property – Collection-Properties mit `storageSource: "firebase"` verwenden die passende direkte Quelle, während Properties ohne `storageSource` (oder mit `transport: "server"`) über das Corabase-Backend weitergeleitet werden.
+Das System ermittelt automatisch die korrekte Quelle pro Spalte: Eine mit `source: "firebase"` verwendet die passende direkte Quelle, und Spalten ohne `source` (oder mit `transport: "server"`) über das Corabase-Backend weitergeleitet werden.
 
 ## useStorageSource-Hook
 

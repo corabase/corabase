@@ -1,5 +1,5 @@
 ---
-sourceHash: ced7264e604e5b19
+sourceHash: af6fe3c229e7332a
 title: Mehrere Instanzen betreiben
 sidebar_label: Mehrere Instanzen
 description: Jeder Zustand, den ein Corabase-Prozess für sich behält, und die Einstellung, die ihn teilt – was konfiguriert werden muss, bevor ein zweites Replikat, ein Rolling Deployment oder ein Split Deployment Traffic empfängt.
@@ -28,7 +28,7 @@ Gehen Sie die folgende Liste durch, bevor die zweite Instanz Traffic übernimmt.
 | Studio-Log-Ansicht | Ein Ringpuffer der letzten 10.000 Zeilen | Nichts – stdout an einen Log-Aggregator senden |
 | Cron-Timer | Jeder Prozess, der den Scheduler ausführt | In der Datenbank beansprucht: ein Durchlauf pro Slot. `CORABASE_CRON_SCHEDULER` bestimmt, wo Timer laufen |
 | Geplantes RLS-Audit | Jeder Prozess, der es besitzt | `CORABASE_RLS_AUDIT=false` auf allen außer einer Instanz |
-| `index.html` einer statischen App | Einmal pro Prozess gelesen | Jede Instanz neu starten, wenn sich der Build ändert |
+| Die Dateien einer statischen App | Die eigene Festplatte der Instanz | Ein neues Image oder Bundle auf jeder Instanz, oder ein gemeinsames Volume |
 | `/metrics` | Jeder Prozess zählt seine eigenen | Jede Instanz scrapen |
 
 Die folgenden Abschnitte beschreiben, was die einzelnen Punkte bewirken, wenn sie pro Prozess belassen werden.
@@ -69,7 +69,7 @@ Das geplante RLS-Audit ist die Ausnahme: Es wird nicht über Claims koordiniert,
 
 ## Statische Apps
 
-Ein Prozess, der das Frontend oder das CMS ausliefert (`CORABASE_SERVE_STATIC`, standardmäßig aktiviert), liest die `index.html` jeder App einmal ein und behält sie im Speicher. Das Ersetzen des Builds auf einem gemeinsamen Volume erreicht einen laufenden Prozess nicht: Er liefert weiterhin das alte Dokument aus, das auf Chunks verweist, die möglicherweise nicht mehr existieren. Veröffentlichen Sie einen neuen Build, indem Sie jede Instanz neu starten oder ein Rolling Update durchführen – was bei einem neuen Image oder Bundle ohnehin geschieht. Mit einem vorgeschalteten CDN und `CORABASE_SERVE_STATIC=false` trifft dies nicht zu.
+Ein Prozess, der das Frontend oder das CMS ausliefert (`CORABASE_SERVE_STATIC`, standardmäßig aktiviert), liest den Build von seiner eigenen Festplatte, und ein neues Image oder Bundle bringt einen neuen Build mit. Ein Build, der auf einem gemeinsamen Volume ersetzt wird, wird ohne Neustart ausgeliefert. Solange zwei Builds gleichzeitig live sind, kann eine Seite von einer Instanz eine andere nach einem Chunk fragen, den diese nicht hat; halten Sie diese Zeit also kurz. Mit einem vorgeschalteten CDN und `CORABASE_SERVE_STATIC=false` trifft dies nicht zu.
 
 ## Metriken
 
@@ -78,3 +78,5 @@ Ein Prozess, der das Frontend oder das CMS ausliefert (`CORABASE_SERVE_STATIC`, 
 ## Bereitstellung beim Booten
 
 Jede Instanz führt beim Booten den additiven Schemadurchlauf aus (`CORABASE_MIGRATE_ON_BOOT=ensure`). Instanzen derselben Rolle können diesen gleichzeitig ausführen: Er ist so konzipiert, dass er toleriert, wenn ein Peer dieselbe Tabelle kurz zuvor erstellt hat. Bei einem Split Deployment übernimmt genau eine Rolle die Bereitstellung, und alle anderen setzen den Wert auf `none` – siehe [Split-Prozesse](/docs/deployment/split-processes/).
+
+Ändert eine neue Version das `rls` einer Tabelle, liefern Instanzen der alten Version die Tabelle während des Rollouts weiter aus, unter den Policies, die dann in der Datenbank stehen. Eine alte Instanz, die in dieser Zeit neu startet, tut das nicht. Mit eingeschaltetem Provisioning setzt sie ihre eigenen älteren Policies wieder ein, bis eine Instanz der neuen Version startet. Mit `CORABASE_PROVISION=false` kann sie die Tabelle mit `503 TABLE_WITHHELD` ablehnen, weil die Policies, die sie erwartet, nicht mehr da sind.

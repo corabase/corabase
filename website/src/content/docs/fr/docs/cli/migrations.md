@@ -1,5 +1,5 @@
 ---
-sourceHash: 62eabec55719a3b3
+sourceHash: 3bf30a4d60038650
 slug: fr/docs/cli/migrations
 title: "Migrations"
 sidebar_label: "Migrations"
@@ -33,6 +33,9 @@ cora db generate
   `--baseline <version>` requis à la place par une base de données déjà initialisée par le démarrage. Une
   migration ultérieure ne reçoit aucune ligne de baseline, car définir un point de référence sur une migration destructive sauterait
   son `DROP`, et une exécution qui n'écrit aucune migration se contente de le mentionner.
+- Écrit deux fichiers quand vous ajoutez une étiquette à un enum et l'utilisez dans le même changement :
+  `<version>_<name>_enum_labels.sql`, puis le reste. PostgreSQL refuse une étiquette dans la
+  transaction qui l'ajoute. Gardez les deux, dans cet ordre.
 
 **Un CHECK ajouté par l'une de vos migrations est supprimé par la suivante.** `db generate`
 calcule le diff entre vos fichiers de migration, pas avec la base de données, et Atlas n'a aucun moyen d'exclure un
@@ -73,6 +76,9 @@ cora db migrate
   à partir de sa règle sous un autre nom, dans une transaction qu'elle annule (rollback), et
   compare ce que Postgres a stocké, à la manière de `db push --dry-run`. Une politique qui
   diffère ne reçoit aucune estampille, et le démarrage suivant réapplique sa table
+- Nomme chaque migration qu'elle n'a pas exécutée parce qu'elle est plus ancienne que la première exécutée
+  par cette base de données. Un tel fichier n'est jamais exécuté ici. Renommez-le pour que sa version
+  vienne en dernier, exécutez `atlas migrate hash` comme ci-dessus, puis migrez de nouveau
 
 `--refuse-destructive`
 la force plutôt à refuser. Elle effectue d'abord une simulation à blanc des migrations en attente. Si une

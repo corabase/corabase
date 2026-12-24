@@ -1,5 +1,5 @@
 ---
-sourceHash: 62d11b38502e3c02
+sourceHash: ee51b9083c6a6f0a
 title: Hooks de table
 sidebar_label: Hooks de table
 description: "Exécutez du code côté serveur à chaque étape du cycle de vie d'une table avec les hooks : restreindre les lectures, masquer des champs, valider et compléter les écritures, réagir aux enregistrements et suppressions, et transformer des colonnes individuelles."
@@ -41,7 +41,7 @@ Les props sont typées d'après les colonnes de la table : `values.title` ci-des
 `.serverDefault()` sur `slug` indique ce que fait le hook, puisque son code ne peut pas être lu : une création peut omettre la colonne, le type d'insertion du SDK la rend facultative, et le formulaire du panneau permet de créer un enregistrement sans elle.
 
 :::note[Vous venez des collections ?]
-Les hooks de table sont les `callbacks` serveur d'une collection, avec le même cycle de vie. Chaque hook reçoit le descripteur de la table sous le nom `table`, et `afterRead` ainsi que les hooks de suppression reçoivent la ligne sous le nom `values`. Le guide de mise à niveau pour cette version répertorie les renommages.
+Les hooks de table sont les `callbacks` serveur d'une collection, avec le même cycle de vie. Chaque hook reçoit le descripteur de la table sous le nom `table`, et `afterRead` ainsi que les hooks de suppression reçoivent la ligne sous le nom `values`. [Mise à niveau de 0.30 à 0.31](/docs/upgrading/0-30-to-0-31/) répertorie les renommages.
 :::
 
 ## Les hooks

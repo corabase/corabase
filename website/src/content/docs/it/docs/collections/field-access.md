@@ -1,5 +1,5 @@
 ---
-sourceHash: 5565ae2ca966b811
+sourceHash: 7c18bb1983fe8865
 title: Accesso ai campi
 sidebar_label: Accesso ai campi
 description: "Permessi di lettura e scrittura per colonna in base al ruolo con .access(), colonne che non lasciano mai il server con .private() e colonne che i client non possono scrivere con .readOnly(). Un chiamante autorizzato dalle policy della riga non riceve comunque una colonna che i suoi ruoli non possono leggere."
@@ -171,6 +171,18 @@ Un campo che nessuno può leggere è assente dallo schema di lettura e dai param
 Le scritture in-process — `context.data` in un hook, `corabase.dataAsAdmin` in un hook, una funzione o un cron job — non passano attraverso il controllo di scrittura: `.readOnly()`, un `access.write` per campo e `.private()` sono regole che si applicano al perimetro dell'API. È proprio questo che rende la regola applicabile: qualcosa deve pur essere in grado di memorizzare l'hash della password. Ciò che si applica comunque in-process, sia per una colonna sia per il collegamento ad essa associato: gli stamp del server prevalgono su un valore fornito, una riga non può cambiare tenant e la sua chiave non può essere modificata. La sicurezza a livello di riga si applica ovunque.
 
 Le letture tramite `corabase.dataAsAdmin` detengono il ruolo `admin`, quindi una regola basata sui ruoli non nasconde loro nulla. `[]` continua comunque a farlo — anche nei confronti di `dataAsAdmin`. Usa [`corabase.sql()`](/docs/backend/custom-functions) se hai bisogno della colonna non elaborata.
+
+## Le colonne nel tuo SQL
+
+`.private()` e `.access({ read })` valgono per le colonne proprie di una tabella. L'SQL eseguito come chi chiama, con
+`getSql(c)`, restituisce comunque il valore quando arriva attraverso una vista, una funzione, una `UNION`, una conversione
+di tipo o un riferimento all'intera riga (`SELECT t FROM t`). Lascia la colonna fuori dalla vista o dalla funzione.
+
+Se nessuna query di chi chiama deve raggiungere il valore, tienilo in una tabella a parte con `rls: "admin-only"`, e crea le
+viste su quella tabella `WITH (security_invoker = true)`: una vista normale legge come il suo proprietario e salta le
+regole. Non revocare a `cora_user` il permesso sulla colonna. L'API ne ha bisogno, e Corabase lo concede di nuovo.
+
+Un [RPC](/docs/backend/rpc/#what-it-answers) che restituisce una riga di una tabella è soggetto alle regole della tabella.
 
 ## Validazione
 

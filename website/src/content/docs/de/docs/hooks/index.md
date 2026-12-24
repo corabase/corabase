@@ -1,5 +1,5 @@
 ---
-sourceHash: a5ac7f035f4cbc7e
+sourceHash: 046e1da4fcd5ad4c
 title: Hooks-Referenz
 sidebar_label: Hooks
 description: Von Corabase bereitgestellte React-Hooks für den Zugriff auf Authentifizierung, Daten, Navigation, Seitenleisten, Speicher und UI-Zustand.
@@ -59,22 +59,22 @@ function UserMenu() {
 
 ## Zeilen: `useRows`, `useRow`, `useRowCount`, `useAggregate`, `useRowWrites`
 
-Lesen und Schreiben von Zeilen einer Collection in der Struktur, wie der Server sie sendet: Daten als ISO-Strings, ein belongsTo unter seiner Fremdschlüsselspalte (`author_id`). Dies ist dieselbe Struktur, die auch `client.data` und `context.data` zurückgeben, sodass sich mit diesen Hooks geschriebener Code wie Code liest, der gegen das SDK geschrieben wurde.
+Lesen und Schreiben von Zeilen einer Collection in der Struktur, wie der Server sie sendet: Daten als ISO-Strings, ein belongsTo unter seiner Fremdschlüsselspalte (`authorId`). Dies ist dieselbe Struktur, die auch `client.data` und `context.data` zurückgeben, sodass sich mit diesen Hooks geschriebener Code wie Code liest, der gegen das SDK geschrieben wurde.
 
 Die Zeilen jeder Collection stammen aus der von ihr deklarierten Datenquelle (`dataSource`, siehe [Mehrere Datenquellen](/docs/backend/multiple-sources)), und die jeder anderen Collection aus der Standard-Datenquelle der App. Mit einem `client` ist der Standard `client.data`, und Aggregate laufen über HTTP. Ohne Client ist es der Treiber der Standard-Datenquelle (beispielsweise ein Firebase-Treiber). Wo die Datenquelle Subscriptions unterstützt, bleiben die Zeilen live. Wo dies nicht möglich ist, liest jeder Hook einer Collection nach jedem Schreibvorgang auf diese innerhalb desselben `<Corabase>`-Providers erneut (über `useRowWrites`, `context.data`, ein Datensatz-Formular oder eine Collection-Ansicht) sowie nach jeder vom Treiber der Datenquelle gemeldeten Änderung. Das Gleiche gilt für die Collection-Ansichten des Admins. Optionen werden nach Wert verglichen, sodass ein Inline-Objekt nicht bei jedem Rendern einen neuen Lesevorgang auslöst. `error` ist ein Nachrichten-String, und ein fehlschlagender Schreibvorgang wird mit einem Rejection-Fehler beendet.
 
 ```typescript
 import { useRowWrites, useRows } from "@corabase/app";
-type Order = { id: number; status: string; total: number; created_at: string };
+type Order = { id: number; status: string; total: number; createdAt: string };
 function PendingOrders() {
     const { rows, hasMore, loadMore } = useRows<Order>("orders", {
-        where: { status: ["==", "pending"] }, orderBy: ["created_at", "desc"], limit: 20 });
+        where: { status: ["==", "pending"] }, orderBy: ["createdAt", "desc"], limit: 20 });
     const { update, saving } = useRowWrites();
     return (
         <ul>
             {rows.map(order => (
                 <li key={order.id} onClick={() => !saving && update<Order>("orders", order.id, { status: "shipped" })}>
-                    {order.created_at}: {order.total}
+                    {order.createdAt}: {order.total}
                 </li>
             ))}
             {hasMore && <li onClick={loadMore}>Load more</li>}

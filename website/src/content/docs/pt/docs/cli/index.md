@@ -1,5 +1,5 @@
 ---
-sourceHash: 12e6b8aad13159bf
+sourceHash: 98e1046bdea026c8
 title: Referência da CLI do Corabase
 sidebar_label: CLI
 description: cora, a CLI do Corabase — comandos para inicialização de projetos, geração de esquemas, migrações de banco de dados e geração de SDK.
@@ -57,7 +57,7 @@ cora dev
 
 Inicia tanto o frontend quanto o backend com hot reloading e regenera o esquema do Drizzle e os tipos do SDK (`generated/sdk/`) na inicialização e a cada salvamento em `backend/schema/`. O backend iniciado também serve o [endpoint MCP remoto](/docs/ai/remote-mcp/) em `/mcp` sem necessidade de configuração, a menos que uma linha `CORABASE_MCP_ENABLED` no shell ou no `.env` determine o contrário; a linha `MCP:` do banner imprime sua URL, e [`cora mcp connect`](/docs/cli/project/#cora-mcp) conecta um cliente de IA a ele.
 
-Ambas as portas são derivadas do caminho do projeto para que vários projetos Corabase possam ser executados lado a lado. Use as URLs impressas pelo `cora dev`. Fixe uma com `cora dev --port 3001`.
+Roda um só `cora dev` por projeto: um segundo é recusado e indica o primeiro. Ambas as portas são derivadas do caminho do projeto para que vários projetos Corabase possam ser executados lado a lado. Use as URLs impressas pelo `cora dev`. Fixe uma com `cora dev --port 3001`.
 
 Uma aplicação estática no `corabase.json` sem etapa de build (sem `build`, e com `output` sendo sua `root`, como um site em HTML puro) é servida pelo backend a partir desse diretório, em seu `path`, assim como o `cora start` a serve a partir do bundle, e `FRONTEND_URL` é definida para ela (na porta do backend) para que links enviados por e-mail apontem para lá. Seus [`redirects` e `cleanUrls`](/docs/architecture/redirects-and-clean-urls/) também são servidos, e uma aplicação que declara redirecionamentos não precisa de `index.html`. Uma aplicação com build é executada no Vite em sua própria porta, e `FRONTEND_URL` é a do Vite.
 
@@ -104,7 +104,7 @@ Executa o bundle compilado da mesma forma que um deploy o executa:
 cora start
 ```
 
-Lê `PORT` e o restante do `.env`, ao contrário de `cora dev`, no `NODE_ENV` definido por eles. Um `.env` gerado no scaffold define `development`, então a primeira conta a se registrar ainda se torna o administrador, e o `cora start` informa isso no topo; defina `NODE_ENV=production` para um servidor de produção. `cora start --bundle ./dist-bundle` executa um bundle em outro local.
+Lê `PORT` e o restante do `.env`, ao contrário de `cora dev`, no `NODE_ENV` definido por eles. Depois de `cora eject`, executa o servidor do próprio projeto, mesmo que haja um `dist-bundle/` antigo. Um `.env` gerado no scaffold define `development`, então a primeira conta a se registrar ainda se torna o administrador, e o `cora start` informa isso no topo; defina `NODE_ENV=production` para um servidor de produção. `cora start --bundle ./dist-bundle` executa um bundle em outro local.
 
 O `cora start` não inicializa nenhum banco de dados, e o `.env` do scaffold não possui `DATABASE_URL`, portanto, uma execução local no banco de dados usado pelo `cora dev` é feita com `DATABASE_URL="$(cora db url)" cora start`. Sem ela, essa linha é exibida antes da inicialização. Com `NODE_ENV=production` na sua própria máquina, defina também `ALLOW_LOCALHOST_IN_PRODUCTION=true`, `FRONTEND_URL` e, para manter os arquivos em disco, `FORCE_LOCAL_STORAGE=true`.
 

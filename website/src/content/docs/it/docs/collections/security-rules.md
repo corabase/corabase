@@ -1,5 +1,5 @@
 ---
-sourceHash: a7cd37b1ca49158b
+sourceHash: 0f586148ebcffd67
 title: Row-level security
 sidebar_label: Row-level security
 description: "Ogni tabella dichiara la propria postura rls — admin-only, inherit o un elenco di regole — e Corabase la compila in policy di row-level security di Postgres. Formati delle regole, condizioni sintetiche, defaultRls e cosa fallisce in sicurezza."
@@ -30,7 +30,7 @@ export const posts = defineTable("posts", {
 `rls` non ha un valore predefinito. Ometterlo genera un errore di tipo, e una tabella che raggiunge il compilatore senza una postura utilizzabile viene rifiutata. Consulta [Cosa fallisce in sicurezza](#cosa-fallisce-in-sicurezza).
 
 :::note[Arrivi da collections?]
-`rls` sostituisce `securityRules` ed è obbligatorio. Una regola scritta per `securityRules` è una voce valida di `rls` così com'è. La guida all'aggiornamento per questa release tratta `defaultSecurityRules` e `disableDefaultPolicies`.
+`rls` sostituisce `securityRules` ed è obbligatorio. Una regola scritta per `securityRules` è una voce valida di `rls` così com'è. [Aggiornamento da 0.30 a 0.31](/docs/upgrading/0-30-to-0-31/) tratta `defaultSecurityRules` e `disableDefaultPolicies`.
 :::
 
 ## Le posture
@@ -246,7 +246,7 @@ export const tasks = defineTable("tasks", {
     rls: [
         {
             operation: "select",
-            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id = cora.uid())",
+            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id::text = cora.uid())",
         },
         { operation: "update", mode: "restrictive", using: "{is_locked} = false", withCheck: "{is_locked} = false" },
     ],
@@ -258,6 +258,9 @@ funzionano ancora: l'SQL grezzo di una regola viene riscritto in `cora.*` in com
 database spostato alla 0.40 conserva `rebase` come schema di compatibilità fatto di wrapper,
 per l'SQL scritto fuori dalle tue tabelle. Vedi
 [Aggiornare dalla 0.39 alla 0.40](/docs/upgrading/0-39-to-0-40/).
+
+`cora.uid()` è testo. Una forma abbreviata o una condizione strutturata converte la colonna con cui viene confrontato;
+in SQL grezzo, scrivi tu la conversione per una colonna uuid o intera, come `m.user_id::text` qui sopra.
 
 L'SQL grezzo viene applicato esclusivamente da Postgres: il CMS non è in grado di valutarlo. È consigliabile preferire una condizione shorthand o strutturata ovunque consenta di ottenere lo stesso risultato.
 

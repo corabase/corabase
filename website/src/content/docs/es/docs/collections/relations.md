@@ -1,5 +1,5 @@
 ---
-sourceHash: 9f48a353e0e7024a
+sourceHash: da1b5abc2396e7e0
 title: Relaciones
 sidebar_label: Relaciones
 description: "Vincula tablas con rel.belongsTo, hasOne, hasMany, manyToMany y via: claves foráneas vinculadas o derivadas, tablas de unión con columnas _pivot, reglas de eliminación, reglas de nomenclatura y uniones de múltiples saltos."
@@ -29,7 +29,7 @@ export const posts = defineTable("posts", {
 El destino es un thunk, `() => users`, por lo que dos tablas pueden apuntar entre sí sin importar el orden en que se carguen sus módulos. Ninguna necesita una anotación de tipo: lo que devuelve el thunk se verifica cuando se compila el esquema, y una relación cuyo destino no sea una tabla o vista del esquema se rechaza en ese punto.
 
 :::note[¿Vienes de collections?]
-Las relaciones ya no son propiedades. La columna de clave foránea de un `belongsTo` se deriva de la relación o se vincula a una columna declarada. La guía de actualización para esta versión muestra la correspondencia.
+Las relaciones ya no son propiedades. La columna de clave foránea de un `belongsTo` se deriva de la relación o se vincula a una columna declarada. [Actualización de 0.30 a 0.31](/docs/upgrading/0-30-to-0-31/) muestra la correspondencia.
 :::
 
 ## Los cinco tipos
@@ -124,7 +124,7 @@ export const authors = defineTable("authors", {
 `hasMany` acepta un `orderBy`: el orden en que se devuelven las filas relacionadas cuando quien hace la llamada no especifica ninguno. Es una clave de ordenamiento o varias, cada una `[column, "asc" | "desc", nulls?]`, que nombran las columnas del destino:
 
 ```ts
-posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["published_at", "desc"]] }),
+posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["publishedAt", "desc"]] }),
 ```
 
 El orden declarado se aplica a un include, a la lectura de relación de un único padre y a un listado anidado (`/api/data/authors/1/posts`) siempre que quien hace la llamada no especifique un orden. El `orderBy` del llamador lo reemplaza en lugar de extenderlo. La clave del destino en orden ascendente siempre finaliza el orden, de modo que las páginas sean estables. Un `limit` de include por padre conserva las primeras filas de ese orden, y un listado anidado pagina sobre él, con un offset o un cursor.

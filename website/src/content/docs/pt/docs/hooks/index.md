@@ -1,5 +1,5 @@
 ---
-sourceHash: a5ac7f035f4cbc7e
+sourceHash: 046e1da4fcd5ad4c
 title: Referência de Hooks
 sidebar_label: Hooks
 description: Hooks do React fornecidos pelo Corabase para acessar autenticação, dados, navegação, painéis laterais, armazenamento e estado da UI.
@@ -59,22 +59,22 @@ function UserMenu() {
 
 ## Linhas: `useRows`, `useRow`, `useRowCount`, `useAggregate`, `useRowWrites`
 
-Leia e escreva as linhas de uma coleção no formato em que o servidor as envia: datas como strings ISO, um belongsTo sob sua coluna de chave estrangeira (`author_id`). É o mesmo formato retornado por `client.data` e `context.data`, portanto o código escrito com esses hooks se assemelha ao código escrito diretamente com o SDK.
+Leia e escreva as linhas de uma coleção no formato em que o servidor as envia: datas como strings ISO, um belongsTo sob sua coluna de chave estrangeira (`authorId`). É o mesmo formato retornado por `client.data` e `context.data`, portanto o código escrito com esses hooks se assemelha ao código escrito diretamente com o SDK.
 
 As linhas de cada coleção vêm da fonte de dados que ela declara (`dataSource`, consulte [Múltiplas fontes de dados](/docs/backend/multiple-sources)), e as de qualquer outra coleção vêm da fonte de dados padrão da aplicação. Com um `client`, o padrão é `client.data`, e as agregações são feitas via HTTP. Sem ele, é o driver da fonte de dados padrão (um driver do Firebase, por exemplo). Onde a fonte de dados suporta subscrição, as linhas permanecem atualizadas em tempo real. Onde não suporta, cada hook de uma coleção realiza uma nova leitura após cada gravação nela dentro do mesmo `<Corabase>` (através de `useRowWrites`, `context.data`, um formulário de registro ou uma visualização de coleção) e após cada alteração anunciada pelo driver da fonte de dados. O mesmo ocorre com as visualizações de coleção do painel administrativo. As opções são comparadas por valor, portanto um objeto inline não dispara uma nova leitura a cada renderização. `error` é uma string de mensagem, e uma gravação que falha também rejeita a Promise.
 
 ```typescript
 import { useRowWrites, useRows } from "@corabase/app";
-type Order = { id: number; status: string; total: number; created_at: string };
+type Order = { id: number; status: string; total: number; createdAt: string };
 function PendingOrders() {
     const { rows, hasMore, loadMore } = useRows<Order>("orders", {
-        where: { status: ["==", "pending"] }, orderBy: ["created_at", "desc"], limit: 20 });
+        where: { status: ["==", "pending"] }, orderBy: ["createdAt", "desc"], limit: 20 });
     const { update, saving } = useRowWrites();
     return (
         <ul>
             {rows.map(order => (
                 <li key={order.id} onClick={() => !saving && update<Order>("orders", order.id, { status: "shipped" })}>
-                    {order.created_at}: {order.total}
+                    {order.createdAt}: {order.total}
                 </li>
             ))}
             {hasMore && <li onClick={loadMore}>Load more</li>}

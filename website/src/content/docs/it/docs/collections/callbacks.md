@@ -1,5 +1,5 @@
 ---
-sourceHash: 62d11b38502e3c02
+sourceHash: ee51b9083c6a6f0a
 title: Hook di tabella
 sidebar_label: Hook di tabella
 description: "Esegui codice lato server in ogni fase del ciclo di vita di una tabella con gli hook: restringi le letture, maschera campi, convalida e completa le scritture, reagisci a salvataggi ed eliminazioni e trasforma singole colonne."
@@ -50,8 +50,8 @@ opzionale e il form del pannello consente di creare un record senza di essa.
 :::note[Provieni dalle collection?]
 Gli hook di tabella sono i `callbacks` server di una collection, con lo stesso
 ciclo di vita. Ogni hook riceve il descrittore della tabella come `table`, e `afterRead`
-e gli hook di eliminazione ricevono la riga come `values`. La guida all'aggiornamento per questa
-versione elenca le ridenominazioni.
+e gli hook di eliminazione ricevono la riga come `values`. [Aggiornamento da 0.30 a 0.31](/docs/upgrading/0-30-to-0-31/)
+elenca le ridenominazioni.
 :::
 
 ## Gli hook

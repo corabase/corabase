@@ -1,5 +1,5 @@
 ---
-sourceHash: 71408345ce9a3e35
+sourceHash: b3968ea20b37f651
 title: Generación de esquemas
 sidebar_label: Generación de esquemas
 description: Genera esquemas de Drizzle ORM a partir de las tablas en backend/schema, crea migraciones SQL, realiza introspección de una base de datos existente en archivos defineTable y mantén tu base de datos sincronizada con la CLI de Corabase.
@@ -209,6 +209,9 @@ cora db push
   Un plan que elimina o cambia algo que el proyecto no declara detiene el push,
   y ninguna opción lo aprueba. También lo detiene un plan que Corabase no pudo leer entero, o una sentencia del plan que no conoce. Un push que
   se detenga en ese punto eliminará su base de datos temporal `<db>_dev_diff` al salir
+- Ejecuta el plan en una transacción, así que un push que falla no cambia nada. Las etiquetas nuevas de un enum
+  son la excepción: PostgreSQL rechaza una etiqueta en la transacción que la añade, por eso se confirman
+  primero. Si el resto falla, se quedan, y el siguiente push continúa desde ahí
 - Activa la seguridad a nivel de fila para cada tabla declarada, incluidas las de unión, justo después del
   cambio de esquema y antes de cualquier paso que pueda fallar, de modo que un push que se detenga a mitad de camino deje una nueva tabla
   denegando todas las solicitudes en lugar de dejarla abierta a todas

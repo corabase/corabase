@@ -1,5 +1,5 @@
 ---
-sourceHash: 46814f96260fdbac
+sourceHash: 1d5e9c3a48978e84
 title: Tablas
 sidebar_label: Tablas
 description: "Declara tablas de Postgres en backend/schema con defineTable: columnas, relaciones y una postura obligatoria de seguridad a nivel de fila. Cada tabla se convierte en SQL, políticas, rutas REST, realtime y MCP, y tipos de SDK."
@@ -48,7 +48,7 @@ Vale la pena destacar tres cosas de este ejemplo antes de continuar:
 :::note[¿Vienes de collections?]
 Las tablas reemplazan los archivos `config/collections` de versiones anteriores. El CMS
 lee sus valores predeterminados a partir de las tablas; sus propias personalizaciones residen en el
-frontend. La guía de actualización de esta versión cubre la migración.
+frontend. [Actualización de 0.30 a 0.31](/docs/upgrading/0-30-to-0-31/) cubre la migración.
 :::
 
 ## El directorio `backend/schema`

@@ -1,5 +1,5 @@
 ---
-sourceHash: 62eabec55719a3b3
+sourceHash: 3bf30a4d60038650
 slug: de/docs/cli/migrations
 title: "Migrationen"
 sidebar_label: "Migrationen"
@@ -31,6 +31,9 @@ cora db generate
   Projekts das `--baseline <version>`, das eine durch Boot bereits eingerichtete Datenbank stattdessen benötigt.
   Eine spätere Migration erhält keine Baseline-Zeile, da eine gebaselinte destruktive Migration ihr
   `DROP` überspringen würde; ein Durchlauf, der keine Migration schreibt, gibt nur dies aus.
+- Schreibt zwei Dateien, wenn Sie einem Enum ein Label hinzufügen und es in derselben Änderung verwenden:
+  `<version>_<name>_enum_labels.sql`, dann den Rest. PostgreSQL lehnt ein Label in der Transaktion ab,
+  die es hinzufügt. Behalten Sie beide, in dieser Reihenfolge.
 
 **Ein CHECK, das eine Ihrer Migrationen hinzugefügt hat, wird von der nächsten wieder gelöscht.** `db generate`
 vergleicht Ihre Migrationsdateien, nicht die Datenbank, und Atlas hat keine Möglichkeit, ein Objekt von diesem
@@ -68,6 +71,9 @@ cora db migrate
   erstellt sie testweise unter einem anderen Namen in einer Transaktion, die zurückgerollt wird, und vergleicht das
   von Postgres Gespeicherte, genau wie `db push --dry-run`. Eine abweichende Policy erhält keinen Stempel,
   und der nächste Boot wendet ihre Tabelle erneut an
+- Nennt jede Migration, die er nicht ausgeführt hat, weil sie älter ist als die erste, die diese Datenbank
+  ausgeführt hat. Eine solche Datei wird hier nie ausgeführt. Benennen Sie sie so um, dass ihre Version
+  zuletzt kommt, führen Sie `atlas migrate hash` wie oben aus und migrieren Sie erneut
 
 `--refuse-destructive`
 sorgt stattdessen für eine Verweigerung. Es führt die ausstehenden Migrationen zuerst als Probelauf aus.

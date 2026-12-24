@@ -1,5 +1,5 @@
 ---
-sourceHash: 1a23311806c5dc31
+sourceHash: 3c62796b6010adc3
 title: Armazenamento e Uploads de Arquivos
 sidebar_label: Armazenamento e Uploads de Arquivos
 description: Adicione campos de upload de arquivos às suas coleções, gerencie arquivos programaticamente e direcione uploads para diferentes backends de armazenamento.
@@ -17,25 +17,20 @@ O Corabase oferece suporte integrado a upload de arquivos em formulários de col
 
 ## Campos de Upload de Arquivo
 
-Um campo de arquivo é uma propriedade string com um bloco `storage`, ou um array deles
-para múltiplos arquivos. [Campos de upload de arquivo](/docs/collections/file-uploads/) aborda
+Um campo de arquivo é uma coluna `col.storage()`, com `.multiple()` para vários arquivos. [Campos de upload de arquivo](/docs/collections/file-uploads/) aborda
 a declaração de um: todas as opções de `storage` e quais delas o servidor impõe
 em vez de apenas o uploader do painel.
 
 ## Armazenamento Multi-Backend
 
-Quando seu backend possui múltiplos backends de armazenamento configurados (por exemplo, local + S3 + GCS), você pode rotear propriedades individuais para backends específicos usando `storageSource`:
+Quando seu backend possui múltiplos backends de armazenamento configurados (por exemplo, local + S3 + GCS), você pode enviar os arquivos de cada coluna para um deles com `source`, a chave do bucket em `backend/resources.ts`:
 
 ```typescript
-image: {
-    type: "string",
-    name: "Product Image",
-    storage: {
-        storageSource: "firebase",     // Routes to the "firebase" backend
-        storagePath: "products/{id}",
-        acceptedFiles: ["image/*"],
-    }
-}
+image: col.storage({
+    source: "firebase",     // the bucket called "firebase"
+    path: "products/{id}/",
+    accept: ["image/*"],
+}),
 ```
 
 ### Fontes Diretas no Frontend
@@ -58,12 +53,12 @@ import type { CorabaseStorageSource } from "@corabase/app";
 
 | Propriedade | Tipo | Descrição |
 |-------------|------|-----------|
-| `key` | `string` | Identificador único — deve corresponder ao `storageSource` nas configurações da propriedade |
+| `key` | `string` | Identificador único — deve corresponder ao `source` da coluna |
 | `engine` | `string` | Nome do mecanismo de armazenamento (por exemplo, `"firebase"`, `"gcs"`, `"s3"`) |
 | `transport` | `"server" \| "direct"` | `"server"` faz proxy através do backend; `"direct"` faz o upload a partir do navegador |
 | `source` | `StorageSource` | Implementação client-side do `StorageSource` (obrigatório para o transporte `"direct"`) |
 
-O sistema resolve automaticamente a fonte correta por propriedade — propriedades de coleção com `storageSource: "firebase"` usarão a fonte direta correspondente, enquanto propriedades sem `storageSource` (ou com `transport: "server"`) farão proxy através do backend do Corabase.
+O sistema resolve automaticamente a fonte correta por coluna: uma com `source: "firebase"` usa a fonte direta correspondente, e as que não têm `source` (ou com `transport: "server"`) farão proxy através do backend do Corabase.
 
 ## Hook useStorageSource
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 62d11b38502e3c02
+sourceHash: ee51b9083c6a6f0a
 title: Tabellen-Hooks
 sidebar_label: Tabellen-Hooks
 description: "Führen Sie mit Hooks serverseitigen Code bei jedem Schritt des Lebenszyklus einer Tabelle aus: Lesevorgänge einschränken, Felder maskieren, Schreibvorgänge validieren und vervollständigen, auf Speicher- und Löschvorgänge reagieren und einzelne Spalten transformieren."
@@ -41,7 +41,7 @@ Die Props sind anhand der Tabellenspalten typisiert: `values.title` oben ist ein
 `.serverDefault()` für `slug` gibt an, was der Hook tut, da sein Code nicht gelesen werden kann: Bei einer Erstellung (Create) kann die Spalte weggelassen werden, der Insert-Typ des SDK macht sie optional, und das Formular des Panels erlaubt es, einen Datensatz ohne sie zu erstellen.
 
 :::note[Kommen Sie von Collections?]
-Tabellen-Hooks sind die Server-`callbacks` einer Collection mit demselben Lebenszyklus. Jeder Hook erhält den Deskriptor der Tabelle als `table`, und `afterRead` sowie die Lösch-Hooks erhalten die Zeile als `values`. Der Upgrade-Leitfaden für dieses Release listet die Umbenennungen auf.
+Tabellen-Hooks sind die Server-`callbacks` einer Collection mit demselben Lebenszyklus. Jeder Hook erhält den Deskriptor der Tabelle als `table`, und `afterRead` sowie die Lösch-Hooks erhalten die Zeile als `values`. [Upgrade von 0.30 auf 0.31](/docs/upgrading/0-30-to-0-31/) listet die Umbenennungen auf.
 :::
 
 ## Die Hooks

@@ -1,5 +1,5 @@
 ---
-sourceHash: cf59a5f14d8e1be0
+sourceHash: 8264ce739e8d8ab4
 slug: fr/docs/troubleshooting
 title: Dépannage
 description: Les erreurs qui empêchent un backend Corabase de démarrer ou de répondre — base de données inaccessible, mauvais identifiants, extension manquante, refus RLS, dérive de schéma, port occupé, fonction qui ne se charge pas — et à quoi ressemble chacune d'entre elles.
@@ -120,6 +120,20 @@ la configuration est déjà correcte et ce qui manque est la bibliothèque sur l
 ou un rôle autorisé à exécuter `CREATE EXTENSION vector;`.
 
 `cora db generate` rejoue vos migrations dans une base de données temporaire, et a besoin d'un rôle qui peut y créer l'extension. `CORABASE_ATLAS_DEV_URL` peut désigner une base de données vide sur un serveur où un rôle le peut.
+
+## `unsafe use of new value … of enum type` (55P04)
+
+La migration ajoute une étiquette à un enum et l'utilise, comme nouvelle valeur par défaut par exemple. PostgreSQL le
+refuse dans une seule transaction, et Corabase 0.43 et antérieur écrivait les deux dans un même fichier. Rien n'en a
+été appliqué. Si aucune base de données n'a exécuté le fichier, supprimez-le et faites-le réécrire :
+
+```bash
+cd backend
+pnpm exec atlas migrate hash --dir file://drizzle/migrations
+pnpm exec cora db generate add_label
+```
+
+Vous obtenez deux fichiers, les étiquettes d'abord. Recopiez ce que vous aviez ajouté à la main à l'ancien fichier.
 
 ## La base de données a refusé l'instruction
 

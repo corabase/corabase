@@ -1,5 +1,5 @@
 ---
-sourceHash: 62eabec55719a3b3
+sourceHash: 3bf30a4d60038650
 slug: it/docs/cli/migrations
 title: "Migrazioni"
 sidebar_label: "Migrazioni"
@@ -33,6 +33,9 @@ cora db generate
   di `--baseline <version>` necessaria per un database già configurato dal boot. Una
   migrazione successiva non mostra il suggerimento della baseline, poiché impostare una baseline su una migrazione
   distruttiva salterebbe il relativo `DROP`; un'esecuzione che non genera alcuna migrazione si limita a indicarlo.
+- Scrive due file quando aggiungi un'etichetta a un enum e la usi nella stessa modifica:
+  `<version>_<name>_enum_labels.sql`, poi il resto. PostgreSQL rifiuta un'etichetta nella
+  transazione che la aggiunge. Tienili entrambi, in quell'ordine.
 
 **Un vincolo CHECK aggiunto da una migrazione manuale viene eliminato da quella successiva.** `db generate`
 confronta i file di migrazione, non il database, e Atlas non ha modo di escludere un
@@ -73,6 +76,9 @@ cora db migrate
   a partire dalla regola sotto un altro nome, all'interno di una transazione che viene poi annullata (rollback), e
   confronta quanto memorizzato da Postgres, come fa `db push --dry-run`. Una policy differente
   non riceve il contrassegno, e al successivo avvio la tabella verrà riapplicata
+- Nomina ogni migrazione che non ha eseguito perché più vecchia della prima eseguita da questo database.
+  Un file simile qui non viene mai eseguito. Rinominalo in modo che la sua versione sia l'ultima, esegui
+  `atlas migrate hash` come sopra e migra di nuovo
 
 `--refuse-destructive`
 forza invece il rifiuto dell'operazione. Esegue prima un dry run delle migrazioni in sospeso. Se un'istruzione

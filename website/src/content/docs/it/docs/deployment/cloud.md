@@ -1,5 +1,5 @@
 ---
-sourceHash: f63b4568d3d03e12
+sourceHash: b57da66f0cf36e07
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: Corabase Cloud è lo stesso Corabase, gestito per te. Cos'è, come collegare ed eseguire il deploy di un progetto, e cosa la beta privata non include ancora.
@@ -438,7 +438,7 @@ segnalerà se l'indirizzo non corrisponde ad alcun account esistente.
 
 ## Accesso al Cloud e utenti dell'applicazione
 
-Sono coinvolti due gruppi di persone distinti, analogamente a Firebase e Supabase:
+Sono coinvolti due gruppi di persone distinti:
 
 - **Cloud access** definisce chi può operare sul progetto all'interno di Corabase Cloud. I
   proprietari e gli amministratori di un'organizzazione sono `admin` su ogni progetto di sua proprietà, e

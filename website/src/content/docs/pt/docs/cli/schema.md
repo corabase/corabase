@@ -1,5 +1,5 @@
 ---
-sourceHash: 71408345ce9a3e35
+sourceHash: b3968ea20b37f651
 title: Geração de Schema
 sidebar_label: Geração de Schema
 description: Gere schemas Drizzle ORM a partir das tabelas em backend/schema, crie migrações SQL, faça introspecção de um banco de dados existente em arquivos defineTable e mantenha seu banco de dados sincronizado com a Corabase CLI.
@@ -206,6 +206,9 @@ cora db push
   Um plano que remove ou altera algo que o projeto não declara interrompe o push,
   e nenhuma flag o aprova. O mesmo vale para um plano que o Corabase não conseguiu ler por inteiro, ou para uma instrução dele que não conhece. Pushes
   interrompidos nesse estágio removem o banco temporário de cálculo `<db>_dev_diff` ao encerrar
+- Executa o plano em uma única transação, então um push que falha não muda nada. Os rótulos novos de enum são a
+  exceção: o PostgreSQL recusa um rótulo na transação que o acrescenta, por isso eles são confirmados
+  primeiro. Se o resto falha, eles ficam, e o push seguinte continua daí
 - Ativa a segurança em nível de linha (RLS) em todas as tabelas declaradas, inclusive tabelas de junção, logo após a
   alteração de schema e antes de passos passíveis de falha. Dessa forma, caso o push seja interrompido na metade, novas tabelas
   bloquearão todas as requisições em vez de ficarem totalmente expostas

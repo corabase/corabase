@@ -1,5 +1,5 @@
 ---
-sourceHash: 71408345ce9a3e35
+sourceHash: b3968ea20b37f651
 title: Génération de schéma
 sidebar_label: Génération de schéma
 description: Générez des schémas Drizzle ORM à partir des tables dans backend/schema, créez des migrations SQL, introspectez une base de données existante dans des fichiers defineTable, et maintenez votre base de données synchronisée avec la CLI Corabase.
@@ -209,6 +209,9 @@ cora db push
   Un plan qui supprime ou change quelque chose que le projet ne déclare pas arrête le push,
   et aucune option ne l'approuve. Il en va de même pour un plan que Corabase n'a pas pu lire en entier, ou pour une instruction du plan qu'il ne connaît pas. Un push qui
   s'arrête là supprime sa base temporaire `<db>_dev_diff` en quittant
+- Exécute le plan dans une seule transaction : un push qui échoue ne change donc rien. Les nouvelles étiquettes
+  d'enum font exception : PostgreSQL refuse une étiquette dans la transaction qui l'ajoute, elles sont donc
+  validées d'abord. Si le reste échoue, elles restent, et le push suivant reprend de là
 - Active la sécurité au niveau des lignes pour chaque table déclarée, jointures incluses, juste après la
   modification du schéma et avant toute étape susceptible d'échouer, de sorte qu'un push interrompu en cours de route laisse une nouvelle table
   refusant toute requête plutôt que totalement ouverte

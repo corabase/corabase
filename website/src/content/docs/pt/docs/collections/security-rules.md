@@ -1,5 +1,5 @@
 ---
-sourceHash: a7cd37b1ca49158b
+sourceHash: 0f586148ebcffd67
 title: Segurança a nível de linha
 sidebar_label: Segurança a nível de linha
 description: "Cada tabela declara sua postura de rls — admin-only, inherit ou uma lista de regras — e o Corabase a compila em políticas de row-level security do Postgres. Formatos de regra, condições abreviadas, defaultRls e o que falha em modo fechado."
@@ -37,8 +37,8 @@ o compilador sem uma postura utilizável é recusada. Consulte
 
 :::note[Vindo de collections?]
 `rls` substitui `securityRules`, e é obrigatório. Uma regra escrita para
-`securityRules` é uma entrada válida de `rls` tal como está. O guia de atualização
-para esta versão aborda `defaultSecurityRules` e `disableDefaultPolicies`.
+`securityRules` é uma entrada válida de `rls` tal como está. [Atualizando de 0.30 para 0.31](/docs/upgrading/0-30-to-0-31/)
+aborda `defaultSecurityRules` e `disableDefaultPolicies`.
 :::
 
 ## As posturas
@@ -322,7 +322,7 @@ export const tasks = defineTable("tasks", {
     rls: [
         {
             operation: "select",
-            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id = cora.uid())",
+            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id::text = cora.uid())",
         },
         { operation: "update", mode: "restrictive", using: "{is_locked} = false", withCheck: "{is_locked} = false" },
     ],
@@ -334,6 +334,9 @@ continuam funcionando: o SQL direto de uma regra é reescrito para `cora.*` na c
 um banco de dados movido para a 0.40 mantém `rebase` como schema de compatibilidade com
 wrappers, para o SQL escrito fora das suas tabelas. Veja
 [Atualizar da 0.39 para a 0.40](/docs/upgrading/0-39-to-0-40/).
+
+`cora.uid()` é texto. Uma forma abreviada ou uma condição estruturada converte a coluna com a qual ele é comparado;
+em SQL puro, escreva você mesmo a conversão para uma coluna uuid ou inteira, como `m.user_id::text` acima.
 
 O SQL puro é aplicado exclusivamente pelo Postgres: o CMS não tem como avaliá-lo.
 Prefira uma condição abreviada ou estruturada sempre que for possível expressar a

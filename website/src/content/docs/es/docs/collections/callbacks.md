@@ -1,5 +1,5 @@
 ---
-sourceHash: 62d11b38502e3c02
+sourceHash: ee51b9083c6a6f0a
 title: Hooks de tabla
 sidebar_label: Hooks de tabla
 description: "Ejecute código del lado del servidor en cada paso del ciclo de vida de una tabla con hooks: restrinja lecturas, enmascare campos, valide y complete escrituras, reaccione a guardados y eliminaciones, y transforme columnas individuales."
@@ -41,7 +41,7 @@ Las props están tipadas a partir de las columnas de la tabla: `values.title` ar
 `.serverDefault()` en `slug` indica lo que hace el hook, ya que su código no se puede leer: una creación puede omitir la columna, el tipo de inserción del SDK la hace opcional y el formulario del panel permite crear un registro sin ella.
 
 :::note[¿Viene de colecciones?]
-Los hooks de tabla son los `callbacks` del servidor de una colección, con el mismo ciclo de vida. Cada hook recibe el descriptor de la tabla como `table`, y `afterRead` y los hooks de eliminación reciben la fila como `values`. La guía de actualización para esta versión detalla los cambios de nombre.
+Los hooks de tabla son los `callbacks` del servidor de una colección, con el mismo ciclo de vida. Cada hook recibe el descriptor de la tabla como `table`, y `afterRead` y los hooks de eliminación reciben la fila como `values`. [Actualización de 0.30 a 0.31](/docs/upgrading/0-30-to-0-31/) detalla los cambios de nombre.
 :::
 
 ## Los hooks

@@ -1,5 +1,5 @@
 ---
-sourceHash: 9f48a353e0e7024a
+sourceHash: da1b5abc2396e7e0
 title: Relations
 sidebar_label: Relations
 description: "Vincule tabelas com rel.belongsTo, hasOne, hasMany, manyToMany e via: chaves estrangeiras vinculadas ou derivadas, tabelas de junção com colunas _pivot, regras de exclusão, regras de nomenclatura e joins multi-hop."
@@ -36,8 +36,8 @@ destino não seja uma tabela ou view do schema é recusada nesse momento.
 
 :::note[Vindo de collections?]
 Relações não são mais propriedades. A coluna de chave estrangeira de um `belongsTo` é
-derivada da relação ou vinculada a uma coluna que você declara. O guia de atualização
-desta versão mostra o mapeamento.
+derivada da relação ou vinculada a uma coluna que você declara. [Atualizando de 0.30 para 0.31](/docs/upgrading/0-30-to-0-31/)
+mostra o mapeamento.
 :::
 
 ## Os cinco tipos
@@ -156,7 +156,7 @@ chamador não especifica nenhuma. Trata-se de uma chave de ordenação ou vária
 no formato `[column, "asc" | "desc", nulls?]`, indicando as colunas do destino:
 
 ```ts
-posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["published_at", "desc"]] }),
+posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["publishedAt", "desc"]] }),
 ```
 
 A ordenação declarada se aplica a um include, a uma leitura de relação com pai único e a uma

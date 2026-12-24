@@ -1,5 +1,5 @@
 ---
-sourceHash: 577da85f3d431b83
+sourceHash: 5d2d07c4f33120b9
 title: Comandi database
 sidebar_label: Comandi database
 description: I comandi cora db — push, generate e migrate, backup e ripristini, estrazione di una copia, stringa di connessione, database di sviluppo gestito e branch.
@@ -291,6 +291,16 @@ lo schema in un'unica transazione e crea lo schema di compatibilità `rebase`; p
 verifica che `cora_user` esista o possa essere creato, e si rifiuta stampando l'SQL da
 eseguire quando non è così, prima di cambiare qualsiasi cosa. Su un database già su `cora`
 si limita ad aggiornare lo schema di compatibilità.
+
+Uno schema `rebase` senza alcuna tabella o funzione propria di Corabase viene considerato di un'altra applicazione
+e lasciato com'è, con un avviso. Se è tuo, rinominalo e rifai il push:
+
+```sql
+-- Only if there is already a new `cora`, without users:
+ALTER SCHEMA cora RENAME TO cora_unused;
+
+ALTER SCHEMA rebase RENAME TO cora;
+```
 
 `--revert` è la strada del ritorno, per un rollback alla 0.39: elimina lo schema di
 compatibilità (si rifiuta, nominandoli, se qualcosa di tuo ne dipende), rinomina `cora` in

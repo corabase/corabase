@@ -1,5 +1,5 @@
 ---
-sourceHash: 9f48a353e0e7024a
+sourceHash: da1b5abc2396e7e0
 title: Relationen
 sidebar_label: Relationen
 description: "Tabellen verknüpfen mit rel.belongsTo, hasOne, hasMany, manyToMany und via: gebundene oder abgeleitete Fremdschlüssel, Junction-Tabellen mit _pivot-Spalten, Löschregeln, Benennungsregeln und Multi-Hop-Joins."
@@ -29,7 +29,7 @@ export const posts = defineTable("posts", {
 Das Ziel ist ein Thunk, `() => users`, sodass zwei Tabellen unabhängig von der Ladereihenfolge ihrer Module aufeinander verweisen können. Keine von beiden benötigt eine Typannotation: Was der Thunk zurückgibt, wird bei der Kompilierung des Schemas geprüft, und eine Relation, deren Ziel keine Tabelle oder View des Schemas ist, wird dort abgelehnt.
 
 :::note[Umstieg von Collections?]
-Relationen sind keine Properties mehr. Die Fremdschlüsselspalte eines `belongsTo` wird aus der Relation abgeleitet oder an eine von Ihnen deklarierte Spalte gebunden. Die Upgrade-Anleitung für dieses Release zeigt das Mapping.
+Relationen sind keine Properties mehr. Die Fremdschlüsselspalte eines `belongsTo` wird aus der Relation abgeleitet oder an eine von Ihnen deklarierte Spalte gebunden. [Upgrade von 0.30 auf 0.31](/docs/upgrading/0-30-to-0-31/) zeigt das Mapping.
 :::
 
 ## Die fünf Arten
@@ -124,7 +124,7 @@ export const authors = defineTable("authors", {
 `hasMany` akzeptiert ein `orderBy`: die Reihenfolge, in der verknüpfte Zeilen zurückgegeben werden, wenn der Aufrufer keine angibt. Dies ist ein oder mehrere Sortierschlüssel, jeweils `[column, "asc" | "desc", nulls?]`, die Spalten des Ziels benennen:
 
 ```ts
-posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["published_at", "desc"]] }),
+posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["publishedAt", "desc"]] }),
 ```
 
 Die deklarierte Reihenfolge gilt für ein Include, das Lesen einer Relation eines einzelnen übergeordneten Datensatzes und eine verschachtelte Auflistung (`/api/data/authors/1/posts`), wann immer der Aufrufer keine Reihenfolge angibt. Ein `orderBy` des Aufrufers ersetzt diese, anstatt sie zu erweitern. Der aufsteigende Schlüssel des Ziels schließt die Sortierung immer ab, sodass Paginierungsseiten stabil sind. Ein `limit` beim Include pro übergeordnetem Datensatz behält die ersten Zeilen dieser Reihenfolge bei, und eine verschachtelte Auflistung paginiert darüber, entweder mit einem Offset oder einem Cursor.

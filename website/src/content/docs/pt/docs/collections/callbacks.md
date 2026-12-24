@@ -1,5 +1,5 @@
 ---
-sourceHash: 62d11b38502e3c02
+sourceHash: ee51b9083c6a6f0a
 title: Hooks de tabela
 sidebar_label: Hooks de tabela
 description: "Execute código no servidor em cada etapa do ciclo de vida de uma tabela com hooks: restrinja leituras, mascare campos, valide e complete gravações, reaja a salvamentos e exclusões e transforme colunas individuais."
@@ -51,8 +51,8 @@ opcional e o formulário do painel permite que um registro seja criado sem ela.
 :::note[Vindo de collections?]
 Os hooks de tabela são os `callbacks` de servidor de uma collection, com o mesmo
 ciclo de vida. Cada hook recebe o descritor da tabela como `table`, e `afterRead`
-e os hooks de exclusão recebem a linha como `values`. O guia de atualização desta
-versão lista as renomeações.
+e os hooks de exclusão recebem a linha como `values`. [Atualizando de 0.30 para 0.31](/docs/upgrading/0-30-to-0-31/)
+lista as renomeações.
 :::
 
 ## Os hooks

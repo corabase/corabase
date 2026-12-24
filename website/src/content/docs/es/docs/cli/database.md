@@ -1,5 +1,5 @@
 ---
-sourceHash: 577da85f3d431b83
+sourceHash: 5d2d07c4f33120b9
 title: Comandos de Base de Datos
 sidebar_label: Comandos de Base de Datos
 description: Los comandos cora db — push, generate y migrate, copias de seguridad y restauraciones, obtención de copias, la cadena de conexión, la base de datos de desarrollo administrada y ramas.
@@ -293,6 +293,16 @@ transacción y crea el esquema de compatibilidad `rebase`; antes comprueba que `
 existe o puede crearse, y se niega imprimiendo el SQL que hay que ejecutar cuando no es así,
 antes de cambiar nada. En una base de datos que ya está en `cora` solo pone al día el
 esquema de compatibilidad.
+
+Un esquema `rebase` sin ninguna tabla o función propia de Corabase dentro se toma por el de otra aplicación
+y no se toca, con un aviso. Si es tuyo, cámbiale el nombre y haz push de nuevo:
+
+```sql
+-- Only if there is already a new `cora`, without users:
+ALTER SCHEMA cora RENAME TO cora_unused;
+
+ALTER SCHEMA rebase RENAME TO cora;
+```
 
 `--revert` es el camino de vuelta, para volver a la 0.39: elimina el esquema de
 compatibilidad (se niega, y los nombra, si algo tuyo depende de él), renombra `cora` a

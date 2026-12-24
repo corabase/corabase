@@ -1,5 +1,5 @@
 ---
-sourceHash: 577da85f3d431b83
+sourceHash: 5d2d07c4f33120b9
 title: Comandos de Banco de Dados
 sidebar_label: Comandos de Banco de Dados
 description: Os comandos cora db — push, generate e migrate, backups e restaurações, puxando uma cópia, a string de conexão, o banco de dados de desenvolvimento gerenciado e branches.
@@ -292,6 +292,16 @@ provisionam (`CORABASE_PROVISION=false`). Ele renomeia o schema numa transação
 schema de compatibilidade `rebase`; antes verifica se `cora_user` existe ou pode ser criado
 e, se não puder, se recusa imprimindo o SQL a executar, antes de alterar qualquer coisa. Num
 banco que já está em `cora`, apenas atualiza o schema de compatibilidade.
+
+Um schema `rebase` sem nenhuma tabela ou função própria do Corabase é tomado como de outra aplicação
+e fica como está, com um aviso. Se for seu, renomeie-o e faça o push de novo:
+
+```sql
+-- Only if there is already a new `cora`, without users:
+ALTER SCHEMA cora RENAME TO cora_unused;
+
+ALTER SCHEMA rebase RENAME TO cora;
+```
 
 `--revert` é o caminho de volta, para um rollback para a 0.39: remove o schema de
 compatibilidade (recusa, nomeando-os, se algo seu depender dele), renomeia `cora` para

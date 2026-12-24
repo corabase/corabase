@@ -1,5 +1,5 @@
 ---
-sourceHash: 9f48a353e0e7024a
+sourceHash: da1b5abc2396e7e0
 title: Relazioni
 sidebar_label: Relazioni
 description: "Collega le tabelle con rel.belongsTo, hasOne, hasMany, manyToMany e via: chiavi esterne associate o derivate, tabelle di giunzione con colonne _pivot, regole di eliminazione, regole di denominazione e join multi-hop."
@@ -29,7 +29,7 @@ export const posts = defineTable("posts", {
 La destinazione è un thunk, `() => users`, in modo che due tabelle possano puntare l'una all'altra indipendentemente dall'ordine in cui vengono caricati i loro moduli. Nessuna delle due richiede un'annotazione di tipo: ciò che il thunk restituisce viene verificato durante la compilazione dello schema, e una relazione la cui destinazione non sia una tabella o una vista dello schema viene rifiutata in tale fase.
 
 :::note[Provieni dalle collections?]
-Le relazioni non sono più proprietà. La colonna di chiave esterna di un `belongsTo` viene derivata dalla relazione oppure associata a una colonna dichiarata dall'utente. La guida all'aggiornamento per questa release mostra la mappatura.
+Le relazioni non sono più proprietà. La colonna di chiave esterna di un `belongsTo` viene derivata dalla relazione oppure associata a una colonna dichiarata dall'utente. [Aggiornamento da 0.30 a 0.31](/docs/upgrading/0-30-to-0-31/) mostra la mappatura.
 :::
 
 ## I cinque tipi
@@ -124,7 +124,7 @@ export const authors = defineTable("authors", {
 `hasMany` accetta un parametro `orderBy`: l'ordinamento con cui vengono restituite le righe correlate quando il chiamante non ne specifica alcuno. Può essere una singola chiave di ordinamento o più chiavi, ciascuna nella forma `[column, "asc" | "desc", nulls?]`, che specificano le colonne della destinazione:
 
 ```ts
-posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["published_at", "desc"]] }),
+posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["publishedAt", "desc"]] }),
 ```
 
 L'ordinamento dichiarato si applica a un'inclusione (`include`), alla lettura di una relazione con genitore singolo e a un elenco annidato (`/api/data/authors/1/posts`) ogni volta che il chiamante non specifica un ordine. Un eventuale `orderBy` specificato dal chiamante lo sostituisce anziché estenderlo. La chiave della destinazione in ordine crescente conclude sempre l'ordinamento, garantendo così pagine stabili. Un `limit` di inclusione per genitore mantiene le prime righe di tale ordinamento e un elenco annidato lo pagina tramite offset o cursore.

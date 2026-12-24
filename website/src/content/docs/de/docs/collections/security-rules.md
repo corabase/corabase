@@ -1,5 +1,5 @@
 ---
-sourceHash: a7cd37b1ca49158b
+sourceHash: 0f586148ebcffd67
 title: Row-Level-Security
 sidebar_label: Row-Level-Security
 description: "Jede Tabelle deklariert ihre RLS-Grundhaltung – admin-only, inherit oder eine Liste von Regeln – und Corabase kompiliert sie zu Postgres-Row-Level-Security-Policies. Regelformen, Kurzschreibweisen für Bedingungen, defaultRls und was fail-closed ist."
@@ -30,7 +30,7 @@ export const posts = defineTable("posts", {
 `rls` hat keinen Standardwert. Das Weglassen ist ein Typfehler, und eine Tabelle, die den Compiler ohne eine verwendbare Grundhaltung erreicht, wird abgelehnt. Siehe [Was fail-closed ist](#was-fail-closed-ist).
 
 :::note[Umstieg von Collections?]
-`rls` ersetzt `securityRules` und ist erforderlich. Eine für `securityRules` geschriebene Regel ist unverändert ein gültiger Eintrag für `rls`. Der Upgrade-Leitfaden für dieses Release behandelt `defaultSecurityRules` und `disableDefaultPolicies`.
+`rls` ersetzt `securityRules` und ist erforderlich. Eine für `securityRules` geschriebene Regel ist unverändert ein gültiger Eintrag für `rls`. [Upgrade von 0.30 auf 0.31](/docs/upgrading/0-30-to-0-31/) behandelt `defaultSecurityRules` und `disableDefaultPolicies`.
 :::
 
 ## Die Grundhaltungen
@@ -246,7 +246,7 @@ export const tasks = defineTable("tasks", {
     rls: [
         {
             operation: "select",
-            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id = cora.uid())",
+            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id::text = cora.uid())",
         },
         { operation: "update", mode: "restrictive", using: "{is_locked} = false", withCheck: "{is_locked} = false" },
     ],
@@ -258,6 +258,9 @@ Geschwister funktionieren weiter: Raw-SQL in einer Regel wird beim Kompilieren a
 umgeschrieben, und eine auf 0.40 umgezogene Datenbank behält `rebase` als
 Kompatibilitätsschema mit Wrappern, für SQL, das außerhalb Ihrer Tabellen steht. Siehe
 [Upgrade von 0.39 auf 0.40](/docs/upgrading/0-39-to-0-40/).
+
+`cora.uid()` ist Text. Eine Kurzform oder eine strukturierte Bedingung castet die Spalte, mit der verglichen wird;
+schreiben Sie den Cast für eine uuid- oder Integer-Spalte in rohem SQL selbst, wie oben `m.user_id::text`.
 
 Reines SQL wird allein von Postgres durchgesetzt: Das CMS kann es nicht auswerten. Bevorzugen Sie die Kurzschreibweise oder eine strukturierte Bedingung, wo immer sich dasselbe ausdrücken lässt.
 

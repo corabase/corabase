@@ -1,5 +1,5 @@
 ---
-sourceHash: f63b4568d3d03e12
+sourceHash: b57da66f0cf36e07
 title: Corabase Cloud
 sidebar_label: Corabase Cloud
 description: O Corabase Cloud é o mesmo Corabase, operado para você. O que é, como um projeto se conecta e faz deploy, e o que o beta privado ainda não inclui.
@@ -251,7 +251,7 @@ Sua conta do console pode acessar bancos de dados de produção, segredos e fatu
 
 ## Acesso ao Cloud e os usuários do seu app
 
-Dois grupos separados de pessoas estão envolvidos, como no Firebase e no Supabase:
+Dois grupos separados de pessoas estão envolvidos:
 
 - **Acesso ao Cloud** define quem pode trabalhar no projeto no Corabase Cloud. Os proprietários e administradores de uma organização são `admin` em todos os projetos pertencentes a ela, e seus membros são `developer`. Um projeto também pode conceder a uma pessoa uma função própria, `admin`, `developer` ou `viewer`, por meio de um convite por e-mail, sem torná-la membro da organização. A função de maior privilégio prevalece. [`cora cloud access`](/docs/cli/cloud/#project-access) faz o gerenciamento disso.
 - **Os usuários do seu app** residem no próprio banco de dados do app, com seu próprio fluxo de cadastro e suas funções. O Cloud nunca os lista ou edita.

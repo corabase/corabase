@@ -1,5 +1,5 @@
 ---
-sourceHash: a7cd37b1ca49158b
+sourceHash: 0f586148ebcffd67
 title: Sécurité au niveau des lignes
 sidebar_label: Sécurité au niveau des lignes
 description: "Chaque table déclare sa posture rls — admin-only, inherit ou une liste de règles — et Corabase la compile en politiques de sécurité au niveau des lignes Postgres. Formes de règles, conditions raccourcies, defaultRls et verrouillage par défaut."
@@ -38,8 +38,8 @@ une table qui parvient au compilateur sans posture utilisable est refusée. Voir
 
 :::note[Vous venez des collections ?]
 `rls` remplace `securityRules`, et il est obligatoire. Une règle écrite pour
-`securityRules` est une entrée valide pour `rls` en l'état. Le guide de mise à
-niveau pour cette version couvre `defaultSecurityRules` et
+`securityRules` est une entrée valide pour `rls` en l'état. [Mise à niveau de 0.30 à 0.31](/docs/upgrading/0-30-to-0-31/)
+couvre `defaultSecurityRules` et
 `disableDefaultPolicies`.
 :::
 
@@ -338,7 +338,7 @@ export const tasks = defineTable("tasks", {
     rls: [
         {
             operation: "select",
-            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id = cora.uid())",
+            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id::text = cora.uid())",
         },
         { operation: "update", mode: "restrictive", using: "{is_locked} = false", withCheck: "{is_locked} = false" },
     ],
@@ -350,6 +350,9 @@ sœurs fonctionnent toujours : le SQL brut d'une règle est réécrit en `cora.*
 compilation, et une base passée à la 0.40 garde `rebase` comme schéma de compatibilité
 fait d'enveloppes, pour le SQL écrit en dehors de vos tables. Voir
 [Passer de la 0.39 à la 0.40](/docs/upgrading/0-39-to-0-40/).
+
+`cora.uid()` est du texte. Un raccourci ou une condition structurée convertit la colonne à laquelle il est comparé ;
+en SQL brut, écrivez vous-même la conversion pour une colonne uuid ou entière, comme `m.user_id::text` ci-dessus.
 
 Le SQL brut est appliqué uniquement par Postgres : le CMS ne peut pas l'évaluer.
 Privilégiez une syntaxe raccourcie ou une condition structurée dès lors qu'elles
