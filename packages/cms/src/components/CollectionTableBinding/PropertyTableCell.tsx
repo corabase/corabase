@@ -481,6 +481,7 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
         return (
             <RowTableCell
                 key={`cell_${propertyKey}_${entity.path}_${entity.id}`}
+                label={property.name ?? propertyKey}
                 size={size}
                 width={width}
                 onSelect={onSelect}

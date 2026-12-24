@@ -22,6 +22,8 @@ export interface RowTableCellOpener {
 
 export interface RowTableCellProps {
     children: React.ReactNode;
+    /** Names the cell for a screen reader, after its column: an empty one was a stop of the Tab key that said nothing. */
+    label?: string;
     actions?: React.ReactNode;
     /**
      * The value is used only to check changes and force re-renders
@@ -170,6 +172,7 @@ const TableCellInner = ({
 export const RowTableCell = React.memo<RowTableCellProps>(
     function RowTableCell({
         children,
+        label,
         actions,
         size,
         selected,
@@ -336,6 +339,8 @@ export const RowTableCell = React.memo<RowTableCellProps>(
                     width: width ?? "100%",
                     textAlign: align
                 }}
+                role={disabled || !label ? undefined : "group"}
+                aria-label={disabled ? undefined : label}
                 tabIndex={selected || disabled ? undefined : 0}
                 onFocus={onFocus}
                 onMouseEnter={setOnHoverTrue}
@@ -369,11 +374,6 @@ export const RowTableCell = React.memo<RowTableCellProps>(
 
                 {/* Beside the content and not around it: a wrapper that comes
                     and goes would mount the editor again under the cursor. */}
-                {notice && !showError && <Tooltip open={true}
-                    title={notice}
-                    align={"start"}
-                    className={"absolute inset-0 pointer-events-none"}>
-                    <span role={"status"} className={"sr-only"}>{notice}</span>
                 {showError && <ErrorTooltip open={onHover || Boolean(selected)}
                     title={error?.message ?? t("error")}
                     align={"start"}
@@ -381,6 +381,11 @@ export const RowTableCell = React.memo<RowTableCellProps>(
                     <span role={"alert"} className={"sr-only"}>{error?.message ?? t("error")}</span>
                 </ErrorTooltip>}
 
+                {notice && !showError && <Tooltip open={true}
+                    title={notice}
+                    align={"start"}
+                    className={"absolute inset-0 pointer-events-none"}>
+                    <span role={"status"} className={"sr-only"}>{notice}</span>
                 </Tooltip>}
 
                 {/*{disabled && onHover && disabledTooltip &&*/}

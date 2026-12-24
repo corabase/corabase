@@ -260,3 +260,16 @@ describe("the opener", () => {
         expect(onToggle).toHaveBeenLastCalledWith(false);
     });
 });
+
+describe("the stop a cell is for the Tab key", () => {
+
+    // An empty cell was a `div` with nothing to read out: twenty of them in a
+    // row said nothing twenty times.
+    it.each([
+        ["an empty one", null],
+        ["one with a value", ["a"]]
+    ])("is named after its column: %s", (_kind, value) => {
+        renderCell({ type: "array", name: "Tags", of: { type: "string", name: "Tag" } }, value);
+        expect(screen.getByRole("group", { name: "Tags" }).tabIndex).toBe(0);
+    });
+});
