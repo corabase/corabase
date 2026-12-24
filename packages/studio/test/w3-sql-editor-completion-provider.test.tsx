@@ -37,6 +37,8 @@ const fakeMonaco = {
 const fakeEditor = {
     addAction: () => ({ dispose: () => undefined }),
     focus: () => undefined,
+    onKeyDown: () => undefined,
+    onDidBlurEditorText: () => undefined,
     getSelection: () => null,
     getModel: () => null,
     getValue: () => ""

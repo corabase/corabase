@@ -1050,6 +1050,7 @@ export const en: CorabaseTranslations = {
     studio_sql_sidebar_history_hint: "Executed queries will appear here.",
     studio_sql_sidebar_delete_snippet: "Delete snippet",
     studio_sql_close_tab: "Close this query tab",
+    studio_editor_aria: "Code editor. Press Escape, then Tab, to leave it.",
     studio_tab_closed: "{{name}} closed.",
     studio_sql_new_tab: "New query tab",
     studio_sql_snippet_failed: "The snippet could not be saved: {{message}}",

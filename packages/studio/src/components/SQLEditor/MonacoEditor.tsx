@@ -3,6 +3,7 @@ import Editor, { Monaco, OnMount } from "@monaco-editor/react";
 import type { editor, Position, IRange } from "monaco-editor";
 import { cls, defaultBorderMixin } from "@corabase/ui";
 import { useModeController, useTranslation } from "@corabase/app";
+import { letEscapeLeave } from "../../utils/leave_editor";
 
 /**
  * What a host can ask of the editor outside its own key bindings.
@@ -88,6 +89,7 @@ export const MonacoEditor = ({
     const handleEditorOnMount: OnMount = (editor, monaco) => {
         editorRef.current = editor;
         monacoRef.current = monaco;
+        letEscapeLeave(editor, monaco);
 
         editor.addAction({
             id: "run-query",
@@ -237,6 +239,7 @@ export const MonacoEditor = ({
                 onMount={handleEditorOnMount}
                 theme={mode === "dark" ? "vs-dark" : "vs"}
                 options={{
+                    ariaLabel: t("studio_editor_aria"),
                     minimap: { enabled: false },
                     fontSize: 14,
                     lineNumbers: "on",

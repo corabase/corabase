@@ -1042,6 +1042,7 @@ export const hi: CorabaseTranslations = {
     studio_sql_sidebar_history_hint: "चलाई गई क्वेरीज़ यहाँ दिखाई देंगी।",
     studio_sql_sidebar_delete_snippet: "स्निपेट हटाएँ",
     studio_sql_close_tab: "यह क्वेरी टैब बंद करें",
+    studio_editor_aria: "कोड संपादक। बाहर जाने के लिए Escape, फिर Tab दबाएँ।",
     studio_tab_closed: "{{name}} बंद किया गया।",
     studio_sql_new_tab: "नया क्वेरी टैब",
     studio_sql_snippet_failed: "स्निपेट सहेजा नहीं जा सका: {{message}}",

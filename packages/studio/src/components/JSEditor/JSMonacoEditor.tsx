@@ -7,6 +7,7 @@ import { useModeController, useTranslation } from "@corabase/app";
 import { ALL_WHERE_FILTER_OPS } from "@corabase/types";
 import type { MonacoEditorHandle } from "../SQLEditor/MonacoEditor";
 import type { TableInfo } from "./table_access";
+import { letEscapeLeave } from "../../utils/leave_editor";
 
 const NO_TABLES: readonly TableInfo[] = [];
 
@@ -357,6 +358,7 @@ export const JSMonacoEditor = ({
     const handleEditorOnMount: OnMount = (editorInstance, monaco) => {
         editorRef.current = editorInstance;
         monacoRef.current = monaco;
+        letEscapeLeave(editorInstance, monaco);
 
         // Register Cmd/Ctrl+Enter to run
         editorInstance.addAction({
@@ -433,6 +435,7 @@ export const JSMonacoEditor = ({
                 onMount={handleEditorOnMount}
                 theme={mode === "dark" ? "vs-dark" : "vs"}
                 options={{
+                    ariaLabel: t("studio_editor_aria"),
                     minimap: { enabled: false },
                     fontSize: 14,
                     lineNumbers: "on",
