@@ -300,6 +300,41 @@ describe("a tooltip and its owner", () => {
     });
 });
 
+describe("a tooltip whose element comes and goes", () => {
+    const view = (there: boolean, props: Partial<TooltipProps> = {}) => <TooltipProvider>
+        <Tooltip title="Delete" asChild={true} {...props}>{there ? <button type="button">x</button> : null}</Tooltip>
+    </TooltipProvider>;
+
+    // Left open with nothing to stand beside, it stood in the page's corner.
+    it("is gone with it, and opens for the next one", async () => {
+        const { rerender } = render(view(true));
+        fireEvent.focus(screen.getByText("x"));
+        expect(tip()).not.toBeNull();
+        await act(async () => rerender(view(false)));
+        expect(tip()).toBeNull();
+        await act(async () => rerender(view(true)));
+        expect(tip()).toBeNull();
+        fireEvent.focus(screen.getByText("x"));
+        expect(screen.getByText("x").getAttribute("aria-describedby")).toBe(tip()?.id);
+    });
+
+    it("does not open once it has gone, for a pointer that rested on it", async () => {
+        const { rerender } = render(view(true));
+        fireEvent.pointerMove(screen.getByText("x"), mouse);
+        pass(300);
+        await act(async () => rerender(view(false)));
+        pass(2000);
+        expect(tip()).toBeNull();
+    });
+
+    it("opens beside an element that comes later, when it is to be open", async () => {
+        const { rerender } = render(view(false, { open: true }));
+        await act(async () => rerender(view(true, { open: true })));
+        expect(screen.getByText("x").getAttribute("aria-describedby")).toBe(tip()?.id);
+        expect(tip()).not.toBeNull();
+    });
+});
+
 describe("a pointer that crosses the element", () => {
     const pointer = (type: string, init: PointerEventInit = {}) => new PointerEvent(type, { bubbles: true, ...mouse, ...init });
 

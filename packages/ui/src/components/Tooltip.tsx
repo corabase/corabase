@@ -122,13 +122,26 @@ function useTooltipTrigger(wanted: boolean) {
         setMountedFor(element);
     }, []);
 
+    const wantedRef = React.useRef(false);
+
     const ref = React.useCallback((element: HTMLElement | null) => {
         elementRef.current = element;
-        // Another element took its place.
-        if (element && mountedForRef.current && mountedForRef.current !== element) mount(element);
+        if (element) {
+            // Another element took its place, or the one to open beside came.
+            if (mountedForRef.current ? mountedForRef.current !== element : wantedRef.current) mount(element);
+        } else if (mountedForRef.current) {
+            // Gone, and not only handed to another ref in the same commit: a
+            // tooltip left open would stand beside nothing, in the corner.
+            void Promise.resolve().then(() => {
+                if (elementRef.current || !mountedForRef.current) return;
+                mountedForRef.current = null;
+                setMountedFor(null);
+            });
+        }
     }, [mount]);
 
     React.useLayoutEffect(() => {
+        wantedRef.current = wanted;
         if (wanted && !mountedForRef.current) mount(elementRef.current);
     }, [wanted, mount]);
 
