@@ -8,6 +8,7 @@ import {
     VirtualTableWhereFilterOp
 } from "./VirtualTableProps";
 import { FilterFormFieldProps } from "./VirtualTableHeader";
+import { ColumnFill } from "./columnFill";
 
 export type VirtualTableRowProps<T extends object> = {
     style: React.CSSProperties,
@@ -54,5 +55,7 @@ export type VirtualTableContextProps<T extends object> = {
     AddColumnComponent?: React.ComponentType;
     onColumnsOrderChange?: (columns: VirtualTableColumn[]) => void;
     draggingColumnId?: string | null;
+    /** Draws a row's cells outside the window later than those in it. */
+    columnFill: ColumnFill;
     extraData?: unknown;
 };

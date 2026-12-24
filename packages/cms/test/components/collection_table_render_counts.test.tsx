@@ -4,7 +4,7 @@
 import React from "react";
 import type { AdditionalFieldDelegate, AdminRow } from "@corabase/cms-types";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 
 /**
@@ -215,6 +215,11 @@ function rowCheckboxes(container: HTMLElement) {
     return Array.from(container.querySelectorAll<HTMLElement>("#virtual-table [role=\"checkbox\"]"));
 }
 
+/** The table first draws the cells in its window, and the others once it rests. */
+async function atRest(container: HTMLElement) {
+    await waitFor(() => expect(container.querySelectorAll("#virtual-table [data-vt-col]:empty")).toHaveLength(0), { timeout: 10_000 });
+}
+
 describe("the collection table draws again only what changed", () => {
 
     beforeEach(() => {
@@ -234,6 +239,7 @@ describe("the collection table draws again only what changed", () => {
         // The table is up, with its rows' cells and actions.
         expect(mockState.propertyCellRenders).toBeGreaterThan(100);
         expect(mockState.rowActionRenders).toBeGreaterThan(10);
+        await atRest(view.container);
 
         mockResetCounts();
         await act(async () => mockRerenderView());
@@ -255,6 +261,7 @@ describe("the collection table draws again only what changed", () => {
 
         const checkbox = rowCheckboxes(view.container)[2];
         expect(checkbox.getAttribute("aria-checked")).toBe("false");
+        await atRest(view.container);
 
         mockResetCounts();
         await act(async () => {
@@ -415,6 +422,7 @@ describe("the collection table draws again only what changed", () => {
         await act(async () => {
             view = render(<View/>);
         });
+        await atRest(view.container);
         const placeholders = view.container.querySelectorAll("#virtual-table [aria-busy=\"true\"]");
         // Every column of each of the five rows.
         expect(placeholders.length).toBeGreaterThanOrEqual(5 * 12);

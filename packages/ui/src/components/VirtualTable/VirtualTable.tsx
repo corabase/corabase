@@ -1,6 +1,7 @@
 
 
-import React, { createContext, forwardRef, RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, forwardRef, RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 
 import { deepEqual as equal, shallowEqual } from "fast-equals"
 
@@ -36,11 +37,14 @@ import {
     useSensors
 } from "@dnd-kit/core";
 import { arrayMove, horizontalListSortingStrategy, SortableContext } from "@dnd-kit/sortable";
+import { ColumnFill, drawnColumns } from "./columnFill";
 import { columnClipVar, columnShiftVar, columnTransitionVar, columnWidth } from "./columnVars";
 
 
 /** The body a table with no rows keeps, for its empty, loading or error view. */
 const EMPTY_BODY_HEIGHT = 240;
+
+const neverChanges = () => () => undefined;
 
 /** Room for a horizontal scrollbar under the last row, where one is drawn. */
 const SCROLLBAR_ALLOWANCE = 16;
@@ -281,6 +285,28 @@ position });
             measureRef(element);
         }, [measureRef]);
 
+        // Which cells a row draws first, and when it draws the others.
+        const [columnFill] = useState(() => new ColumnFill());
+        // No wider than the page before it is measured. On a server, and while
+        // its markup is taken over, there is no page: every cell is drawn.
+        const hydrating = useSyncExternalStore(neverChanges, () => false, () => true);
+        columnFill.setWidth(bounds.width || (hydrating ? 0 : document.documentElement.clientWidth));
+        useLayoutEffect(() => {
+            columnFill.moveTo(tableRef.current?.scrollLeft ?? 0);
+        }, [columnFill, bounds.width, rowHeight]);
+        useEffect(() => () => columnFill.dispose(), [columnFill]);
+        const onScrollCapture = useCallback((event: React.UIEvent) => {
+            const scroller = tableRef.current;
+            // Not something that scrolls inside a cell.
+            if (!scroller || event.target !== scroller) return;
+            columnFill.scrolled();
+            columnFill.moveTo(scroller.scrollLeft);
+        }, [columnFill]);
+        // Tab goes to the next control there is, so all of them must be there.
+        const onKeyDownCapture = useCallback((event: React.KeyboardEvent) => {
+            if (event.key === "Tab" && columnFill.unfilled) flushSync(() => columnFill.fillAll());
+        }, [columnFill]);
+
         const onColumnResizeEndInternal = useCallback((params: OnVirtualTableColumnResizeParams) => {
             setColumns(columns.map((column) => column.key === params.column.key ? params.column : column));
             if (onColumnResize) {
@@ -505,8 +531,9 @@ position });
                 onColumnsOrderChange(newColumns);
             } : undefined,
             draggingColumnId,
+            columnFill,
             extraData
-        }), [data, rowHeight, cellRenderer, columns, onRowClick, customView, onColumnResizeEndInternal, filterInput, onColumnSort, onFilterUpdateInternal, sortIndex, hoverRow, createFilterField, rowClassName, endAdornment, AddColumnComponent, onColumnsOrderChange, draggingColumnId, extraData]);
+        }), [data, rowHeight, cellRenderer, columns, onRowClick, customView, onColumnResizeEndInternal, filterInput, onColumnSort, onFilterUpdateInternal, sortIndex, hoverRow, createFilterField, rowClassName, endAdornment, AddColumnComponent, onColumnsOrderChange, draggingColumnId, columnFill, extraData]);
 
         // The height the table takes when nothing gives it one: its header and
         // every row — or room for the empty, loading or error view — plus a
@@ -538,6 +565,8 @@ position });
         const tableContent = (
             <div
                 ref={setRootRef}
+                onScrollCapture={onScrollCapture}
+                onKeyDownCapture={onKeyDownCapture}
                 style={{
                     height: contentHeight,
                     maxHeight: "100%",
@@ -641,6 +670,7 @@ type VirtualTableRowRendererProps = {
     /** A column is being dragged: every unfrozen cell follows its header's offset. */
     dragActive: boolean;
     includeAddColumn: boolean;
+    columnFill: ColumnFill;
     extraData?: unknown;
 };
 
@@ -671,8 +701,25 @@ const VirtualTableRowRenderer = React.memo(function VirtualTableRowRenderer({
     cellRenderer,
     dragActive,
     includeAddColumn,
+    columnFill,
     extraData
 }: VirtualTableRowRendererProps) {
+    // The cells drawn so far; `undefined` once they all are.
+    const [drawn, setDrawn] = useState(() => drawnColumns(columns, columnFill.span()));
+    const [columnsAtFirst] = useState(columns);
+    // Before paint, so that a row mounted while the table moved is not seen
+    // without the cells it moved to.
+    useLayoutEffect(() => {
+        if (!drawn) return undefined;
+        // Resized, reordered or replaced: `drawn` was for the others.
+        if (columns !== columnsAtFirst) {
+            setDrawn(undefined);
+            return undefined;
+        }
+        return columnFill.track(drawn.span,
+            (span) => setDrawn((before) => before && drawnColumns(columns, span, before)));
+    }, [columnFill, columns, columnsAtFirst, drawn]);
+
     return (
         <VirtualTableRow
             rowData={rowData}
@@ -734,7 +781,7 @@ const VirtualTableRowRenderer = React.memo(function VirtualTableRowRenderer({
                             transition: followsDrag ? `var(${columnTransitionVar(columnIndex)}, none)` : undefined
                         }}
                     >
-                        {cell}
+                        {!drawn || dragActive || drawn.keys.has(column.key) ? cell : null}
                     </div>
                 );
             })}
@@ -756,6 +803,7 @@ function areRowRendererPropsEqual(a: VirtualTableRowRendererProps, b: VirtualTab
         a.headerHeight === b.headerHeight &&
         a.dragActive === b.dragActive &&
         a.includeAddColumn === b.includeAddColumn &&
+        a.columnFill === b.columnFill &&
         shallowEqual(a.style, b.style) &&
         equal(a.extraData, b.extraData) &&
         equal(a.rowData, b.rowData);
@@ -800,6 +848,7 @@ function MemoizedList({
                 endAdornment,
                 draggingColumnId,
                 AddColumnComponent,
+                columnFill,
                 extraData
             }) => {
 
@@ -831,6 +880,7 @@ function MemoizedList({
                     // component is created once, and a closure would keep the
                     // first value for the life of the list.
                     includeAddColumn={Boolean(AddColumnComponent)}
+                    columnFill={columnFill}
                     extraData={extraData}/>;
             }}
         </VirtualListContext.Consumer>;
