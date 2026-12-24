@@ -17,7 +17,7 @@ import { VirtualTableColumn } from "./VirtualTableProps";
 /** The pixels of the table's width a row draws cells for. */
 export type ColumnSpan = { left: number; right: number };
 
-/** The cells a row has drawn while it has not drawn them all. */
+/** The cells a row has drawn while it has not drawn them all: every one in `span`, and maybe others. */
 export type DrawnColumns = { span: ColumnSpan; keys: ReadonlySet<string> };
 
 /** Drawn on each side of the window, so that a sideways scroll finds its cells there. */
@@ -46,7 +46,8 @@ export function drawnColumns(
     }
     if (columns.every((column) => keys.has(column.key))) return undefined;
     return {
-        span: before
+        // Two that do not touch leave cells between them that are not drawn.
+        span: before && span.left <= before.span.right && before.span.left <= span.right
             ? { left: Math.min(before.span.left, span.left), right: Math.max(before.span.right, span.right) }
             : span,
         keys

@@ -109,6 +109,14 @@ describe("VirtualTable with more columns than fit", () => {
         expect(drawn(25)).not.toContain(0);
     });
 
+    it("draws the cells between, for a table dragged far to the side and part of the way back", async () => {
+        const { scrollTo, drawn } = setup();
+        await scrollTo({ left: 3000 });
+        await scrollTo({ left: 1500 });
+        expect(drawn(0)).toEqual(expect.arrayContaining(all.slice(15, 25)));
+        expect(drawn(9)).toEqual(expect.arrayContaining(all.slice(15, 25)));
+    });
+
     it("does not fill rows in while the table is still scrolling", async () => {
         const { drawn, scrollTo, settle } = setup();
         await settle();
