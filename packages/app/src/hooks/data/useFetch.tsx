@@ -1,5 +1,5 @@
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { deepEqual } from "fast-equals";
 import { joinDataPath } from "@corabase/common";
 import { User } from "@corabase/types";
@@ -199,6 +199,9 @@ export function useFetch<M extends Record<string, any>, USER extends User = User
         setDataLoadingError(undefined);
     }
 
+    // The record a read or a frame has arrived for already.
+    const deliveredKey = useRef<string | undefined>(undefined);
+
     useEffect(() => {
 
         const key = `${path}/${joinDataPath([String(entityId)])}`;
@@ -218,8 +221,12 @@ export function useFetch<M extends Record<string, any>, USER extends User = User
             const current = delivered && collection ? keepUndeliveredRelations(shown, delivered, collection) : delivered;
             // The record as it is on screen already, in another object: the
             // first frame of one opened from a list. The form keeps the one it
-            // has, and draws nothing.
-            const updatedEntity = shown && deepEqual(shown, current) ? shown : current;
+            // has, and draws nothing. Only the first: a form that has saved
+            // since shows other values than `shown`, and a later frame that
+            // holds these again says that they were put back.
+            const first = deliveredKey.current !== key;
+            deliveredKey.current = key;
+            const updatedEntity = first && shown && deepEqual(shown, current) ? shown : current;
             shown = updatedEntity ?? undefined;
             showingEntity = Boolean(updatedEntity);
             writeCache(key, updatedEntity ?? undefined);
