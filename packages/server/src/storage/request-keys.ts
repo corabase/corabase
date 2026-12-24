@@ -32,6 +32,20 @@ export function canonicalKeyOrBadRequest(key: string): string {
 }
 
 /**
+ * {@link canonicalKeyOrBadRequest} for the key a file is uploaded to, which has
+ * to name one. A key ending in `/` names a folder: `/metadata` answers 404 for
+ * it on every store, so the file could never be opened, and local storage kept
+ * it under another key than the one it answered.
+ */
+export function uploadKeyOrBadRequest(key: string): string {
+    const canonical = canonicalKeyOrBadRequest(key);
+    if (canonical === "" || canonical.endsWith("/")) {
+        throw new ApiError(400, "INVALID_STORAGE_KEY", `"${key}" names a folder. Give the file a name in it.`);
+    }
+    return canonical;
+}
+
+/**
  * The object a `/file/*`, `/metadata/*` or `DELETE /file/*` request's wildcard
  * path names, answering 400 when it names none.
  *

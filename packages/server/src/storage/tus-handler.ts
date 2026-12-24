@@ -23,7 +23,7 @@ import { diskFullOr, LocalStorageController, refuseLocalReservedKey } from "./Lo
 import { canonicalStorageId } from "./keys";
 import { storeUnavailableOr, withStoreSignal } from "./store-calls";
 import {
-    canonicalKeyOrBadRequest,
+    uploadKeyOrBadRequest,
     canonicalBucketOrBadRequest,
     writableBucketOrRefuse,
     noDefaultStorageSourceError
@@ -472,7 +472,8 @@ export class TusHandler {
         // The same check `POST /upload` applies, from the same module, so the
         // resumable route refuses what the multipart one refuses — the
         // reserved rendition prefix included.
-        const key = canonicalKeyOrBadRequest(metadata.key || metadata.filename || "") || id;
+        const named = metadata.key || metadata.filename;
+        const key = named ? uploadKeyOrBadRequest(named) : id;
 
         // The other two routing values, resolved here and stored on the upload
         // for the same reason the key is: `finalize` must not be able to reach

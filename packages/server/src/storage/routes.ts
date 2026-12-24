@@ -48,6 +48,7 @@ import { storageBucketVariable } from "./source-variables";
 import { canonicalStorageId, InvalidListOptionsError } from "./keys";
 import {
     canonicalKeyOrBadRequest,
+    uploadKeyOrBadRequest,
     requestedObjectOrBadRequest,
     objectOfPathOrBadRequest,
     canonicalBucketOrBadRequest,
@@ -846,7 +847,7 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
             sourceKeys()
         );
 
-        const finalKey = canonicalKeyOrBadRequest(key || uploadedFile.name || "unnamed");
+        const finalKey = uploadKeyOrBadRequest(key || uploadedFile.name || "unnamed");
 
         // The source's own limit. The body limit in front of this route is the
         // largest any source accepts, so a source that accepts less is held to

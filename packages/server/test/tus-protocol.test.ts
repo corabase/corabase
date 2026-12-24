@@ -152,4 +152,21 @@ describe("TUS", () => {
             expect(res.status).toBe(400);
         });
     });
+
+    it("refuses a key that names a folder, as the form upload does", async () => {
+        const res = await app.request("http://api.example.com/api/storage/tus", {
+            method: "POST",
+            headers: { "Tus-Resumable": "1.0.0", "Upload-Length": "4", "Upload-Metadata": `key ${b64("docs/")}` }
+        });
+        expect([res.status, await res.json()]).toMatchObject([400, { error: { code: "INVALID_STORAGE_KEY" } }]);
+
+        for (const key of ["docs/", "docs/.", "/"]) {
+            const form = new FormData();
+            form.append("file", new File(["text"], "a.txt"));
+            form.append("key", key);
+            const upload = await app.request("http://api.example.com/api/storage/upload", { method: "POST", body: form });
+            expect([key, upload.status, await upload.json()]).toMatchObject([key, 400, { error: { code: "INVALID_STORAGE_KEY", message: expect.stringContaining("folder") } }]);
+        }
+        expect(fs.existsSync(path.join(root, "default", "docs"))).toBe(false);
+    });
 });
