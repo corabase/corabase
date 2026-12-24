@@ -26,6 +26,15 @@ beforeAll(async () => {
     configureJwt({ secret: "test-secret-key-for-jwt-testing-1234567890" });
     dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "corabase-unreadable-body-"));
     app.onError(errorHandler);
+    // Jest gives a test its own `Error`, and Hono hands `onError` nothing but
+    // those: what `undici` throws is passed on as this realm's, words and all.
+    app.use("*", async (_c, next) => {
+        try {
+            await next();
+        } catch (thrown: unknown) {
+            throw String(thrown).startsWith("TypeError: ") ? new TypeError(String(thrown).slice("TypeError: ".length)) : thrown;
+        }
+    });
     app.route("/api/storage", createStorageRoutes({ controller: new LocalStorageController({ type: "local", basePath: dir }), requireAuth: false }));
     app.post("/json", async c => c.json(await c.req.json()));
     app.post("/upstream", () => { throw aborted(); });
