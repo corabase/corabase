@@ -313,6 +313,23 @@ describe("cora dev's start-up", () => {
         await run;
     });
 
+    // The watches on the schema and on `.env` kept it up with no server left
+    // and nothing to restart one: `--backend-only` in a script never returned,
+    // under "the watcher restarts it on the next change".
+    it("ends when the backend's watcher does, and says what to do", async () => {
+        fs.mkdirSync(path.join(scratch, "backend", "schema"), { recursive: true });
+        const run = devCommand(["node", "cora", "dev", "--backend-only", "--port", "45133"]);
+        generation.resolve();
+        await vi.waitFor(() => expect(spawned.some(s => s.file === BACKEND_FILE)).toBe(true));
+        for (const child of spawned) child.end();
+        await run;
+
+        const watches = vi.mocked(fs.watch).mock.calls;
+        expect(watches.length).toBeGreaterThan(0);
+        for (const call of watches) expect(call[1]).toMatchObject({ persistent: false });
+        expect(vi.mocked(console.error).mock.calls.flat().join("\n")).toContain("run `cora dev` again");
+    });
+
     it("records the database it runs on, for the other commands to follow", async () => {
         // `cora dev --docker` was not remembered, so `cora db url` beside it
         // started and printed a managed PGlite instead of the container.

@@ -343,6 +343,12 @@ function devSchemaDir(projectRoot: string): string {
 }
 
 /**
+ * What dev watches does not keep it running: once its servers have ended there
+ * is nothing left to restart, and `cora dev` ends with them.
+ */
+const WHILE_SERVING = { persistent: false } as const;
+
+/**
  * Call `onAppear` once, when `target` exists, and return what stops waiting.
  *
  * Watches the nearest directory above `target` that exists (no higher than
@@ -375,7 +381,7 @@ export function whenDirectoryAppears(target: string, root: string, onAppear: () 
         watcher?.close();
         watching = dir;
         try {
-            watcher = fs.watch(dir, () => arm());
+            watcher = fs.watch(dir, WHILE_SERVING, () => arm());
         } catch {
             // Unwatchable: the tables are picked up at the next start, as before.
             watcher = null;
@@ -2220,7 +2226,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         // would have followed.
         if (envFileForDev && usableTrigger) {
             let envDebounce: NodeJS.Timeout | null = null;
-            fs.watch(path.dirname(envFileForDev), (_event, filename) => {
+            fs.watch(path.dirname(envFileForDev), WHILE_SERVING, (_event, filename) => {
                 if (filename !== path.basename(envFileForDev)) return;
                 if (envDebounce) clearTimeout(envDebounce);
                 envDebounce = setTimeout(() => {
@@ -2298,7 +2304,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
                 }, 500);
             };
             const watchSchema = (): void => {
-                fs.watch(schemaDir, { recursive: true }, (_eventType, filename) => {
+                fs.watch(schemaDir, { ...WHILE_SERVING, recursive: true }, (_eventType, filename) => {
                     if (!filename || filename.startsWith(".") || filename.endsWith(".tmp")) return;
                     schemaChanged(filename, isSchemaSourceFile(filename));
                 });
@@ -2378,12 +2384,12 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
             console.log("");
             if (backendOnly) process.exitCode = ExitCode.Failure;
         };
-        const reportBackendDown = (headline: string) => {
+        const reportBackendDown = (headline: string, next = "Fix the error above; the watcher restarts it on the next change.") => {
             if (shuttingDown || backendDownReported) return;
             backendDownReported = true;
             console.log("");
             console.error(chalk.red(`  ✗ ${headline}`));
-            console.error(chalk.gray("    Fix the error above; the watcher restarts it on the next change."));
+            console.error(chalk.gray(`    ${next}`));
             console.log("");
             // With a frontend still running there is a server to keep serving,
             // so the run continues and only the message is owed. `--backend-only`
@@ -2505,7 +2511,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
             backendDownReported = false;
             reportBackendDown(signal
                 ? `Backend was killed by ${signal}.`
-                : `Backend exited with code ${code ?? 1}.`);
+                : `Backend exited with code ${code ?? 1}.`, "Its watcher ended too: fix the error above, then run `cora dev` again.");
             if (backendOnly) process.exitCode = code ?? ExitCode.Failure;
         });
 
