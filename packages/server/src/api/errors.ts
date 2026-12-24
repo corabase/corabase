@@ -686,6 +686,15 @@ export interface CorabaseApiError extends Error {
 }
 
 /**
+ * A status an error can be answered with. A provider's SDK puts its own number
+ * on what it throws — 200 for an answer it could not parse — and that would
+ * report the failure as a success; one HTTP does not have cannot be sent.
+ */
+function errorStatus(status: unknown): number | undefined {
+    return typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599 ? status : undefined;
+}
+
+/**
  * The answer an error chose for itself, read the same way at every door.
  *
  * @see declaredErrorAnswer
@@ -909,7 +918,7 @@ export const errorHandler: ErrorHandler<HonoEnv> = (err, c) => {
         } satisfies ErrorResponse, httpStatus as ContentfulStatusCode);
     }
 
-    let statusCode = error.statusCode || codeToStatus(error.code) || 500;
+    let statusCode = errorStatus(error.statusCode) ?? (codeToStatus(error.code) || 500);
     let code = error.code || "INTERNAL_ERROR";
 
     // Handle DB connection and specific system errors for better logging
