@@ -428,9 +428,21 @@ type PgClient = import("pg").Client;
  * no firewall lets through waits for the operating system's own, over a
  * minute, at every step. Long enough for a database that scaled to zero.
  */
-export const CONNECT_TIMEOUT_MS = 30_000;
+const CONNECT_TIMEOUT_MS = 30_000;
 
-async function openAppClient(databaseUrl: string, connectionTimeoutMillis = CONNECT_TIMEOUT_MS): Promise<PgClient> {
+/**
+ * {@link CONNECT_TIMEOUT_MS}, or what `connect_timeout` in the URL says: whole
+ * seconds, and 0 for no limit, as every PostgreSQL tool reads it. The `pg`
+ * driver does not read it at all.
+ */
+export function connectTimeoutMs(databaseUrl: string): number {
+    const asked = /[?&]connect_timeout=(-?\d+)(?:&|#|$)/.exec(databaseUrl)?.[1];
+    if (asked === undefined) return CONNECT_TIMEOUT_MS;
+    // A timer takes 2^31-1 ms at most, and fires at once above it.
+    return Math.min(Math.max(Number(asked), 0) * 1000, 2 ** 31 - 1);
+}
+
+async function openAppClient(databaseUrl: string, connectionTimeoutMillis = connectTimeoutMs(databaseUrl)): Promise<PgClient> {
     const open = appClients.get(databaseUrl);
     if (open) return open;
     const opening = (async () => {
@@ -697,7 +709,7 @@ async function maintenanceClient(databaseUrl: string): Promise<PgClient> {
     const { Client } = await import("pg");
     const parsed = new URL(databaseUrl);
     parsed.pathname = "/postgres";
-    const client = new Client({ connectionString: parsed.toString(), connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+    const client = new Client({ connectionString: parsed.toString(), connectionTimeoutMillis: connectTimeoutMs(databaseUrl) });
     client.on("error", () => undefined);
     await client.connect();
     return client;

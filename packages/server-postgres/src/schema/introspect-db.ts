@@ -27,7 +27,7 @@ import { looksLikeSupabase, renderLeftBehindSql } from "./introspect-foreign";
 import { out, outWarn, outError } from "../cli-output";
 import { promptAnswer } from "../cli-prompt";
 import { diagnoseDbError } from "../cli-errors";
-import { CONNECT_TIMEOUT_MS } from "../cli-helpers";
+import { connectTimeoutMs } from "../cli-helpers";
 import { pinSearchPath, VALUE_FORMATS_STATEMENT } from "../connection";
 import { DEFAULT_SCHEMA_DIR } from "../cli-schema-dir";
 
@@ -97,7 +97,7 @@ async function main() {
     // `"$user", public` a role named `rebase` put the framework's schema on it:
     // `cora.roles()` came back as `roles()`, which the push, pinned to
     // `public`, could not find.
-    const client = new pg.Client({ connectionString: pinSearchPath(databaseUrl), connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+    const client = new pg.Client({ connectionString: pinSearchPath(databaseUrl), connectionTimeoutMillis: connectTimeoutMs(databaseUrl) });
     client.on("error", () => undefined);
 
     try {

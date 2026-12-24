@@ -32,7 +32,7 @@ import { describeMismatch } from "@corabase/server";
 // The report is CLI output, not application logging — see cli-output.ts.
 import { out, outError } from "../cli-output";
 import { deepestErrorMessage, diagnoseDbError, parseHostInfo } from "../cli-errors";
-import { CONNECT_TIMEOUT_MS } from "../cli-helpers";
+import { connectTimeoutMs } from "../cli-helpers";
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -672,7 +672,7 @@ export async function checkTablesVsDatabase(
     // Dynamic import to avoid loading pg when not needed
     const pgModule = await import("pg");
     const { Pool } = pgModule.default ?? pgModule;
-    const pool = new Pool({ connectionString: databaseUrl, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+    const pool = new Pool({ connectionString: databaseUrl, connectionTimeoutMillis: connectTimeoutMs(databaseUrl) });
     pool.on("error", () => undefined);
 
     // Every schema a table is declared in, plus public and cora

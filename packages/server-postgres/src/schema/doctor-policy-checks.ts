@@ -7,7 +7,7 @@
  */
 import path from "path";
 import chalk from "chalk";
-import { CONNECT_TIMEOUT_MS } from "../cli-helpers";
+import { connectTimeoutMs } from "../cli-helpers";
 import { loadTables } from "./load-tables";
 import type { CompiledTable } from "@corabase/types";
 import { comparePolicyDefinitions } from "./push-policy-plan";
@@ -89,7 +89,7 @@ export async function runPolicyChecks(schemaDir: string, databaseUrl?: string): 
     const resolvedPath = path.resolve(process.cwd(), schemaDir);
     let problems = false;
     const { Pool } = await import("pg");
-    const pool = new Pool({ connectionString: databaseUrl, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+    const pool = new Pool({ connectionString: databaseUrl, connectionTimeoutMillis: connectTimeoutMs(databaseUrl) });
     pool.on("error", () => undefined);
     // A date in a policy is read as the boot that stamped it read it.
     setValueFormatsOnPool(pool);
