@@ -819,7 +819,9 @@ export function createOAuthRoutes(config: OAuthRoutesConfig): Hono<HonoEnv> {
             clientId: grant.clientId,
             aud: grant.resource,
             iss: issuer(c)
-        }, ACCESS_TOKEN_TTL_SECONDS);
+            // Dated by the clock that dates a sign-out everywhere, which `/mcp`
+            // compares this with.
+        }, ACCESS_TOKEN_TTL_SECONDS, await store.now());
 
         const refreshToken = randomHex(32);
         const stored = await store.saveRefreshToken(refreshToken, {

@@ -6,7 +6,7 @@
  * client's hands, its refresh token and a code nobody has redeemed yet. And
  * no grant makes an administrator.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "@jest/globals";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { Hono } from "hono";
@@ -267,4 +267,61 @@ it("a token minted in the very second of a password change does not outlive it",
     expect((await send(root.session, "POST", `/admin/users/${owner.uid}/reset-password`, { password: NEXT_PASSWORD })).status).toBe(200);
     await db.query("UPDATE cora.users SET tokens_valid_after = to_timestamp($2) WHERE id = $1", [owner.uid, iat + 0.9]);
     expect(await readsLedger(grant.access)).toBe(401);
+});
+
+describe.each([30, -30])("on a server whose clock is %i s from the database's", (skew) => {
+    /** The database's time; PGlite reads this process's clock, so each query is given it. */
+    let now: number;
+    const serverClock = () => jest.setSystemTime(now + skew * 1_000);
+    /** The last query asked for: the clock is not moved while one runs. */
+    let last: Promise<unknown> = Promise.resolve();
+    const later = async () => {
+        await last;
+        now += 5_000;
+        serverClock();
+    };
+
+    beforeEach(() => {
+        now = Date.now();
+        jest.useFakeTimers({
+            now,
+            doNotFake: ["hrtime", "nextTick", "performance", "queueMicrotask", "setImmediate", "clearImmediate", "setInterval", "clearInterval", "setTimeout", "clearTimeout"]
+        });
+        // One after another: a request's housekeeping goes on behind its answer.
+        const atDatabaseTime = <T>(work: () => Promise<T>): Promise<T> => {
+            const run = last.then(async () => {
+                jest.setSystemTime(now);
+                try {
+                    return await work();
+                } finally {
+                    serverClock();
+                }
+            });
+            last = run.catch(() => undefined);
+            return run;
+        };
+        const query = db.query.bind(db);
+        const exec = db.exec.bind(db);
+        jest.spyOn(db, "query").mockImplementation((...args: Parameters<PGlite["query"]>) => atDatabaseTime(() => query(...args)));
+        jest.spyOn(db, "exec").mockImplementation((...args: Parameters<PGlite["exec"]>) => atDatabaseTime(() => exec(...args)));
+        serverClock();
+    });
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+        jest.useRealTimers();
+    });
+
+    it("a grant's access token ends with a sign-out everywhere, and one made after it works", async () => {
+        const before = await connected(owner.session);
+        expect(await readsLedger(before.access)).toBe(true);
+        await later();
+        expect((await send(owner.session, "DELETE", "/auth/sessions")).status).toBe(200);
+        expect(await readsLedger(before.access)).toBe(401);
+
+        await later();
+        const again = await send(undefined, "POST", "/auth/login", { email: owner.email, password: PASSWORD });
+        const after = await connected(again.json.tokens.accessToken);
+        expect(await readsLedger(after.access)).toBe(true);
+    });
 });

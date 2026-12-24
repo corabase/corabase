@@ -38,22 +38,29 @@ let app: Hono<HonoEnv>;
 /** The database's time, and how far ahead of it the server now answering runs. */
 let databaseNow = 0;
 let ahead = 0;
+/** The last query asked for: the clock is not moved while one runs. */
+let last: Promise<unknown> = Promise.resolve();
 const setClock = (fast: number) => jest.setSystemTime(databaseNow + fast);
 
 beforeAll(async () => {
     configureJwt({ secret: "sessions-on-two-clocks-secret-0123456789abcdef", accessExpiresIn: "1h", refreshExpiresIn: "30d" });
     pglite = new PGlite();
     await pglite.waitReady;
-    // Every query runs at the database's time.
+    // Every query runs at the database's time, one after another: a request's
+    // housekeeping goes on behind its answer.
     const query = pglite.query.bind(pglite);
-    jest.spyOn(pglite, "query").mockImplementation(async (...args: Parameters<PGlite["query"]>) => {
-        if (databaseNow === 0) return query(...args);
-        setClock(0);
-        try {
-            return await query(...args);
-        } finally {
-            setClock(ahead);
-        }
+    jest.spyOn(pglite, "query").mockImplementation((...args: Parameters<PGlite["query"]>) => {
+        const run = last.then(async () => {
+            if (databaseNow === 0) return query(...args);
+            setClock(0);
+            try {
+                return await query(...args);
+            } finally {
+                setClock(ahead);
+            }
+        });
+        last = run.catch(() => undefined);
+        return run;
     });
     const db = pgliteNodePg(pglite);
     await pglite.exec("CREATE SCHEMA cora; CREATE TABLE cora.users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), email text NOT NULL UNIQUE)");
@@ -91,6 +98,7 @@ afterEach(() => {
 
 /** One request, `at` seconds after the last, to a server whose clock is `skew` seconds ahead. */
 async function call(skew: number, method: string, path: string, body?: unknown, token?: string) {
+    await last;
     databaseNow += SECOND;
     ahead = skew * SECOND;
     setClock(ahead);
@@ -99,8 +107,8 @@ async function call(skew: number, method: string, path: string, body?: unknown, 
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: body === undefined ? undefined : JSON.stringify(body)
     });
-    const json: { tokens?: { accessToken: string; refreshToken: string }; user?: { uid: string }; error?: { code: string } } = await res.json();
-    return { status: res.status, code: json.error?.code, uid: json.user?.uid ?? "", access: json.tokens?.accessToken ?? "", refresh: json.tokens?.refreshToken ?? "" };
+    const json: { tokens?: { accessToken: string; refreshToken: string }; user?: { uid: string }; error?: { code: string; details?: { mfaToken?: string } } } = await res.json();
+    return { status: res.status, code: json.error?.code, uid: json.user?.uid ?? "", access: json.tokens?.accessToken ?? "", refresh: json.tokens?.refreshToken ?? "", mfaToken: json.error?.details?.mfaToken };
 }
 
 const signUp = (skew: number, email: string) => call(skew, "POST", "/register", { email, password: PASSWORD });
@@ -151,6 +159,23 @@ describe.each([
         databaseNow += 15 * SECOND;
         expect(await call(signsOut, "POST", "/refresh", { refreshToken: refresh })).toMatchObject({ status: 401, code: "TOKEN_ALREADY_USED" });
     });
+});
+
+it("lets a second factor be presented after a sign-out everywhere, on a server 30 s behind the database", async () => {
+    const email = `${randomUUID()}@corp.test`;
+    const { uid, access } = await signUp(-30, email);
+    const factor = await repo.createMfaFactor(uid, "totp", "sealed");
+    await repo.verifyMfaFactor(factor.id);
+    expect((await call(-30, "DELETE", "/sessions", undefined, access)).status).toBe(200);
+
+    const { code, mfaToken } = await call(-30, "POST", "/login", { email, password: PASSWORD });
+    expect(code).toBe("MFA_REQUIRED");
+    expect(await call(-30, "POST", "/mfa/challenge", { factorId: factor.id }, mfaToken)).toMatchObject({ status: 200 });
+
+    // And a later sign-out still ends it.
+    databaseNow += 60 * SECOND;
+    await repo.setTokensValidAfter(uid, new Date(databaseNow));
+    expect(await call(-30, "POST", "/mfa/challenge", { factorId: factor.id }, mfaToken)).toMatchObject({ status: 401, code: "SESSION_REVOKED" });
 });
 
 it("dates a device's approval and an MCP code by the same clock as the sign-out", async () => {

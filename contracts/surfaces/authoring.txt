@@ -2446,8 +2446,8 @@ JwtService requires accessExpiresIn, generateAccessToken, generateDownloadToken,
 JwtService.accessExpiresIn: string (readonly)
 JwtService.generateAccessToken(uid: string, roles: string[], aal?: "aal1" | "aal2", customClaims?: Record<string, unknown>, isAnonymous?: boolean, sessionId?: string): Promise<string>
 JwtService.generateDownloadToken(path: string, expiresInSeconds?: number, storageId?: string | null, principal?: string | null): Promise<string>
-JwtService.generateMcpAccessToken(payload: Omit<McpAccessTokenPayload, "iat" | "purpose">, expiresInSeconds: number): Promise<string>
-JwtService.generateMfaPendingToken(uid: string, expiresInSeconds?: number): Promise<string>
+JwtService.generateMcpAccessToken(payload: Omit<McpAccessTokenPayload, "iat" | "purpose">, expiresInSeconds: number, issuedAt?: Date): Promise<string>
+JwtService.generateMfaPendingToken(uid: string, expiresInSeconds?: number, issuedAt?: Date): Promise<string>
 JwtService.getAccessTokenExpiry(): number
 JwtService.getAccessTokenExpiryMs(): number
 JwtService.getJwks() requires keys

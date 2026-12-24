@@ -285,8 +285,12 @@ export interface JwtService {
      * Short-lived on purpose: it is the window in which a caller who has
      * proven the first factor may present the second, not a session to be
      * carried around. Five minutes matches the challenge TTL.
+     *
+     * `issuedAt` dates it by another clock than this server's: the one that
+     * dates the revocation mark its `iat` is compared with. It expires by this
+     * server's all the same, which is the one that checks.
      */
-    generateMfaPendingToken(uid: string, expiresInSeconds?: number): Promise<string>;
+    generateMfaPendingToken(uid: string, expiresInSeconds?: number, issuedAt?: Date): Promise<string>;
 
     /**
      * Verify a pre-auth token and return the user it was minted for.
@@ -391,7 +395,7 @@ export interface JwtService {
      * it ever needs to verify one, and an asymmetric key here would be a
      * second key surface bought for nobody.
      */
-    generateMcpAccessToken(payload: Omit<McpAccessTokenPayload, "purpose" | "iat">, expiresInSeconds: number): Promise<string>;
+    generateMcpAccessToken(payload: Omit<McpAccessTokenPayload, "purpose" | "iat">, expiresInSeconds: number, issuedAt?: Date): Promise<string>;
 
     /**
      * Verify an MCP access token **for a specific resource**.
@@ -546,6 +550,12 @@ type DecodedAccessToken = Record<string, unknown> & {
 
 /** Fallback when `refreshExpiresIn` is unset. {@link createJwtService} refuses an unparseable one. */
 const DEFAULT_REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** A token's `iat`, by the clock it is to be judged by, and its `exp`, by this server's. */
+function tokenDates(expiresInSeconds: number, issuedAt?: Date): { iat: number; exp: number } {
+    const now = Math.floor(Date.now() / 1000);
+    return { iat: issuedAt ? Math.floor(issuedAt.getTime() / 1000) : now, exp: now + expiresInSeconds };
+}
 
 /**
  * No token names a reserved id: `service` is the service key, which is not a
@@ -752,12 +762,9 @@ function jwtServiceFrom(state: JwtState): JwtService {
 
         getRefreshTokenExpiry: () => new Date(Date.now() + getRefreshTokenTtlMs()),
 
-        async generateMfaPendingToken(uid, expiresInSeconds = 300) {
+        async generateMfaPendingToken(uid, expiresInSeconds = 300, issuedAt) {
             const key = requireSecret();
-            return signJwt({ purpose: MFA_PENDING_PURPOSE, uid }, key, {
-                expiresIn: expiresInSeconds,
-                algorithm: "HS256"
-            });
+            return signJwt({ purpose: MFA_PENDING_PURPOSE, uid, ...tokenDates(expiresInSeconds, issuedAt) }, key, { algorithm: "HS256" });
         },
 
         async verifyMfaPendingToken(token) {
@@ -837,7 +844,7 @@ function jwtServiceFrom(state: JwtState): JwtService {
             }
         },
 
-        async generateMcpAccessToken(payload, expiresInSeconds) {
+        async generateMcpAccessToken(payload, expiresInSeconds, issuedAt) {
             const key = requireSecret();
             refuseReservedSubject(payload.uid);
 
@@ -854,10 +861,11 @@ function jwtServiceFrom(state: JwtState): JwtService {
                     scope: payload.scope,
                     clientId: payload.clientId,
                     aud: payload.aud,
-                    iss: payload.iss
+                    iss: payload.iss,
+                    ...tokenDates(expiresInSeconds, issuedAt)
                 },
                 key,
-                { expiresIn: expiresInSeconds, algorithm: "HS256" }
+                { algorithm: "HS256" }
             );
         },
 
@@ -1088,8 +1096,8 @@ export function getRefreshTokenExpiry(): Date {
 export const MFA_PENDING_PURPOSE = "mfa-pending";
 
 /** See {@link JwtService.generateMfaPendingToken}. Answers for the process default. */
-export async function generateMfaPendingToken(uid: string, expiresInSeconds = 300): Promise<string> {
-    return processJwt.generateMfaPendingToken(uid, expiresInSeconds);
+export async function generateMfaPendingToken(uid: string, expiresInSeconds = 300, issuedAt?: Date): Promise<string> {
+    return processJwt.generateMfaPendingToken(uid, expiresInSeconds, issuedAt);
 }
 
 /** See {@link JwtService.verifyMfaPendingToken}. Answers for the process default. */
@@ -1181,9 +1189,10 @@ export interface McpAccessTokenPayload {
 /** See {@link JwtService.generateMcpAccessToken}. Answers for the process default. */
 export async function generateMcpAccessToken(
     payload: Omit<McpAccessTokenPayload, "purpose" | "iat">,
-    expiresInSeconds: number
+    expiresInSeconds: number,
+    issuedAt?: Date
 ): Promise<string> {
-    return processJwt.generateMcpAccessToken(payload, expiresInSeconds);
+    return processJwt.generateMcpAccessToken(payload, expiresInSeconds, issuedAt);
 }
 
 /** See {@link JwtService.verifyMcpAccessToken}. Answers for the process default. */
