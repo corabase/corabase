@@ -346,7 +346,7 @@ table: "test_table" }
 
             await expect(
                 dataService.save("test", {})
-            ).rejects.toThrow("Missing required field: \"name\" in \"test_table\" cannot be empty.");
+            ).rejects.toThrow("Missing required field: \"name\" in \"test\" cannot be empty.");
 
             // Sent, not rejected up front: the empty row still reaches the
             // INSERT, which is what makes the database the authority here.
