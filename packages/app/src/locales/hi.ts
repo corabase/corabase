@@ -956,6 +956,7 @@ export const hi: CorabaseTranslations = {
     // ─── Studio: SQL Editor ─────────────────────────────────────
     studio_sql_executing_query: "क्वेरी चल रही है...",
     studio_sql_query_error: "क्वेरी त्रुटि",
+    studio_sql_error_line: "पंक्ति {{line}}",
     studio_sql_run_query_placeholder: "परिणाम देखने के लिए एक क्वेरी चलाएँ",
     studio_sql_visual_execution_plan: "विज़ुअल निष्पादन योजना",
     studio_sql_success: "SUCCESS",

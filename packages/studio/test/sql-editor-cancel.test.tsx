@@ -75,10 +75,15 @@ describe("cancelling a console run", () => {
         const signal = sleeping()![1]?.signal;
         expect(signal?.aborted).toBe(false);
 
+        // How long it has been running is what one decides to stop it by.
+        expect(screen.getByText(en.studio_sql_elapsed as string)).toBeTruthy();
+
         fireEvent.click(await screen.findByRole("button", { name: en.studio_sql_cancel_run as string }));
 
         expect(signal?.aborted).toBe(true);
         expect(await screen.findByText(en.studio_sql_run_cancelled as string)).toBeTruthy();
+        // Stopping a run is not a failure of it.
+        expect(screen.getByText(en.studio_sql_run_cancelled as string).closest("[role=alert]")).toBeNull();
         await waitFor(() => expect((screen.getByRole("button", { name: en.studio_sql_run as string }) as HTMLButtonElement).disabled).toBe(false));
         expect(screen.queryByRole("button", { name: en.studio_sql_cancel_run as string })).toBeNull();
     });

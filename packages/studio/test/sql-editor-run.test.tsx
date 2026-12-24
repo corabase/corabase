@@ -46,7 +46,7 @@ jest.mock("@corabase/app", () => ({
     useApiBase: () => "http://api.test/api",
     useApiConfig: () => ({ getAuthToken: async () => "token" }),
     IconForView: () => null,
-    ErrorView: ({ error }: { error: unknown }) => <div role="alert">{String(error)}</div>,
+    ErrorView: ({ error }: { error: React.ReactNode }) => <div role="alert">{error}</div>,
     // The confirmation the console asks for, reduced to its title and its two
     // answers: a test can see it was asked, and answer it.
     ConfirmationDialog: ({ open, title, body, onAccept, onCancel }: {
@@ -499,5 +499,90 @@ describe("a stored active tab that names no tab", () => {
 
         expect((screen.getByLabelText("SQL") as HTMLTextAreaElement).value).toBe("SELECT 'typed'");
         await waitFor(() => expect(JSON.parse(localStorage.getItem("corabase_sql_tabs_default") ?? "[]")[0].sql).toBe("SELECT 'typed'"));
+    });
+});
+
+/**
+ * A 50,000-row query came back as "Rows: 1000" and nothing said the console's
+ * own limit had cut it: an export of it was a file with 1,000 rows, taken for
+ * all of them.
+ */
+describe("a result the automatic LIMIT may have cut", () => {
+    const rows = (count: number) => Array.from({ length: count }, (_row, id) => ({ id }));
+    const note = () => screen.queryByText(translation.t("studio_sql_auto_limited", { shown: (1000).toLocaleString() }));
+
+    async function run(count: number, text = "SELECT * FROM posts") {
+        executeSql.mockImplementation(async (sql) => sql.includes("posts") ? rows(count) : []);
+        render(<SQLEditor/>);
+        await typeSql(text);
+        fireEvent.click(screen.getByRole("button", { name: label("studio_sql_run") }));
+        await screen.findByText(String(count));
+    }
+    afterEach(() => { executeSql.mockImplementation(async () => []); });
+
+    it("says so when the limit was reached", async () => {
+        await run(1000);
+        expect(note()).toBeTruthy();
+    });
+
+    it("says nothing when fewer rows came back, or the query brought its own limit", async () => {
+        await run(999);
+        expect(note()).toBeNull();
+    });
+
+    it("says nothing of a limit it did not add", async () => {
+        await run(1000, "SELECT * FROM posts LIMIT 1000");
+        expect(note()).toBeNull();
+    });
+});
+
+/**
+ * Clicking a table, a snippet or a history entry wrote its SQL over whatever
+ * the tab held: a query being written was gone, with no undo.
+ */
+describe("picking SQL from the sidebar", () => {
+    const buffer = () => screen.getByLabelText<HTMLTextAreaElement>("SQL").value;
+    const history = "SELECT * FROM old_run";
+    async function pick() {
+        fireEvent.click(await screen.findByRole("tab", { name: label("studio_sql_sidebar_history") }));
+        fireEvent.click(await screen.findByRole("button", { name: history }));
+    }
+    const tabNames = () => screen.getAllByText(/^Query \d+$/).map(tab => tab.textContent);
+    beforeEach(() => localStorage.setItem("corabase_sql_history_default", JSON.stringify([history])));
+
+    it("opens beside a query that was typed and never run", async () => {
+        render(<SQLEditor/>);
+        await typeSql("SELECT a, b, c FROM a_long_query_being_written");
+        await pick();
+        expect(buffer()).toBe(history);
+        expect(tabNames()).toHaveLength(2);
+        fireEvent.click(screen.getByText("Query 1"));
+        expect(buffer()).toBe("SELECT a, b, c FROM a_long_query_being_written");
+    });
+
+    it("fills the tab when there is nothing in it to lose", async () => {
+        render(<SQLEditor/>);
+        await screen.findByLabelText("SQL");
+        await pick();
+        expect(buffer()).toBe(history);
+        await pick();
+        expect(tabNames()).toHaveLength(1);
+    });
+});
+
+describe("a query Postgres refuses", () => {
+    it("shows the line it stopped at and its hint", async () => {
+        executeSql.mockImplementation(async (sql) => {
+            if (!sql.includes("nme")) return [];
+            throw Object.assign(new Error("column \"nme\" does not exist"), { code: "SQL_ERROR", details: { position: 10, hint: "Perhaps you meant \"name\"." } });
+        });
+        render(<SQLEditor/>);
+        await typeSql("select\n  nme from invoices");
+        fireEvent.click(screen.getByRole("button", { name: label("studio_sql_run") }));
+
+        const shown = (await screen.findByText(/does not exist/)).textContent;
+        expect(shown).toContain("column \"nme\" does not exist\nLine 2:   nme from invoices");
+        expect(shown).toContain("Perhaps you meant \"name\".");
+        executeSql.mockImplementation(async () => []);
     });
 });

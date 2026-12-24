@@ -1125,6 +1125,7 @@ export interface CorabaseTranslations {
     // ─── Studio: SQL Editor ─────────────────────────────────────
     studio_sql_executing_query?: string;
     studio_sql_query_error?: string;
+    studio_sql_error_line?: string;
     studio_sql_run_query_placeholder?: string;
     studio_sql_visual_execution_plan?: string;
     studio_sql_success?: string;

@@ -60,6 +60,7 @@ import { ResultChart } from "./ResultChart";
 import { SqlBlock } from "../TableEditor/SqlBlock";
 import { useSqlSnippets, type SqlSnippetRemote } from "./useSqlSnippets";
 import { explainResultOfRows } from "../../utils/explain_plan";
+import { describeSqlError } from "../../utils/sql_error";
 import { missingSqlParameters, sqlParameterNames, substituteSqlParameters, type SqlParameterValue } from "../../utils/sql_params";
 
 import type { SQLEditorColumnInfo, TableInfo } from "./sql_editor_types";
@@ -114,6 +115,11 @@ const QueryLoadingView = () => {
         </div>
     );
 };
+
+/** The SQL a new tab opens with. */
+const STARTER_SQL = "SELECT * FROM ";
+/** The most rows a plain SELECT returns while "Limit 1000" is on. */
+const AUTO_LIMIT = 1000;
 
 const STORAGE_KEY_TABS = "corabase_sql_tabs";
 const STORAGE_KEY_ACTIVE_TAB = "corabase_sql_active_tab";
@@ -181,6 +187,7 @@ const noRun = () => ({
     results: null,
     loading: false,
     error: null,
+    cancelled: false,
     execTime: null,
     lastExecutedSql: null,
     lastExecutedConnection: null,
@@ -188,6 +195,7 @@ const noRun = () => ({
     lastProvenance: null,
     notices: [],
     truncatedFrom: null,
+    autoLimited: false,
     resultSets: null,
     activeResultIndex: 0,
     planAnalyzed: false,
@@ -266,6 +274,8 @@ export const SQLEditor = ({ incomingDraft, onDraftConsumed, snippetRemote }: SQL
         results: Record<string, unknown>[] | null,
         loading: boolean,
         error: string | null,
+        /** The last run was stopped by the person, which is not a failure of it. */
+        cancelled: boolean,
         execTime: number | null,
         lastExecutedSql: string | null,
         /**
@@ -297,6 +307,8 @@ export const SQLEditor = ({ incomingDraft, onDraftConsumed, snippetRemote }: SQL
          * the rows on screen are all of them.
          */
         truncatedFrom: number | null,
+        /** The rows on screen stop where "Limit 1000" stopped them: there may be more. */
+        autoLimited: boolean,
         /**
          * Every statement's result, when the last run returned more than one;
          * the fields above are then the one at {@link activeResultIndex}.
@@ -327,7 +339,7 @@ export const SQLEditor = ({ incomingDraft, onDraftConsumed, snippetRemote }: SQL
         return [{
             id: "1",
             name: t("studio_sql_tab_name", { number: 1 }),
-            sql: "SELECT * FROM ",
+            sql: STARTER_SQL,
             database: readStoredString(`corabase_sql_selected_db_${projectPrefixSync}`) || undefined,
             role: readStoredString(`corabase_sql_selected_role_${projectPrefixSync}`) || undefined,
             ...noRun()
@@ -363,10 +375,6 @@ export const SQLEditor = ({ incomingDraft, onDraftConsumed, snippetRemote }: SQL
 
     const setSql = (newSql: string) => updateActiveTab({ sql: newSql });
     const [sidebarOpen, setSidebarOpen] = useState(false);
-    const pickSql = (newSql: string) => {
-        setSql(newSql);
-        setSidebarOpen(false);
-    };
     const setResults = (newResults: Record<string, unknown>[] | null) => updateActiveTab({ results: newResults });
     const setLoading = (newLoading: boolean) => updateActiveTab({ loading: newLoading });
     const setError = (newError: string | null) => updateActiveTab({ error: newError });
@@ -797,7 +805,7 @@ role: connection.role });
         setFavorite(snippet.id, !snippet.isFavorite).catch(reportSnippetFailure);
     };
 
-    const handleAddTab = useCallback((initialSql = "SELECT * FROM ") => {
+    const handleAddTab = useCallback((initialSql = STARTER_SQL) => {
         const newId = Math.random().toString(36).substring(2, 9);
 
         // Find the next available query number
@@ -817,6 +825,24 @@ role: connection.role });
         }]);
         setActiveTabId(newId);
     }, [tabs, selectedDatabase, selectedRole, t]);
+
+    /**
+     * SQL picked in the sidebar: a table's statement, a snippet, a query of
+     * the history. It fills the tab when nothing in it would be lost — the
+     * starter text, or a text that is still in the sidebar or was itself
+     * picked there — and opens beside it otherwise.
+     */
+    const pickedRef = useRef(new Set<string>([STARTER_SQL.trim(), ""]));
+    const pickSql = (newSql: string) => {
+        const held = currentEditorText().trim();
+        const recoverable = pickedRef.current.has(held)
+            || history.some(entry => entry.trim() === held)
+            || snippets.some(snippet => snippet.sql.trim() === held);
+        pickedRef.current.add(newSql.trim());
+        if (recoverable) setSql(newSql);
+        else handleAddTab(newSql);
+        setSidebarOpen(false);
+    };
 
     // SQL another view sent: a tab of its own, then out of the URL. Once per
     // draft — the effect runs twice in development, and a draft read twice
@@ -949,6 +975,7 @@ error: t("studio_sql_explain_single_statement") });
     const planStarted = {
         loading: true,
         error: null,
+        cancelled: false,
         results: null,
         lastExecutedSql: null,
         lastExecutedConnection: null,
@@ -956,6 +983,7 @@ error: t("studio_sql_explain_single_statement") });
         lastProvenance: null,
         notices: [],
         truncatedFrom: null,
+        autoLimited: false,
         resultSets: null,
         activeResultIndex: 0
     };
@@ -1008,7 +1036,7 @@ execTime: Math.round(performance.now() - start) });
             });
         } catch (e: unknown) {
             const message = e instanceof Error ? e.message : String(e);
-            updateActiveTab({ error: abort.signal.aborted ? t("studio_sql_run_cancelled") : message || t("studio_sql_error_explaining") });
+            updateActiveTab(abort.signal.aborted ? { cancelled: true } : { error: message || t("studio_sql_error_explaining") });
         } finally {
             if (runAbortRef.current.get(tabId) === abort) {
                 runAbortRef.current.delete(tabId);
@@ -1023,13 +1051,16 @@ execTime: Math.round(performance.now() - start) });
      * whole of `buffer` — and keep `buffer` in the history.
      */
     const executeRun = useCallback((statement: string, buffer: string) => runOnce(activeTab.id, async () => {
-        const sqlToRun = (autoLimit ? withAutoLimit(statement, 1000) : null) ?? statement;
+        const limited = autoLimit ? withAutoLimit(statement, AUTO_LIMIT) : null;
+        const sqlToRun = limited ?? statement;
 
         updateActiveTab({ loading: true,
 error: null,
+cancelled: false,
 results: null,
 notices: [],
 truncatedFrom: null,
+autoLimited: false,
 resultSets: null,
 activeResultIndex: 0,
 planAnalyzed: false });
@@ -1064,7 +1095,8 @@ planAnalyzed: false });
                         ? { columns: run.columns, tables: run.tables }
                         : { columns: Object.keys(rows[0] ?? {}).map(name => ({ name })), tables: [] },
                     notices: run?.notices ?? [],
-                    truncatedFrom: run?.truncated ? run.rowCount ?? null : null
+                    truncatedFrom: run?.truncated ? run.rowCount ?? null : null,
+                    autoLimited: limited !== null && rows.length >= AUTO_LIMIT
                 });
                 // A server that ran the script as someone other than the role
                 // picked runs every statement that way: the picker is moot.
@@ -1079,8 +1111,9 @@ planAnalyzed: false });
                 updateActiveTab({ error: t("studio_sql_execution_not_supported") });
             }
         } catch (e: unknown) {
-            const message = e instanceof Error ? e.message : String(e);
-            updateActiveTab({ error: abort?.signal.aborted ? t("studio_sql_run_cancelled") : message || t("studio_sql_error_executing") });
+            updateActiveTab(abort?.signal.aborted
+                ? { cancelled: true }
+                : { error: describeSqlError(e, statement, buffer, line => t("studio_sql_error_line", { line })) || t("studio_sql_error_executing") });
         } finally {
             if (abort && runAbortRef.current.get(tabId) === abort) {
                 runAbortRef.current.delete(tabId);
@@ -1459,20 +1492,16 @@ id: String(ra.entityId) })}
 
     const renderResults = () => {
         if (loading) {
-            return (
-                <div className="flex-grow flex items-center justify-center">
-                    <div className="text-center">
-                        <CircularProgress size="medium"/>
-                        <Typography variant="body2" className="mt-4 text-text-secondary dark:text-text-secondary-dark font-mono tracking-tight animate-pulse">{t("studio_sql_executing_query")}</Typography>
-                    </div>
-                </div>
-            );
+            return <QueryLoadingView/>;
         }
 
         if (error) {
             return (
                 <div className="flex-grow flex items-center justify-center p-6 overflow-auto">
-                    <ErrorView title={t("studio_sql_query_error")} error={error}/>
+                    <ErrorView
+                        title={t("studio_sql_query_error")}
+                        error={<span className="block font-mono text-xs whitespace-pre-wrap break-words">{error}</span>}
+                    />
                 </div>
             );
         }
@@ -1482,7 +1511,7 @@ id: String(ra.entityId) })}
                 <div className="flex-grow flex items-center justify-center text-text-disabled dark:text-text-disabled-dark">
                     <div className="text-center">
                         <DatabaseIcon size={48} strokeWidth={1} className="mx-auto mb-4 opacity-50 stroke-keep"/>
-                        <Typography variant="body2">{t("studio_sql_run_query_placeholder")}</Typography>
+                        <Typography variant="body2">{activeTab.cancelled ? t("studio_sql_run_cancelled") : t("studio_sql_run_query_placeholder")}</Typography>
                     </div>
                 </div>
             );
@@ -1939,6 +1968,13 @@ id: String(ra.entityId) })}
                                                     shown: results.length.toLocaleString(),
                                                     total: activeTab.truncatedFrom.toLocaleString()
                                                 })}
+                                            </Alert>
+                                        </div>
+                                    )}
+                                    {!loading && results && activeTab.autoLimited && activeTab.truncatedFrom === null && (
+                                        <div className="px-4 pt-2 shrink-0">
+                                            <Alert color="info" size="small">
+                                                {t("studio_sql_auto_limited", { shown: results.length.toLocaleString() })}
                                             </Alert>
                                         </div>
                                     )}

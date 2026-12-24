@@ -961,6 +961,7 @@ export const pt: CorabaseTranslations = {
     // ─── Studio: SQL Editor ─────────────────────────────────────
     studio_sql_executing_query: "A EXECUTAR A CONSULTA...",
     studio_sql_query_error: "Erro na consulta",
+    studio_sql_error_line: "Linha {{line}}",
     studio_sql_run_query_placeholder: "Execute uma consulta para ver os resultados",
     studio_sql_visual_execution_plan: "Plano de execução visual",
     studio_sql_success: "SUCCESS",
