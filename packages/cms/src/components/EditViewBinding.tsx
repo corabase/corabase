@@ -5,7 +5,7 @@ import type { FormContext } from "../types/fields";
 import type { PluginFormActionProps } from "@corabase/cms-types";
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RowStatus } from "@corabase/types";
-import { AdminRow } from "@corabase/cms-types";
+import { AdminRow, withoutLinkColumns } from "@corabase/cms-types";
 import { PluginProviderStack, useSlotComponent, CollectionScopeProvider, getAdminRowChildViews } from "@corabase/app";
 
 import { CollectionViewBinding } from "./CollectionViewBinding/CollectionViewBinding";
@@ -63,7 +63,8 @@ import { useUrlController } from "../hooks/navigation/contexts/UrlContext";
 import { withListState } from "../util/view_mode";
 import { navigateToEntity } from "../util/navigation_utils";
 import { adminRowOfRow, rowOfAdminRow } from "@corabase/app";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
+import { RecordNotFound } from "./RecordNotFound";
 
 import {
     MAIN_TAB_VALUE,
@@ -224,8 +225,6 @@ export function EditViewBinding<M extends Record<string, unknown>>(given: OrOldN
         : handoff.current.values;
 
     const { canEdit: canEditHook } = usePermissions();
-    const { t } = useTranslation();
-    const urlController = useUrlController();
 
     const initialStatus = props.copy ? "copy" : (hasRowId(entityId) ? "existing" : "new");
     const [status, setStatus] = useState<RowStatus>(initialStatus);
@@ -287,20 +286,7 @@ export function EditViewBinding<M extends Record<string, unknown>>(given: OrOldN
         // something a person did, not a fault in the panel — the screen below
         // says so, and this is for whoever is reading the console at the time.
         console.warn(`Entity with id ${entityId} not found in collection ${props.path}`);
-        return <CenteredView>
-            <div className="flex flex-col items-center gap-2 text-center">
-                <Typography variant="label">{t("entity_not_found")}</Typography>
-                <Typography variant="body2" color="secondary">{t("entity_not_found_body")}</Typography>
-                {/* No CMS route serves an embedded page, so there is no collection to go back to. */}
-                {urlController.routesMounted !== false && <Button
-                    variant="text"
-                    component={Link}
-                    to={urlController.buildUrlCollectionPath(props.path)}
-                >
-                    {t("back_to_collection", { name: props.collection.name ?? props.path })}
-                </Button>}
-            </div>
-        </CenteredView>;
+        return <RecordNotFound collection={props.collection} path={props.path}/>;
     }
 
     const content = (
@@ -645,7 +631,7 @@ parentRowIds,
             openRowMode: layout,
             collection,
             path,
-            defaultValues: values,
+            defaultValues: values && withoutLinkColumns(collection, values),
             sidePanelController: adminContext.sidePanelController,
             navigation: urlController,
             replace: true

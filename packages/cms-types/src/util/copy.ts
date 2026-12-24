@@ -39,6 +39,40 @@ export function copyCarriesRelation(relation: ResolvedRelation): boolean {
 }
 
 /**
+ * Takes the foreign key column of a `belongsTo` out of `values`, when the link
+ * itself is there. A row comes back with both, and a create that carries both
+ * is refused once the user picks another record.
+ */
+function dropLinkColumn(collection: CollectionConfig, key: string, relation: ResolvedRelation, values: Record<string, unknown>): void {
+    if (relation.kind !== "belongsTo" || values[key] === undefined) return;
+    const column = relation.localKey;
+    for (const name of [fieldKeyForColumn(collection, column), column, toWireKey(column)]) {
+        if (name !== key) delete values[name];
+    }
+}
+
+/**
+ * The values of a form, for a create that keeps all of them, the key included.
+ * Each link is in it once: as the relation, without its foreign key column.
+ */
+export function withoutLinkColumns<M extends Record<string, unknown>>(
+    collection: CollectionConfig,
+    values: Partial<M>
+): Partial<M> {
+    const result: Record<string, unknown> = { ...values };
+    for (const [key, raw] of Object.entries(collection.properties ?? {})) {
+        const property = raw as Property | undefined;
+        if (property?.type !== "relation") continue;
+        try {
+            dropLinkColumn(collection, key, resolveRelationProperty(property as RelationProperty, collection, key), result);
+        } catch {
+            // A relation that does not resolve has no column to name.
+        }
+    }
+    return result as Partial<M>;
+}
+
+/**
  * The values a duplicate of a record is created with: the original's, less
  * its key and less every relation the copy cannot take without changing
  * another row (see {@link copyCarriesRelation}). A link the copy keeps is in it
@@ -75,13 +109,8 @@ export function getCopyValues<M extends Record<string, unknown>>(
         }
         if (!relation || !copyCarriesRelation(relation)) {
             delete result[key];
-        } else if (relation.kind === "belongsTo" && result[key] !== undefined) {
-            // The link's own column comes back on the row beside it. A create
-            // that carries both is refused once the user picks another row.
-            const column = relation.localKey;
-            for (const name of [fieldKeyForColumn(collection, column), column, toWireKey(column)]) {
-                if (name !== key) delete result[name];
-            }
+        } else {
+            dropLinkColumn(collection, key, relation, result);
         }
     }
 

@@ -1,5 +1,6 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { deepEqual as equal } from "fast-equals";
+import { withoutLinkColumns } from "@corabase/cms-types";
 import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import { Alert, Button, CenteredView, CircularProgressCenter } from "@corabase/ui";
 import { CollectionScopeProvider, adminRowOfRow, ErrorView, rowOfAdminRow, useFetch, usePermissions, useTranslation } from "@corabase/app";
@@ -248,8 +249,8 @@ function RecordFormInScope<M extends Record<string, unknown>>({
     const navigateBack = useCallback(() => onClose?.(), [onClose]);
     const saveAsNew = useCallback(() => {
         const values: Partial<M> = typedValues.current ?? lastSeenEntity?.values ?? {};
-        setAsNew(previous => ({ values, n: (previous?.n ?? 0) + 1 }));
-    }, [lastSeenEntity]);
+        setAsNew(previous => ({ values: collection ? withoutLinkColumns(collection, values) : values, n: (previous?.n ?? 0) + 1 }));
+    }, [lastSeenEntity, collection]);
 
     if (!collection) {
         if (navigationState.loading) return <CircularProgressCenter/>;

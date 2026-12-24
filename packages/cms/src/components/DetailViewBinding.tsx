@@ -13,6 +13,7 @@ import { EntityViewBody, useReadOnlyFormContext } from "./EntityViewBody";
 import { EntityIdentityBar } from "./EntityIdentityBar";
 import { SplitListCloseButton } from "./CollectionViewBinding/SplitListCloseButton";
 import { SplitListShowButton } from "./CollectionViewBinding/SplitListShowButton";
+import { RecordNotFound } from "./RecordNotFound";
 import { EntityInspector, InspectorTab } from "./EntityInspector";
 import { EntityFormSkeleton } from "../form/components/EntityFormSkeleton";
 import { CircularProgressCenter, iconSize } from "@corabase/ui";
@@ -129,8 +130,6 @@ export function DetailViewBinding<M extends Record<string, unknown>>(given: OrOl
         ...props
     } = readRenamedProps<DetailViewBindingProps<M>>("DetailViewBinding", given, RECORD_ADDRESS);
 
-    const { t } = useTranslation();
-
     const {
         entity,
         dataLoading,
@@ -151,9 +150,7 @@ export function DetailViewBinding<M extends Record<string, unknown>>(given: OrOl
     }
 
     if (!dataLoading && !entity) {
-        return <CenteredView>
-            <Typography variant="label">{t("entity_not_found")}</Typography>
-        </CenteredView>;
+        return <RecordNotFound collection={props.collection} path={props.path}/>;
     }
 
     const content = (

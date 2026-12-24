@@ -72,10 +72,20 @@ jest.mock("../../src/components/SideDialogs", () => ({
 
 import { AuthControllerContext, CorabaseI18nProvider } from "@corabase/app";
 import { EditViewBinding } from "../../src/components/EditViewBinding";
+import { DetailViewBinding } from "../../src/components/DetailViewBinding";
 import { UrlContext } from "../../src/hooks/navigation/contexts/UrlContext";
 import { fakeAuthController, fakeUser } from "../helpers/fakes";
 
-const collection: AdminCollection = { name: "Posts", singularName: "Post", slug: "posts", properties: { title: { type: "string", name: "Title" } } };
+const authors: AdminCollection = { name: "Authors", slug: "authors", properties: { id: { type: "string", name: "ID", isId: true } } };
+const collection: AdminCollection = {
+    name: "Posts",
+    singularName: "Post",
+    slug: "posts",
+    properties: {
+        title: { type: "string", name: "Title" },
+        author: { type: "relation", name: "Author", relation: { kind: "belongsTo", target: () => authors, localKey: "author_id" } }
+    }
+};
 
 const urlController = {
     basePath: "/",
@@ -91,12 +101,12 @@ const urlController = {
 
 const navigated: unknown[][] = [];
 
-function recordView() {
+function recordView(View: typeof EditViewBinding | typeof DetailViewBinding = EditViewBinding) {
     return <CorabaseI18nProvider locale={"en"}>
         <AuthControllerContext.Provider value={fakeAuthController({ user: fakeUser("u1") })}>
             <MemoryRouter>
                 <UrlContext.Provider value={urlController}>
-                    <EditViewBinding
+                    <View
                         path="posts"
                         collection={collection}
                         rowId={"42"}
@@ -142,10 +152,27 @@ describe("a record deleted elsewhere while it is open", () => {
         expect(navigated).toEqual([["/c/posts#new", { replace: true, state: { defaultValues: { title: "Draft title" } } }]]);
     });
 
-    it("still says a record that was never there is not found", () => {
+    // The row holds the link and its foreign key column. Sent both, with
+    // another author picked, the create was refused.
+    it("names a related record once in the new record", async () => {
+        const author = { id: "a-2", path: "authors", __type: "relation" };
+        fetched = { entity: { id: "42", path: "posts", values: { title: "Draft title", author, author_id: "a-1" } }, dataLoading: false };
+        const view = render(recordView());
         fetched = { entity: undefined, dataLoading: false };
-        render(recordView());
+        await act(async () => view.rerender(recordView()));
+        navigated.length = 0;
+
+        fireEvent.click(screen.getByRole("button", { name: "Save as new" }));
+
+        expect(navigated).toEqual([["/c/posts#new", { replace: true, state: { defaultValues: { title: "Draft title", author } } }]]);
+    });
+
+    it.each([["edit", EditViewBinding], ["detail", DetailViewBinding]])("the %s view says a record that was never there is not found, and leads back to the table", (_name, View) => {
+        fetched = { entity: undefined, dataLoading: false };
+        render(recordView(View));
         expect(screen.getByText("Entity not found")).toBeTruthy();
+        expect(screen.getByText(/does not exist/)).toBeTruthy();
+        expect(screen.getByRole("link", { name: "Back to Posts" }).getAttribute("href")).toBe("/c/posts");
     });
 });
 
