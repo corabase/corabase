@@ -226,7 +226,6 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                 WHERE schemaname NOT IN ('information_schema', 'pg_catalog')
                 ORDER BY schemaname, tablename;
             `;
-            const tablesResult = await databaseAdmin!.executeSql!(tablesSql);
 
             // 2. Fetch all policies
             const policiesSql = `
@@ -242,7 +241,14 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                 FROM pg_policies
                 WHERE schemaname NOT IN ('information_schema', 'pg_catalog');
             `;
-            const policiesResult = await databaseAdmin!.executeSql!(policiesSql);
+
+            // Asked for together: none of them needs another's answer.
+            // Junction detection is best-effort.
+            const [tablesResult, policiesResult, junctionResult] = await Promise.all([
+                databaseAdmin.executeSql(tablesSql),
+                databaseAdmin.executeSql(policiesSql),
+                databaseAdmin.executeSql(JUNCTION_TABLES_SQL).catch(() => undefined)
+            ]);
 
             const extractRows = (result: unknown): Record<string, unknown>[] => {
                 if (result && typeof result === "object" && "rows" in result && Array.isArray((result as { rows: Record<string, unknown>[] }).rows)) {
@@ -297,14 +303,10 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
             setTables(sortedTables);
 
             // Detect junction tables (where all columns are FKs)
-            try {
-                const junctionResult = await databaseAdmin!.executeSql!(JUNCTION_TABLES_SQL);
-                const jRows = extractRows(junctionResult);
+            if (junctionResult) {
                 setJunctionTableNames(new Set(
-                    jRows.map((r: Record<string, unknown>) => r.table_name as string).filter(Boolean)
+                    extractRows(junctionResult).map((r: Record<string, unknown>) => r.table_name as string).filter(Boolean)
                 ));
-            } catch {
-                // Junction detection is best-effort
             }
 
             if (sortedTables.length > 0) {
