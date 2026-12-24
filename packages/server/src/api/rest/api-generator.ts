@@ -1544,15 +1544,12 @@ export class RestApiGenerator {
             return await write({ precondition: { ...precondition, check } });
         } catch (error) {
             // A server's failure says nothing about the row, and what became
-            // of the write may be unknown.
-            if (judged || (error instanceof ApiError && error.statusCode >= 500)) throw error;
-            let stored: Record<string, unknown> | undefined;
-            try {
-                stored = await RestApiGenerator.rowForETag(driver, address, id, undefined, withDeleted);
-            } catch {
-                throw error;
-            }
-            await precondition.check(stored);
+            // of the write may be unknown. A table nobody writes (405) is
+            // refused as one before any row of it is looked for.
+            const refusal = declaredErrorAnswer(error);
+            if (judged || (refusal && (refusal.status >= 500 || refusal.status === 405))) throw error;
+            // A key no row can have is refused by this read, as by a `GET`.
+            await precondition.check(await RestApiGenerator.rowForETag(driver, address, id, undefined, withDeleted));
             throw error;
         }
     }

@@ -9,7 +9,7 @@
  * and a row the rules hide is a missing one.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { col, defineTable } from "@corabase/types";
+import { col, defineTable, defineView } from "@corabase/types";
 import { pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
 import { testUser } from "./helpers/spg-b-fixtures";
 
@@ -37,11 +37,16 @@ const hooked = defineTable("hooked", {
     hooks: { afterRead: ({ values }) => { served.push(String(values.id)); return values; } }
 });
 
+const listed = defineView("listed", {
+    query: "SELECT id, title FROM public.plain",
+    columns: { id: col.integer().primaryKey(), title: col.text() }
+});
+
 let stand: PgliteStand;
 let statements: string[];
 
 beforeEach(async () => {
-    stand = await pgliteStand([plain, shared, hooked], `
+    stand = await pgliteStand([plain, shared, hooked, listed], `
         INSERT INTO plain VALUES (1, 'ann', 'mine', 1), (2, 'bob', 'theirs', 1), (3, 'ann', 'also mine', 1);
         INSERT INTO shared VALUES (1, 'ann', 'mine'), (2, 'bob', 'theirs');
         INSERT INTO hooked VALUES (1, 'ann', 'mine');
@@ -99,6 +104,19 @@ describe("one row by its id, without If-Match", () => {
         expect((await stand.rest(ann, "plain/1", "PATCH", { id: 5 })).status).toBe(400);
         expect((await stand.rest(ann, "plain/1", "PATCH", { size: 99999999999 })).status).toBe(400);
         expect((await stand.rest(ann, "plain/1", "PATCH", { title: "also mine" })).status).toBe(409);
+    });
+
+    it.each(["PATCH", "DELETE"])("%s of a key no row can have is what a read of it answers", async (method) => {
+        const read = await stand.rest(ann, "plain/99999999999999");
+        expect(read).toMatchObject({ status: 400, body: { error: { code: "INVALID_FILTER_VALUE" } } });
+        expect(await stand.rest(ann, "plain/99999999999999", method, method === "PATCH" ? { size: 2 } : undefined)).toEqual(read);
+    });
+
+    it.each(["PATCH", "DELETE"])("%s through a view is refused as read-only, the row there or not", async (method) => {
+        for (const id of [1, 99]) {
+            const answer = await stand.rest(ann, `listed/${id}`, method, method === "PATCH" ? { title: "x" } : undefined);
+            expect(answer).toMatchObject({ status: 405, body: { error: { code: "TABLE_READ_ONLY" } } });
+        }
     });
 
     it("If-Match still reads the row under a lock", async () => {
