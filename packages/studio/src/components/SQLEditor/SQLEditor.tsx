@@ -481,28 +481,38 @@ database: db } : t));
 role } : t));
     };
 
-    const handleTabChange = useCallback((newTabId: string) => {
-        setActiveTabId(newTabId);
-        const newTab = tabs.find(t => t.id === newTabId);
-        if (newTab) {
-            if (newTab.database && newTab.database !== selectedDatabase) {
-                setSelectedDatabase(newTab.database);
-                writeStoredString(`corabase_sql_selected_db_${projectPrefix}`, newTab.database);
-                schemaFetchedRef.current = false;
-            } else if (!newTab.database && selectedDatabase) {
-                setTabs(prev => prev.map(t => t.id === newTabId ? { ...t,
-database: selectedDatabase } : t));
-            }
+    /** The connection selected now, for a callback made in an earlier render (a closed tab's Undo). */
+    const selectionRef = useRef({ database: selectedDatabase, role: selectedRole });
+    selectionRef.current = { database: selectedDatabase, role: selectedRole };
 
-            if (newTab.role && newTab.role !== selectedRole) {
-                setSelectedRole(newTab.role);
-                writeStoredString(`corabase_sql_selected_role_${projectPrefix}`, newTab.role);
-            } else if (!newTab.role && selectedRole) {
-                setTabs(prev => prev.map(t => t.id === newTabId ? { ...t,
-role: selectedRole } : t));
-            }
+    /**
+     * Put `tab` in front, on its own database and role: what is selected is
+     * what the editor runs on, so a tab left on another tab's connection runs
+     * its query there.
+     */
+    const showTab = useCallback((tab: Pick<StoredTab, "id" | "database" | "role">) => {
+        const { database, role } = selectionRef.current;
+        setActiveTabId(tab.id);
+        if (tab.database && tab.database !== database) {
+            setSelectedDatabase(tab.database);
+            writeStoredString(`corabase_sql_selected_db_${projectPrefix}`, tab.database);
+            schemaFetchedRef.current = false;
+        } else if (!tab.database && database) {
+            setTabs(prev => prev.map(t => t.id === tab.id ? { ...t, database } : t));
         }
-    }, [tabs, selectedDatabase, selectedRole, projectPrefix]);
+
+        if (tab.role && tab.role !== role) {
+            setSelectedRole(tab.role);
+            writeStoredString(`corabase_sql_selected_role_${projectPrefix}`, tab.role);
+        } else if (!tab.role && role) {
+            setTabs(prev => prev.map(t => t.id === tab.id ? { ...t, role } : t));
+        }
+    }, [projectPrefix]);
+
+    const handleTabChange = useCallback((newTabId: string) => {
+        const newTab = tabs.find(t => t.id === newTabId);
+        if (newTab) showTab(newTab);
+    }, [tabs, showTab]);
 
     /**
      * The latest schema read asked for. Only its answer is shown: a read of
@@ -878,7 +888,7 @@ role: connection.role });
                     label: t("undo"),
                     onClick: () => {
                         setTabs(prev => [...prev.slice(0, tabIndex), closed, ...prev.slice(tabIndex)]);
-                        setActiveTabId(closed.id);
+                        showTab(closed);
                     }
                 }
             });
@@ -888,7 +898,7 @@ role: connection.role });
             // Find a new active tab: the one at the same index, or the last one if we closed the last
             const nextIndex = Math.min(tabIndex, newTabs.length - 1);
             if (newTabs[nextIndex]) {
-                setActiveTabId(newTabs[nextIndex].id);
+                showTab(newTabs[nextIndex]);
             }
         }
     };
