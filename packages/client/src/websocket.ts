@@ -71,6 +71,14 @@ function connectionLostError(): CorabaseApiError {
     );
 }
 
+/** A request made during an outage, when the dial it asked for failed too. */
+function serverAwayError(): CorabaseApiError {
+    return new CorabaseApiError(
+        "The server could not be reached, so the request was not sent. It was not applied.",
+        { code: "CONNECTION_LOST" }
+    );
+}
+
 /** A request no socket had sent when the account it was made as left. */
 function accountGoneError(): CorabaseApiError {
     return new CorabaseApiError(
@@ -1245,6 +1253,21 @@ export class CorabaseWebSocketClient {
     }
 
     /**
+     * Requests made while the outage was already known. The dial each asked for
+     * is its answer: when that fails, the caller is told then, not after a
+     * request timeout. One made before, in what could still be a restart, keeps
+     * waiting for the next socket.
+     */
+    private outageRequests = new WeakSet<Record<string, unknown>>();
+
+    private refuseOutageRequests(): void {
+        const refused: QueuedFrame[] = this.messageQueue.filter(message => this.outageRequests.has(message));
+        if (refused.length === 0) return;
+        this.messageQueue = this.messageQueue.filter(message => !this.outageRequests.has(message));
+        for (const message of refused) message._queuedReject?.(serverAwayError());
+    }
+
+    /**
      * How many accounts have left this client. A request compares it across its
      * wait for authentication, where it is in no queue to be refused from.
      */
@@ -1404,6 +1427,7 @@ export class CorabaseWebSocketClient {
                 // that never reached a socket are still in `messageQueue` and
                 // are not affected.
                 this.settleWrittenRequests();
+                this.refuseOutageRequests();
 
                 this.setState(this.outageReported ? "disconnected" : "reconnecting");
                 this.attemptReconnect();
@@ -1596,7 +1620,9 @@ export class CorabaseWebSocketClient {
         // that had loaded frozen for the life of the page after any longer
         // outage — a deploy, a crash loop, a slow migration — because a server
         // restart fires no `online` event and Node has no `window` at all.
-        if (this.reconnectAttempts >= this.maxReconnectAttempts && !this.hasRegistrations()) {
+        // Whoever watches the state depends on it too: told that the server is
+        // away, and never that it is back.
+        if (this.reconnectAttempts >= this.maxReconnectAttempts && !this.hasRegistrations() && this.stateListeners.size === 0) {
             console.warn("[Corabase] Realtime: the server is unreachable and nothing is subscribed. Not retrying until something asks for the connection.");
             this.gaveUp = true;
             // Given up is down, however soon the redials happened to fail.
@@ -2194,7 +2220,12 @@ export class CorabaseWebSocketClient {
                 // The queue is only ever drained by a socket opening, so
                 // something has to open one. Before lazy connect this was
                 // guaranteed by the constructor; now the first frame is what
-                // asks for it.
+                // asks for it. During an outage it asks at once: somebody is
+                // waiting, and the next redial may be half a minute away.
+                if (this.outageReported && this.expectsResponse(message)) {
+                    this.outageRequests.add(message);
+                    this.retryNow("A request is waiting");
+                }
                 this.ensureConnected();
                 queuedMsg._queuedResolve = onResolve;
                 queuedMsg._queuedReject = onReject;
