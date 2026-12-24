@@ -115,7 +115,7 @@ describe("CLI Helpers — Extended", () => {
         it("should not create database when it already exists", async () => {
             mockConnect.mockResolvedValue(undefined);
             mockEnd.mockResolvedValue(undefined);
-            mockQuery.mockResolvedValue({ rowCount: 1, rows: [{ "?column?": 1 }] });
+            mockQuery.mockResolvedValue({ rowCount: 1, rows: [{ note: null }] });
 
             const { createDevDatabase } = require("../src/cli-helpers");
             await expect(createDevDatabase(
@@ -126,7 +126,7 @@ describe("CLI Helpers — Extended", () => {
             expect(mockConnect).toHaveBeenCalledTimes(1);
             // Should query pg_database
             expect(mockQuery).toHaveBeenCalledWith(
-                "SELECT 1 FROM pg_database WHERE datname = $1",
+                expect.stringContaining("FROM pg_database WHERE datname = $1"),
                 ["mydb_dev_diff"]
             );
             // Should NOT issue CREATE DATABASE since rowCount is 1
@@ -147,14 +147,43 @@ describe("CLI Helpers — Extended", () => {
                 "postgresql://user:pass@localhost:5432/mydb_dev_diff"
             )).resolves.toEqual({ kind: "created" });
 
-            expect(mockQuery).toHaveBeenCalledTimes(2);
+            expect(mockQuery).toHaveBeenCalledTimes(3);
             expect(mockQuery).toHaveBeenNthCalledWith(1,
-                "SELECT 1 FROM pg_database WHERE datname = $1",
+                expect.stringContaining("FROM pg_database WHERE datname = $1"),
                 ["mydb_dev_diff"]
             );
             expect(mockQuery).toHaveBeenNthCalledWith(2,
                 'CREATE DATABASE "mydb_dev_diff"'
             );
+        });
+
+        // Ctrl-C while Atlas plans leaves it half filled, and Atlas then
+        // refused every push to that database as "not clean".
+        it("makes the one a stopped command left again, and leaves it while another command uses it", async () => {
+            mockConnect.mockResolvedValue(undefined);
+            mockEnd.mockResolvedValue(undefined);
+            const { createDevDatabase } = require("../src/cli-helpers");
+            const urls = ["postgresql://user:pass@localhost:5432/mydb", "postgresql://user:pass@localhost:5432/mydb_dev_diff"];
+            let note: string | null = null;
+            let inUse = false;
+            const statements: string[] = [];
+            mockQuery.mockImplementation(async (text: string) => {
+                statements.push(text.split(" ").slice(0, 2).join(" "));
+                const comment = /^COMMENT ON DATABASE "mydb_dev_diff" IS '([^']+)'$/.exec(text);
+                if (comment) note = comment[1];
+                if (text.startsWith("DROP") && inUse) throw new Error("is being accessed by other users");
+                return text.startsWith("SELECT") ? { rowCount: note === null ? 0 : 1, rows: note === null ? [] : [{ note }] } : undefined;
+            });
+
+            await expect(createDevDatabase(...urls)).resolves.toEqual({ kind: "created" });
+            statements.length = 0;
+            await expect(createDevDatabase(...urls)).resolves.toEqual({ kind: "created" });
+            expect(statements.slice(1)).toEqual(["DROP DATABASE", "CREATE DATABASE", "COMMENT ON"]);
+
+            inUse = true;
+            statements.length = 0;
+            await expect(createDevDatabase(...urls)).resolves.toEqual({ kind: "existed" });
+            expect(statements.slice(1)).toEqual(["DROP DATABASE"]);
         });
 
         it("returns a connection error with its cause rather than throwing or swallowing it", async () => {

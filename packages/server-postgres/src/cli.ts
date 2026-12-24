@@ -3649,6 +3649,7 @@ async function runAtlas(
             databaseUrl,
             latestMigrationVersion: latestMigrationVersion(),
             managedDatabase: managedDatabase(),
+            devDatabase: databaseNameIn(devDatabaseUrl),
             migrations: {
                 url: migrationsDirArg(),
                 read: readMigration,

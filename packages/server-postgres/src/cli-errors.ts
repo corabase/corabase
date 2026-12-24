@@ -1551,6 +1551,27 @@ export function formatForeignGeneratedColumnBanner(
 }
 
 /**
+ * The scratch database holds something, so Atlas will not plan in it: a
+ * command stopped by an older release left it, or another one is using it.
+ */
+function formatScratchNotCleanBanner(devDatabase: string | undefined): string {
+    const derived = devDatabase === undefined || devDatabase.endsWith("_dev_diff");
+    return [
+        "",
+        `  Atlas plans in an empty database, and ${devDatabase ? `"${devDatabase}"` : "the one it was given"} is not empty. Nothing was changed.`,
+        ...(derived
+            ? [
+                "  A command that was stopped left it that way, unless another push is running now.",
+                "  Remove it, then run this again:",
+                "",
+                "    cora db branch prune --include-dev-diff"
+            ]
+            : ["  Empty it, or point CORABASE_ATLAS_DEV_URL at one that is."]),
+        ""
+    ].join("\n");
+}
+
+/**
  * The remedy for an Atlas invocation that failed, or `null`.
  *
  * Scoped by the invocation, because the same database state means different
@@ -1566,6 +1587,8 @@ export async function diagnoseAtlasFailure(context: {
     latestMigrationVersion?: string | null;
     /** DATABASE_URL is the managed development database (PGlite). */
     managedDatabase?: boolean;
+    /** The empty database Atlas planned against. */
+    devDatabase?: string;
     /** The migrations directory, and a migration's file and text by version. */
     migrations?: {
         url: string;
@@ -1580,6 +1603,8 @@ export async function diagnoseAtlasFailure(context: {
 
     const refusedView = explainRefusedView(stderr);
     if (refusedView) return refusedView;
+
+    if (/connected database is not clean/.test(stderr)) return formatScratchNotCleanBanner(context.devDatabase);
 
     if (domain === "migrate" && isBlockedByReader(stderr) && /\bDROP\s+(?:COLUMN|TABLE)\b|\sTYPE\s/i.test((parseFailedStatement(stderr) ?? "").replace(/^DROP TYPE\b/i, ""))) {
         const version = parseFailedMigrationVersion(stderr);

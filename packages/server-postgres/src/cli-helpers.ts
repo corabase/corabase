@@ -615,6 +615,12 @@ export function getDevDatabaseUrl(databaseUrl: string): string {
 }
 
 /**
+ * Written on a scratch database this CLI made, so that a later command can
+ * tell one a stopped command left from one somebody made by hand.
+ */
+const SCRATCH_DATABASE_NOTE = "Made by cora for one command, to plan schema changes in. Safe to drop.";
+
+/**
  * Create the scratch database Atlas plans against, and say what happened.
  *
  * Atlas needs a `--dev-url` — an empty database it can build the desired state
@@ -628,6 +634,11 @@ export function getDevDatabaseUrl(databaseUrl: string): string {
  * The cause is almost always `42501`: `CREATE DATABASE` is a privilege managed
  * providers do not grant, and a Corabase Cloud tenant's role owns its one
  * database and may create no other.
+ *
+ * One that is there with our note on it was left by a command that was stopped
+ * — Ctrl-C, a kill — and may be half filled, which Atlas refuses ("connected
+ * database is not clean") on every push from then on. It is made again. While
+ * another command is using it the DROP is refused, and it is left alone.
  */
 export async function createDevDatabase(databaseUrl: string, devDatabaseUrl: string): Promise<ScratchCreation> {
     try {
@@ -640,9 +651,16 @@ export async function createDevDatabase(databaseUrl: string, devDatabaseUrl: str
         client.on("error", () => undefined);
         await client.connect();
         try {
-            const res = await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [devDbName]);
-            if (res.rowCount !== 0) return { kind: "existed" };
+            const res = await client.query<{ note: string | null }>(
+                "SELECT shobj_description(oid, 'pg_database') AS note FROM pg_database WHERE datname = $1", [devDbName]
+            );
+            if (res.rowCount !== 0) {
+                if (res.rows[0].note !== SCRATCH_DATABASE_NOTE) return { kind: "existed" };
+                const dropped = await client.query(`DROP DATABASE "${devDbName}"`).then(() => true, () => false);
+                if (!dropped) return { kind: "existed" };
+            }
             await client.query(`CREATE DATABASE "${devDbName}"`);
+            await client.query(`COMMENT ON DATABASE "${devDbName}" IS '${SCRATCH_DATABASE_NOTE}'`);
             out(chalk.gray(`  ✓ Created validation database "${devDbName}"`));
             return { kind: "created" };
         } finally {

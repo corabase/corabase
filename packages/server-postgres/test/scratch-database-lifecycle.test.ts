@@ -156,7 +156,7 @@ describe("the scratch database around a db command", () => {
             await database.ensure(URL, DEV_URL);
         });
 
-        expect(create).toHaveBeenCalledTimes(2);
+        expect(create).toHaveBeenCalledTimes(1);
         expect(drop).toHaveBeenCalledTimes(1);
     });
 });

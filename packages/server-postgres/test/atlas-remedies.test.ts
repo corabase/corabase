@@ -64,6 +64,22 @@ const NOT_NULL =
 const ENUM_DROP =
     "Error: dropping value \"review\" from enum \"posts_status\" is not supported";
 
+describe("a scratch database that is not empty", () => {
+    const stderr = 'Error: sql/sqlimport: taking database snapshot before computing module state: sql/migrate: connected database is not clean: found schema "cora"';
+
+    it("names it and the command that removes it", async () => {
+        const said = await diagnoseAtlasFailure({ domain: "schema", args: ["apply"], stderr, devDatabase: "app_dev_diff" });
+        expect(said).toContain('"app_dev_diff" is not empty');
+        expect(said).toContain("cora db branch prune --include-dev-diff");
+    });
+
+    it("does not offer to drop one the developer named", async () => {
+        const said = await diagnoseAtlasFailure({ domain: "schema", args: ["apply"], stderr, devDatabase: "planning" });
+        expect(said).toContain("CORABASE_ATLAS_DEV_URL");
+        expect(said).not.toContain("prune");
+    });
+});
+
 describe("a migration against a database boot has already provisioned", () => {
     it("recognises 42710 on a type", () => {
         expect(parseAlreadyProvisioned(ALREADY_EXISTS_TYPE)).toEqual({ object: "posts_status", code: "42710" });

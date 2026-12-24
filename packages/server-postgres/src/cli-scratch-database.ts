@@ -10,8 +10,9 @@
  *
  * It is dropped on every way out of the command: success, a destructive push
  * the user declined or that had no terminal to ask, and a crash. A crash that
- * kept it left it for good, because the next push finds it already there and
- * takes it for one made by hand.
+ * kept it left it for good, because the next push found it already there and
+ * took it for one made by hand. A command that was killed cannot drop it: the
+ * next one does (see `createDevDatabase`).
  *
  * Two cases keep it. An Atlas run that failed while planning against it leaves
  * the state Atlas was planning, which is the one thing worth inspecting. And
@@ -70,12 +71,14 @@ export class ScratchDatabase {
     /**
      * Make sure there is an empty database before an Atlas call that plans
      * against it, and return its URL: `devDatabaseUrl`, or the one the
-     * fallback supplied when that could not be created.
+     * fallback supplied when that could not be created. The one this command
+     * made is used throughout: `create` takes one it finds for a leftover.
      *
      * @throws {DevDatabaseUnavailable} when neither is there.
      */
     async ensure(databaseUrl: string, devDatabaseUrl: string): Promise<string> {
         if (this.supplied) return this.supplied;
+        if (this.created?.devDatabaseUrl === devDatabaseUrl) return devDatabaseUrl;
         const creation = await this.ops.create(databaseUrl, devDatabaseUrl);
         if (creation.kind === "created") this.created = { databaseUrl, devDatabaseUrl };
         if (creation.kind !== "failed") return devDatabaseUrl;
