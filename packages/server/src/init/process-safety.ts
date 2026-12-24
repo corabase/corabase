@@ -1,4 +1,5 @@
 import { parseEnvBoolean } from "@corabase/types";
+import { describeThrown } from "../utils/describe-thrown";
 import { logger } from "../utils/logger";
 import { aliasLegacyEnvironment } from "../legacy-env";
 
@@ -54,7 +55,7 @@ export function installUnhandledRejectionHandler(): (() => void) | undefined {
     if (slot[HANDLER_SLOT]) return undefined;
 
     const handler = (reason: unknown): void => {
-        const error = reason instanceof Error ? reason : new Error(String(reason));
+        const error = reason instanceof Error ? reason : new Error(describeThrown(reason));
         logger.error(
             "Unhandled promise rejection — the process kept running. This is almost always a " +
             "fire-and-forget call in application code (a custom function, a cron job, a callback). " +

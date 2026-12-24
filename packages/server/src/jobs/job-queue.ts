@@ -1,3 +1,4 @@
+import { describeThrown } from "../utils/describe-thrown";
 import { randomUUID } from "crypto";
 import { logger } from "../utils/logger.js";
 import { timerDelay } from "../utils/timer-delay.js";
@@ -358,7 +359,7 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
 
     /** Send a failed job back for another attempt, or leave it `failed`. */
     async function recordFailure(job: JobRecord, claim: JobClaim, error: unknown): Promise<void> {
-        const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
+        const message = error instanceof Error ? (error.stack ?? error.message) : describeThrown(error);
         const permanent = error instanceof PermanentJobError;
         const willRetry = !permanent && job.attempts < job.maxAttempts;
 

@@ -1,3 +1,4 @@
+import { describeThrown } from "../utils/describe-thrown";
 import type {
     CronJobDefinition,
     CronJobStatus,
@@ -2191,7 +2192,7 @@ export class CronScheduler {
             // Studio cron panel, and a job that fails on a query would
             // otherwise store `Failed query: <sql>\nparams: <values>` — the
             // statement and every bound value — in a table, indefinitely.
-            error = redactSensitiveText(err instanceof Error ? err.message : String(err));
+            error = redactSensitiveText(err instanceof Error ? err.message : describeThrown(err));
             job.totalFailures++;
             if (repeatable && isDatabaseAway(err)) away = err;
         } finally {

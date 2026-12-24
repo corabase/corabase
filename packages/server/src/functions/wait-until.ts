@@ -28,6 +28,7 @@
  * @module
  */
 import type { Context } from "hono";
+import { describeThrown } from "../utils/describe-thrown";
 import { logger } from "../utils/logger";
 
 /**
@@ -149,7 +150,7 @@ export function waitUntil(...args: [Context, BackgroundWork] | [BackgroundWork])
 }
 
 function logBackgroundFailure(c: Context | undefined, error: unknown): void {
-    const cause = error instanceof Error ? error : new Error(String(error));
+    const cause = error instanceof Error ? error : new Error(describeThrown(error));
     if (!c) {
         logger.error("[functions] Background work failed", { error: cause });
         return;
