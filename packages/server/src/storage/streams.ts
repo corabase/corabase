@@ -6,7 +6,6 @@
  * `File`, an `arrayBuffer()`, a `Buffer.concat`) held it three or four times
  * over per request. These helpers are what the streamed paths share instead.
  */
-import fs from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 
 /** Anything that hands over bytes a chunk at a time: a Node readable, an SDK body. */
@@ -89,14 +88,6 @@ export function meteredChunks(
         }
     }
     return { chunks: read(), size: () => size };
-}
-
-/**
- * A file on disk, or an inclusive byte range of it, as a web stream. The file
- * is opened on the first read; see {@link webStreamFrom}.
- */
-export function fileWebStream(filePath: string, range?: { start: number; end: number }): ReadableStream<Uint8Array> {
-    return webStreamFrom(() => fs.createReadStream(filePath, range ? { start: range.start, end: range.end } : {}));
 }
 
 const FILE_CHUNK_SIZE = 64 * 1024;

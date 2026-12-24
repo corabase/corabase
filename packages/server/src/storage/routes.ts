@@ -21,6 +21,7 @@ import {
 } from "./types";
 import { bytesView, openFileWebStream, readStreamFully } from "./streams";
 import { isAbsent, LocalStorageController, unstorableKeyOr } from "./LocalStorageController";
+import { contentTypeOf, openLocalObject } from "./local-object";
 import { UnknownStorageSourceError, type StorageRegistry } from "./storage-registry";
 import { DEFAULT_STORAGE_SOURCE_KEY, isAnonymousUid, isPublicStorageKey, scopeGrants, type DownloadConfig, type DownloadMetadata, type StorageSourceDefinition, type AuthAdapter } from "@corabase/types";
 import {
@@ -991,17 +992,17 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
             // Opened before it is described, and read through that handle: an
             // upload that replaces the file puts another one at the path, and
             // the bytes sent have to be those of the size and type announced.
-            let file: fsp.FileHandle;
+            let version: Awaited<ReturnType<typeof openLocalObject>>;
             try {
-                file = await fsp.open(absolutePath);
+                version = await openLocalObject(absolutePath);
             } catch (error: unknown) {
                 if (!isAbsent(error)) throw error;
                 throw ApiError.notFound("File not found");
             }
+            const { file, stat: localStat } = version;
             /** Whether the response body reads the file, and closes it. */
             let handedOver = false;
             try {
-                const localStat = await file.stat();
                 // A folder is not an object. S3 and GCS answer 404 for one, and so
                 // does this: reading on regardless answered 500 with the
                 // filesystem's own error code (`EISDIR`) in the body.
@@ -1009,16 +1010,7 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
                     throw ApiError.notFound("File not found");
                 }
 
-                // Get content type from metadata or infer from extension
-                let contentType = "application/octet-stream";
-                const metadataPath = `${absolutePath}.metadata.json`;
-                try {
-                    const metadataRaw = await fsp.readFile(metadataPath, "utf-8");
-                    const metadata = JSON.parse(metadataRaw);
-                    contentType = metadata.contentType || contentType;
-                } catch {
-                    // Ignore metadata errors (file may not exist)
-                }
+                const contentType = contentTypeOf(version);
 
                 // Apply image transforms if requested and the file is a transformable image.
                 // Without `sharp` a rendition request is served the original: the

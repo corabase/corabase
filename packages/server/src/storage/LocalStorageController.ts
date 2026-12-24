@@ -19,7 +19,8 @@ import {
     type PutObjectStreamResult,
     type StoredObjectStream
 } from "./types";
-import { fileWebStream, meteredChunks } from "./streams";
+import { meteredChunks, openFileWebStream } from "./streams";
+import { changeLocalObject, contentTypeOf, listedLocalObject, METADATA_SUFFIX, openLocalObject, statLocalObject, type LocalObjectVersion } from "./local-object";
 import {
     UploadFileProps,
     UploadFileResult,
@@ -34,7 +35,6 @@ import { validateUploadedFile } from "./upload-validation";
 
 const mkdir = promisify(fs.mkdir);
 const writeFile = promisify(fs.writeFile);
-const readFile = promisify(fs.readFile);
 const unlink = promisify(fs.unlink);
 const stat = promisify(fs.stat);
 const access = promisify(fs.access);
@@ -86,9 +86,6 @@ function customMetadataOfSidecar(sidecar: unknown): Record<string, unknown> {
     if (!sidecar || typeof sidecar !== "object" || Array.isArray(sidecar)) return {};
     return Object.fromEntries(Object.entries(sidecar).filter(([key]) => !SIDECAR_OWN_FIELDS.has(key)));
 }
-
-/** What the metadata kept beside an object is named: `<key>.metadata.json`. */
-const METADATA_SUFFIX = ".metadata.json";
 
 /** A listing page token: `n.` and the last entry name a page read, base64url. */
 const LISTING_TOKEN_PREFIX = "n.";
@@ -213,25 +210,24 @@ async function describeListed(items: StorageReference[], absolutePathOf: (ref: S
         while (next < items.length) {
             const ref = items[next++];
             const absolute = absolutePathOf(ref);
-            let fileStat: fs.Stats;
             try {
-                fileStat = await fs.promises.stat(absolute);
+                Object.assign(ref, await describeFile(absolute));
             } catch {
                 continue;
             }
-            let contentType = "application/octet-stream";
-            try {
-                const sidecar = JSON.parse(await fs.promises.readFile(`${absolute}.metadata.json`, "utf-8"));
-                if (typeof sidecar?.contentType === "string" && sidecar.contentType) contentType = sidecar.contentType;
-            } catch {
-                // No sidecar: the default type.
-            }
-            ref.size = fileStat.size;
-            ref.updated = new Date(Math.trunc(fileStat.mtimeMs)).toISOString();
-            ref.contentType = contentType;
         }
     };
     await Promise.all(Array.from({ length: Math.min(LISTING_DESCRIBE_CONCURRENCY, items.length) }, worker));
+}
+
+/** What a listing says of one file. One that has just arrived is looked at until its type is its own. */
+async function describeFile(absolute: string): Promise<Pick<StorageReference, "size" | "updated" | "contentType">> {
+    const version = await listedLocalObject(absolute);
+    return {
+        size: version.stat.size,
+        updated: new Date(Math.trunc(version.stat.mtimeMs)).toISOString(),
+        contentType: contentTypeOf(version)
+    };
 }
 
 /**
@@ -467,8 +463,10 @@ export class LocalStorageController implements StorageController {
                 ...(typeof metadata === "function" ? metadata() : metadata),
                 uploadedAt: new Date().toISOString()
             }, null, 2));
-            await fs.promises.rename(pending, fullPath);
-            await fs.promises.rename(pendingMetadata, metadataPath);
+            await changeLocalObject(fullPath, async () => {
+                await fs.promises.rename(pending, fullPath);
+                await fs.promises.rename(pendingMetadata, metadataPath);
+            });
         } catch (error: unknown) {
             await fs.promises.rm(pending, { force: true });
             await fs.promises.rm(pendingMetadata, { force: true });
@@ -513,37 +511,19 @@ export class LocalStorageController implements StorageController {
             };
         }
 
-        // Read metadata if available
         let metadata: DownloadMetadata | undefined;
-        const metadataPath = `${fullPath}.metadata.json`;
         try {
-            const metadataContent = await readFile(metadataPath, "utf-8");
-            const savedMetadata = JSON.parse(metadataContent);
-            const fileStat = await stat(fullPath);
-
+            const version = await statLocalObject(fullPath);
             metadata = {
                 bucket: resolvedBucket ?? DEFAULT_BUCKET,
                 fullPath: resolvedPath,
                 name: path.basename(resolvedPath),
-                size: fileStat.size,
-                contentType: savedMetadata.contentType || "application/octet-stream",
-                customMetadata: customMetadataOfSidecar(savedMetadata)
+                size: version.stat.size,
+                contentType: contentTypeOf(version),
+                customMetadata: customMetadataOfSidecar(version.metadata)
             };
         } catch {
-            // No metadata file, create basic metadata from stat
-            try {
-                const fileStat = await stat(fullPath);
-                metadata = {
-                    bucket: resolvedBucket ?? DEFAULT_BUCKET,
-                    fullPath: resolvedPath,
-                    name: path.basename(resolvedPath),
-                    size: fileStat.size,
-                    contentType: "application/octet-stream",
-                    customMetadata: {}
-                };
-            } catch {
-                // Stat failed
-            }
+            // Gone since: the address is still its address.
         }
 
         // Return a relative URL that will be served by the storage routes
@@ -575,28 +555,19 @@ export class LocalStorageController implements StorageController {
         const fullPath = this.getFullPath(resolvedPath, resolvedBucket);
 
         try {
-            await access(fullPath, fs.constants.R_OK);
-            const fileStat = await stat(fullPath);
-            const buffer = await readFile(fullPath);
-
-            // Try to get content type from metadata
-            let contentType = "application/octet-stream";
+            const version = await openLocalObject(fullPath);
             try {
-                const metadataPath = `${fullPath}.metadata.json`;
-                const metadataContent = await readFile(metadataPath, "utf-8");
-                const metadata = JSON.parse(metadataContent);
-                contentType = metadata.contentType || contentType;
-            } catch {
-                // No metadata, use default content type
+                const contentType = contentTypeOf(version);
+                const blob = new Blob([await version.file.readFile()], { type: contentType });
+                // The file's own mtime, as the routes' local branch already uses —
+                // without it `File` stamps the time of the read.
+                return new File([blob], path.basename(resolvedPath), {
+                    type: contentType,
+                    lastModified: Math.trunc(version.stat.mtimeMs)
+                });
+            } finally {
+                await version.file.close();
             }
-
-            const blob = new Blob([buffer], { type: contentType });
-            // The file's own mtime, as the routes' local branch already uses —
-            // without it `File` stamps the time of the read.
-            return new File([blob], path.basename(resolvedPath), {
-                type: contentType,
-                lastModified: Math.trunc(fileStat.mtimeMs)
-            });
         } catch (error: unknown) {
             if (isAbsent(error)) return null;
             throw error;
@@ -620,42 +591,45 @@ export class LocalStorageController implements StorageController {
 
     /** See {@link StorageController.statObject}. A `stat` and the metadata sidecar; the file is not read. */
     async statObject(key: string, bucket?: string): Promise<StoredObjectInfo | null> {
-        const fullPath = this.readPath(key, bucket);
-        let fileStat: fs.Stats;
         try {
-            fileStat = await stat(fullPath);
+            return this.storedInfo(await statLocalObject(this.readPath(key, bucket)));
         } catch (error: unknown) {
             if (isAbsent(error)) return null;
             throw error;
         }
-        // A folder is not an object — see `getSignedUrl`.
-        if (!fileStat.isFile()) return null;
+    }
 
-        let contentType = "application/octet-stream";
-        try {
-            const metadata = JSON.parse(await readFile(`${fullPath}.metadata.json`, "utf-8"));
-            contentType = metadata.contentType || contentType;
-        } catch {
-            // No metadata, use default content type
-        }
-        return { size: fileStat.size, contentType, lastModified: Math.trunc(fileStat.mtimeMs) };
+    /** `null` for a folder, which is not an object — see `getSignedUrl`. */
+    private storedInfo(version: LocalObjectVersion): StoredObjectInfo | null {
+        if (!version.stat.isFile()) return null;
+        return { size: version.stat.size, contentType: contentTypeOf(version), lastModified: Math.trunc(version.stat.mtimeMs) };
     }
 
     /**
      * See {@link StorageController.getObjectStream}. The file — or only the
-     * requested range of it — read from disk a chunk at a time, opened on the
-     * first read.
+     * requested range of it — read from disk a chunk at a time, and the one
+     * that is described however soon it is replaced.
      */
     async getObjectStream(
         key: string,
         options?: { bucket?: string; range?: StoredObjectRange }
     ): Promise<StoredObjectStream | null> {
-        const info = await this.statObject(key, options?.bucket);
-        if (!info) return null;
+        let version: Awaited<ReturnType<typeof openLocalObject>>;
+        try {
+            version = await openLocalObject(this.readPath(key, options?.bucket));
+        } catch (error: unknown) {
+            if (isAbsent(error)) return null;
+            throw error;
+        }
+        const info = this.storedInfo(version);
+        if (!info) {
+            await version.file.close();
+            return null;
+        }
         const range = options?.range;
         return {
             ...info,
-            stream: fileWebStream(this.readPath(key, options?.bucket), range),
+            stream: openFileWebStream(version.file, range ?? { start: 0, end: info.size - 1 }),
             ...(range ? { range } : {})
         };
     }
@@ -699,13 +673,11 @@ export class LocalStorageController implements StorageController {
                 // Only remove if empty — client must delete contents first
                 await fs.promises.rmdir(fullPath);
             } else {
-                await unlink(fullPath);
-                // Also delete metadata file if exists
-                try {
-                    await unlink(`${fullPath}.metadata.json`);
-                } catch {
-                    // Metadata file might not exist
-                }
+                await changeLocalObject(fullPath, async () => {
+                    await fs.promises.unlink(fullPath);
+                    // Also delete metadata file if exists
+                    await fs.promises.unlink(`${fullPath}${METADATA_SUFFIX}`).catch(() => undefined);
+                });
             }
         } catch (error: unknown) {
             // File doesn't exist or directory not empty — ignore
