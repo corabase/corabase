@@ -480,6 +480,13 @@ release: () => client.close() };
     // ─── Execution engine ────────────────────────────────────────
 
     /**
+     * Whether a script is running. A ref, not `isRunning`: Cmd+Enter in the
+     * editor asks nothing of the disabled button, so a second one ran the
+     * script again beside the first.
+     */
+    const runningRef = useRef(false);
+
+    /**
      * Run `selectedText`, or else the script the editor holds now — read from
      * the editor, never from the tab's `code`: an edit reaches the tab only
      * when the console re-renders, so a Run right after a paste ran the script
@@ -487,8 +494,9 @@ release: () => client.close() };
      */
     const executeCode = useCallback(async (selectedText?: string) => {
         const code = selectedText ?? editorHandle.current?.getValue() ?? activeTab?.code ?? "";
-        if (!code.trim()) return;
+        if (!code.trim() || runningRef.current) return;
 
+        runningRef.current = true;
         setIsRunning(true);
         setResult(null);
 
@@ -588,6 +596,7 @@ timestamp: Date.now() });
             console.warn = originalConsole.warn;
             console.error = originalConsole.error;
             console.info = originalConsole.info;
+            runningRef.current = false;
             setIsRunning(false);
 
             // A client built for this run holds a socket and timers; release

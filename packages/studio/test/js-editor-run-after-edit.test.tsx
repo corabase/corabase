@@ -135,6 +135,25 @@ describe("running a script right after an edit", () => {
     });
 });
 
+describe("Cmd+Enter while a script is running", () => {
+    it("does not run it a second time", async () => {
+        const original = console.log;
+        render(<JSEditor/>);
+        await idleRunButton();
+        editThen("client.data.record('once'); await new Promise(done => setTimeout(done, 30)); client.data.record('end')", () => {
+            editorModel.onRun?.(undefined);
+            editorModel.onRun?.(undefined);
+        });
+        await waitFor(() => expect(recorded).toContain("end"));
+        // Once it has rendered as running too: only the button was disabled.
+        await idleRunButton();
+        expect(recorded).toEqual(["once", "end"]);
+        // Two overlapping runs each put back the console they found, the
+        // second one the first's: the page's own was gone for good.
+        expect(console.log).toBe(original);
+    });
+});
+
 describe("a stored active tab that names no tab", () => {
     it("opens the first tab and keeps what is typed in it", async () => {
         // Stored by a build from before the rename, under the old keys: read all the same.
