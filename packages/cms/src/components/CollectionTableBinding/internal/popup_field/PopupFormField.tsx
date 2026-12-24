@@ -8,7 +8,7 @@ import { deepEqual as equal } from "fast-equals";
 import { Button, DialogActions, IconButton, Portal, Typography, XIcon } from "@corabase/ui";
 
 import { AdminRow, RowValues } from "@corabase/cms-types";
-import { PluginProviderStack, useTranslation } from "@corabase/app";
+import { PluginProviderStack, useSnackbarController, useTranslation } from "@corabase/app";
 import { Formex, FormexController, getIn, useCreateFormex } from "@corabase/forms";
 import { useDraggable } from "./useDraggable";
 import { applyValueTransforms, CustomFieldValidator, getEntitySchema } from "../../../../form/validation";
@@ -66,12 +66,27 @@ export function PopupFormFieldLoading<M extends Record<string, unknown>>({
     container
 }: PopupFormFieldProps<M>) {
     const dataClient = useData();
+    const { t } = useTranslation();
+    const snackbarController = useSnackbarController();
     const [entity, setEntity] = useState<AdminRow<M> | undefined>(undefined);
+    // The row could not be read, or is gone: nothing opened, and nothing said why.
+    const giveUpRef = React.useRef<(title: string, message?: string) => void>(() => undefined);
+    giveUpRef.current = (title, message) => {
+        snackbarController.open({ type: "error", title, message });
+        onClose();
+    };
     useEffect(() => {
-        if (hasRowId(entityId) && inputCollection) {
-            dataClient.table(path).findById(entityId).then((result) => setEntity(result as AdminRow<M> | undefined));
-        }
-    }, [entityId, inputCollection, dataClient, path]);
+        if (!hasRowId(entityId) || !inputCollection) return undefined;
+        let current = true;
+        dataClient.table(path).findById(entityId).then((result) => {
+            if (!current) return;
+            if (result) setEntity(result as AdminRow<M>);
+            else giveUpRef.current(t("entity_not_found"), t("entity_not_found_body"));
+        }).catch((e: unknown) => {
+            if (current) giveUpRef.current(t("error_loading_data"), e instanceof Error ? e.message : String(e));
+        });
+        return () => { current = false; };
+    }, [entityId, inputCollection, dataClient, path, t]);
 
     if (!entity) return null;
     return <PopupFormFieldInternal {...{
