@@ -15,8 +15,8 @@
  * changes it outside them, and the next migration that makes the same change
  * stops the same way. That one is a note, not a refusal.
  */
-import { withoutSpans } from "../utils/sql-lexer";
-import { detectDestructiveStatements } from "./destructive-sql";
+import { readSql, withoutSpans } from "../utils/sql-lexer";
+import { detectDestructiveStatements, splitSqlStatements } from "./destructive-sql";
 
 /** How many existing tables the refusal names before "and N more". */
 const TABLES_NAMED = 3;
@@ -85,7 +85,26 @@ export async function existingTables(client: TableQueryable, tables: readonly Cr
  * not, and a statement on rows. A constraint's rename changes nothing a boot
  * or a query reads.
  */
-const NOT_DONE_BY_BOOT = /\bRENAME\b(?!\s+CONSTRAINT\b)|(?:^|;)\s*(?:UPDATE|INSERT\s+INTO|DELETE\s+FROM)\b/i;
+const NOT_DONE_BY_BOOT = /\bRENAME\b(?!\s+CONSTRAINT\b)|(?:^|;)\s*(?:UPDATE|INSERT\s+INTO|DELETE\s+FROM|MERGE\s+INTO)\b/i;
+
+/** A statement on rows anywhere in a text: `FOR UPDATE`, `ON UPDATE CASCADE` and `GRANT UPDATE ON` are none. */
+const WRITES_ROWS = /(?<!\b(?:FOR(?:\s+NO\s+KEY)?|ON|BEFORE|AFTER|OR|OF)\s+)\bUPDATE\s+(?!(?:ON|OF|TO)\b)["'\w%]|\b(?:INSERT|MERGE)\s+INTO\b|\bDELETE\s+FROM\b/i;
+
+/** The blocks Corabase writes into a migration itself, whose rows boot writes too: a rollup's, and its own notes. */
+const OWN_BLOCK = /^DO\s+\$(?:cora|corabase|rebase)(?:_\w+)?\$/;
+
+/**
+ * Whether a statement writes rows from inside: a `WITH … UPDATE`, or a `DO`
+ * block. A block may also run a string, so its strings are read as well.
+ */
+function writesRowsInside(statement: string): boolean {
+    if (/^WITH\b/i.test(statement)) return WRITES_ROWS.test(withoutSpans(statement, ["string", "dollar-quoted", "quoted-identifier"]));
+    if (!/^DO\b/i.test(statement) || OWN_BLOCK.test(statement)) return false;
+    return readSql(statement).spans
+        .filter(({ kind }) => kind === "dollar-quoted" || kind === "string")
+        .map(({ start, end }) => withoutSpans(statement.slice(start, end).replace(/^\$[^$]*\$|^'|\$[^$]*\$$|'$/g, ""), ["line-comment", "block-comment"]))
+        .some(body => WRITES_ROWS.test(body) || /\bRENAME\b(?!\s+CONSTRAINT\b)/i.test(body));
+}
 
 /**
  * The first migration after the initial one that does what a boot never does —
@@ -97,7 +116,8 @@ const NOT_DONE_BY_BOOT = /\bRENAME\b(?!\s+CONSTRAINT\b)|(?:^|;)\s*(?:UPDATE|INSE
 export function bootStoppedBefore(migrations: readonly { version: string; sql: string }[]): { version: string; next: string } | null {
     const index = migrations.findIndex(({ sql }, i) => i > 0 && (
         detectDestructiveStatements(sql).length > 0 ||
-        NOT_DONE_BY_BOOT.test(withoutSpans(sql, ["string", "dollar-quoted", "quoted-identifier", "line-comment", "block-comment"]))));
+        NOT_DONE_BY_BOOT.test(withoutSpans(sql, ["string", "dollar-quoted", "quoted-identifier", "line-comment", "block-comment"])) ||
+        splitSqlStatements(sql).some(writesRowsInside)));
     return index > 0 ? { version: migrations[index - 1].version, next: migrations[index].version } : null;
 }
 
