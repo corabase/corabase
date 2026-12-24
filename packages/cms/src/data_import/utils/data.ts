@@ -577,23 +577,30 @@ function localeWritesDayFirst(): boolean {
  * in the order of the browser's locale.
  *
  * And whether its epoch numbers are milliseconds: a column has one unit, and
- * two of its dates that no year before 2286 has in seconds say which. One
- * does not: it may be the 9999-12-31 of a column in seconds.
+ * two of its dates that no year before 2286 has in seconds say which, unless
+ * more of them read as seconds do. A few that far out are the 9999-12-31 and
+ * 2999-12-31 of a column in seconds, whose other dates are of this century.
  */
 export function slashDateOrdersByColumn(data: object[],
     properties?: Properties,
     targetOf?: ColumnTarget): Record<string, SlashDateOrder | undefined> {
     const seen: Record<string, { dayFirst: boolean, monthFirst: boolean }> = {};
-    const milliseconds: Record<string, number> = {};
+    /** The epoch numbers of a column: how many are too large for seconds, and the last of them. */
+    const epochs: Record<string, { large: number, small: number, last?: number, differ?: boolean }> = {};
     const orders: Record<string, SlashDateOrder | undefined> = {};
     for (const row of data) {
         for (const [column, value] of Object.entries(flattenEntry(row as Record<string, unknown>, properties, targetOf))) {
             const epoch = typeof value === "number" ? value
                 : typeof value === "string" && /^\s*-?\d+\s*$/.test(value) ? Number(value) : undefined;
             if (epoch !== undefined) {
-                if (Math.abs(epoch) < EPOCH_SECONDS_BELOW) continue;
-                if (Object.hasOwn(milliseconds, column) && milliseconds[column] !== epoch) orders[column] = "epoch_ms";
-                milliseconds[column] = epoch;
+                const count = Object.hasOwn(epochs, column) ? epochs[column] : (epochs[column] = { large: 0, small: 0 });
+                if (Math.abs(epoch) < EPOCH_SECONDS_BELOW) {
+                    count.small++;
+                    continue;
+                }
+                count.large++;
+                count.differ ||= count.last !== undefined && count.last !== epoch;
+                count.last = epoch;
                 continue;
             }
             if (typeof value !== "string") continue;
@@ -603,6 +610,9 @@ export function slashDateOrdersByColumn(data: object[],
             if (Number(slash[1]) > 12) entry.dayFirst = true;
             if (Number(slash[3]) > 12) entry.monthFirst = true;
         }
+    }
+    for (const [column, { large, small, differ }] of Object.entries(epochs)) {
+        if (differ && large >= small) orders[column] = "epoch_ms";
     }
     for (const [column, { dayFirst, monthFirst }] of Object.entries(seen)) {
         orders[column] = dayFirst && monthFirst ? "each" : dayFirst ? "dmy" : monthFirst ? "mdy" : undefined;

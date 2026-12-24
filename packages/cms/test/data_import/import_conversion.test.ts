@@ -109,6 +109,8 @@ describe("dates are read as the file means them", () => {
 
     test("the 9999-12-31 of a column in seconds leaves the others in seconds", () => {
         expect(date(1704448800, [253402214400, 1704448800, 253402214400])).toBe("2024-01-05T10:00:00.000Z");
+        // Two of them, for "no end" and "not yet known": every other date became one of January 1970.
+        expect(date(1704448800, [253402214400, 1704448800, 1704535200, 32503593600, 1704621600])).toBe("2024-01-05T10:00:00.000Z");
     });
 
     test("a date with an offset keeps its instant", () => {
