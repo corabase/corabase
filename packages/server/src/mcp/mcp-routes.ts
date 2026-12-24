@@ -579,7 +579,11 @@ export function createMcpRoutes(config: McpRoutesConfig): Hono<HonoEnv> {
                 { "WWW-Authenticate": bearerChallenge(origin(c), config.mcpPath, defaultScope) }
             );
             const revocation = config.identity.revocation;
-            if (revocation && await isAccessTokenRevoked(revocation, { uid: payload.uid, iat: payload.iat })) {
+            // `iat` is whole seconds, so a token of the very second its owner
+            // signed out in counts as older: a stolen grant renewed all the
+            // time always holds one. A new grant caught by this refreshes.
+            const judged = payload.iat === undefined ? undefined : payload.iat - 1;
+            if (revocation && await isAccessTokenRevoked(revocation, { uid: payload.uid, iat: judged })) {
                 return refused();
             }
             let current: string[] | null;
