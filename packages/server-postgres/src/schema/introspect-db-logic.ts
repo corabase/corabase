@@ -33,6 +33,8 @@ import {
 
 export interface TableRow {
     table_name: string;
+    /** Which table of that name it is: one dropped and made again has another. Absent when the caller did not read it. */
+    oid?: string;
     /** True for the parent of a partitioned table (`relkind = 'p'`). */
     is_partitioned?: boolean;
     /** Whether row-level security is on (`relrowsecurity`). Absent when the caller did not read it. */
@@ -247,6 +249,8 @@ export interface SchemaMetadata {
 
 export interface TableMeta {
     name: string;
+    /** See {@link TableRow.oid}. */
+    oid?: string;
     columns: TableColumn[];
     pks: string[];
     fks: ForeignKeyRow[];
@@ -301,6 +305,7 @@ export function buildTablesMap(
     for (const t of tables) {
         tablesMap.set(t.table_name, {
             name: t.table_name,
+            ...(t.oid === undefined ? {} : { oid: t.oid }),
             columns: columns.filter((c) => c.table_name === t.table_name),
             pks: pks.filter((pk) => pk.table_name === t.table_name).map((pk) => pk.column_name),
             fks: fks.filter((fk) => fk.table_name === t.table_name)

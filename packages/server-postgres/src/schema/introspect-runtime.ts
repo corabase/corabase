@@ -57,13 +57,13 @@ export async function introspectSchema(
     // may use is what can be served. The keys from the catalogue: a foreign key
     // is in information_schema only for the owner of the table it points at.
     const { rows: tables } = await client.query<TableRow>(
-        `SELECT table_name
+        `SELECT table_name, to_regclass(format('%I.%I', table_schema, table_name))::oid::text AS oid
          FROM information_schema.tables
          WHERE table_schema = $1 AND table_type ${options.views ? "IN ('BASE TABLE', 'VIEW')" : "= 'BASE TABLE'"}
            AND table_name NOT LIKE 'drizzle\\_%'
            AND table_name NOT LIKE 'rebase\\_%'
          ${options.views ? `UNION
-         SELECT c.relname AS table_name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         SELECT c.relname AS table_name, c.oid::text AS oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = $1 AND c.relkind = 'm'
            AND COALESCE(obj_description(c.oid, 'pg_class'), '') NOT LIKE 'rebase:view-rows:%'` : ""}
          ORDER BY table_name`,
@@ -88,7 +88,8 @@ export async function introspectSchema(
              JOIN pg_class pc ON a.attrelid = pc.oid
              WHERE pc.relname = c.table_name
                AND a.attname = c.column_name
-               AND pc.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = c.table_schema)) as atttypmod
+               AND pc.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = c.table_schema)) as atttypmod,
+            c.ordinal_position::int AS ordinal_position
          FROM information_schema.columns c
          WHERE c.table_schema = $1
            -- A table has no column of that name (it is a system column); the
@@ -103,13 +104,16 @@ export async function introspectSchema(
          SELECT c.relname, a.attname,
                 CASE WHEN t.typcategory = 'A' THEN 'ARRAY' WHEN t.typtype = 'e' THEN 'USER-DEFINED'
                      ELSE format_type(a.atttypid, NULL) END,
-                t.typname, CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END, NULL, 'NEVER', NULL, a.atttypmod
+                t.typname, CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END, NULL, 'NEVER', NULL, a.atttypmod, a.attnum::int
          FROM pg_attribute a
          JOIN pg_class c ON c.oid = a.attrelid
          JOIN pg_namespace n ON n.oid = c.relnamespace
          JOIN pg_type t ON t.oid = a.atttypid
          WHERE n.nspname = $1 AND c.relkind = 'm' AND a.attnum > 0 AND NOT a.attisdropped
-           AND COALESCE(obj_description(c.oid, 'pg_class'), '') NOT LIKE 'rebase:view-rows:%'` : ""}`,
+           AND COALESCE(obj_description(c.oid, 'pg_class'), '') NOT LIKE 'rebase:view-rows:%'` : ""}
+         -- The table's own order, which a row is served in. Without it the plan
+         -- chose, and a vacuum or an analyze changed the order between boots.
+         ORDER BY table_name, ordinal_position`,
         [pgSchema]
     );
 
@@ -132,7 +136,8 @@ export async function introspectSchema(
                              AND a.attnum = ANY(i.indkey)
          JOIN   pg_class t ON t.oid = i.indrelid
          JOIN   pg_namespace n ON n.oid = t.relnamespace
-         WHERE  i.indisprimary AND n.nspname = $1`,
+         WHERE  i.indisprimary AND n.nspname = $1
+         ORDER BY t.relname, a.attnum`,
         [pgSchema]
     );
 

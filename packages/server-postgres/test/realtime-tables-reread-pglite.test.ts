@@ -9,7 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { PGlite } from "@electric-sql/pglite";
-import { col, defineTable } from "@corabase/types";
+import { col, defineTable, rel } from "@corabase/types";
 import { compileSchema } from "@corabase/common";
 import { createPostgresBootstrapper } from "../src/PostgresBootstrapper";
 import { RealtimeService } from "../src/services/realtimeService";
@@ -109,3 +109,37 @@ describe("an open list, once the tables were read again", () => {
         expect(count.read).toBe(0);
     }, 60_000);
 });
+
+it("a table dropped and made again with the same columns has its changes captured again, its links too", async () => {
+    const tags = defineTable("tags", { columns: { id: col.integer().primaryKey() }, rls: [{ operation: "select", access: "public" }] });
+    const posts = defineTable("posts", {
+        columns: { id: col.integer().primaryKey() },
+        relations: { tags: rel.manyToMany(() => tags) },
+        rls: [{ operation: "select", access: "public" }]
+    });
+    const schema = compileSchema([posts, tags]);
+    const { db } = await policyStand([posts, tags]);
+    // Sets the capture up and does not listen, as a worker beside the API does.
+    const bootstrapper = createPostgresBootstrapper({
+        connection: pgliteNodePg(db),
+        directConnectionString: "postgresql://nobody@127.0.0.1:1/none",
+        realtime: { cdc: "trigger" }
+    });
+    const opened = await bootstrapper.initializeDriver({
+        tables: schema, introspectCollections: false, provision: true, realtime: { subscribe: false, provision: true }
+    });
+    const captured = async () => (await db.query<{ name: string }>(
+        "SELECT DISTINCT tgrelid::regclass::text AS name FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE '%cdc%' ORDER BY 1"
+    )).rows.map(({ name }) => name);
+    expect(await captured()).toEqual(["posts", "posts_tags", "tags"]);
+
+    // As a migration that rebuilds a table does.
+    for (const table of ["posts_tags", "posts"]) {
+        await db.exec(`CREATE TABLE rebuilt (LIKE ${table} INCLUDING ALL); DROP TABLE ${table} CASCADE; ALTER TABLE rebuilt RENAME TO ${table};
+            ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY; CREATE POLICY again ON ${table} FOR SELECT USING (true)`);
+    }
+    expect(await captured()).toEqual(["tags"]);
+    await opened.refreshTables?.(schema, { databaseChanged: true });
+    expect(await captured()).toEqual(["posts", "posts_tags", "tags"]);
+    await db.close();
+}, 60_000);

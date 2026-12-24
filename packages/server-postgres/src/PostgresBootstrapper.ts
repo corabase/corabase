@@ -48,6 +48,7 @@ import { ensureHistoryIndexes, ensureHistoryTableExists, historyUnavailableReaso
 import { patchPgNumericToNumber } from "./utils/pg-numeric-number-patch";
 import { compileIntrospectedTables, introspectSchema } from "./schema/introspect-runtime";
 import { introspectTables } from "./schema/introspect-tables";
+import { bareTableName } from "./schema/config-relations";
 import { applyTableMetaOverlays, readTableMetaOverlays } from "./schema/table-meta-overlay";
 import { buildBaasSchema, readCatalogueSchema, type UndeclaredColumns } from "./schema/catalogue-schema";
 import { authTableOf, describeUndeclaredColumns } from "./schema/undeclared-columns";
@@ -2139,6 +2140,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
     /** What the database said of these tables when they were last read. */
     const columnsKey = (meta: Map<string, TableMeta> | undefined): string => JSON.stringify([...meta ?? []]);
     let servedColumns = columnsKey(ownCatalogue);
+    let servedMeta: ReadonlyMap<string, TableMeta> = ownCatalogue ?? new Map();
     /** Which rows the database let each role read when that was last asked; not at boot. */
     let servedPolicies: string | undefined;
     /** The refresh running now, which the next one waits for. */
@@ -2219,15 +2221,20 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
 
         // What boot provisions for a table, for the ones this database did
         // not serve before — before they are served, so the first request
-        // finds them reachable and captured.
+        // finds them reachable and captured. A table dropped and made again
+        // is one of them: its grants and its capture went with the old one.
         const servedBefore = new Set(tablesOnThisSource().map(table => table.slug));
+        const madeAgain = (table: string) => {
+            const found = catalogue.meta.get(bareTableName(table));
+            return found !== undefined && found.oid !== servedMeta.get(bareTableName(table))?.oid;
+        };
         const added = next.tables().filter(table => table.pg
             && (table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY) === sourceKey
-            && !servedBefore.has(table.slug));
+            && (!servedBefore.has(table.slug) || madeAgain(table.descriptor.table)));
         // A many-to-many the edit adds brings a junction table, which no
         // table of its own stands for.
         const linkedBefore = new Set(collectJunctionLinks(registry).map(link => `${link.schema}.${link.table}`));
-        const addedLinks = collectJunctionLinks(next).filter(link => !linkedBefore.has(`${link.schema}.${link.table}`)
+        const addedLinks = collectJunctionLinks(next).filter(link => (!linkedBefore.has(`${link.schema}.${link.table}`) || madeAgain(link.table))
             && own.some(descriptor => descriptor.slug === link.parentSlug));
         const addedNames = [...new Set([...added.map(table => table.slug), ...addedLinks.map(link => link.table)])];
         if (provision && driver.rlsUserRole) {
@@ -2293,6 +2300,7 @@ foundIn: (tablesByName.get(checkName) ?? []).filter(s => s !== schemaName) });
         internals.onTablesRefreshed?.();
         servedOwnKey = key;
         servedColumns = columns;
+        servedMeta = catalogue.meta;
         servedPolicies = policies;
         logger.info(databaseChanged
             ? `[PostgresRegistry] The database's tables changed; data source "${sourceKey}" read them again.`
