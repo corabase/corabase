@@ -21,8 +21,9 @@ import {
     type CorabaseProjectManifest,
     type CorabaseStaticAppConfig
 } from "@corabase/types";
-import { execa, execaCommandSync, type ResultPromise } from "execa";
+import { execa, type ResultPromise } from "execa";
 import { BACKEND_GUARD_FIX, backendGuardMissingMessage, backendGuardStates } from "../utils/backend-guard";
+import { followChildTree, killChildTree } from "../utils/child-tree";
 
 import {
     DEV_DATABASE_KIND_ENV,
@@ -1428,30 +1429,6 @@ async function runDatabasePreflight(options: {
 }
 
 /**
- * Kill a child `cora dev` started, with everything it started in turn.
- *
- * Both servers run detached, in a process group of their own, behind a shell
- * and a package manager — so the group is what has to go, not the pid.
- */
-function killChildTree(child: ResultPromise): void {
-    if (child.killed) return;
-    try {
-        if (!child.pid) throw new Error("no pid");
-        if (process.platform === "win32") {
-            execaCommandSync(`taskkill /pid ${child.pid} /T /F`);
-        } else {
-            process.kill(-child.pid, "SIGKILL");
-        }
-    } catch {
-        try {
-            child.kill("SIGKILL");
-        } catch {
-            // Already gone.
-        }
-    }
-}
-
-/**
  * The port the last `cora dev` backend landed on, from `.corabase-dev-port`.
  *
  * Read the way the server reads it (`listenWithPortRetry`): the first number,
@@ -2011,6 +1988,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         });
 
         children.push(child);
+        followChildTree(child);
     }
 
     /**
@@ -2626,6 +2604,7 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
         });
 
         children.push(backendChild);
+        followChildTree(backendChild);
     } else if (!frontendOnly && !backendDir) {
         console.warn(chalk.yellow("  ⚠ No backend/ directory found, skipping backend."));
     }
