@@ -1078,7 +1078,7 @@ target });
                 // renders it (`toRestRow`). The rows go along so a `belongsTo` takes each foreign
                 // key from the row rather than selecting it again.
                 const results = await this.relationService.batchFetchRelatedEntities(
-                    collectionPath, rowIds, key, relation, narrow, { parentRows: addressable }
+                    collectionPath, rowIds, key, relation, narrow, { parentRows: addressable, fields: node.fields }
                 );
                 for (const row of addressable) {
                     const related = results.get(addressOf(row));
@@ -1099,7 +1099,7 @@ target });
                     ? { limit: node.limit, orderBy: node.orderBy, totals }
                     : undefined;
                 const results = await this.relationService.batchFetchRelatedEntitiesMany(
-                    collectionPath, rowIds, key, relation, narrow, window
+                    collectionPath, rowIds, key, relation, narrow, window, node.fields
                 );
                 for (const row of addressable) {
                     const address = addressOf(row);
