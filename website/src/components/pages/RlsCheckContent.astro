@@ -29,6 +29,9 @@ import { RLS_CHECKS, SEVERITY_LABEL } from "../../data/rls-checks";
 import RlsCheckReport from "../RlsCheckReport.astro";
 import ComparisonFaq from "../ComparisonFaq.astro";
 import ClosingCta from "../ClosingCta.astro";
+import { useTranslatedPath } from "../../i18n/ui";
+
+const docsPage = useTranslatedPath(lang)("/docs/rls-check");
 
 // No connection string in the command: npm echoes its own command line before
 // the program starts, and the shell records it, so an argument carries the
@@ -180,7 +183,7 @@ import HeroBackdrop from "../HeroBackdrop.astro";
                                     <code class="flex-none font-mono text-2xs text-tone-500">{check.id}</code>
                                 </div>
                                 <p class="text-sm text-tone-400 leading-relaxed">{check.description}</p>
-                                <a href={`/docs/rls-check/#${check.id}`}
+                                <a href={`${docsPage}#${check.id}`}
                                    class="mt-3 inline-block text-sm text-primary-light hover:text-tone-max underline underline-offset-2">
                                     {t("rlscheck.link.fix")}
                                 </a>
@@ -241,7 +244,7 @@ import HeroBackdrop from "../HeroBackdrop.astro";
             <div>
                 <h2 class="text-2xl sm:text-3xl text-tone-max mb-3">{t("rlscheckpage.ci.title")}</h2>
                 <p class="text-tone-400 leading-relaxed mb-5">{t("rlscheckpage.ci.lede")}</p>
-                <a href="/docs/rls-check/#in-ci"
+                <a href={docsPage + (lang === "en" ? "#in-ci" : "")}
                    class="text-sm text-primary-light hover:text-tone-max underline underline-offset-2">{t("rlscheckpage.ci.docs")}</a>
             </div>
             <div class="rounded-2xl overflow-hidden ring-1 ring-tone-max/10 bg-[#09090b] island-dark">

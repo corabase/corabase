@@ -21,6 +21,7 @@
  * nothing that was real.
  */
 import type { AlternativesPage } from "../../data/alternatives";
+import { getLangFromUrl, useTranslatedPath } from "../../i18n/ui";
 import ComparisonFaq from "../ComparisonFaq.astro";
 import ClosingCta from "../ClosingCta.astro";
 
@@ -31,6 +32,7 @@ interface Props {
 }
 
 const { page: rawPage, t } = Astro.props as Props;
+const translatePath = useTranslatedPath(getLangFromUrl(Astro.url));
 
 // `alternatives.ts` carries i18n KEYS, not sentences — one list, four locales.
 // A value that is not a key (a product name in `answer`) passes straight
@@ -160,7 +162,7 @@ import HeroBackdrop from "../HeroBackdrop.astro";
                                         target={alt.isUs ? undefined : "_blank"}
                                     >{alt.isUs ? t("altpage.readMore") : `${alt.name} →`}</a>
                                     {alt.compare && (
-                                        <a href={alt.compare} class="text-primary-light hover:text-tone-max underline underline-offset-2">
+                                        <a href={translatePath(alt.compare)} class="text-primary-light hover:text-tone-max underline underline-offset-2">
                                             Corabase vs {alt.name} →
                                         </a>
                                     )}

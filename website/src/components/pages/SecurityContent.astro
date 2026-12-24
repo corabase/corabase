@@ -2,7 +2,9 @@
 import { CLOUD_FLAGS, offerKey } from "../../data/cloud-offer";
 const { lang, t } = Astro.props;
 
-import { languages, defaultLang, useTranslations } from '../../i18n/ui';
+import { useTranslatedPath } from '../../i18n/ui';
+
+const translatePath = useTranslatedPath(lang);
 
 import HeroConnectionWidget from '../demos/HeroConnectionWidget';
 import { RLSEditorDemo } from '../demos/RLSEditorDemo.tsx';
@@ -74,7 +76,7 @@ import ChapterRule from "../ChapterRule.astro";
                     <p class="mt-5 text-center text-xs leading-6 text-tone-500">{t("securitypage.08")}</p>
 
                     <div class="mt-6 text-center">
-                        <a href="/rls-check/"
+                        <a href={translatePath("/rls-check")}
                            class="inline-flex items-center gap-x-2 text-sm font-medium text-primary-light hover:underline">
                             {t("rlscheck.cta")}
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"

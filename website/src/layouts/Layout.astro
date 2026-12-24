@@ -16,6 +16,7 @@ import TypeDevPanel from "../components/TypeDevPanel.astro";
 import ManifestoBanner from "../components/ManifestoBanner.astro";
 
 import { getLangFromUrl, useTranslations, languages, defaultLang } from "../i18n/ui";
+import { existsInEveryLanguage } from "../i18n/localised-routes";
 import { organizationSchema } from "../data/organization";
 import fs from "node:fs";
 import nodePath from "node:path";
@@ -144,16 +145,10 @@ const canonical = path === "/" ? canonicalBase : `${canonicalBase}${path}`;
  * and `/policy/*` are English-only, and an alternate at `/de/blog/` would put a
  * 404 into a search engine's index.
  */
-const LOCALISED_ROOTS = new Set(
-    Object.keys(import.meta.glob("../pages/**/*.astro"))
-        .filter((file) => file.includes("/pages/[...lang]/"))
-        .map((file) => file.split("/pages/[...lang]/")[1].split("/")[0].replace(/\.astro$/, ""))
-);
 const localePrefixes = Object.keys(languages).filter((code) => code !== defaultLang);
 const strippedPath =
     path.replace(new RegExp(`^/(?:${localePrefixes.join("|")})(?=/|$)`), "") || "/";
-const firstSegment = strippedPath.split("/")[1] ?? "";
-const hasAlternates = firstSegment === "" || LOCALISED_ROOTS.has(firstSegment);
+const hasAlternates = existsInEveryLanguage(strippedPath);
 const alternateHref = (code: string) =>
     code === defaultLang
         ? strippedPath === "/"
