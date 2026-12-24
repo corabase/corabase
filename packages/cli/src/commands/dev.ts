@@ -1919,6 +1919,13 @@ export async function devCommand(rawArgs: string[]): Promise<void> {
     };
     process.on("SIGINT", cleanup);
     process.on("SIGTERM", cleanup);
+    // The terminal was closed. The servers have process groups of their own,
+    // so the hangup reaches this process only: without this they stayed up,
+    // holding the ports the next `cora dev` asks for.
+    process.on("SIGHUP", cleanup);
+    // Any other way out: an uncaught error, or output nothing reads any more
+    // (`cora dev | head`).
+    process.on("exit", () => children.forEach(killChildTree));
 
     /** The running admin panel, and the backend port it was told (`VITE_API_URL`). */
     let frontendChild: ResultPromise | null = null;

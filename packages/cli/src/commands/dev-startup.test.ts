@@ -164,7 +164,18 @@ const managedDatabase: PreparedDatabase = {
     description: "test database"
 } as PreparedDatabase;
 
-let listeners: { SIGINT: number; SIGTERM: number };
+/** What `devCommand` installs on the real process, taken off after each test. */
+const PROCESS_EVENTS = ["SIGINT", "SIGTERM", "SIGHUP", "exit"] as const;
+let listeners: Map<string, readonly unknown[]>;
+
+type ProcessListener = (...args: unknown[]) => void;
+const isListener = (value: unknown): value is ProcessListener => typeof value === "function";
+
+/** What this test's `devCommand` put on the real process for `event`. */
+function installedOn(event: typeof PROCESS_EVENTS[number]): ProcessListener[] {
+    const before = listeners.get(event) ?? [];
+    return process.rawListeners(event).filter(isListener).filter(listener => !before.includes(listener));
+}
 
 beforeEach(() => {
     scratch = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-dev-startup-"));
@@ -188,15 +199,13 @@ beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     // The schema watcher would outlive the test.
     vi.spyOn(fs, "watch").mockReturnValue(new StubWatcher());
-    listeners = { SIGINT: process.listenerCount("SIGINT"), SIGTERM: process.listenerCount("SIGTERM") };
+    listeners = new Map(PROCESS_EVENTS.map(event => [event, process.rawListeners(event)]));
 });
 
 afterEach(() => {
     vi.restoreAllMocks();
-    // `devCommand` installs its Ctrl+C handlers on the real process.
-    for (const signal of ["SIGINT", "SIGTERM"] as const) {
-        const extra = process.listeners(signal).slice(listeners[signal]);
-        for (const listener of extra) process.removeListener(signal, listener);
+    for (const event of PROCESS_EVENTS) {
+        for (const listener of installedOn(event)) process.removeListener(event, listener);
     }
     process.exitCode = undefined;
     fs.rmSync(scratch, { recursive: true, force: true });
@@ -274,6 +283,33 @@ describe("cora dev's start-up", () => {
         await vi.waitFor(() => expect(spawned.some(s => s.file === BACKEND_FILE)).toBe(true));
 
         for (const child of spawned) child.end();
+        await run;
+    });
+
+    // Both servers have a process group of their own, so nothing else ends them:
+    // a closed terminal left the backend up, holding the port the next
+    // `cora dev` asked for.
+    it("stops the servers when the terminal closes", async () => {
+        const run = devCommand(["node", "cora", "dev", "--backend-only", "--port", "45131"]);
+        generation.resolve();
+        await vi.waitFor(() => expect(spawned.some(s => s.file === BACKEND_FILE)).toBe(true));
+        const exit = vi.spyOn(process, "exit").mockImplementation(() => { throw new Error("exited"); });
+
+        const onHangup = installedOn("SIGHUP");
+        expect(onHangup).toHaveLength(1);
+        expect(() => onHangup[0]("SIGHUP")).toThrow("exited");
+        expect(exit).toHaveBeenCalledTimes(1);
+        expect(spawned.find(s => s.file === BACKEND_FILE)?.killed).toBe(true);
+        await run;
+    });
+
+    it("stops the servers however it exits, a crash included", async () => {
+        const run = devCommand(["node", "cora", "dev", "--backend-only", "--port", "45132"]);
+        generation.resolve();
+        await vi.waitFor(() => expect(spawned.some(s => s.file === BACKEND_FILE)).toBe(true));
+
+        for (const listener of installedOn("exit")) listener(1);
+        expect(spawned.find(s => s.file === BACKEND_FILE)?.killed).toBe(true);
         await run;
     });
 
