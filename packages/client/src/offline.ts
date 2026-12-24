@@ -901,6 +901,9 @@ async function stubbornly<T>(read: () => Promise<T>): Promise<T> {
     return read();
 }
 
+/** Stored entries in the order they were written; the store lists them by key. */
+const oldestFirst = (entries: OfflineCacheRecord[]): OfflineCacheRecord[] => [...entries].sort((a, b) => a.cachedAt - b.cachedAt);
+
 /** How long after a read of the store that failed it is read again. */
 const STORE_RETRY_WAITS_MS = [50, 250];
 
@@ -1952,6 +1955,7 @@ export class OfflineManager {
                         const snapshot = await this.takePage(slug, params, res, ticket, asOf);
                         if (!this.isCurrent(ticket)) return res;
                         const answer = this.answer<M>(slug, params, snapshot);
+                        this.evictRows(slug);
                         this.notifyCollection(slug, false);
                         return { data: answer.data, meta: answer.meta };
                     }
@@ -2576,6 +2580,7 @@ data: u.data as AnyRow })),
                     void this.takePage(slug, params, response, ticket).then((snapshot) => {
                         if (!this.isCurrent(ticket)) return;
                         const answer = this.answer<M>(slug, params, snapshot);
+                        this.evictRows(slug);
                         this.notifyCollection(slug, false);
                         onUpdate({ ...response, data: answer.data, meta: answer.meta });
                     });
@@ -2976,7 +2981,7 @@ data: u.data as AnyRow })),
                 for (const [key, stored] of this.withQueuedWrites(slug, rows)) {
                     state.rows.set(key, { ...stored, rev: ++this.revCounter });
                 }
-                for (const entry of snapshots) {
+                for (const entry of oldestFirst(snapshots)) {
                     const key = entry.key.slice(`${scope}|q|${slug}|`.length);
                     if (entry.value) state.snapshots.set(key, this.placed(readSnapshot(entry.value)));
                 }
@@ -3461,7 +3466,8 @@ data: u.data as AnyRow })),
         }
         if (writes.length > 0) void this.store.setCacheMany(writes).catch(() => undefined);
         if (deletes.length > 0) void this.deleteCache(deletes);
-        this.evictRows(slug);
+        // Not these: whoever asked for them has yet to be answered with them.
+        this.evictRows(slug, new Set(rows.map((row) => String(row?.id))));
         return doubted;
     }
 
@@ -3780,6 +3786,8 @@ data: u.data as AnyRow })),
         if (!this.isCurrent(ticket) || ticket.unverified) return snapshot;
         const state = this.collectionState(slug);
         if (held && this.isAnsweredSince(slug, key, asOf)) return held;
+        // Set anew: the first in the map is the first to be evicted.
+        state.snapshots.delete(key);
         state.snapshots.set(key, snapshot);
         state.answersAsOf.set(key, asOf);
         state.fresh.add(key);
@@ -3867,11 +3875,32 @@ data: u.data as AnyRow })),
         this.repeatTimers.add(timer);
     }
 
-    private evictRows(slug: string): void {
+    /** What is on screen: the queries, and the rows they and the single-row reads show. */
+    private onScreen(slug: string): { queries: Set<string>; rows: Set<string> } {
+        const queries = new Set<string>();
+        const rows = new Set<string>();
+        for (const observer of this.observers.get(slug) ?? []) {
+            if (observer.id !== undefined) {
+                rows.add(String(this.currentId(slug, observer.id)));
+                continue;
+            }
+            const key = this.readKey(slug, observer);
+            queries.add(key);
+            for (const id of this.collections.get(slug)?.snapshots.get(key)?.ids ?? []) rows.add(String(id));
+        }
+        return { queries, rows };
+    }
+
+    /**
+     * Never what is on screen: taken from under a list, its rows left it one by
+     * one while another part of the app read the table to its end.
+     */
+    private evictRows(slug: string, keep?: ReadonlySet<string>): void {
         const state = this.collections.get(slug);
         if (!state || state.rows.size <= this.maxCachedRows) return;
+        const shown = this.onScreen(slug).rows;
         const evictable = [...state.rows.entries()]
-            .filter(([key]) => !this.hasPending(slug, key))
+            .filter(([key]) => !shown.has(key) && !keep?.has(key) && !this.hasPending(slug, key))
             .sort((a, b) => a[1].cachedAt - b[1].cachedAt);
         const excess = state.rows.size - this.maxCachedRows;
         const doomed = evictable.slice(0, excess);
@@ -3900,9 +3929,11 @@ data: u.data as AnyRow })),
     private evictSnapshots(slug: string): void {
         const state = this.collections.get(slug);
         if (!state || state.snapshots.size <= this.maxCachedQueries) return;
-        // Insertion order is recency order for a Map that re-sets on write.
+        // In the order they were last answered; see `recordSnapshot`.
         const excess = state.snapshots.size - this.maxCachedQueries;
-        const doomed = [...state.snapshots.keys()].slice(0, excess);
+        const shown = this.onScreen(slug).queries;
+        const doomed = [...state.snapshots.keys()].filter((key) => !shown.has(key)).slice(0, excess);
+        if (doomed.length === 0) return;
         for (const key of doomed) {
             state.snapshots.delete(key);
             state.answersAsOf.delete(key);
@@ -5968,7 +5999,7 @@ data: u.data as AnyRow })),
         }
         const gone = new Set(absent.map((entry) => entry.key.slice(`${scope}|abs|${slug}|`.length)));
         const pages = new Map<string, QuerySnapshot>();
-        for (const entry of snapshots) {
+        for (const entry of oldestFirst(snapshots)) {
             const key = entry.key.slice(`${scope}|q|${slug}|`.length);
             if (entry.value) pages.set(key, this.placed(readSnapshot(entry.value)));
         }
@@ -5985,6 +6016,19 @@ data: u.data as AnyRow })),
         for (const [key, heard] of state.answersAsOf) {
             const held = state.snapshots.get(key);
             if (heard > asOf && held) pages.set(key, held);
+        }
+        // Evicted by a tab that shows something else, not deleted; one that
+        // cleared the store left no page at all.
+        if (pages.size > 0) {
+            const shown = this.onScreen(slug);
+            for (const key of shown.queries) {
+                const held = state.snapshots.get(key);
+                if (held && !pages.has(key)) pages.set(key, held);
+            }
+            for (const key of shown.rows) {
+                const held = state.rows.get(key);
+                if (held && !next.has(key) && !gone.has(key) && !this.hasPending(slug, key)) next.set(key, held);
+            }
         }
         // And what the other tab has is news to the reads this one is waiting
         // for, though what it stored may be older than what this one just heard.
