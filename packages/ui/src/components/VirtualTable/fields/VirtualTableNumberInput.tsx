@@ -14,6 +14,8 @@ function parseText(text: string | null): number | string | null {
 }
 
 export function VirtualTableNumberInput(props: {
+    /** Names the control for a screen reader: a column header is no name for it. */
+    name?: string;
     error?: Error;
     /** A number, or the digits of an integer a number cannot hold. */
     value: number | string;
@@ -23,7 +25,7 @@ export function VirtualTableNumberInput(props: {
     focused: boolean;
     disabled: boolean;
 }) {
-    const { align = "left", value, updateValue, focused, disabled } = props;
+    const { name, align = "left", value, updateValue, focused, disabled } = props;
     // Not `value && …`: 0 is a value, and it used to render as an empty cell.
     const propValue = typeof value === "number" || typeof value === "string" ? value : null;
     const propStringValue = propValue?.toString() ?? "";
@@ -93,6 +95,7 @@ export function VirtualTableNumberInput(props: {
     return (
         <input
             ref={inputRef}
+            aria-label={name}
             disabled={disabled}
             className={cls("w-full p-0 m-0 bg-transparent border-none outline-none font-mono tabular-nums", focusedDisabled)}
             style={{ textAlign: align }}

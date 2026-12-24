@@ -138,8 +138,9 @@ export function getTableBindingForProperty(
             };
         } else {
             return {
-                Component: ({ align, error, validationError, selected, disabled, internalValue, updateValue }: TableFieldBindingProps) => (
+                Component: ({ propertyKey, align, error, validationError, selected, disabled, internalValue, updateValue }: TableFieldBindingProps) => (
                     <VirtualTableNumberInput
+                        name={property.name ?? propertyKey}
                         align={align}
                         error={validationError ?? error}
                         focused={selected}
@@ -199,8 +200,9 @@ export function getTableBindingForProperty(
             const markdown = Boolean(stringProperty.admin?.markdown);
             const multiline = Boolean(stringProperty.admin?.multiline) || markdown;
             return {
-                Component: ({ error, validationError, disabled, selected, internalValue, updateValue }: TableFieldBindingProps) => {
+                Component: ({ propertyKey, error, validationError, disabled, selected, internalValue, updateValue }: TableFieldBindingProps) => {
                     const input = <VirtualTableInput
+                        name={property.name ?? propertyKey}
                         error={validationError ?? error}
                         disabled={disabled}
                         multiline={multiline}
@@ -219,8 +221,9 @@ export function getTableBindingForProperty(
         }
     } else if (property.type === "boolean") {
         return {
-            Component: ({ error, validationError, disabled, selected, internalValue, updateValue }: TableFieldBindingProps) => (
+            Component: ({ propertyKey, error, validationError, disabled, selected, internalValue, updateValue }: TableFieldBindingProps) => (
                 <VirtualTableSwitch
+                    name={property.name ?? propertyKey}
                     error={validationError ?? error}
                     disabled={disabled}
                     focused={selected}

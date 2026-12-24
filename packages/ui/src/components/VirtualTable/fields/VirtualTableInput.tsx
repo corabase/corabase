@@ -4,6 +4,8 @@ import { focusedDisabled } from "../../../styles";
 import { TextareaAutosize } from "../../TextareaAutosize";
 
 export function VirtualTableInput(props: {
+    /** Names the control for a screen reader: a column header is no name for it. */
+    name?: string;
     error?: Error;
     value: string;
     multiline?: boolean;
@@ -13,7 +15,7 @@ export function VirtualTableInput(props: {
     onBlur?: () => void;
 }) {
     const ref = React.useRef<HTMLTextAreaElement>(null);
-    const { disabled, value, multiline = false, updateValue, focused } = props;
+    const { name, disabled, value, multiline = false, updateValue, focused } = props;
     const prevValue = useRef<string | null>(value);
     const [internalValue, setInternalValue] = useState<typeof value>(value);
     const focusedState = useRef<boolean>(false);
@@ -66,6 +68,7 @@ export function VirtualTableInput(props: {
         <TextareaAutosize
             className={focusedDisabled}
             ref={ref}
+            aria-label={name}
             // Destructured above and passed to nothing, so a property carrying
             // `admin: { disabled: true }` stayed typeable in the table and the
             // debounced write fired on blur. `readOnly` as well as `disabled`:
