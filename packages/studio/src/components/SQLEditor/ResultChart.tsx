@@ -140,7 +140,7 @@ export const ResultChart: React.FC<ResultChartProps> = ({ rows, columns, provena
                                 <text x={MARGIN.left - 8} y={y(tick)} dy="0.32em" textAnchor="end" className="fill-text-secondary dark:fill-text-secondary-dark text-[11px] font-mono">{formatTick(tick)}</text>
                             </g>
                         ))}
-                        <g className="text-primary dark:text-primary-dark">
+                        <g className="text-primary">
                             {kind === "bar"
                                 ? points.map((point, index) => {
                                     const barTop = y(Math.max(point.value, 0));

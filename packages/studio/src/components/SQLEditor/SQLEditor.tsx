@@ -1867,7 +1867,7 @@ id: String(ra.entityId) })}
                                         ) : (
                                             <>
                                                 {availableDatabases.map(db => (
-                                                    <MenuItem key={db} dense onClick={() => handleDatabaseChange(db)} className={cls("text-xs", selectedDatabase === db && "text-primary dark:text-primary-dark")}>
+                                                    <MenuItem key={db} dense onClick={() => handleDatabaseChange(db)} className={cls("text-xs", selectedDatabase === db && "text-primary")}>
                                                         {db}
                                                     </MenuItem>
                                                 ))}
@@ -1881,7 +1881,7 @@ id: String(ra.entityId) })}
                                                     </div>
                                                 )}
                                                 {availableRoles.map(role => (
-                                                    <MenuItem key={role} dense disabled={connectionOwner !== null} onClick={() => handleRoleChange(role)} className={cls("text-xs", selectedRole === role && "text-primary dark:text-primary-dark")}>
+                                                    <MenuItem key={role} dense disabled={connectionOwner !== null} onClick={() => handleRoleChange(role)} className={cls("text-xs", selectedRole === role && "text-primary")}>
                                                         {role}{role === "postgres" ? " " + t("studio_sql_admin") : ""}
                                                     </MenuItem>
                                                 ))}

@@ -1018,7 +1018,7 @@ message: t("studio_sql_markdown_copy_failed") });
                                                                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                                                                     {matchedCollections.map(mc => (
                                                                         <Tooltip key={mc.collectionSlug} title={`${mc.collection.name} (${mc.collectionSlug})`}>
-                                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 dark:bg-primary-dark/15 text-primary dark:text-primary-dark whitespace-nowrap border border-primary/20 dark:border-primary-dark/20">
+                                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 dark:bg-primary-dark/15 text-primary whitespace-nowrap border border-primary/20 dark:border-primary-dark/20">
                                                                                 {"icon" in mc.collection && typeof mc.collection.icon === "string" && (
                                                                                     <IconForView collectionOrView={{ icon: mc.collection.icon, slug: mc.collectionSlug, name: mc.collection.name }} className="text-[12px]"/>
                                                                                 )}

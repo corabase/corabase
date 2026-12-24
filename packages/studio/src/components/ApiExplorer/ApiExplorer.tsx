@@ -192,7 +192,7 @@ allEndpoints: [] };
                 {/* Header */}
                 <div className={cls("h-12 px-4 border-b bg-surface-sheet flex items-center justify-between gap-2 shrink-0", defaultBorderMixin)}>
                     <div className="flex items-center gap-2 min-w-0">
-                        <BookOpenIcon size={iconSize.medium} className="text-primary dark:text-primary-dark shrink-0" />
+                        <BookOpenIcon size={iconSize.medium} className="text-primary shrink-0" />
                         <Typography variant="subtitle2" className="font-semibold truncate">
                             {spec.info?.title ?? t("studio_api_explorer_reference")}
                         </Typography>

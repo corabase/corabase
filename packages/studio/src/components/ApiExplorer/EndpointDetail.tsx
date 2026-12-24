@@ -161,7 +161,7 @@ function SchemaBlock({ schema, spec, depth }: { schema: OpenApiSchema; spec: Ope
             <div>
                 <Typography
                     variant="caption"
-                    className="text-primary dark:text-primary-dark font-mono text-xs mb-2 block"
+                    className="text-primary font-mono text-xs mb-2 block"
                 >
                     {name}
                 </Typography>

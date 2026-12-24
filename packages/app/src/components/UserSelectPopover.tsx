@@ -387,7 +387,7 @@ function UserRow({ user, isSelected, isSelf, onClick }: UserRowProps) {
                         className={cls(
                             "text-xs font-medium truncate",
                             isSelected
-                                ? "text-primary dark:text-primary-dark"
+                                ? "text-primary"
                                 : "text-text-primary dark:text-text-primary-dark"
                         )}
                     >
@@ -411,7 +411,7 @@ function UserRow({ user, isSelected, isSelf, onClick }: UserRowProps) {
             {/* Selection indicator */}
             {isSelected && (
                 <svg
-                    className="w-4 h-4 text-primary dark:text-primary-dark shrink-0"
+                    className="w-4 h-4 text-primary shrink-0"
                     fill="none"
                     stroke="currentColor"
                     viewBox="0 0 24 24"
