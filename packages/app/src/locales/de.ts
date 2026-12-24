@@ -493,7 +493,7 @@ export const de: CorabaseTranslations = {
     column_in_file: "Spalte in der Datei",
     map_to_property: "Zuordnung zur Eigenschaft",
     default_values: "Standardwerte",
-    default_values_description: "Sie können einen Standardwert für nicht zugeordnete Spalten und leere Werte auswählen:",
+    default_values_description: "Sie können einen Standardwert für nicht zugeordnete Spalten und leere Werte auswählen. Er gilt nur für neue Zeilen; bereits gespeicherte behalten ihre Werte:",
     property: "Eigenschaft",
     default_value: "Standardwert",
     autogenerate_id: "ID automatisch generieren",

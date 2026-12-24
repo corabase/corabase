@@ -501,7 +501,7 @@ export const es: CorabaseTranslations = {
     column_in_file: "Columna en el archivo",
     map_to_property: "Mapear a Propiedad",
     default_values: "Valores por defecto",
-    default_values_description: "Puedes seleccionar un valor por defecto para columnas no mapeadas o valores en blanco:",
+    default_values_description: "Puedes seleccionar un valor por defecto para columnas no mapeadas o valores en blanco. Solo se usa en las filas nuevas; las ya guardadas conservan sus valores:",
     property: "Propiedad",
     default_value: "Valor predeterminado",
     autogenerate_id: "Autogenerar ID",

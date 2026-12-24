@@ -493,7 +493,7 @@ export const hi: CorabaseTranslations = {
     column_in_file: "फ़ाइल में कॉलम",
     map_to_property: "प्रॉपर्टी में मैप करें",
     default_values: "डिफ़ॉल्ट मान",
-    default_values_description: "आप अनमैप किए गए कॉलम और खाली मानों के लिए एक डिफ़ॉल्ट मान का चयन कर सकते हैं:",
+    default_values_description: "आप अनमैप किए गए कॉलम और खाली मानों के लिए एक डिफ़ॉल्ट मान का चयन कर सकते हैं। यह केवल नई पंक्तियों में भरा जाता है; पहले से सहेजी गई पंक्तियाँ अपने मान रखती हैं:",
     property: "विशेषता (Property)",
     default_value: "डिफ़ॉल्ट मान",
     autogenerate_id: "ID स्वतः उत्पन्न करें",

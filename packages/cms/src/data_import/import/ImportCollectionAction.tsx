@@ -32,6 +32,7 @@ import {
 import { buildEntityPropertiesFromData } from "@corabase/inference";
 import { useImportConfig } from "../hooks";
 import { convertImportData, getInferenceType, ImportConversionProblem } from "../utils";
+import { withImportDefaults } from "../utils/save_entities";
 import { guessIdColumn, remapImportColumn } from "../utils/id_column";
 import { buildHeadersMappingFromData, takesObjectWhole } from "../utils/import_columns";
 import { DataNewPropertiesMapping } from "../components/DataNewPropertiesMapping";
@@ -413,11 +414,17 @@ export function ImportDataPreview<M extends Record<string, unknown>>({
             importConfig.headersMapping,
             properties,
             "TEMP_PATH",
-            importConfig.defaultValues
+            // Kept apart: only a row that turns out to be new gets them.
+            {}
         );
         importConfig.setEntities(converted.entities);
         setProblems(converted.problems);
     }, []);
+
+    const shown = useMemo(
+        () => importConfig.entities.map(entity => withImportDefaults(entity, importConfig.defaultValues)),
+        [importConfig.entities, importConfig.defaultValues]
+    );
 
     const selectionController = useEntitySelectionController();
 
@@ -438,7 +445,7 @@ export function ImportDataPreview<M extends Record<string, unknown>>({
                     </Typography>
                 </div>}
                 tableController={{
-                    data: importConfig.entities,
+                    data: shown,
                     dataLoading: false,
                     noMoreToLoad: false
                 }}

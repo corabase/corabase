@@ -493,7 +493,7 @@ export const it: CorabaseTranslations = {
     column_in_file: "Colonna nel file",
     map_to_property: "Mappa alla proprietà",
     default_values: "Valori predefiniti",
-    default_values_description: "Non tutte le righe del file importato contengono dati per ogni colonna. Assegna valori predefiniti che Corabase utilizzerà per le colonne mancanti.",
+    default_values_description: "Puoi scegliere un valore predefinito per le colonne non associate e per i valori vuoti. Vale solo per le nuove righe; quelle già salvate mantengono i loro valori:",
     property: "Proprietà",
     default_value: "Valore predefinito",
     autogenerate_id: "Genera automaticamente ID",

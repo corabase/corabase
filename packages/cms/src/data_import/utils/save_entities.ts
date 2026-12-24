@@ -2,6 +2,7 @@ import type { CollectionConfig, TableAccessor, AdminRow } from "@corabase/cms-ty
 import { getPrimaryKeys } from "@corabase/cms-types";
 import { idOfRow } from "@corabase/app";
 import { findEntitiesByIds } from "../../util/find_entities_by_ids";
+import { mergeDeep } from "@corabase/utils";
 import { changedValues } from "./changed_values";
 
 /**
@@ -72,6 +73,12 @@ function rowsByTheirKeys(rows: Partial<AdminRow<any>>[], collection: CollectionC
 /** Creates for such a table, without the joined id. */
 function withoutId(row: Partial<AdminRow<any>>): Partial<AdminRow<any>> {
     return { ...row, id: undefined };
+}
+
+/** The row with the default values chosen for the import where the file says nothing. */
+export function withImportDefaults<R extends Partial<AdminRow<any>>>(row: R, defaultValues: Record<string, unknown> | undefined): R {
+    if (!defaultValues || Object.keys(defaultValues).length === 0) return row;
+    return { ...row, values: mergeDeep(defaultValues, row.values ?? {}) };
 }
 
 /** The row a bulk write takes: the values, with the chosen id as a column. */
@@ -193,16 +200,23 @@ interface ImportRow {
     index: number;
     /** For an update: the values it changes, which may be none. */
     changes?: Record<string, unknown>;
+    /** A new row the file has named before: the first one brought the default values. */
+    repeated?: boolean;
 }
 
 /** Each row of a batch, read against what is stored under its id. */
 async function readBatch(accessor: ImportAccessor, batch: Partial<AdminRow<any>>[], target: ImportTarget): Promise<ImportRow[]> {
     const ids = batch.map(entity => entity.id).filter((id): id is string | number => id !== undefined && id !== null && id !== "");
     const stored = new Map([...await findEntitiesByIds(accessor, target.collection, ids)].map(([id, row]) => [id, row.values]));
+    const created = new Set<string>();
     return batch.map((entity, index) => {
         const id = String(entity.id);
         const before = entity.id === undefined || entity.id === null ? undefined : stored.get(id);
-        if (!before) return { entity, index };
+        if (!before) {
+            const repeated = created.has(id);
+            if (entity.id !== undefined && entity.id !== null && entity.id !== "") created.add(id);
+            return { entity, index, repeated };
+        }
         const changes = changedValues(before, entity.values ?? {}, target.collection.properties ?? {}, target.splitColumns);
         // A file may name a row twice: the later one is read against the earlier.
         stored.set(id, { ...before, ...changes });
@@ -237,21 +251,26 @@ async function writeRows(rows: ImportRow[], write: () => Promise<unknown>): Prom
  * A batch that has both is two transactions. A refused create leaves the
  * updates before it written, and a retry finds nothing left to change in them.
  *
+ * The import's default values fill new rows only: a stored one keeps what the
+ * file does not say.
+ *
  * Without the collection nothing says what is stored, and every row is an upsert.
  */
 async function writeBatch(accessor: ImportAccessor,
     batch: Partial<AdminRow<any>>[],
     bulkUnsupported: { current: boolean },
     written: { count: number },
-    target: ImportTarget | undefined): Promise<void> {
+    target: ImportTarget | undefined,
+    defaultValues: Record<string, unknown> | undefined): Promise<void> {
 
     const rows: ImportRow[] = target
         ? await readBatch(accessor, batch, target)
         : batch.map((entity, index) => ({ entity, index }));
     const usersCollection = isAuthCollection(target?.collection);
     const updates = rows.filter(({ changes }) => changes && Object.keys(changes).length > 0);
+    const asCreated = ({ entity, repeated }: ImportRow) => repeated ? entity : withImportDefaults(entity, defaultValues);
     const creates = rows.filter(({ changes }) => !changes)
-        .map(row => target?.compositeKey ? { ...row, entity: withoutId(row.entity) } : row);
+        .map(row => ({ ...row, entity: target?.compositeKey ? withoutId(asCreated(row)) : asCreated(row) }));
 
     if (accessor.createMany && !bulkUnsupported.current) {
         const createMany = accessor.createMany.bind(accessor);
@@ -283,16 +302,18 @@ async function writeBatch(accessor: ImportAccessor,
     // Sequential, not `Promise.all`: a rejected write does not cancel its
     // siblings, so a parallel batch commits an indeterminate subset of itself
     // and nobody can say which rows landed.
-    for (const { entity, changes } of rows) {
+    for (const row of rows) {
+        const { entity, changes } = row;
         if (changes) {
             if (Object.keys(changes).length > 0) await accessor.update(entity.id as string | number, changes);
             written.count++;
             continue;
         }
         try {
+            const created = asCreated(row).values;
             const values = usersCollection
-                ? toUserCreationRow({ values: entity.values })
-                : entity.values ?? {};
+                ? toUserCreationRow({ values: created })
+                : created ?? {};
             await accessor.create(values, target?.compositeKey ? undefined : entity.id);
         } catch (e) {
             // Without `/bulk` there is no upsert, so the preview's promise is
@@ -327,6 +348,7 @@ export async function saveImportedRows(dataClient: { table(slug: string): Import
         onBatchCommitted = () => undefined,
         bulkUnsupported = { current: false },
         collection,
+        defaultValues,
         splitColumns = [],
         shouldStop = () => false
     }: {
@@ -341,6 +363,8 @@ export async function saveImportedRows(dataClient: { table(slug: string): Import
          * written as an update of what it changes there.
          */
         collection?: CollectionConfig;
+        /** What a new row gets where the file says nothing. */
+        defaultValues?: Record<string, unknown>;
         /**
          * The property paths the file fills a map through, key by key
          * (`address.city`). The stored map keeps its other keys.
@@ -366,7 +390,7 @@ export async function saveImportedRows(dataClient: { table(slug: string): Import
         const batch = data.slice(start, batchEnd(data, start, maxRows, maxBatchBytes));
         const written = { count: 0 };
         try {
-            await writeBatch(accessor, batch, bulkUnsupported, written, collection && { collection, compositeKey, splitColumns });
+            await writeBatch(accessor, batch, bulkUnsupported, written, collection && { collection, compositeKey, splitColumns }, defaultValues);
         } catch (e) {
             if (written.count === 0 && batch.length > 1 && isTooLarge(e)) {
                 maxRows = Math.max(1, Math.floor(batch.length / 2));

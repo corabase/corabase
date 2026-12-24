@@ -493,7 +493,7 @@ export const fr: CorabaseTranslations = {
     column_in_file: "Colonne dans le fichier",
     map_to_property: "Mappage à la propriété",
     default_values: "Valeurs par défaut",
-    default_values_description: "Vous pouvez sélectionner une valeur par défaut pour les colonnes non mappées et les valeurs vides :",
+    default_values_description: "Vous pouvez sélectionner une valeur par défaut pour les colonnes non mappées et les valeurs vides. Elle ne sert qu'aux nouvelles lignes ; celles déjà enregistrées gardent leurs valeurs :",
     property: "Propriété",
     default_value: "Valeur par défaut",
     autogenerate_id: "Générer automatiquement l'ID",

@@ -153,6 +153,16 @@ describe("an import that stops", () => {
         expect(batches[0].rows[0]).toEqual({ title: "t0" });
     });
 
+    it("fills a new row with the default value", async () => {
+        show();
+        await loadFile();
+        await press("Default values");
+        fireEvent.change(screen.getByRole("textbox", { name: "Default value: Kind" }), { target: { value: "y" } });
+        await press("Next");
+        await press("Save data");
+        expect(batches[0].rows.slice(0, 2)).toEqual([{ title: "t0", kind: "y" }, { title: "t1", kind: "x" }]);
+    });
+
     it("an emptied default value is none", async () => {
         show();
         await loadFile();

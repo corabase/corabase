@@ -501,7 +501,7 @@ export const en: CorabaseTranslations = {
     column_in_file: "Column in file",
     map_to_property: "Map to Property",
     default_values: "Default values",
-    default_values_description: "You can select a default value for unmapped columns and empty values:",
+    default_values_description: "You can select a default value for unmapped columns and empty values. It fills new rows only; rows already stored keep their values:",
     property: "Property",
     default_value: "Default value",
     autogenerate_id: "Autogenerate ID",

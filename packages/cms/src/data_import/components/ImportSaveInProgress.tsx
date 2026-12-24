@@ -66,6 +66,7 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
                 },
                 bulkUnsupported: bulkUnsupportedRef.current,
                 collection,
+                defaultValues: importConfig.defaultValues,
                 splitColumns: Object.values(importConfig.headersMapping).filter((path): path is string => !!path?.includes(".")),
                 shouldStop: () => goneRef.current
             }
