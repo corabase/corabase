@@ -120,6 +120,20 @@ server or a role allowed to run `CREATE EXTENSION vector;`.
 
 `cora db generate` replays your migrations in a scratch database, and needs a role that may create the extension there. `CORABASE_ATLAS_DEV_URL` can name an empty database on a server where one can.
 
+## `unsafe use of new value … of enum type` (55P04)
+
+The migration adds a label to an enum and uses it, as a new default for example. PostgreSQL
+refuses that in one transaction, and Corabase 0.43 and older wrote both into one file. Nothing
+of it was applied. If no database has run the file, delete it and have it written again:
+
+```bash
+cd backend
+pnpm exec atlas migrate hash --dir file://drizzle/migrations
+pnpm exec cora db generate add_label
+```
+
+You get two files, the labels first. Copy anything you had added to the old file by hand.
+
 ## The database refused the statement
 
 ```

@@ -433,7 +433,7 @@ The process that applied the change serves it at once: its REST routes, the
 `GET /api/schema/tables` descriptors and the admin panel follow the edit
 without a restart. Other replicas, and this process after a restart, serve the
 tables the bundle was built with until your pipeline builds and deploys the
-commit.
+commit. A column you just made private can still be read through them until then.
 
 So a change waits for the one before it to be served. A change planned against
 tables the repository is already ahead of would commit generated schema files

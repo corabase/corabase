@@ -23,7 +23,7 @@ const client = createCorabaseClient({
 });
 ```
 
-In the browser everything persists to IndexedDB, so a reload keeps both the local rows and the unsent writes. Elsewhere (Node, tests) it falls back to memory; other runtimes can supply their own store.
+In the browser everything persists to IndexedDB, so a reload keeps both the local rows and the unsent writes. If the browser never opens that database, the client goes on in memory after five seconds and logs a warning. Elsewhere (Node, tests) it falls back to memory; other runtimes can supply their own store.
 
 ## What changes
 

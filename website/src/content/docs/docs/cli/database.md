@@ -293,6 +293,16 @@ one transaction and builds the `rebase` compatibility schema; it first checks th
 cannot, before changing anything. On a database already on `cora` it only brings
 the compatibility schema up to date.
 
+A `rebase` schema with none of Corabase's own tables or functions in it is taken for another
+application's and left alone, with a warning. If it is yours, rename it and push again:
+
+```sql
+-- Only if there is already a new `cora`, without users:
+ALTER SCHEMA cora RENAME TO cora_unused;
+
+ALTER SCHEMA rebase RENAME TO cora;
+```
+
 `--revert` is the way back, for a rollback to 0.39: it drops the compatibility
 schema (refused, naming them, if anything of yours depends on it), renames `cora`
 to `rebase`, lowers the auth schema stamp to 2 and puts back the request roles the

@@ -356,6 +356,9 @@ database cannot be in one transaction with them, so three things are different t
   crash in between loses it.
 - **History.** `history: true` keeps entries only for tables of the default database. On a table in another database nothing is recorded, boot says so, and `GET /api/data/<table>/<id>/history` answers 400, as for a table without history.
 
+A running server hears of a schema change in its default database only. A change to the tables
+of another database is read at the default's next change, or at a restart.
+
 ## Storage access control
 
 Storage keys share one flat namespace and are not under row-level security, so

@@ -317,6 +317,39 @@ generated types the field leaves `Insert` and `Update`, so the type-check finds 
 - declare the link table with `defineTable`, if it holds only links
 - use [`rel.manyToMany`](/docs/collections/relations/), with `pivot` for columns of the link
 
+## 211. An RPC that returns a table's row answers the columns the table serves
+
+**Who this hits:** callers of an RPC whose function returns a table you declare, as
+`RETURNS SETOF people` does.
+
+**What changed:** the answer leaves out what `/api/data/people` leaves out for this caller:
+`.private()` columns, columns closed to their role, and columns the table does not declare.
+`SELECT *` in the function used to hand them to whoever could call it.
+
+**The symptom you would see:** a key that is missing from the answer. If the server withholds
+the table, the call answers `503 TABLE_WITHHELD`.
+
+**What to do:** declare the column on the table, if everyone who reads the table may see it.
+If only this function is to give it, name what it returns:
+
+```sql
+CREATE FUNCTION find_person(code text)
+RETURNS TABLE (id uuid, name text, badge_code text) …
+```
+
+## 212. An included relation to one row may be null in the types
+
+**Who this hits:** TypeScript code that reads an included `belongsTo`, `hasOne` or to-one
+`via` through `RowWith`, or through the row types of the generated SDK.
+
+**What changed:** the type is `| null`, for a required link too. The server already answered
+`null` when nothing is linked, and when the row is hidden from the caller or in the trash.
+
+**The symptom you would see:** after `cora generate-sdk`, `row.author.name` no longer
+compiles. Nothing changes at runtime: on such a row that code already failed.
+
+**What to do:** write `row.author?.name`, or handle `null`.
+
 ---
 
 The rest is smaller: [the smaller changes of 1.0](/docs/upgrading/0-43-to-1-0-smaller/).

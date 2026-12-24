@@ -112,7 +112,7 @@ says which it is:
 | `2` | The `changed_fields` only, each as the whole row had it |
 
 The admin's history view and a revert read both alike: the view shows each
-changed field's previous value, and a revert writes the chosen entry's `values`,
+changed field's previous value, and a revert goes back to the chosen entry's `values`,
 which are whole in both formats. To rebuild the row as it was before a
 `format: 2` change, take `values` and put back each field `previous_values`
 holds.
@@ -194,7 +194,7 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 ```
 
 Writes the entry's `values` back to the row through the normal save path, so the
-revert is itself recorded as an `update`. It answers the saved row under `data`
+revert is itself recorded as an `update`. It writes only the fields that differ from the row now. It answers the saved row under `data`
 and `meta.reverted_from`, the entry's id. A revert never writes a column the caller
 cannot read: those keep their current value.
 

@@ -56,7 +56,7 @@ cora dev
 
 Starts both frontend and backend with hot reloading, and regenerates the Drizzle schema and the SDK types (`generated/sdk/`) on start and on every save under `backend/schema/`. The backend it starts also serves the [remote MCP endpoint](/docs/ai/remote-mcp/) at `/mcp` with nothing to configure, unless a `CORABASE_MCP_ENABLED` line in the shell or in `.env` decides otherwise; the banner's `MCP:` line prints its URL, and [`cora mcp connect`](/docs/cli/project/#cora-mcp) connects an AI client to it.
 
-Both ports are derived from the project's path so several Corabase projects can run
+One `cora dev` runs per project: a second one is refused and names the first. Both ports are derived from the project's path so several Corabase projects can run
 side by side. Use the URLs `cora dev` prints. Pin one with `cora dev --port 3001`.
 
 A static app in `corabase.json` with no build step (no `build`, and `output` is
@@ -147,7 +147,7 @@ cora start
 ```
 
 Reads `PORT` and the rest of `.env`, unlike `cora dev`, in the `NODE_ENV` they
-set. A scaffolded `.env` says `development`, so the first account to register
+set. After `cora eject` it runs the project's own server, even when an old `dist-bundle/` is there. A scaffolded `.env` says `development`, so the first account to register
 still becomes the admin, and `cora start` says so at the top; set `NODE_ENV=production`
 for a production server. `cora start --bundle ./dist-bundle` runs a bundle elsewhere.
 

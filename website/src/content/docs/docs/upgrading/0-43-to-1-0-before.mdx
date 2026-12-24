@@ -77,6 +77,9 @@ If none of these is you, people stay signed in.
 - **Your code writes a `rel.via` through a table that holds more than the links.** The write
   answers 400, and the type-check fails once the SDK is generated again
   ([what to write](/docs/upgrading/0-43-to-1-0/#210-a-via-relation-is-written-only-through-a-table-that-holds-links)).
+- **Your code reads an included `belongsTo` or `hasOne` without `?.`.** The type-check fails there
+  once the SDK is generated again: the row may be `null`
+  ([why](/docs/upgrading/0-43-to-1-0/#212-an-included-relation-to-one-row-may-be-null-in-the-types)).
 - **You have a `defineView` that is not materialized, on PostgreSQL 14 or older.** It needs
   PostgreSQL 15. Corabase itself is tested on 18.
 - **Your tests build a `corabase` object by hand.** The type now needs every member that a

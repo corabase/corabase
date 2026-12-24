@@ -82,6 +82,10 @@ prints the SQL below.
   The `WITH SET` / `WITH INHERIT` options are PostgreSQL 16 syntax; before 16 write
   `GRANT cora_user TO your_app_role;` and leave out the admin roles. Or keep the old
   request role for now: `CORABASE_RLS_REQUEST_ROLE=rebase_user`.
+- **If the log or the push says that your `rebase` schema is another application's:** it holds
+  none of the tables or functions Corabase made there, so it is left alone. If it is yours, run
+  `ALTER SCHEMA rebase RENAME TO cora;` and push again. If a new `cora` without users is already
+  there, rename that one first: `ALTER SCHEMA cora RENAME TO cora_unused;`.
 - **With `CORABASE_PROVISION=false`:** the process refuses a database that still has
   to move. Run `cora db push` (or `cora db schema-rename`) once against it.
 - **In your code, when it suits you:** `schema: "rebase"` on a table — every scaffold's

@@ -163,6 +163,10 @@ a sign-in. To stop an account that is already signed in, disable it with
 `PUT /api/admin/users/:uid { disabled: true }`: that refuses every sign-in and
 refresh and ends every session and token it holds.
 
+`beforeUserCreate(data)` gets what the account is about to be created with and returns it,
+changed or not. To give the account roles, return `{ ...data, roles: ["member"] }`. Nobody else
+can set them on the way: roles inside a request's `metadata` are refused.
+
 `beforeEmailChange(user, newEmail)` runs when a signed-in user asks to
 move their account to another address. An address rule you enforce at sign-up
 in `beforeUserCreate` (only your own domain, say) belongs here too, or a member

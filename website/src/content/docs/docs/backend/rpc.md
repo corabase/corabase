@@ -134,6 +134,11 @@ Values are spelled as `/api/data` spells them: a `timestamptz` in RFC 3339, a
 [`getSql(c)`](/docs/backend/custom-functions/#3-getsqlc--sql-as-the-caller) keeps a
 `numeric` as text.
 
+A row of a table you declare has the columns that table serves this caller, under their SQL
+names: no `.private()` column, none closed to their role, and none the table does not declare.
+A function that means to give more returns `TABLE (…)` or a type of its own. One that returns a
+table the server withholds answers `503 TABLE_WITHHELD`, before it runs.
+
 ## Who it runs as
 
 Each call opens a transaction as the caller, with the same identity the data

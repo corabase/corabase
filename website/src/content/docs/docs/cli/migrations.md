@@ -31,6 +31,9 @@ cora db generate
   `--baseline <version>` a database boot has already set up needs instead. A
   later migration gets no baseline line, since a destructive one baselined would
   skip its `DROP`, and a run that writes no migration says only that.
+- Writes two files when you add a label to an enum and use it in the same change:
+  `<version>_<name>_enum_labels.sql`, then the rest. PostgreSQL refuses a label in the
+  transaction that adds it. Keep both, in that order.
 
 **A CHECK a migration of yours added is dropped by the next one.** `db generate`
 diffs your migration files, not the database, and Atlas has no way to leave an
@@ -71,6 +74,9 @@ cora db migrate
   again from its rule under another name, in a transaction it rolls back, and
   compares what Postgres stored, as `db push --dry-run` does. A policy that
   differs gets no stamp, and the next boot re-applies its table
+- Names each migration it did not run because it is older than the first one this database
+  ran. Such a file is never run here. Rename it so that its version comes last, run
+  `atlas migrate hash` as above, and migrate again
 
 `--refuse-destructive`
 makes it refuse instead. It dry-runs the pending migrations first. If any

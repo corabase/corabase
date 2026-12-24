@@ -208,6 +208,9 @@ cora db push
   A plan that drops or changes something the project does not declare stops the
   push, and no flag approves it. So does a plan Corabase could not read in full, or a statement in it that it does not know. A push that
   stops there drops its scratch `<db>_dev_diff` database on the way out
+- Runs the plan in one transaction, so a push that fails changes nothing. New enum labels are the
+  exception: PostgreSQL refuses a label in the transaction that adds it, so they are committed
+  first. If the rest fails they stay, and the next push goes on from there
 - Switches row-level security on for every declared table, junctions included, right after the
   schema change and before any step that can fail, so a push that stops part-way leaves a new table
   denying every request rather than open to it

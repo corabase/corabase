@@ -199,6 +199,34 @@ of `user.metadata` for a column you added to the users table with SQL. The start
 `cora doctor` name each one. Declare the ones you read, with `.private()` or `.access()` if not
 everyone who reads the table may see them.
 
+## Hidden columns of the users table leave `user.metadata`
+
+**Who this hits:** an app that reads a column it added to the users table from
+`user.metadata`, where the column is `.private()` or has an `.access({ read })` that the
+account does not hold.
+
+Sign-in, refresh and `/api/auth/me` no longer send it. Open the column to the role with
+`.access()`, or answer it from a function of your own. Hooks still get every column.
+
+## Creating a user: `metadata` cannot set a column that auth keeps
+
+**Who this hits:** a caller of `POST /api/admin/users`, on 0.43.0.
+
+A key of `metadata` that names such a column (`roles`, `id`, `email`) is refused with 400
+`VALIDATION_EXCLUDED_FIELDS`. Send `roles` as a field of its own; the caller must be allowed to
+grant them. A `beforeUserCreate` hook can still give roles, by returning `roles`. 0.43.1 does
+this already.
+
+`GET /api/admin/users?orderBy=` sorts only by the fields it serves, and answers 400 to
+another name.
+
+## A temporary table no longer hides a table of the same name
+
+**Who this hits:** a SQL function that creates a temporary table with the name of one of your
+tables, and then reads it by that name alone.
+
+It reads your table now. Write `pg_temp.name` where you mean the temporary one.
+
 ## A `bigint` past 2^53 is a string
 
 **Who this hits:** a `col.bigint({ mode: "number" })` column with values above
