@@ -146,6 +146,8 @@ export class ConnectivityMonitor {
     private readonly initialBackoffMs: number;
     private readonly maxBackoffMs: number;
     private retryAt = 0;
+    /** The wait {@link retryAt} was set with. */
+    private wait = 0;
     private timer?: TimerHandle;
     private listeners = new Set<(online: boolean) => void>();
     private readonly respectBackoff: boolean;
@@ -213,7 +215,17 @@ export class ConnectivityMonitor {
         if (this.state === "online" || !this.respectBackoff) return true;
         // Exactly one request is let through when the window opens; it is the
         // probe whose outcome decides whether we are back.
-        return this.now() >= this.retryAt;
+        return this.waitLeft() === 0;
+    }
+
+    /**
+     * How long until {@link retryAt}. Never longer than the wait it was set
+     * with: a device whose clock is set back an hour would try nothing for one.
+     */
+    private waitLeft(): number {
+        const left = this.retryAt - this.now();
+        if (left > this.wait) this.retryAt = this.now() + this.wait;
+        return Math.max(0, Math.min(left, this.wait));
     }
 
     /**
@@ -249,7 +261,7 @@ export class ConnectivityMonitor {
      */
     markFailure(): void {
         this.failures++;
-        if (this.state === "offline" && this.now() < this.retryAt) {
+        if (this.state === "offline" && this.waitLeft() > 0) {
             this.ensureRetry();
             return;
         }
@@ -267,10 +279,10 @@ export class ConnectivityMonitor {
     deferRetry(atLeastMs = 0, busy = false): void {
         this.busy = busy;
         const jitter = 0.8 + Math.random() * 0.4;
-        this.retryAt = this.now() + Math.max(this.backoffMs * jitter, atLeastMs);
-        const delay = Math.max(0, this.retryAt - this.now());
+        this.wait = Math.max(this.backoffMs * jitter, atLeastMs);
+        this.retryAt = this.now() + this.wait;
         this.backoffMs = Math.min(this.maxBackoffMs, this.backoffMs * 2);
-        this.scheduleRetry(delay);
+        this.scheduleRetry(this.wait);
     }
 
     /** Whether {@link onRetryDue} is going to be called. */
@@ -301,13 +313,13 @@ export class ConnectivityMonitor {
     ensureRetry(): void {
         if (this.timer !== undefined) return;
         if (this.hearsOnline && typeof navigator !== "undefined" && navigator.onLine === false) return;
-        this.scheduleRetry(Math.max(0, this.retryAt - this.now()));
+        this.scheduleRetry(this.waitLeft());
     }
 
     /** Milliseconds until the next attempt is allowed; 0 when one is allowed now. */
     msUntilRetry(): number {
         if (this.state === "online") return 0;
-        return Math.max(0, this.retryAt - this.now());
+        return this.waitLeft();
     }
 
     onChange(listener: (online: boolean) => void): () => void {
