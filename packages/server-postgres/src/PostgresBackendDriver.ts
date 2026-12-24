@@ -3513,8 +3513,9 @@ export class PostgresBackendDriver implements DataDriver {
         );
         this.assertWritable(path);
         await this.dataService.deleteAll(path);
-        // Notify real-time subscribers of bulk change
-        await this.realtimeService.notifyUpdate(path, "*", null);
+        // Notify real-time subscribers of bulk change (deferred if inside a transaction)
+        if (this._deferNotifications) this._pendingNotifications.push({ path, id: "*", row: null });
+        else await this.realtimeService.notifyUpdate(path, "*", null);
     }
 
     async updateRelationPivot({ path, targetId, pivot }: UpdateRelationPivotProps): Promise<void> {

@@ -13,6 +13,7 @@
 import { describe, it, expect, beforeEach, afterEach, jest } from "@jest/globals";
 import { col, defineTable, type CorabaseCallContext, type DataDriver, type User } from "@corabase/types";
 
+import { PostgresBackendDriver } from "../src/PostgresBackendDriver";
 import { currentWriteScope } from "../src/services/write-transaction-scope";
 import { ADMIN, pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
 import { webhookLog } from "./helpers/webhook-log";
@@ -282,5 +283,26 @@ describe("a write on the server's own driver", () => {
             .rejects.toMatchObject({ code: "TRANSACTION_ABORTED" });
         expect(caught).toHaveLength(1);
         expect(await ids("notes")).toEqual([]);
+    });
+});
+
+describe("emptying a table (`deleteAll`)", () => {
+    it.each(["a request's driver", "the server's own driver"])("is announced with the write it is part of, or not at all, on %s", async (door) => {
+        const driver = door === "a request's driver" ? user : stand.driver;
+        inHook = async context => {
+            if (!(context.driver instanceof PostgresBackendDriver)) throw new Error("no driver");
+            await context.driver.deleteAll("plain");
+            // Nobody may look again before the rows are gone for them too.
+            expect(events).toEqual([]);
+            throw new Error("not after all");
+        };
+        await expect(saveOuter(driver)).rejects.toThrow("not after all");
+        expect(await ids("plain")).toEqual([50, 51]);
+        expect(events).toEqual([]);
+
+        inHook = async () => undefined;
+        if (!("deleteAll" in driver) || typeof driver.deleteAll !== "function") throw new Error("no deleteAll");
+        await driver.deleteAll("plain");
+        expect(events).toEqual(["plain:*"]);
     });
 });
