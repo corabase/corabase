@@ -116,6 +116,28 @@ describe("transformAuthResponse fails closed", () => {
         expect(w.store.refreshTokens).toEqual([]);
     });
 
+    it("a password change says that the password did change", async () => {
+        const { w, state } = await world();
+        const { tokens } = await w.member("me@corp.com");
+        state.now = down;
+        const res = await w.call("POST", "/auth/change-password", { oldPassword: MEMBER_PASSWORD, newPassword: "N3w-Passw0rd!" }, tokens.accessToken);
+        expect(res.status).toBe(500);
+        expect(res.json.error.message).toBe("The password has been changed, but this device could not be signed in again. Sign in with the new password.");
+
+        state.now = "works";
+        expect((await w.call("POST", "/auth/login", { email: "me@corp.com", password: "N3w-Passw0rd!" })).status).toBe(200);
+    });
+
+    it("a followed confirmation link says that the address is confirmed", async () => {
+        const { w, state } = await world();
+        await w.call("POST", "/auth/register", { email: "new@corp.com", password: MEMBER_PASSWORD });
+        const token = await w.linkTo("new@corp.com", "verify-email");
+        state.now = down;
+        const res = await w.call("POST", "/auth/verify-email", { token, password: MEMBER_PASSWORD });
+        expect(res.status).toBe(500);
+        expect(res.json.error.message).toBe("The address has been confirmed, but this device could not be signed in. Sign in with your password.");
+    });
+
     it("another library's 401 is not taken for the answer", async () => {
         const { w, state } = await world();
         const { tokens } = await w.member("me@corp.com");

@@ -468,13 +468,15 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
      *
      * An `ApiError` is the hook's own answer. Any other error is a fault, its
      * status included: a 401 from a service the hook calls would sign the
-     * person out.
+     * person out. `refusal` is what the person is then told, for a request that
+     * has done something which trying it again would not do.
      */
     async function applyTransformHook(
         response: AuthResponsePayload,
         method: TransformAuthResponseContext["method"],
         request: Request,
-        uid: string
+        uid: string,
+        refusal = "Could not complete the sign-in. Please try again."
     ): Promise<AuthResponsePayload> {
         if (!ops.transformAuthResponse) return response;
         // Read first: the hook may change the object it is handed.
@@ -494,7 +496,7 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
                     logger.error("[Auth] Could not end the session of a refused sign-in", { uid, error });
                 });
             }
-            throw err instanceof ApiError ? err : ApiError.internal("Could not complete the sign-in. Please try again.");
+            throw err instanceof ApiError ? err : ApiError.internal(refusal);
         }
     }
 
@@ -1690,7 +1692,8 @@ message: "Password has been reset successfully" });
             }
         );
         const authResponse = buildAuthResponse(user, roleIds, accessToken, refreshToken, "password");
-        const transformedResponse = await applyTransformHook(authResponse, "login", c.req.raw, user.id);
+        const transformedResponse = await applyTransformHook(authResponse, "login", c.req.raw, user.id,
+            "The password has been changed, but this device could not be signed in again. Sign in with the new password.");
         return c.json({
             ...redactRefreshToken(transformedResponse, c, refreshToken, config.cookieAuth),
             success: true,
@@ -1885,7 +1888,8 @@ message: "Verification email sent" });
         );
         const verified = { ...user, emailVerified: true, isAnonymous: false };
         const authResponse = buildAuthResponse(verified, roleIds, accessToken, refreshToken, "password");
-        const transformedResponse = await applyTransformHook(authResponse, "login", c.req.raw, user.id);
+        const transformedResponse = await applyTransformHook(authResponse, "login", c.req.raw, user.id,
+            "The address has been confirmed, but this device could not be signed in. Sign in with your password.");
         return c.json({
             ...redactRefreshToken(transformedResponse, c, refreshToken, config.cookieAuth),
             success: true,
