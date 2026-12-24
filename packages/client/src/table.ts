@@ -223,6 +223,25 @@ function unexpectedResponse(slug: string, method: string, status: number, expect
 }
 
 /**
+ * The row a write answered with. The API sends one unless it was asked not to
+ * (`returning: false`), so without one it was not the API that answered, and
+ * nothing says the row was saved: a queued write taken for sent would be gone.
+ */
+function writtenRow<M>(raw: Record<string, unknown> | undefined | null, slug: string, method: string, options?: WriteOptions): M {
+    if (options?.returning !== false && (!raw || Object.keys(raw).length === 0)) {
+        throw unexpectedResponse(slug, method, raw ? 200 : 204, "a row");
+    }
+    return raw as M;
+}
+
+/** The rows a bulk write answered with: {@link writtenRow} for a list. None for a caller who asked for none. */
+function writtenRows<M>(raw: { data?: Record<string, unknown>[] } | undefined | null, slug: string, method: string, options?: WriteOptions): M[] {
+    if (options?.returning === false) return [];
+    if (!Array.isArray(raw?.data)) throw unexpectedResponse(slug, method, raw ? 200 : 204, "a `data` list");
+    return raw.data as M[];
+}
+
+/**
  * A bulk call given something other than an array. A `CorabaseClientError` with
  * the code the server uses for the same mistake in a request body, so one
  * `case "INVALID_BULK_BODY"` covers both.
@@ -710,7 +729,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
                 body: JSON.stringify(body),
                 ...writeHeaders(options)
             });
-            return raw as M;
+            return writtenRow<M>(raw, slug, "create()", options);
         },
 
         /**
@@ -747,8 +766,8 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             // row — and `create` resolves to nothing there, so this does too.
             // Under a conflict rule a stored row the rule kept is not in
             // `data`, and resolves to nothing as well.
-            const row = options?.returning === false ? undefined : raw?.data?.[0];
-            return row as M;
+            const [row] = writtenRows<M>(raw, slug, "upsert()", options);
+            return row;
         },
 
         async createMany(
@@ -775,8 +794,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             // the rows, and those are not `M`. Handing back `[]` is the honest
             // answer to "you said you did not want them": the alternative is a
             // typed array of objects that have one field.
-            if (options?.returning === false) return [];
-            return (raw.data || []) as M[];
+            return writtenRows<M>(raw, slug, "createMany()", options);
         },
 
         /**
@@ -798,7 +816,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             }, meta);
             // The version this write produced, so `etagOf(updated)` chains
             // the next conditional write without reading the row back.
-            return withETag(raw as M, meta.etag);
+            return withETag(writtenRow<M>(raw, slug, "update()", options), meta.etag);
         },
 
         async updateMany(
@@ -815,8 +833,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
                 body: JSON.stringify({ updates }),
                 ...writeHeaders(options)
             });
-            if (options?.returning === false) return [];
-            return (raw.data || []) as M[];
+            return writtenRows<M>(raw, slug, "updateMany()", options);
         },
 
         /** `PATCH .../bulk` with `{ where, logical, data }`: one statement server-side. */
@@ -826,8 +843,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
                 body: JSON.stringify({ ...writeFilterBody(query), data }),
                 ...writeHeaders(options)
             });
-            if (options?.returning === false) return [];
-            return (raw.data || []) as M[];
+            return writtenRows<M>(raw, slug, "updateWhere()", options);
         },
 
         /** `POST .../bulk/delete` with `{ where, logical }`, for the reason `deleteMany` posts. */
