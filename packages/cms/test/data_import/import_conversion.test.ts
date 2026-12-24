@@ -97,6 +97,20 @@ describe("dates are read as the file means them", () => {
         expect(date("1704448800")).toBe("2024-01-05T10:00:00.000Z");
     });
 
+    // The export writes a date as milliseconds, and those of early 1970 are
+    // numbers that name another day in seconds: 1970-03-16 came back as
+    // 2172-08-09, on the row it was exported from.
+    test("a date of early 1970 is read in the unit of its column", () => {
+        const column = [1704448800000, 1704448900000, 6393600000, -86400000];
+        expect(date(6393600000, column)).toBe("1970-03-16T00:00:00.000Z");
+        expect(date("6393600000", column.map(String))).toBe("1970-03-16T00:00:00.000Z");
+        expect(date(-86400000, column)).toBe("1969-12-31T00:00:00.000Z");
+    });
+
+    test("the 9999-12-31 of a column in seconds leaves the others in seconds", () => {
+        expect(date(1704448800, [253402214400, 1704448800, 253402214400])).toBe("2024-01-05T10:00:00.000Z");
+    });
+
     test("a date with an offset keeps its instant", () => {
         expect(date("2024-01-05T10:00:00+02:00")).toBe("2024-01-05T08:00:00.000Z");
     });

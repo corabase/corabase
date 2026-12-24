@@ -51,7 +51,9 @@ export type ImportProblemListener = (problem: { reason: ImportProblemReason }) =
  * (`05/01/2024`): day first, month first, or — when the column holds both —
  * each date by the only order that can read it.
  */
-export type SlashDateOrder = "dmy" | "mdy" | "each";
+export type SlashDateOrder = "dmy" | "mdy" | "each"
+    /** It writes no such dates, but epoch numbers, in milliseconds. */
+    | "epoch_ms";
 
 /**
  * Convert every row of an imported file, and list each cell that did not
@@ -339,7 +341,7 @@ export function processValueMapping(authController: AuthController,
     } else if (value instanceof Date && to === "string") {
         return value.toISOString();
     } else if (from === "number" && to === "date" && typeof value === "number") {
-        const read = dateFromEpoch(value, isTimeOfDay(usedProperty));
+        const read = dateFromEpoch(value, dateOrder, isTimeOfDay(usedProperty));
         return read ?? refuse("not_a_date");
     } else if (from === "string" && to === "reference" && typeof value === "string") {
         // Parse optional database name in format: database_name:::path/to/entity
@@ -479,7 +481,8 @@ function whyNotANumber(text: string): ImportProblemReason {
  *
  * The number alone cannot say which it is, so one window stays ambiguous: a
  * date between 7 September 1969 and 26 April 1970 written in milliseconds is
- * below this too, and is read as seconds.
+ * below this too, and is read as seconds unless the rest of its column is in
+ * milliseconds (see `slashDateOrdersByColumn`).
  */
 const EPOCH_SECONDS_BELOW = 1e10;
 
@@ -496,9 +499,9 @@ function isTimeOfDay(property: Property): boolean {
  * writes such a time as the milliseconds since that midnight, a number below
  * one day; read as epoch seconds, 12:30 was a day in 1971 at 20:00.
  */
-function dateFromEpoch(epoch: number, timeOfDay = false): Date | undefined {
+function dateFromEpoch(epoch: number, order: SlashDateOrder | undefined, timeOfDay = false): Date | undefined {
     if (!Number.isFinite(epoch)) return undefined;
-    const inMilliseconds = (timeOfDay && epoch >= 0 && epoch < DAY_MS) || Math.abs(epoch) >= EPOCH_SECONDS_BELOW;
+    const inMilliseconds = order === "epoch_ms" || (timeOfDay && epoch >= 0 && epoch < DAY_MS) || Math.abs(epoch) >= EPOCH_SECONDS_BELOW;
     const date = new Date(inMilliseconds ? epoch : epoch * 1000);
     return isNaN(date.getTime()) ? undefined : date;
 }
@@ -531,7 +534,7 @@ function validUtcDate(year: number, month: number, day: number): Date | undefine
 function readDateCell(cell: string, order: SlashDateOrder | undefined, timeOfDay = false): Date | ImportProblemReason {
     const text = cell.trim();
     if (/^-?\d+$/.test(text)) {
-        return dateFromEpoch(Number(text), timeOfDay) ?? "not_a_date";
+        return dateFromEpoch(Number(text), order, timeOfDay) ?? "not_a_date";
     }
     const slash = SLASH_DATE.exec(text);
     if (slash) {
@@ -572,13 +575,27 @@ function localeWritesDayFirst(): boolean {
  * is day first; a second number past 12, month first; both, and each date
  * is read by the only order that fits it. A column that never says is read
  * in the order of the browser's locale.
+ *
+ * And whether its epoch numbers are milliseconds: a column has one unit, and
+ * two of its dates that no year before 2286 has in seconds say which. One
+ * does not: it may be the 9999-12-31 of a column in seconds.
  */
 export function slashDateOrdersByColumn(data: object[],
     properties?: Properties,
     targetOf?: ColumnTarget): Record<string, SlashDateOrder | undefined> {
     const seen: Record<string, { dayFirst: boolean, monthFirst: boolean }> = {};
+    const milliseconds: Record<string, number> = {};
+    const orders: Record<string, SlashDateOrder | undefined> = {};
     for (const row of data) {
         for (const [column, value] of Object.entries(flattenEntry(row as Record<string, unknown>, properties, targetOf))) {
+            const epoch = typeof value === "number" ? value
+                : typeof value === "string" && /^\s*-?\d+\s*$/.test(value) ? Number(value) : undefined;
+            if (epoch !== undefined) {
+                if (Math.abs(epoch) < EPOCH_SECONDS_BELOW) continue;
+                if (Object.hasOwn(milliseconds, column) && milliseconds[column] !== epoch) orders[column] = "epoch_ms";
+                milliseconds[column] = epoch;
+                continue;
+            }
             if (typeof value !== "string") continue;
             const slash = SLASH_DATE.exec(value.trim());
             if (!slash) continue;
@@ -587,7 +604,6 @@ export function slashDateOrdersByColumn(data: object[],
             if (Number(slash[3]) > 12) entry.monthFirst = true;
         }
     }
-    const orders: Record<string, SlashDateOrder | undefined> = {};
     for (const [column, { dayFirst, monthFirst }] of Object.entries(seen)) {
         orders[column] = dayFirst && monthFirst ? "each" : dayFirst ? "dmy" : monthFirst ? "mdy" : undefined;
     }
