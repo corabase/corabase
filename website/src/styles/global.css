@@ -7,6 +7,7 @@
    ended up re-declaring the font stacks in its own @theme. See ui/theme.css. */
 @import "@corabase/ui/theme.css";
 @import "@corabase/ui/index.css" layer(base);
+@import "./font-fallbacks.css";
 
 /* ── Tone: the site's theme-aware ramp (2026-11-18) ───────────────────────────
    The site was dark-only, and every page spelled its copy, rules and wells in
