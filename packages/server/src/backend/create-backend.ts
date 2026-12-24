@@ -2605,15 +2605,21 @@ async function buildCorabaseBackend(
         if (!canEditSchema) {
             const unconfigured = new Hono<HonoEnv>();
             applyAdminGate(unconfigured, "Live schema editing", "schema:read");
-            unconfigured.all("/*", (c) => c.json({
-                error: {
-                    code: "SCHEMA_EDITING_NO_COLLECTIONS_DIR",
-                    message: "Live schema editing needs `schemaDir` — the directory holding " +
-                        "this project's table definitions (backend/schema) — or `liveSchema.repository`, a " +
-                        "repository to fetch them from. This server was started with neither, so " +
-                        "there is nothing for it to edit."
-                }
-            }, 501));
+            const code = "SCHEMA_EDITING_NO_COLLECTIONS_DIR";
+            const message = "Live schema editing needs `schemaDir` — the directory holding " +
+                "this project's table definitions (backend/schema) — or `liveSchema.repository`, a " +
+                "repository to fetch them from. This server was started with neither, so " +
+                "there is nothing for it to edit.";
+            // Answered, not refused, as every surface's `/status` is: the panel
+            // asks on each load, and a built deployment has no `schemaDir`.
+            unconfigured.get("/status", (c) => c.json({
+                enabled: false,
+                canPlan: false,
+                canApply: false,
+                code,
+                reason: message
+            }));
+            unconfigured.all("/*", (c) => c.json({ error: { code, message } }, 501));
             liveSchemaSurface = unconfigured;
         }
 

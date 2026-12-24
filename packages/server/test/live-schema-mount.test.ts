@@ -138,13 +138,27 @@ describe("live schema editing, as mounted", () => {
             expect(res.status).toBe(401);
 
             // Past the gate, the refusal names the actual obstacle.
-            const authed = await app.fetch(new Request(
-                "http://localhost/api/admin/schema/status",
-                { headers: { authorization: `Bearer ${SERVICE_KEY}` } }
+            const headers = { authorization: `Bearer ${SERVICE_KEY}` };
+            const plan = await app.fetch(new Request(
+                "http://localhost/api/admin/schema/plan",
+                { method: "POST", headers }
             ));
-            expect(authed.status).toBe(501);
-            expect(await authed.json()).toMatchObject({
+            expect(plan.status).toBe(501);
+            expect(await plan.json()).toMatchObject({
                 error: { code: "SCHEMA_EDITING_NO_COLLECTIONS_DIR" }
+            });
+
+            // Whether it can is a question, and "no" is its answer: the panel
+            // asks on every load, and a deployment, which has no source to
+            // edit, logged a failed request each time.
+            const status = await app.fetch(new Request("http://localhost/api/admin/schema/status", { headers }));
+            expect(status.status).toBe(200);
+            expect(await status.json()).toEqual({
+                enabled: false,
+                canPlan: false,
+                canApply: false,
+                code: "SCHEMA_EDITING_NO_COLLECTIONS_DIR",
+                reason: expect.stringContaining("schemaDir")
             });
         } finally {
             stop();
