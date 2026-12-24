@@ -40,7 +40,8 @@ export interface ScratchDatabaseOps {
 
 /** What {@link ScratchDatabaseOps.create} did. */
 export type ScratchCreation =
-    | { kind: "created" }
+    /** `devDatabaseUrl` when it is not the one asked for, which another command is using. */
+    | { kind: "created"; devDatabaseUrl?: string }
     | { kind: "existed" }
     | { kind: "failed"; error: unknown };
 
@@ -61,7 +62,7 @@ export class DevDatabaseUnavailable extends Error {
 }
 
 export class ScratchDatabase {
-    private created: { databaseUrl: string; devDatabaseUrl: string } | undefined;
+    private created: { databaseUrl: string; asked: string; devDatabaseUrl: string } | undefined;
     /** The database the fallback supplied, used for every later Atlas call of the command. */
     private supplied: string | undefined;
     private keptAsEvidence = false;
@@ -78,9 +79,12 @@ export class ScratchDatabase {
      */
     async ensure(databaseUrl: string, devDatabaseUrl: string): Promise<string> {
         if (this.supplied) return this.supplied;
-        if (this.created?.devDatabaseUrl === devDatabaseUrl) return devDatabaseUrl;
+        if (this.created?.asked === devDatabaseUrl) return this.created.devDatabaseUrl;
         const creation = await this.ops.create(databaseUrl, devDatabaseUrl);
-        if (creation.kind === "created") this.created = { databaseUrl, devDatabaseUrl };
+        if (creation.kind === "created") {
+            this.created = { databaseUrl, asked: devDatabaseUrl, devDatabaseUrl: creation.devDatabaseUrl ?? devDatabaseUrl };
+            return this.created.devDatabaseUrl;
+        }
         if (creation.kind !== "failed") return devDatabaseUrl;
 
         let supplied: string | undefined;
@@ -92,6 +96,11 @@ export class ScratchDatabase {
         if (!supplied) throw new DevDatabaseUnavailable(creation.error, devDatabaseUrl);
         this.supplied = supplied;
         return supplied;
+    }
+
+    /** Whether this command made the database at this URL. */
+    madeHere(devDatabaseUrl: string): boolean {
+        return this.created?.devDatabaseUrl === devDatabaseUrl;
     }
 
     /** An Atlas run against it failed: keep it, whatever the command does next. */

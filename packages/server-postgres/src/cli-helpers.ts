@@ -1,6 +1,7 @@
 import path from "path";
 import fs from "fs";
 import { execSync } from "child_process";
+import { randomBytes } from "crypto";
 import { createRequire } from "module";
 import { pathToFileURL } from "url";
 import chalk from "chalk";
@@ -558,8 +559,9 @@ export async function releaseProvisioningLock(): Promise<void> {
 /** Close every connection {@link withAppClient} opened. Called once, as the command ends. */
 export async function closeAppClients(): Promise<void> {
     await releaseProvisioningLock();
-    const open = [...appClients.values()];
+    const open = [...appClients.values(), ...scratchHolders.values()];
     appClients.clear();
+    scratchHolders.clear();
     await Promise.all(open.map(async opening => {
         try {
             await (await opening).end();
@@ -631,8 +633,6 @@ function scratchUrl(databaseUrl: string, name: string, suffix: string): string {
     return parsed.toString();
 }
 
-const quoteName = (name: string): string => `"${name.replace(/"/g, "\"\"")}"`;
-
 /**
  * Written on a scratch database this CLI made, so that a later command can
  * tell one a stopped command left from one somebody made by hand.
@@ -656,39 +656,70 @@ const SCRATCH_DATABASE_NOTE = "Made by cora for one command, to plan schema chan
  *
  * One that is there with our note on it was left by a command that was stopped
  * — Ctrl-C, a kill — and may be half filled, which Atlas refuses ("connected
- * database is not clean") on every push from then on. It is made again. While
- * another command is using it the DROP is refused, and it is left alone.
+ * database is not clean") on every push from then on. It is made again.
+ *
+ * Unless a command is planning in it now. Each holds a lock on the name it
+ * uses, for as long as it runs and no longer, and one that finds the name
+ * taken plans in a database of its own beside it: two in one database took it
+ * away from under each other.
  */
 export async function createDevDatabase(databaseUrl: string, devDatabaseUrl: string): Promise<ScratchCreation> {
+    let client: PgClient | undefined;
     try {
-        const { Client } = await import("pg");
-        const parsed = new URL(databaseUrl);
-        const devDbName = databaseNameOf(devDatabaseUrl);
-
-        parsed.pathname = "/postgres";
-        const client = new Client({ connectionString: parsed.toString() });
-        client.on("error", () => undefined);
-        await client.connect();
-        try {
-            const res = await client.query<{ note: string | null }>(
-                "SELECT shobj_description(oid, 'pg_database') AS note FROM pg_database WHERE datname = $1", [devDbName]
-            );
-            if (res.rowCount !== 0) {
-                if (res.rows[0].note !== SCRATCH_DATABASE_NOTE) return { kind: "existed" };
-                const dropped = await client.query(`DROP DATABASE ${quoteName(devDbName)}`).then(() => true, () => false);
-                if (!dropped) return { kind: "existed" };
-            }
-            await client.query(`CREATE DATABASE ${quoteName(devDbName)}`);
-            await client.query(`COMMENT ON DATABASE ${quoteName(devDbName)} IS '${SCRATCH_DATABASE_NOTE}'`);
-            out(chalk.gray(`  ✓ Created validation database "${devDbName}"`));
-            return { kind: "created" };
-        } finally {
-            await client.end();
-        }
+        client = await maintenanceClient(databaseUrl);
+        const name = databaseNameOf(devDatabaseUrl);
+        const free = await lockScratchName(client, name);
+        const { rows: [there] } = await client.query<{ note: string | null }>(
+            "SELECT shobj_description(oid, 'pg_database') AS note FROM pg_database WHERE datname = $1", [name]
+        );
+        if (there && there.note !== SCRATCH_DATABASE_NOTE) return { kind: "existed" };
+        // Refused where another role made it, or somebody is looking into it.
+        const ours = free && (!there || await client.query(`DROP DATABASE ${quoteName(name)}`).then(() => true, () => false));
+        const made = ours
+            ? devDatabaseUrl
+            : scratchUrl(databaseUrl, databaseNameOf(databaseUrl), `_${randomBytes(3).toString("hex")}${SCRATCH_SUFFIX}`);
+        await makeScratchDatabase(client, made);
+        scratchHolders.set(made, client);
+        client = undefined;
+        return ours ? { kind: "created" } : { kind: "created", devDatabaseUrl: made };
     } catch (error) {
         return { kind: "failed", error };
+    } finally {
+        await client?.end().catch(() => undefined);
     }
 }
+
+/** The connection each scratch database was made on, which holds the lock on its name. */
+const scratchHolders = new Map<string, PgClient>();
+
+/** A database is created and dropped from another one. */
+async function maintenanceClient(databaseUrl: string): Promise<PgClient> {
+    const { Client } = await import("pg");
+    const parsed = new URL(databaseUrl);
+    parsed.pathname = "/postgres";
+    const client = new Client({ connectionString: parsed.toString(), connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+    client.on("error", () => undefined);
+    await client.connect();
+    return client;
+}
+
+/** "crsd" in ASCII: the advisory lock class of the scratch database names. */
+const SCRATCH_LOCK_CLASS = 1668445028;
+
+/** Whether no other command is using the scratch database of this name. Held until `client` closes. */
+async function lockScratchName(client: PgClient, name: string): Promise<boolean> {
+    const { rows } = await client.query<{ held: boolean }>("SELECT pg_try_advisory_lock($1, hashtext($2)) AS held", [SCRATCH_LOCK_CLASS, name]);
+    return rows[0]?.held === true;
+}
+
+async function makeScratchDatabase(client: PgClient, url: string): Promise<void> {
+    const name = databaseNameOf(url);
+    await client.query(`CREATE DATABASE ${quoteName(name)}`);
+    await client.query(`COMMENT ON DATABASE ${quoteName(name)} IS '${SCRATCH_DATABASE_NOTE}'`);
+    out(chalk.gray(`  ✓ Created validation database "${name}"`));
+}
+
+const quoteName = (name: string): string => `"${name.replace(/"/g, "\"\"")}"`;
 
 /**
  * Why the scratch database could not be made, and every way to supply one.
@@ -739,21 +770,21 @@ export function describeDevDatabaseFailure(err: unknown, devDbName: string, role
  * worth inspecting.
  */
 export async function dropDevDatabase(databaseUrl: string, devDatabaseUrl: string): Promise<void> {
+    const holder = scratchHolders.get(devDatabaseUrl);
+    scratchHolders.delete(devDatabaseUrl);
     try {
-        const { Client } = await import("pg");
-        const parsed = new URL(databaseUrl);
-        const devDbName = databaseNameOf(devDatabaseUrl);
-
-        parsed.pathname = "/postgres";
-        const client = new Client({ connectionString: parsed.toString() });
-        client.on("error", () => undefined);
-        await client.connect();
+        const name = databaseNameOf(devDatabaseUrl);
+        // The connection may not have lived as long as the command, and then
+        // the name was anybody's to take.
+        const held = await holder?.query("SELECT 1").then(() => true, () => false) ?? false;
+        const client = holder && held ? holder : await maintenanceClient(databaseUrl);
         try {
-            await client.query(`DROP DATABASE IF EXISTS ${quoteName(devDbName)}`);
-            out(chalk.gray(`  ✓ Removed validation database "${devDbName}"`));
+            if (!held && !await lockScratchName(client, name)) return;
+            await client.query(`DROP DATABASE IF EXISTS ${quoteName(name)}`);
         } finally {
-            await client.end();
+            if (client !== holder) await client.end();
         }
+        out(chalk.gray(`  ✓ Removed validation database "${name}"`));
     } catch (err) {
         // Not fatal, and not silent: the push has already succeeded, so the
         // worst case is one database left where `prune` can find it.
@@ -761,6 +792,8 @@ export async function dropDevDatabase(databaseUrl: string, devDatabaseUrl: strin
             `  ⚠  Could not remove the Atlas scratch database: ${err instanceof Error ? err.message : String(err)}\n` +
             "     `cora db branch prune --include-dev-diff` clears them."
         ));
+    } finally {
+        await holder?.end().catch(() => undefined);
     }
 }
 

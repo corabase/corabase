@@ -90,6 +90,25 @@ describe("the scratch database", () => {
         await expect(createDevDatabase(URL, DEV_URL)).resolves.toEqual({ kind: "created" });
         expect(names()).toEqual(["mydb", "mydb_dev_diff"]);
     });
+
+    // The second dropped the first one's between two of its steps, and either
+    // failed on `database "mydb_dev_diff" does not exist`.
+    it("is a second one while another command plans in it", async () => {
+        await createDevDatabase(URL, DEV_URL);
+        const second = await createDevDatabase(URL, DEV_URL);
+
+        expect(second).toMatchObject({ kind: "created", devDatabaseUrl: expect.stringMatching(/\/mydb_[0-9a-f]{6}_dev_diff$/) });
+        expect(names()).toHaveLength(3);
+        await dropDevDatabase(URL, second.kind === "created" ? second.devDatabaseUrl ?? "" : "");
+        expect(names()).toEqual(["mydb", "mydb_dev_diff"]);
+    });
+
+    it("that a stopped command of another role left does not stop one that may make none", async () => {
+        await createDevDatabase(URL, DEV_URL);
+        mockServer.mayCreate = false;
+        await expect(createDevDatabase(URL, DEV_URL)).resolves.toMatchObject({ kind: "failed", error: { code: "42501" } });
+        expect(names()).toContain("mydb_dev_diff");
+    });
 });
 
 describe("its name", () => {

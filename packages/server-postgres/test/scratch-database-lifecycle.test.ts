@@ -237,3 +237,23 @@ describe("the scratch database when it cannot be created", () => {
         await expect(database.ensure(URL, DEV_URL)).rejects.toBeInstanceOf(DevDatabaseUnavailable);
     });
 });
+
+describe("a scratch database under another name, the usual one being in use", () => {
+    const OWN_URL = "postgres://u:p@localhost:5432/app_1a2b3c_dev_diff";
+
+    it("is the one every Atlas call plans in, and the one dropped", async () => {
+        const create = jest.fn(async (): Promise<ScratchCreation> => ({ kind: "created", devDatabaseUrl: OWN_URL }));
+        const drop = jest.fn(async () => {});
+        const database = new ScratchDatabase({ create, drop });
+
+        await database.around(async () => {
+            await expect(database.ensure(URL, DEV_URL)).resolves.toBe(OWN_URL);
+            await expect(database.ensure(URL, DEV_URL)).resolves.toBe(OWN_URL);
+            expect(database.madeHere(OWN_URL)).toBe(true);
+            expect(database.madeHere(DEV_URL)).toBe(false);
+        });
+
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(drop).toHaveBeenCalledWith(URL, OWN_URL);
+    });
+});
