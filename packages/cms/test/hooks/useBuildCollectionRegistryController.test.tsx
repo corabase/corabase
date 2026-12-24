@@ -246,7 +246,7 @@ describe("useBuildCollectionRegistryController", () => {
         });
         rerender();
         expect(result.current).not.toBe(before);
-        expect(result.current.collections.map(collection => collection.slug)).not.toContain("companies");
+        expect(result.current.collections?.map(collection => collection.slug)).not.toContain("companies");
     });
 
     it("applies a user override only when it is asked for", () => {

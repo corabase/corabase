@@ -1,6 +1,6 @@
 import React from "react";
 import { act, render } from "@testing-library/react";
-import type { AdminCollection } from "@corabase/cms-types";
+import type { AdminCollection, AdminRow } from "@corabase/cms-types";
 import { clearFetchCache, populateFetchCache, useFetch } from "../../src/hooks/data/useFetch";
 import { type DataTables, fakeTableAccessor } from "../helpers/fakes";
 
@@ -23,11 +23,11 @@ describe("useFetch, handed the record it already shows", () => {
     afterEach(() => clearFetchCache());
 
     it("keeps the record it has, and takes one that differs", async () => {
-        let deliver: ((value: unknown) => void) | undefined;
+        let deliver: ((record: AdminRow<Record<string, unknown>> | undefined) => void) | undefined;
         mockDataClient = {
             table: (slug) => fakeTableAccessor(slug, {
                 listenById: (_id, onUpdate) => {
-                    deliver = (value) => onUpdate(value as never);
+                    deliver = onUpdate;
                     return () => undefined;
                 }
             })
