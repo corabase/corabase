@@ -32,7 +32,7 @@ describe("the unsaved changes dialog", () => {
 
     it("has a name for a screen reader, given a title or not", () => {
         draw();
-        expect(screen.getByRole("dialog", { name: "There are unsaved changes" })).toBeTruthy();
+        expect(screen.getByRole("dialog", { name: "Unsaved changes" })).toBeTruthy();
     });
 
     it("is named by its title where it has one", () => {

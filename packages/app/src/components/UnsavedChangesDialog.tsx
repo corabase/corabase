@@ -27,7 +27,7 @@ export function UnsavedChangesDialog({
             }}
             open={open}
         >
-            <DialogTitle variant={"h6"} hidden={!title}>{title || t("there_are_unsaved_changes")}</DialogTitle>
+            <DialogTitle variant={"h6"} hidden={!title}>{title || t("unsaved_changes_title")}</DialogTitle>
             <DialogContent>
 
                 <Typography>
