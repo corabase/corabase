@@ -80,6 +80,24 @@ describe("a backup being written", () => {
         expect(fs.readFileSync(path.join(out, "named.dump"), "utf8")).toBe("yesterday's");
     });
 
+    // The tool's own line ("No space left on device") is on the terminal by then.
+    // Under it came the whole pg_dump command line, and nothing on the backup.
+    it.each(["pg_dump", "pg_dumpall"])("says that no backup was written when %s fails on a terminal", async (failing) => {
+        const failWith = (error: Error) => mockTool.mockImplementation(async (tool) => {
+            if (tool === failing) throw error;
+        });
+        const onTerminal = () => createDump({
+            connectionString: "postgresql://app@127.0.0.1:1/app", dbName: "app", outDir: out, env, inheritStdio: true
+        });
+
+        failWith(Object.assign(new Error(`Command failed with exit code 1: ${failing} --file=x`), { exitCode: 1 }));
+        await expect(onTerminal()).rejects.toThrow(`${failing} stopped on the error above. No backup was written.`);
+
+        // Never started, or killed: it printed nothing, so there is no error above.
+        failWith(new Error(`spawn ${failing} EACCES`));
+        await expect(onTerminal()).rejects.toThrow(`spawn ${failing} EACCES`);
+    });
+
     it("removes what a killed run left, and nothing a live one is writing or anyone else's", async () => {
         const write = (name: string, age: number) => {
             fs.writeFileSync(path.join(out, name), "half");

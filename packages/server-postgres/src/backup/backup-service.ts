@@ -297,7 +297,7 @@ export async function createDump(opts: {
             // The RLS failure names a table and no cause. Replace it with the
             // cause and the two ways out; anything else is re-thrown untouched.
             const diagnosis = diagnoseRowSecurityDumpFailure(error);
-            if (!diagnosis) throw error;
+            if (!diagnosis) throw toolFailure("pg_dump", error, opts.inheritStdio);
             throw new BackupToolError(
                 diagnosis,
                 "Run `cora db backup --help` for the flag, and read what it says about partial dumps."
@@ -322,6 +322,8 @@ export async function createDump(opts: {
                     buildPgDumpallGlobalsArgs({ connectionString: tool.connectionString, outFile: partialGlobalsFile }),
                     { stdio: opts.inheritStdio ? "inherit" : "pipe", env: tool.env }
                 );
+            } catch (error) {
+                throw toolFailure("pg_dumpall", error, opts.inheritStdio);
             } finally {
                 await resetSharedSession(opts.connectionString);
             }
@@ -359,6 +361,17 @@ export async function createDump(opts: {
         result.globalsSizeBytes = fs.statSync(globalsFile).size;
     }
     return result;
+}
+
+/**
+ * What a dump tool's failure says. On a terminal the tool has printed its own
+ * error, and execa's repeats a command line the reader cannot act on, without
+ * saying whether a backup is there.
+ */
+function toolFailure(tool: "pg_dump" | "pg_dumpall", error: unknown, inheritStdio: boolean | undefined): unknown {
+    // No exit code: it never started, or was killed, and has printed nothing.
+    const exited = error instanceof Error && "exitCode" in error && typeof error.exitCode === "number";
+    return inheritStdio && exited ? new BackupToolError(`${tool} stopped on the error above. No backup was written.`) : error;
 }
 
 /** The names {@link createDump} writes under before a dump is complete, and no others. */
