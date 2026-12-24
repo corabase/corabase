@@ -360,14 +360,36 @@ describe("renamedColumnHint", () => {
 
     it("leaves the new name open where the plan has several", () => {
         const said = hint('ALTER TABLE "visits" DROP COLUMN "note", ADD COLUMN "a" text NULL, ADD COLUMN "b" text NULL DEFAULT \'add column "c"\';');
-        expect(said).toContain('ALTER TABLE "visits" RENAME COLUMN "note" TO "<new column>";');
+        expect(said).toContain('ALTER TABLE "visits" RENAME COLUMN "note" TO <new column>;');
         expect(said).toContain('"a", "b"');
         expect(said).not.toContain('"c"');
     });
 
     it("gives the UPDATE when the database already has the new column", () => {
         const said = hint('ALTER TABLE "public"."visits" DROP COLUMN "note";');
-        expect(said).toContain('UPDATE "public"."visits" SET "<new column>" = "note";');
+        expect(said).toContain('UPDATE "public"."visits" SET <new column> = "note";');
+    });
+
+    // `"<new column>"` is a name Postgres takes: pasted as it stood, the advice
+    // renamed the column to that.
+    it("cannot be run before the name is filled in", () => {
+        for (const sql of ['DROP COLUMN "a", DROP COLUMN "b", ADD COLUMN "c" text NULL', 'DROP COLUMN "a"']) {
+            expect(hint(`ALTER TABLE "visits" ${sql};`)).not.toContain('"<new column>"');
+        }
+    });
+
+    // The type is named after the column. Without its rename the next push
+    // asked again, about two changes that "destroy data", and a migration
+    // dropped the type the renamed column still was of.
+    it("renames an enum column's type with it", () => {
+        const plan = 'CREATE TYPE "public"."tasks_phase" AS ENUM (\'open\');\n' +
+            'ALTER TABLE "public"."tasks" DROP COLUMN "state", ADD COLUMN "phase" "public"."tasks_phase" NOT NULL DEFAULT \'open\';\n' +
+            'DROP TYPE "public"."tasks_state";';
+        expect(hint(plan)).toContain('RENAME COLUMN "state" TO "phase";\n         ALTER TYPE "public"."tasks_state" RENAME TO "tasks_phase";');
+        expect(renamedColumnHint(detectDestructiveStatements(plan), "migration").join("\n")).toContain("and of the type's CREATE and DROP");
+        // Another column's type, or a type both columns can share.
+        expect(hint(plan.replace("tasks_state", "tasks_kind"))).not.toContain("ALTER TYPE");
+        expect(hint(plan.replaceAll("tasks_phase", "mood"))).not.toContain("ALTER TYPE");
     });
 
     it("says nothing when no column is dropped", () => {

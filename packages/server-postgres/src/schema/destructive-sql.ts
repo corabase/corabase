@@ -675,6 +675,9 @@ export function describeDestructiveFindings(found: readonly DestructiveStatement
  * renaming the old one there keeps the values and leaves nothing to drop. One
  * that only drops follows a boot that added the new column beside it, and the
  * values are copied over. In a migration the file is where the rename goes.
+ *
+ * A name left open is written without quotes: `"<new column>"` is one Postgres
+ * takes, and pasted as it stood it renamed the column to that.
  */
 export function renamedColumnHint(found: readonly DestructiveStatement[], where: "database" | "migration" = "database"): string[] {
     const renames: string[] = [];
@@ -687,18 +690,38 @@ export function renamedColumnHint(found: readonly DestructiveStatement[], where:
         );
         const dropped = columns("DROP");
         const added = columns("ADD");
-        if (added.length === 0) return dropped.map(column => `         UPDATE ${table} SET "<new column>" = ${column};`);
-        const to = dropped.length === 1 && added.length === 1 ? `${added[0]};` : `"<new column>"; -- one of ${added.join(", ")}`;
+        if (added.length === 0) return dropped.map(column => `         UPDATE ${table} SET <new column> = ${column};`);
+        const single = dropped.length === 1 && added.length === 1;
+        const to = single ? `${added[0]};` : `<new column>; -- one of ${added.join(", ")}`;
         renames.push(...dropped.map(column => `         ALTER TABLE ${table} RENAME COLUMN ${column} TO ${to}`));
+        if (single) renames.push(...renamedEnum(found, item.statement, dropped[0], added[0]));
         return [];
     });
     const intro = "       A renamed column is planned as a drop, and its values go with it. If you renamed one,";
+    const withType = renames.some(line => line.includes(" ALTER TYPE "));
     return [
         ...(renames.length > 0 ? ["", intro, where === "migration"
-            ? "       put the rename in the migration file, in place of that drop and add:"
+            ? `       put the rename in the migration file, in place of that drop and add${withType ? ", and of the type's CREATE and DROP" : ""}:`
             : "       rename it in the database first, then push again:", ...renames] : []),
         ...(updates.length > 0 ? ["", intro, "       copy them into the new column first (`cora dev` has already added it), then push again:", ...updates] : [])
     ];
+}
+
+/**
+ * The rename of an enum column's type, which is named after the column. Left at
+ * its old name the next push retypes the column, and a migration drops the type
+ * while the renamed column still is of it.
+ */
+function renamedEnum(found: readonly DestructiveStatement[], statement: string, dropped: string, added: string): string[] {
+    const bare = (name: string): string => name.replace(/^"|"$/g, "").replace(/""/g, "\"");
+    const quoted = '"(?:[^"]|"")+"';
+    const type = new RegExp(`\\bADD\\s+COLUMN\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?${quoted}\\s+(?:${quoted}\\.)?(${quoted})`, "i").exec(statement)?.[1];
+    if (!type || !bare(type).endsWith(`_${bare(added)}`)) return [];
+    const before = `${bare(type).slice(0, -bare(added).length)}${bare(dropped)}`;
+    return found.filter(item => item.kind === "DROP TYPE").flatMap(item => {
+        const old = new RegExp(`\\bDROP\\s+TYPE\\s+(?:IF\\s+EXISTS\\s+)?((?:${quoted}\\.)?(${quoted}))`, "i").exec(item.statement);
+        return old && bare(old[2]) === before ? [`         ALTER TYPE ${old[1]} RENAME TO ${type};`] : [];
+    });
 }
 
 export type PushDecision = "apply" | "confirm" | "refuse";
