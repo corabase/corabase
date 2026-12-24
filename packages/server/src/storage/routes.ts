@@ -40,7 +40,7 @@ import { ApiError, declaredErrorAnswer, errorHandler } from "../api/errors";
 import { requestReadsNewWireShapes } from "../api/wire-shapes";
 import { logger } from "../utils/logger";
 import { HonoEnv } from "../api/types";
-import { parseTransformOptions, transformImage, transformContentType, isTransformableImage, imageTransformsAvailable, TransformCache, InvalidTransformOptionsError, TransformOverloadedError, UntransformableImageError, type ImageTransformOptions } from "./image-transform";
+import { parseTransformOptions, transformImage, transformSourceQueue, transformContentType, isTransformableImage, imageTransformsAvailable, TransformCache, InvalidTransformOptionsError, TransformOverloadedError, UntransformableImageError, type ImageTransformOptions } from "./image-transform";
 import { TusHandler } from "./tus-handler";
 import { storageRequestWildcard } from "./requested-object";
 import { isDownloadTokenGrant, isPublicObjectGrant, PUBLIC_OBJECT_PRINCIPAL } from "./request-principals";
@@ -143,7 +143,7 @@ async function transformOnce(
                 }
             }
 
-            const result = await transformImage(await loadSource(), options);
+            const result = await transformSourceQueue.run(async () => transformImage(await loadSource(), options));
             memory.cache.set(cacheKey, result.data, result.contentType);
             if (durable) {
                 // Awaited: a floating promise here would outlive the request

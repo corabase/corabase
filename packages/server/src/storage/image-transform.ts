@@ -304,10 +304,16 @@ export class TransformQueue {
  * Small on purpose: transforms are CPU-bound, so more concurrency than cores
  * buys nothing but resident bitmaps.
  */
-export const transformQueue = new TransformQueue(
-    Math.max(1, Math.min(4, os.availableParallelism?.() ?? os.cpus().length)),
-    64
-);
+const MAX_TRANSFORMS = Math.max(1, Math.min(4, os.availableParallelism?.() ?? os.cpus().length));
+const MAX_WAITING = 64;
+export const transformQueue = new TransformQueue(MAX_TRANSFORMS, MAX_WAITING);
+
+/**
+ * The stored images read for a transform, held to a few more than are being
+ * transformed: an image that waits is not in memory yet, and one slow to
+ * arrive from its store does not keep a transform from running.
+ */
+export const transformSourceQueue = new TransformQueue(MAX_TRANSFORMS * 2, MAX_WAITING);
 
 /**
  * Apply image transformations and return the result buffer + content type.
