@@ -695,6 +695,16 @@ email: "test@example.com" };
                 });
             });
 
+            it("takes the roles from the row it read, without a second statement", async () => {
+                mockSelectWhere.mockResolvedValueOnce([{ id: "user-123", email: "test@example.com", roles: ["admin", "editor"] }]);
+                mockExecute.mockClear();
+
+                const result = await userService.getUserWithRoles("user-123");
+
+                expect(result).toEqual({ user: mockUserData({}), roles: ["admin", "editor"] });
+                expect(mockExecute).not.toHaveBeenCalled();
+            });
+
             it("should return null when user not found", async () => {
                 mockSelectWhere.mockResolvedValueOnce([]);
 

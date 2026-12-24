@@ -76,6 +76,10 @@ function getColumnKey(table: CorabasePgTable | undefined, ...keys: string[]): st
     return undefined;
 }
 
+function isRoleList(value: unknown): value is string[] {
+    return Array.isArray(value) && value.every(role => typeof role === "string");
+}
+
 /** Refuse a role name that would be read back as another, or as several. */
 function assertRoleNames(roles: readonly string[]): void {
     const problems = roles.flatMap(role => {
@@ -373,6 +377,12 @@ export class UserService implements UserRepository {
     }
 
     async getUserById(id: string): Promise<UserData | null> {
+        const row = await this.readUserRow(id);
+        return row ? this.mapRowToUser(row) : null;
+    }
+
+    /** The account's stored row, by its id. */
+    private async readUserRow(id: string): Promise<Record<string, unknown> | null> {
         const idCol = getColumn(this.usersTable, "id");
         if (!idCol) return null;
         let row: unknown;
@@ -385,7 +395,7 @@ export class UserService implements UserRepository {
             if (extractPgError(error)?.code === "22P02") return null;
             throw error;
         }
-        return row ? this.mapRowToUser(row as Record<string, unknown>) : null;
+        return row ? row as Record<string, unknown> : null;
     }
 
     async getUserByEmail(email: string): Promise<UserData | null> {
@@ -1015,11 +1025,15 @@ export class UserService implements UserRepository {
      * Get user with their roles
      */
     async getUserWithRoles(uid: string): Promise<{ user: UserData; roles: string[] } | null> {
-        const user = await this.getUserById(uid);
-        if (!user) return null;
+        const row = await this.readUserRow(uid);
+        if (!row) return null;
 
-        const roles = await this.getUserRoleIds(uid);
-        return { user,
+        // The row was read whole, its roles with it. Asked for on their own
+        // only where the declared table leaves the column out.
+        const rolesKey = getColumnKey(this.usersTable, "roles");
+        const held = rolesKey === undefined ? undefined : row[rolesKey];
+        const roles = isRoleList(held) ? held : await this.getUserRoleIds(uid);
+        return { user: this.mapRowToUser(row),
             roles };
     }
 }
