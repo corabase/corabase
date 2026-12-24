@@ -245,7 +245,8 @@ export function BackupsView() {
                     <DatabaseIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark"/>
                     <Typography variant="subtitle2" className="font-semibold">{t("studio_tool_backups")}</Typography>
                     <Chip size="smallest" className="font-mono tabular-nums">{backups.length}</Chip>
-                    <Chip size="smallest" className="uppercase font-mono text-[10px]">{destinationKind}</Chip>
+                    {/* Where backups go: nowhere, until they are configured. */}
+                    {configured && <Chip size="smallest" className="uppercase font-mono text-[10px]">{destinationKind}</Chip>}
                 </div>
                 <IconButton aria-label={t("refresh_data")} size="small" onClick={load} title={t("refresh_data")}>
                     <RefreshCwIcon size={iconSize.smallest}/>
