@@ -1,5 +1,7 @@
 "use client";
 import React from "react";
+import { flushSync } from "react-dom";
+import { Slot } from "@radix-ui/react-slot";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 
 import { cls } from "../util";
@@ -75,6 +77,127 @@ export function TooltipProvider({
     );
 }
 
+type TriggerProps = React.HTMLAttributes<HTMLElement> & { "data-state"?: string };
+
+/**
+ * Stands in for Radix's trigger: draws nothing, makes `element` — which is on
+ * the page already — the one the tooltip belongs to, and hands up the props
+ * Radix has for it.
+ */
+const BorrowedTrigger = React.forwardRef<HTMLElement, TriggerProps & {
+    element: HTMLElement,
+    onProps: (props: TriggerProps | undefined) => void
+}>(function BorrowedTrigger({ element, onProps, ...props }, ref) {
+    React.useLayoutEffect(() => {
+        if (typeof ref === "function") ref(element);
+        else if (ref) ref.current = element;
+        return () => {
+            if (typeof ref === "function") ref(null);
+            else if (ref) ref.current = null;
+        };
+    }, [ref, element]);
+    React.useLayoutEffect(() => onProps(props));
+    React.useLayoutEffect(() => () => onProps(undefined), [onProps]);
+    return null;
+});
+
+/**
+ * The wrapped element's side of a tooltip. Most tooltips on a page are never
+ * opened, so at rest there is only this: Radix's parts are mounted beside the
+ * element, which stays as it is, on the first event that can open them, and
+ * are then given that event and every later one.
+ *
+ * @param wanted The tooltip is to be open with no event having asked for it.
+ */
+function useTooltipTrigger(wanted: boolean) {
+    const elementRef = React.useRef<HTMLElement | null>(null);
+    /** The element Radix's parts are mounted for, once they are. */
+    const [mountedFor, setMountedFor] = React.useState<HTMLElement | null>(null);
+    const mountedForRef = React.useRef<HTMLElement | null>(null);
+    const [shown, setShown] = React.useState<{ describedBy?: string, state?: string }>({});
+
+    const mount = React.useCallback((element: HTMLElement | null) => {
+        if (!element) return;
+        mountedForRef.current = element;
+        setMountedFor(element);
+    }, []);
+
+    const ref = React.useCallback((element: HTMLElement | null) => {
+        elementRef.current = element;
+        // Another element took its place.
+        if (element && mountedForRef.current && mountedForRef.current !== element) mount(element);
+    }, [mount]);
+
+    React.useLayoutEffect(() => {
+        if (wanted && !mountedForRef.current) mount(elementRef.current);
+    }, [wanted, mount]);
+
+    const radix = React.useRef<TriggerProps | undefined>(undefined);
+    /** What happened between the focus that mounts the parts and their mounting. */
+    const missed = React.useRef<(() => void)[]>([]);
+
+    const onProps = React.useCallback((props: TriggerProps | undefined) => {
+        radix.current = props;
+        const describedBy = props?.["aria-describedby"];
+        const state = props?.["data-state"];
+        setShown((before) => before.describedBy === describedBy && before.state === state ? before : { describedBy, state });
+        if (props) missed.current.splice(0).forEach((replay) => replay());
+    }, []);
+
+    /** A press that has not ended. */
+    const pressed = React.useRef(false);
+
+    const handlers = React.useMemo(() => {
+        const give = (to: (props: TriggerProps) => void, opens = false) => {
+            if (radix.current) to(radix.current);
+            // A tooltip that never opened has nothing to close.
+            else if (opens || missed.current.length > 0) missed.current.push(() => {
+                if (radix.current) to(radix.current);
+            });
+        };
+        return {
+            onPointerMove: (event: React.PointerEvent<HTMLElement>) => {
+                if (event.pointerType === "touch") return;
+                // At once, so that Radix has this very event: a pointer that
+                // crosses a table is gone by the next render, and a tooltip
+                // opened by then would not see it leave, and stay open.
+                if (!radix.current) flushSync(() => mount(event.currentTarget));
+                radix.current?.onPointerMove?.(event);
+            },
+            onPointerLeave: (event: React.PointerEvent<HTMLElement>) => give((props) => props.onPointerLeave?.(event)),
+            onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+                pressed.current = true;
+                document.addEventListener("pointerup", () => {
+                    pressed.current = false;
+                }, { once: true });
+                give((props) => props.onPointerDown?.(event));
+            },
+            onFocus: (event: React.FocusEvent<HTMLElement>) => {
+                // The focus a press gives opens nothing. Radix knows of the
+                // presses it was given; this one may have come before its
+                // parts did.
+                if (pressed.current) return;
+                // Not at once: an element can be focused as React commits it.
+                give((props) => props.onFocus?.(event), true);
+                if (!radix.current) mount(event.currentTarget);
+            },
+            onBlur: (event: React.FocusEvent<HTMLElement>) => give((props) => props.onBlur?.(event)),
+            onClick: (event: React.MouseEvent<HTMLElement>) => give((props) => props.onClick?.(event))
+        };
+    }, [mount]);
+
+    return {
+        mountedFor,
+        onProps,
+        triggerProps: {
+            "aria-describedby": shown.describedBy,
+            "data-state": shown.state ?? "closed",
+            ...handlers,
+            ref
+        }
+    };
+}
+
 export type TooltipProps = {
     open?: boolean,
     defaultOpen?: boolean,
@@ -139,6 +262,9 @@ export const Tooltip = ({
     // Prioritize manual prop, fallback to context container
     const finalContainer = (container ?? contextContainer ?? undefined) as HTMLElement | undefined;
 
+    const [openAtFirst] = React.useState(defaultOpen);
+    const { mountedFor, onProps, triggerProps } = useTooltipTrigger(Boolean(title) && Boolean(open ?? openAtFirst));
+
     if (!title)
         return <>{children}</>;
 
@@ -152,22 +278,26 @@ export const Tooltip = ({
         ? []
         : (Array.isArray(shortcut) ? shortcut : [shortcut]);
 
-    const trigger = asChild
-        ? <TooltipPrimitive.Trigger asChild={true}>
-            {children}
-        </TooltipPrimitive.Trigger>
-        : <TooltipPrimitive.Trigger asChild={true}>
-            <div style={style} className={className}>
+    const trigger = <Slot {...triggerProps}>
+        {asChild
+            ? children
+            : <div style={style} className={className}>
                 {children}
-            </div>
-        </TooltipPrimitive.Trigger>;
+            </div>}
+    </Slot>;
+
+    // Always the first of the two, so that the element is the same one when
+    // the parts are mounted beside it.
+    if (!mountedFor) return <>{trigger}{null}</>;
 
     const root = (
         <TooltipPrimitive.Root
             {...(open !== undefined ? { open, onOpenChange } : {})}
-            defaultOpen={defaultOpen}
+            defaultOpen={openAtFirst}
             delayDuration={resolvedDelay}>
-            {trigger}
+            <TooltipPrimitive.Trigger asChild={true}>
+                <BorrowedTrigger element={mountedFor} onProps={onProps}/>
+            </TooltipPrimitive.Trigger>
             <TooltipPrimitive.Portal container={finalContainer}>
                 <TooltipPrimitive.Content
                     className={cls("TooltipContent",
@@ -199,12 +329,14 @@ export const Tooltip = ({
 
     // Under a TooltipProvider the shared one times this tooltip; alone, it
     // brings its own, as every tooltip used to.
-    if (sharedProvider) return root;
-    return (
-        <TooltipPrimitive.Provider delayDuration={resolvedDelay ?? 650} skipDelayDuration={400}>
-            {root}
-        </TooltipPrimitive.Provider>
-    );
+    return <>
+        {trigger}
+        {sharedProvider
+            ? root
+            : <TooltipPrimitive.Provider delayDuration={resolvedDelay ?? 650} skipDelayDuration={400}>
+                {root}
+            </TooltipPrimitive.Provider>}
+    </>;
 };
 
 const styles = `

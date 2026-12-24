@@ -84,6 +84,9 @@ describe("a tooltip outside any TooltipProvider", () => {
 
     it("brings its own", () => {
         render(<Row count={3}/>);
+        // With the rest of what it opens with: on the first hover or focus.
+        expect(providerMounts).toBe(0);
+        for (let i = 0; i < 3; i++) fireEvent.focus(screen.getByText(`action ${i}`));
         expect(providerMounts).toBe(3);
     });
 
