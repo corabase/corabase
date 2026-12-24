@@ -336,6 +336,15 @@ function resolveTarget(thunk: () => unknown, byDef: ReadonlyMap<unknown, Prepare
     try {
         value = thunk();
     } catch (error) {
+        // The name exists nowhere in the file: an import that was never written.
+        const missing = error instanceof ReferenceError ? /^([\w$]+) is not defined$/.exec(error.message)?.[1] : undefined;
+        if (missing) {
+            return {
+                ok: false,
+                message: `its target \`${missing}\` is not defined in this file. Import it: ` +
+                    `\`import { ${missing} } from "./${missing}";\`, with the name of the file that defines it.`
+            };
+        }
         if (error instanceof ReferenceError) {
             return {
                 ok: false,

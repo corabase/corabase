@@ -395,7 +395,10 @@ describe("compileTables — refusals", () => {
                 columns: { id: id() },
                 relations: {
                     gone: rel.belongsTo(() => elsewhere),
-                    cycle: rel.hasMany(() => { throw new ReferenceError("x is not defined"); }),
+                    cycle: rel.hasMany(() => { throw new ReferenceError("Cannot access 'x' before initialization"); }),
+                    // A forgotten import, which was reported as a cycle: advice
+                    // that leads away from the missing line.
+                    unimported: rel.hasMany(() => { throw new ReferenceError("x is not defined"); }),
                     broken: rel.hasMany(() => { throw new Error("boom"); }),
                     empty: rel.hasOne(() => holder.target),
                     // The type system does not check what a thunk returns (a
@@ -407,6 +410,7 @@ describe("compileTables — refusals", () => {
             expect(problemsOf([t])).toEqual([
                 { table: "t", key: "gone", message: expect.stringContaining("its target \"elsewhere\" is not one of the tables being compiled. Export it from backend/schema/index.ts") },
                 { table: "t", key: "cycle", message: expect.stringContaining("its target is not initialized yet — almost always an import cycle") },
+                { table: "t", key: "unimported", message: "the relation its target `x` is not defined in this file. Import it: `import { x } from \"./x\";`, with the name of the file that defines it." },
                 { table: "t", key: "broken", message: "the relation its target thunk threw: boom" },
                 { table: "t", key: "empty", message: expect.stringContaining("its target resolved to `undefined`") },
                 { table: "t", key: "notATable", message: expect.stringContaining("its target resolved to something that is not a table. The thunk must return the `defineTable` / `defineView` result itself") }
