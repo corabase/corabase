@@ -27,6 +27,7 @@ import type {
 } from "@corabase/types";
 import { ApiError } from "../api/errors";
 import { readRoleNames } from "./access";
+import { isAddress } from "./admin-user-bodies";
 import { leavePreviousAddress } from "./address-ownership";
 import { getUserInvitationTemplate, resolveEmailBranding, USER_INVITATION_LINK_TTL_MS } from "../email/templates";
 import { resolveEmailLinkBase } from "../email/link-base";
@@ -214,6 +215,15 @@ export async function prepareAdminUserValues(
     }
 
     // 3. Built-in default
+    // As `POST /admin/users` refuses it: an account under something that is no
+    // address could be created through the table, and never signed in to.
+    if (typeof body.email === "string" && body.email.trim() !== "" && !isAddress(body.email.trim())) {
+        const message = "Not an email address";
+        throw ApiError.badRequest(`email: ${message}`, "VALIDATION_CONSTRAINT", {
+            violations: [{ field: "email", code: "email", message }],
+            messages: [message]
+        });
+    }
     const password = body.password as string | undefined;
     const clearPassword = password || generateSecurePassword();
     const passwordHash = await resolvedHooks.hashPassword(clearPassword);

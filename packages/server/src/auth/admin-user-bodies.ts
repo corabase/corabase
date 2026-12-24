@@ -11,7 +11,7 @@ import { z } from "zod";
 import { ApiError } from "../api/errors";
 
 /** As `POST /admin/users/import` takes one, with the 320 of the table's CHECK (RFC 5321). */
-const isAddress = (value: string): boolean => /^[^\s@]+@[^\s@]+$/.test(value);
+export const isAddress = (value: string): boolean => /^[^\s@]+@[^\s@]+$/.test(value);
 const email = z.string().trim().max(320);
 // No longer than sign-in takes one. Null and empty are a form's way to send none.
 const password = z.string().max(128).nullish();
