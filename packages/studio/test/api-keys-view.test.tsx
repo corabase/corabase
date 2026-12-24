@@ -81,8 +81,22 @@ jest.mock("@corabase/ui", () => {
         const choose = ReactActual.useContext(TabsContext);
         return ReactActual.createElement("button", { type: "button", role: "tab", onClick: () => choose(value) }, children);
     };
+    // Escape asks the dialog first and closes it unless it said no, as Radix does.
+    const Dialog = ({ open, children, onOpenChange, onEscapeKeyDown }: {
+        open?: boolean, children: React.ReactNode, onOpenChange?: (open: boolean) => void, onEscapeKeyDown?: (event: KeyboardEvent) => void
+    }) => open
+        ? ReactActual.createElement("div", {
+            role: "dialog",
+            onKeyDown: (event: React.KeyboardEvent) => {
+                if (event.key !== "Escape") return;
+                onEscapeKeyDown?.(event.nativeEvent);
+                if (!event.nativeEvent.defaultPrevented) onOpenChange?.(false);
+            }
+        }, children)
+        : null;
+    const overrides: Record<string, unknown> = { Tabs, Tab, Dialog };
     return new Proxy(stub, {
-        get: (target, key) => key === "Tabs" ? Tabs : key === "Tab" ? Tab : target[key as string]
+        get: (target, key: string) => overrides[key] ?? target[key]
     });
 });
 
@@ -227,6 +241,30 @@ describe("creating a service key", () => {
 
         expect(await screen.findByText(en.studio_api_keys_error_scope_exceeds_creator!)).toBeTruthy();
         expect(screen.getByText(/you do not hold logs:read/)).toBeTruthy();
+    });
+
+    it("scrolls a refusal into view: the form is longer than the dialog", async () => {
+        const shown: string[] = [];
+        Element.prototype.scrollIntoView = function (this: Element) { shown.push(this.textContent ?? ""); };
+        createKey.mockRejectedValue(apiError("INTERNAL_ERROR", "Internal Server Error", 500));
+        await openDialog();
+        fireEvent.change(screen.getByPlaceholderText(en.studio_api_keys_field_name_placeholder!), { target: { value: "CI" } });
+        expect(shown).toEqual([]);
+        fireEvent.click(screen.getByText(en.studio_api_keys_create!));
+
+        await waitFor(() => expect(shown.join()).toContain("Internal Server Error"));
+    });
+
+    it("does not lose the new key to Escape: it is shown this once", async () => {
+        createKey.mockResolvedValue({ key: { ...serviceKey({}), key: "rk_live_once" } });
+        await openDialog();
+        fireEvent.change(screen.getByPlaceholderText(en.studio_api_keys_field_name_placeholder!), { target: { value: "CI" } });
+        fireEvent.click(screen.getByText(en.studio_api_keys_create!));
+
+        fireEvent.keyDown(await screen.findByText("rk_live_once"), { key: "Escape" });
+        expect(screen.getByText("rk_live_once")).toBeTruthy();
+        fireEvent.click(screen.getByText(en.studio_api_keys_done!));
+        expect(screen.queryByText("rk_live_once")).toBeNull();
     });
 });
 

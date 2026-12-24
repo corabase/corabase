@@ -741,7 +741,12 @@ function SecretDisplayDialog({ keyWithSecret, catalogue, onClose }: {
     };
 
     return (
-        <Dialog open onOpenChange={(open) => { if (!open) onClose(); }} maxWidth="md">
+        // The key is shown this once, so Escape does not close it: "Done" does.
+        <Dialog
+            open
+            onOpenChange={(open) => { if (!open) onClose(); }}
+            onEscapeKeyDown={(event) => event.preventDefault()}
+            maxWidth="md">
             <DialogTitle>
                 <div className="flex items-center gap-2">
                     <CheckCircleIcon size={iconSize.small} className="text-emerald-500"/>

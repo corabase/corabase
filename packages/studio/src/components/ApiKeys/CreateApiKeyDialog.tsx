@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
     Alert,
     Button,
@@ -250,6 +250,11 @@ export function CreateApiKeyDialog({
     const [expiry, setExpiry] = useState<ExpiryChoice>("never");
     const [creating, setCreating] = useState(false);
     const [error, setError] = useState<KeyError | null>(null);
+    // The form scrolls and the refusal is at its end: without this "Create key" looks dead.
+    const errorRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (error) errorRef.current?.scrollIntoView?.({ block: "center" });
+    }, [error]);
     /** The account's current password, once the server asked for it; null until then. */
     const [password, setPassword] = useState<string | null>(null);
 
@@ -647,16 +652,18 @@ export function CreateApiKeyDialog({
                 )}
 
                 {error && (
-                    <Alert color="error" size="small">
-                        <Typography variant="body2" gutterBottom={false} className="font-medium">
-                            {error.proof ? keyProofText(t, error.proof) : keyErrorTitle(t, error.code)}
-                        </Typography>
-                        {!error.proof && (
-                            <Typography variant="caption" gutterBottom={false} className="block leading-snug">
-                                {error.message}
+                    <div ref={errorRef}>
+                        <Alert color="error" size="small">
+                            <Typography variant="body2" gutterBottom={false} className="font-medium">
+                                {error.proof ? keyProofText(t, error.proof) : keyErrorTitle(t, error.code)}
                             </Typography>
-                        )}
-                    </Alert>
+                            {!error.proof && (
+                                <Typography variant="caption" gutterBottom={false} className="block leading-snug">
+                                    {error.message}
+                                </Typography>
+                            )}
+                        </Alert>
+                    </div>
                 )}
 
                 {password !== null && (
