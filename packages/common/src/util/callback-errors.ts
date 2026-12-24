@@ -101,9 +101,11 @@ export function toCallbackError(error: unknown, stage: string, path: string): un
         if (isFailureUnderneath(error)) return error;
     }
 
+    // An object with a message is what several SDKs throw in place of an `Error`.
+    const own: unknown = error !== null && typeof error === "object" ? Reflect.get(error, "message") : error;
     const message = error instanceof Error
         ? error.message
-        : typeof error === "string" ? error : `${stage} rejected the write`;
+        : typeof own === "string" && own !== "" ? own : `${stage} rejected the write`;
 
     return new CorabaseApiError(message, {
         status: 400,

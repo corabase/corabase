@@ -80,6 +80,13 @@ describe("toCallbackError", () => {
             .toBe("beforeSave rejected the write");
     });
 
+    it("keeps the message of a thrown object that is not an Error", () => {
+        expect(toCallbackError({ message: "The card was declined", type: "card_error" }, "beforeSave", "orders"))
+            .toMatchObject({ status: 400, code: CALLBACK_REJECTED, message: "The card was declined" });
+        expect(toCallbackError({ message: 5 }, "beforeSave", "orders")).toMatchObject({ message: "beforeSave rejected the write" });
+        expect(toCallbackError("", "beforeSave", "orders")).toMatchObject({ message: "beforeSave rejected the write" });
+    });
+
     it("does not mistake a null throw for an object carrying a status", () => {
         const err = toCallbackError(null, "beforeSave", "p") as CorabaseApiError;
         expect(err.status).toBe(400);
