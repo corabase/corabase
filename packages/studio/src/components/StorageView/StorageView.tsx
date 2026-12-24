@@ -124,6 +124,34 @@ function withLinkFacts(file: StorageFile, link: FileLink | null): StorageFile {
     };
 }
 
+/** Up to here a download is read into the page; a larger file is handed to the browser. */
+const MAX_BLOB_DOWNLOAD_BYTES = 100 * 1024 * 1024;
+
+/**
+ * Save the file behind `link` under its own name.
+ *
+ * Opening the link showed an image, a PDF or a text in a new tab instead of
+ * saving it, and a browser that blocks the tab — it is opened after the link
+ * was minted, no longer inside the click — did nothing at all. Opening is kept
+ * for what cannot be read here: a large file, or a bucket that lets no page
+ * read from it.
+ */
+async function saveFile(link: FileLink, name: string, size: number | undefined): Promise<void> {
+    const blob = size !== undefined && size <= MAX_BLOB_DOWNLOAD_BYTES
+        ? await fetch(link.url).then(response => response.ok ? response.blob() : null).catch(() => null)
+        : null;
+    if (!blob) {
+        window.open(link.url, "_blank");
+        return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
 /** A URL the browser can open from anywhere: relative ones are this page's origin's. */
 function absoluteUrl(url: string): string {
     return url.startsWith("http") ? url : `${window.location.origin}${url.startsWith("/") ? "" : "/"}${url}`;
@@ -443,7 +471,9 @@ message: e instanceof Error ? e.message : String(e) });
 
     const handleDownload = () => {
         mintLink()
-            .then(fresh => { if (fresh) window.open(fresh.url, "_blank"); })
+            .then(async fresh => {
+                if (fresh) await saveFile(fresh, file.name, file.size ?? fresh.size);
+            })
             .catch(reportLinkError);
     };
 

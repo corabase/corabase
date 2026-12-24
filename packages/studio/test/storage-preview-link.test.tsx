@@ -19,6 +19,10 @@ import { useEnTranslation } from "./en-translation";
  */
 
 let minted = 0;
+/** The names of the files saved, the addresses read, and whether this page may read them. */
+let saved: string[] = [];
+let fetched: string[] = [];
+let readable = true;
 
 /** A private file's link: a fresh token on every call, as the server mints them. */
 const privateLink = async (): Promise<DownloadConfig> => {
@@ -76,6 +80,21 @@ describe("the preview's link", () => {
         open.mockClear();
         Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
         window.open = open as typeof window.open;
+        saved = [];
+        fetched = [];
+        readable = true;
+        URL.createObjectURL = () => "blob:file";
+        URL.revokeObjectURL = () => undefined;
+        jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+        Object.defineProperty(globalThis, "fetch", {
+            configurable: true,
+            writable: true,
+            value: async (url: string) => {
+                fetched.push(url);
+                if (!readable) throw new TypeError("Failed to fetch");
+                return { ok: true, blob: async () => new Blob(["x"]) };
+            }
+        });
     });
 
     it("previews a file with a link minted when it is opened, not when it was listed", async () => {
@@ -111,8 +130,22 @@ describe("the preview's link", () => {
 
         fireEvent.click(screen.getByRole("button", { name: "Download" }));
 
+        // It opened the image in a new tab, which is not a download.
+        await waitFor(() => expect(saved).toEqual(["report.png"]));
+        expect(fetched).toEqual(["http://files.test/api/storage/file/report.png?token=t3"]);
+        expect(open).not.toHaveBeenCalled();
+    });
+
+    it("opens the file where this page may not read it", async () => {
+        readable = false;
+        render(<StorageView/>);
+        fireEvent.click(await screen.findByText("report.png"));
+        await screen.findByText("http://files.test/api/storage/file/report.png?token=t2");
+
+        fireEvent.click(screen.getByRole("button", { name: "Download" }));
         await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
         expect(open.mock.calls[0][0]).toBe("http://files.test/api/storage/file/report.png?token=t3");
+        expect(saved).toEqual([]);
     });
 
     it("says a private file's link is temporary and opens the file for whoever has it", async () => {
