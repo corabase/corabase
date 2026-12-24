@@ -883,7 +883,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     private cdcListener?: CdcSource;
     /** Whether database-level CDC is the active cross-instance change source. */
     private cdcActive = false;
-    /** Junction table → the child lists its rows belong to, built when CDC starts. */
+    /** Junction table → the child lists its rows belong to, built when first asked for. */
     private junctionLinkMap?: Map<string, JunctionLink[]>;
 
     /** Changes waiting for a turn of the event loop — see {@link handleCdcEvents}. */
@@ -2364,6 +2364,10 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             this.notifyPathUpdate(alias, alias, id, undefined, echoOf);
         }
         this.notifyUnderRow(path, id, echoOf);
+        // Change capture reports a link written at the junction table's own
+        // address like any other. Without it this is the only word of one, and
+        // an instance told of the write knows its address alone.
+        if (!this.cdcActive) await this.notifyListsLinkedAt(path);
 
         // Broadcast to other instances via pg_notify (only for local mutations).
         // When CDC is active it IS the cross-instance channel — every instance
@@ -4740,7 +4744,6 @@ lastSeen: Date.now() });
             return;
         }
         this.cdcTableMap = this.buildCdcTableMap();
-        this.junctionLinkMap = buildJunctionLinkMap(this.registry);
         const listener = create();
         this.cdcListener = listener;
         try {
@@ -4752,7 +4755,6 @@ lastSeen: Date.now() });
             await listener.stop().catch(() => { /* best effort */ });
             this.cdcListener = undefined;
             this.cdcTableMap = undefined;
-            this.junctionLinkMap = undefined;
             throw err;
         }
         // Stopped while it was starting.
@@ -4790,8 +4792,8 @@ lastSeen: Date.now() });
      * Read the served tables again into the maps a captured change is routed
      * by (table → served table, junction → the lists it links), after the
      * registry's tables changed (a live schema apply, a push), and have every
-     * subscription look at the tables as they are now. The maps are left while
-     * change capture is off: they are built when it starts.
+     * subscription look at the tables as they are now. The first is left while
+     * change capture is off: it is built when that starts.
      */
     refreshTableMaps(): void {
         // A column the apply made private is one a subscription may no longer
@@ -4823,9 +4825,8 @@ lastSeen: Date.now() });
         // One that failed over what the change put right has nothing else to
         // ask it again, and the others may show a column that is gone.
         this.resyncSubscriptions();
-        if (!this.cdcTableMap) return;
-        this.cdcTableMap = this.buildCdcTableMap();
-        this.junctionLinkMap = buildJunctionLinkMap(this.registry);
+        this.junctionLinkMap = undefined;
+        if (this.cdcTableMap) this.cdcTableMap = this.buildCdcTableMap();
     }
 
     /**
@@ -4966,6 +4967,14 @@ lastSeen: Date.now() });
         const row = event.op === "DELETE" || event.op === "TRUNCATE" ? null : { _corabase_invalidated: true };
 
         await this.notifyUpdate(path, id, row, undefined, /* broadcast */ false, /* origin */ "cdc", this.cdcChangeImage(served, event));
+        // A junction table a project serves is a table of rows and of links.
+        await this.handleJunctionCdcEvent(event, true);
+    }
+
+    /** The relations whose links are the rows of this table. */
+    private linksHeldBy(schema: string | undefined, table: string): JunctionLink[] {
+        this.junctionLinkMap ??= buildJunctionLinkMap(this.registry);
+        return this.junctionLinkMap.get(`${schema}.${table}`) ?? this.junctionLinkMap.get(table) ?? [];
     }
 
     /**
@@ -5010,12 +5019,14 @@ lastSeen: Date.now() });
      * invalidation walks *parent* paths and never child ones: telling `tags` it
      * changed would not reach a subscription on `posts/1/tags`.
      *
+     * `served`: the table is also served at its own address, where a link can
+     * be pointed at another row.
+     *
      * Returns whether the table was recognised as a junction.
      */
-    private async handleJunctionCdcEvent(event: CdcChangeEvent): Promise<boolean> {
-        const links = this.junctionLinkMap?.get(`${event.schema}.${event.table}`)
-            ?? this.junctionLinkMap?.get(event.table);
-        if (!links?.length) return false;
+    private async handleJunctionCdcEvent(event: CdcChangeEvent, served = false): Promise<boolean> {
+        const links = this.linksHeldBy(event.schema, event.table);
+        if (!links.length) return false;
 
         if (event.op === "TRUNCATE") {
             // Every link is gone, so every list of this relation that is
@@ -5028,12 +5039,15 @@ lastSeen: Date.now() });
         }
 
         for (const link of links) {
-            const sourceId = event.row?.[link.sourceColumn];
+            // A trigger names an updated link as it is now, not the list it left.
+            const mayHaveLeft = served && event.op === "UPDATE" && !event.values;
+            const sourceId = mayHaveLeft ? undefined : event.row?.[link.sourceColumn];
             const targetId = event.row?.[link.targetColumn];
             if (sourceId === undefined || sourceId === null || targetId === undefined || targetId === null) {
-                // The change cannot say which list it belongs to: a key too
-                // large to notify, or a WAL delete whose old tuple carries a
-                // surrogate key and not the two ids. Every list of the
+                // The change cannot say which lists it belongs to: a key too
+                // large to notify, a link that may have been pointed at another
+                // row, or a WAL delete whose old tuple carries a surrogate key
+                // and not the two ids. Every list of the
                 // relation may have changed, so every subscribed one looks
                 // again — it used to be skipped, and that link or unlink
                 // reached nobody.
@@ -5088,16 +5102,27 @@ lastSeen: Date.now() });
         }
     }
 
+    /** Ask every list of the relations `path`'s table holds the links of, when it is a junction table. */
+    private async notifyListsLinkedAt(path: string): Promise<void> {
+        const slug = this.collectionSlugAt(path);
+        const table = slug === undefined ? undefined : this.registry.tableAt(slug)?.descriptor;
+        if (!table) return;
+        for (const link of this.linksHeldBy(table.schema, table.table)) {
+            await this.notifyEveryListOf(link, { _corabase_invalidated: true });
+            this.notifyRowsIncluding(link);
+        }
+    }
+
     /**
      * Notify every subscribed child list of one many-to-many relation,
      * whichever parent it belongs to — for a junction change that names no
      * single list.
      */
     private async notifyEveryListOf(link: JunctionLink, row: Record<string, unknown> | null): Promise<void> {
-        const prefix = `${link.parentSlug}/`;
         const suffix = `/${link.relationKey}`;
+        // `posts/1/tags`, and `authors/2/posts/1/tags` too.
         const lists = [...this.subscribedPaths.keys()].filter((path) =>
-            path.startsWith(prefix) && path.endsWith(suffix) && path.split("/").length === 3);
+            path.endsWith(suffix) && this.collectionSlugAt(path.split("/").slice(0, -2).join("/")) === link.parentSlug);
         for (const path of lists) {
             await this.notifyUpdate(path, ANY_ROW, row, undefined, /* broadcast */ false, /* origin */ "cdc");
         }
