@@ -30,7 +30,7 @@ export const RLS_TABLE_PARAM = "table";
 
 // Re-exported for the components that used to import it from here.
 export type { PostgresPolicy } from "@corabase/types";
-import type { PostgresPolicy } from "@corabase/types";
+import { CORABASE_SCHEMA, type PostgresPolicy } from "@corabase/types";
 import { adoptLegacyStoredValue } from "@corabase/utils";
 
 interface TableRLSStatus {
@@ -360,7 +360,10 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
         const enabled = tables.filter(t => t.rlsEnabled).length;
         const withPolicies = tables.filter(t => t.policies.length > 0).length;
         const totalPolicies = tables.reduce((sum, t) => sum + t.policies.length, 0);
-        return { total, enabled, withPolicies, totalPolicies };
+        // Corabase's own schema is left out: no role a request runs as holds a
+        // grant on those tables, so RLS has nothing to protect there.
+        const exposed = tables.filter(t => !t.rlsEnabled && t.schemaName !== CORABASE_SCHEMA).length;
+        return { total, enabled, withPolicies, totalPolicies, exposed };
     }, [tables]);
 
     return (
@@ -514,12 +517,12 @@ const RLSEditorInspector = ({ apiUrl: _apiUrl = "" }: { apiUrl?: string }) => {
                                         </div>
 
                                         {/* Security health indicators */}
-                                        {rlsStats.total - rlsStats.enabled > 0 && (
+                                        {rlsStats.exposed > 0 && (
                                             <div className={cls("p-2.5 rounded border border-yellow-200 dark:border-yellow-900/50 bg-yellow-50 dark:bg-yellow-900/20 flex items-start gap-2", defaultBorderMixin)}>
                                                 <AlertTriangleIcon size={14} className="text-yellow-600 dark:text-yellow-500 mt-0.5 shrink-0"/>
                                                 <div>
                                                     <Typography variant="caption" className="text-yellow-800 dark:text-yellow-400 text-xs font-semibold block">
-                                                        {t("studio_rls_without_rls", { count: rlsStats.total - rlsStats.enabled })}
+                                                        {t("studio_rls_without_rls", { count: rlsStats.exposed })}
                                                     </Typography>
                                                     <Typography variant="caption" className="text-yellow-700 dark:text-yellow-600 text-xs block mt-0.5">
                                                         {t("studio_rls_without_rls_body")}

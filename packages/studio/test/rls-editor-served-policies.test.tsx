@@ -237,3 +237,34 @@ describe("a runtime that does not serve its schema", () => {
         expect(screen.getByText(label("studio_schema_outdated_body"))).toBeTruthy();
     });
 });
+
+describe("the info tab's warning about tables without RLS", () => {
+
+    async function openInfo(rows: { schemaname: string; tablename: string; rowsecurity: boolean }[]): Promise<void> {
+        executeSql.mockImplementationOnce(async () => ({ rows }));
+        render(<RLSEditor/>);
+        await screen.findAllByText("posts");
+        const tab = screen.getByRole("tab", { name: label("studio_rls_sidebar_info") });
+        fireEvent.mouseDown(tab);
+        fireEvent.click(tab);
+        await screen.findByText(label("studio_rls_info_title"));
+    }
+
+    it("does not count the tables Corabase keeps for itself: no request reaches them", async () => {
+        await openInfo([
+            { schemaname: "public", tablename: "posts", rowsecurity: true },
+            { schemaname: "cora", tablename: "sessions", rowsecurity: false },
+            { schemaname: "cora", tablename: "jobs", rowsecurity: false }
+        ]);
+        expect(screen.queryByText(label("studio_rls_without_rls_body"))).toBeNull();
+    });
+
+    it("still counts the project's own", async () => {
+        await openInfo([
+            { schemaname: "public", tablename: "posts", rowsecurity: false },
+            { schemaname: "public", tablename: "tags", rowsecurity: false },
+            { schemaname: "cora", tablename: "jobs", rowsecurity: false }
+        ]);
+        expect(screen.getByText(label("studio_rls_without_rls").replace("{{count}}", "2"))).toBeTruthy();
+    });
+});
