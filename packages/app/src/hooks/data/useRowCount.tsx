@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
 import { FindParams, isUnsupported } from "@corabase/types";
+import { isConnectionLostError } from "../../util/realtime";
 import { messageOf, useSdkData } from "./sdkData";
 import { useStableFilterValues } from "./useStableFilterValues";
 
@@ -53,7 +54,13 @@ export function useRowCount<M extends Record<string, unknown> = Record<string, u
             if (!cancelled) setState({ accessor, filter, count, loading: false });
         };
         const onError = (error: unknown) => {
-            if (!cancelled) setState({ accessor, filter, loading: false, error: messageOf(error) });
+            if (cancelled) return;
+            // The connection is down, not the table: the last count stays until
+            // the subscription's next one.
+            setState((current) => isConnectionLostError(error)
+                && current.count !== undefined && current.accessor === accessor && current.filter === filter
+                ? { ...current, loading: false }
+                : { accessor, filter, loading: false, error: messageOf(error) });
         };
 
         const params: FindParams<M> = filter !== undefined ? { where: filter } : {};

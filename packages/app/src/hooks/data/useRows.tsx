@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { DEFAULT_LIST_LIMIT, FindParams, FindResult, MAX_LIST_LIMIT, isUnsupported } from "@corabase/types";
+import { isConnectionLostError } from "../../util/realtime";
 import { messageOf, useSdkData } from "./sdkData";
 import { useStableFilterValues } from "./useStableFilterValues";
 
@@ -51,6 +52,8 @@ interface RowsState<M extends Record<string, unknown>> {
     hasMore: boolean;
     loading: boolean;
     error?: string;
+    /** The query was answered, if only with no rows: this is what is on screen. */
+    answered?: boolean;
 }
 
 /**
@@ -131,12 +134,19 @@ export function useRows<M extends Record<string, unknown> = Record<string, unkno
                 rows: result.data,
                 total: result.meta.total,
                 hasMore: result.meta.hasMore,
-                loading: false
+                loading: false,
+                answered: true
             });
         };
         const onError = (error: unknown) => {
             if (cancelled) return;
-            setState({ collection, query, limit, rows: [], hasMore: false, loading: false, error: messageOf(error) });
+            const failed: RowsState<M> = { collection, query, limit, rows: [], hasMore: false, loading: false, error: messageOf(error) };
+            // The connection is down, not the collection: what is on screen
+            // stays, and the subscription's next update replaces it.
+            setState((current) => isConnectionLostError(error)
+                && current.answered && current.collection === collection && current.query === query
+                ? { ...current, limit, loading: false }
+                : failed);
         };
 
         const params = findParamsOf(query, limit);

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
 import { isUnsupported } from "@corabase/types";
+import { isConnectionLostError } from "../../util/realtime";
 import { messageOf, useSdkData } from "./sdkData";
 
 /**
@@ -20,6 +21,8 @@ interface RowState<M> {
     row?: M;
     loading: boolean;
     error?: string;
+    /** The row was read, if only to find that it is not there: this is what is on screen. */
+    answered?: boolean;
 }
 
 /**
@@ -61,10 +64,15 @@ export function useRow<M extends Record<string, unknown> = Record<string, unknow
 
         let cancelled = false;
         const onRow = (row: M | undefined) => {
-            if (!cancelled) setState({ key, row, loading: false });
+            if (!cancelled) setState({ key, row, loading: false, answered: true });
         };
         const onError = (error: unknown) => {
-            if (!cancelled) setState({ key, loading: false, error: messageOf(error) });
+            if (cancelled) return;
+            // The connection is down, not the row: what is on screen stays, a
+            // form filled in from it too, and the next update replaces it.
+            setState((current) => isConnectionLostError(error) && current.answered && current.key === key
+                ? { ...current, loading: false }
+                : { key, loading: false, error: messageOf(error) });
         };
 
         let unsubscribe: (() => void) | undefined;
