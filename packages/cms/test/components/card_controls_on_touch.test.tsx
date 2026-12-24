@@ -97,4 +97,20 @@ describe("hover-revealed card controls on a touch screen", () => {
             expect(hidden!.classList.contains(TOUCH)).toBe(true);
         }
     });
+
+    // Beside the title, unseen, they cut "Someone placed an order on my account"
+    // after "my" on a card with room for all of it.
+    it("the board card's actions take no width from the title until they show", () => {
+        render(<BoardCardBinding
+            item={{ id: "p1", data: entity }}
+            isDragging={false}
+            isGroupedOver={false}
+            collection={collection}
+            selectionEnabled
+            renderActions={() => <button type="button">More actions</button>}/>);
+
+        const hidden = hiddenAncestorOf(screen.getByRole("button", { name: "More actions" }));
+        expect(hidden!.classList.contains("absolute")).toBe(true);
+        expect(hidden!.classList.contains("[@media(hover:none)]:static")).toBe(true);
+    });
 });

@@ -197,8 +197,11 @@ function BoardCardBindingInner<M extends Record<string, unknown> = Record<string
 
                 {/* Content */}
                 <div className="flex-1 min-w-0">
-                    {/* Title slot, and the record's actions beside it */}
-                    <div className="flex items-start gap-1">
+                    {/* Title slot, and the record's actions over its end while the
+                        card is hovered: beside it they took a third of the
+                        title's width from every card, unseen. Where nothing can
+                        hover they always show, so there they keep their place. */}
+                    <div className="relative flex items-start gap-1">
                         <div className="flex-1 min-w-0 line-clamp-2 text-sm font-medium">
                             {slots.title ? (
                                 <SlotValue slot={slots.title} size="small"/>
@@ -206,7 +209,7 @@ function BoardCardBindingInner<M extends Record<string, unknown> = Record<string
                                 <span className="text-surface-500">{entity.id}</span>
                             )}
                         </div>
-                        <div className="opacity-0 group-hover/card:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-150">
+                        <div className="absolute top-0 right-0 rounded-md bg-surface-raised [@media(hover:none)]:static [@media(hover:none)]:bg-transparent opacity-0 group-hover/card:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-150">
                             {renderActions?.(entity)}
                         </div>
                     </div>
