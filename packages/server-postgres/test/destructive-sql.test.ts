@@ -339,9 +339,35 @@ describe("the catalogue read the gate compares against", () => {
 });
 
 describe("renamedColumnHint", () => {
-    it("gives the UPDATE that keeps a renamed column's values", () => {
-        const found = detectDestructiveStatements('ALTER TABLE "public"."visits" DROP COLUMN "note", ADD COLUMN "remarks" text;');
-        expect(renamedColumnHint(found).join("\n")).toContain('UPDATE "public"."visits" SET "<new column>" = "note";');
+    const hint = (sql: string) => renamedColumnHint(detectDestructiveStatements(sql)).join("\n");
+
+    // The plan adds the column, so the database does not have it yet: the
+    // UPDATE this gave for it could only fail, beside a claim that `cora dev`
+    // had added the column.
+    it("gives the rename when the plan adds the new column", () => {
+        const said = hint('ALTER TABLE "public"."visits" DROP COLUMN "note", ADD COLUMN "remarks" text NULL;');
+        expect(said).toContain('ALTER TABLE "public"."visits" RENAME COLUMN "note" TO "remarks";');
+        expect(said).not.toContain("UPDATE");
+        expect(said).not.toContain("cora dev");
+    });
+
+    it("sends the rename of a migration to its file, not to the database", () => {
+        const found = detectDestructiveStatements('ALTER TABLE "visits" DROP COLUMN "note", ADD COLUMN "remarks" text NULL;');
+        const said = renamedColumnHint(found, "migration").join("\n");
+        expect(said).toContain("in the migration file");
+        expect(said).not.toContain("push again");
+    });
+
+    it("leaves the new name open where the plan has several", () => {
+        const said = hint('ALTER TABLE "visits" DROP COLUMN "note", ADD COLUMN "a" text NULL, ADD COLUMN "b" text NULL DEFAULT \'add column "c"\';');
+        expect(said).toContain('ALTER TABLE "visits" RENAME COLUMN "note" TO "<new column>";');
+        expect(said).toContain('"a", "b"');
+        expect(said).not.toContain('"c"');
+    });
+
+    it("gives the UPDATE when the database already has the new column", () => {
+        const said = hint('ALTER TABLE "public"."visits" DROP COLUMN "note";');
+        expect(said).toContain('UPDATE "public"."visits" SET "<new column>" = "note";');
     });
 
     it("says nothing when no column is dropped", () => {

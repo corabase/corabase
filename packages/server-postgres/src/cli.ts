@@ -526,10 +526,10 @@ async function makeDeclaredIndexesAdoptable(schemaDir: string): Promise<void> {
  * push, `db generate` and `db migrate --refuse-destructive`, so the three
  * describe the same statement the same way.
  */
-function destructiveLines(destructive: readonly DestructiveStatement[]): string[] {
+function destructiveLines(destructive: readonly DestructiveStatement[], where: "database" | "migration" = "database"): string[] {
     const lines = destructive.map(d =>
         chalk.red(`       ${d.kind}${d.detail ? ` (${d.detail})` : ""}: `) + chalk.gray(d.statement.replace(/\s+/g, " ")));
-    return [...lines, ...renamedColumnHint(destructive).map(line => chalk.yellow(line))];
+    return [...lines, ...renamedColumnHint(destructive, where).map(line => chalk.yellow(line))];
 }
 
 /**
@@ -733,7 +733,7 @@ async function reportDestructiveMigration(migrationSql: string, migrationFile: s
     outWarn("");
     outWarn(chalk.yellow(`  ⚠️  ${migrationFile} includes ${destructive.length} change(s) that need confirming: ${describeDestructiveFindings(destructive)}.`));
     outWarn("");
-    for (const line of destructiveLines(destructive)) outWarn(line);
+    for (const line of destructiveLines(destructive, "migration")) outWarn(line);
     outWarn("");
     outWarn(chalk.yellow("  Review it before `cora db migrate`. `cora db migrate --refuse-destructive` will not apply it."));
     outWarn(chalk.yellow("  Back up first: cora db backup"));
@@ -1821,7 +1821,7 @@ async function dbSchemaCommand(
                 if (destructive.length > 0) {
                     outError(chalk.red(`  ✗ Refusing to migrate: the pending migrations include ${destructive.length} destructive change(s):`));
                     outError("");
-                    for (const line of destructiveLines(destructive)) outError(line);
+                    for (const line of destructiveLines(destructive, "migration")) outError(line);
                     outError("");
                     outError(chalk.gray("    Nothing was applied. Run `cora db migrate` without --refuse-destructive to apply them."));
                     outError(chalk.gray("    Back up first: cora db backup"));

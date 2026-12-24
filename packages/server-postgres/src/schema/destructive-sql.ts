@@ -669,22 +669,35 @@ export function describeDestructiveFindings(found: readonly DestructiveStatement
 
 /**
  * What to do first when a dropped column was in fact renamed. A renamed column
- * is planned as one dropped and one added, so its values go with the old name
- * unless they are copied before the push.
+ * is planned as one dropped and one added, so its values go with the old name.
+ *
+ * A plan that adds the new column too is one the database does not have yet:
+ * renaming the old one there keeps the values and leaves nothing to drop. One
+ * that only drops follows a boot that added the new column beside it, and the
+ * values are copied over. In a migration the file is where the rename goes.
  */
-export function renamedColumnHint(found: readonly DestructiveStatement[]): string[] {
+export function renamedColumnHint(found: readonly DestructiveStatement[], where: "database" | "migration" = "database"): string[] {
+    const renames: string[] = [];
     const updates = found.filter(item => item.kind === "DROP COLUMN").flatMap(item => {
         const table = /\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?((?:"(?:[^"]|"")+"|\w+)(?:\.(?:"(?:[^"]|"")+"|\w+))?)/i.exec(item.statement)?.[1];
         if (!table) return [];
-        return Array.from(withoutSpans(item.statement, ["string"]).matchAll(/\bDROP\s+COLUMN\s+(?:IF\s+EXISTS\s+)?("(?:[^"]|"")+"|\w+)/gi),
-            match => `         UPDATE ${table} SET "<new column>" = ${match[1]};`);
+        const columns = (verb: string) => Array.from(
+            withoutSpans(item.statement, ["string"]).matchAll(new RegExp(`\\b${verb}\\s+COLUMN\\s+(?:IF\\s+(?:NOT\\s+)?EXISTS\\s+)?("(?:[^"]|"")+"|\\w+)`, "gi")),
+            match => match[1]
+        );
+        const dropped = columns("DROP");
+        const added = columns("ADD");
+        if (added.length === 0) return dropped.map(column => `         UPDATE ${table} SET "<new column>" = ${column};`);
+        const to = dropped.length === 1 && added.length === 1 ? `${added[0]};` : `"<new column>"; -- one of ${added.join(", ")}`;
+        renames.push(...dropped.map(column => `         ALTER TABLE ${table} RENAME COLUMN ${column} TO ${to}`));
+        return [];
     });
-    if (updates.length === 0) return [];
+    const intro = "       A renamed column is planned as a drop, and its values go with it. If you renamed one,";
     return [
-        "",
-        "       A renamed column is planned as a drop, and its values go with it. If you renamed one,",
-        "       copy them into the new column first (`cora dev` has already added it), then push again:",
-        ...updates
+        ...(renames.length > 0 ? ["", intro, where === "migration"
+            ? "       put the rename in the migration file, in place of that drop and add:"
+            : "       rename it in the database first, then push again:", ...renames] : []),
+        ...(updates.length > 0 ? ["", intro, "       copy them into the new column first (`cora dev` has already added it), then push again:", ...updates] : [])
     ];
 }
 
