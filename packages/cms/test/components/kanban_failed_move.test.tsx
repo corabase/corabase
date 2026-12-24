@@ -17,8 +17,16 @@ import type { BoardDataController } from "../../src/components/CollectionViewBin
 
 const snackbarOpen = jest.fn();
 
+/** The moves sent, each with what answers it; empty while every move is refused at once. */
+const mockSent: { values: unknown; land: () => void }[] = [];
+const mockServer = { answersLate: false };
+
 jest.mock("@corabase/app", () => ({
-    saveRowWithCallbacks: async ({ afterSaveError }: { afterSaveError?: (e: Error) => void }) => {
+    saveRowWithCallbacks: async ({ values, afterSaveError }: { values: unknown; afterSaveError?: (e: Error) => void }) => {
+        if (mockServer.answersLate) {
+            await new Promise<void>(resolve => mockSent.push({ values, land: resolve }));
+            return;
+        }
         const error = new Error("permission denied for table tasks");
         afterSaveError?.(error);
         throw error;
@@ -79,5 +87,45 @@ describe("useKanbanDragAndDrop — a refused move", () => {
             message: "permission denied for table tasks"
         });
         consoleError.mockRestore();
+    });
+});
+
+describe("useKanbanDragAndDrop — a card moved twice", () => {
+
+    // Sent at once, a slow first move could be stored after the second: the
+    // board showed the card in one column and the database had it in the other.
+    it("stores the moves in the order they were made", async () => {
+        mockServer.answersLate = true;
+        const boardDataController = {
+            columnData: {},
+            loadMoreColumn: () => undefined,
+            refreshColumn: () => undefined,
+            refreshAll: () => undefined,
+            moveItemOptimistically: () => undefined,
+            decrementColumnCounts: () => undefined,
+            loading: false
+        } satisfies BoardDataController<Task>;
+        const { result } = renderHook(() => useKanbanDragAndDrop<Task>({
+            collection,
+            fullPath: "tasks",
+            columnProperty: "status",
+            dataClient: fakeCorabaseData(),
+            context: fakeCorabaseContext(),
+            boardDataController,
+            analyticsController: {}
+        }));
+        const move = (id: string, sourceColumn: string, targetColumn: string) => act(async () => {
+            void result.current.handleItemsReorder([{ id, data: { ...card, id } }], { itemId: id, sourceColumn, targetColumn });
+        });
+
+        await move("1", "todo", "doing");
+        await move("1", "doing", "done");
+        await move("2", "todo", "doing");
+        // Another card waits for nobody.
+        expect(mockSent.map(sent => sent.values)).toEqual([{ status: "doing" }, { status: "doing" }]);
+        await act(async () => { mockSent[0].land(); });
+        expect(mockSent[2].values).toEqual({ status: "done" });
+        await act(async () => { mockSent.forEach(sent => sent.land()); });
+        mockServer.answersLate = false;
     });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { setIn } from "@corabase/forms";
 import { CorabaseContext, AnalyticsController, AdminCollection, CorabaseData, AdminRow } from "@corabase/cms-types";
 import { saveRowWithCallbacks, SaveRowWithCallbacksProps, useSnackbarController, useTranslation } from "@corabase/app";
@@ -73,6 +73,9 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
 
     const snackbarController = useSnackbarController();
     const { t } = useTranslation();
+
+    /** The last move of each card that has not been stored. */
+    const moves = useRef(new Map<string, Promise<void>>());
 
     // Handle item reorder and column changes.
     // Uses string-based fractional indexing via `generateKeyBetween`
@@ -173,13 +176,22 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
         // before the save: refreshing drops that optimistic move and paints
         // the column the database still has it in, and the snackbar says why
         // it went back.
-        try {
-            await saveRowWithCallbacks({
-                ...saveProps,
-                collection,
-                data: dataClient,
-                context
+        // Moved again before that, a card's moves are stored in the order they
+        // were made: two at once could land in the other.
+        const key = `${entity.path}/${entity.id}`;
+        const move = (moves.current.get(key) ?? Promise.resolve())
+            .catch(() => undefined)
+            .then(async () => {
+                await saveRowWithCallbacks({
+                    ...saveProps,
+                    collection,
+                    data: dataClient,
+                    context
+                });
             });
+        moves.current.set(key, move);
+        try {
+            await move;
         } catch (e) {
             console.error("Failed to save entity after reorder:", e);
             snackbarController.open({
@@ -188,6 +200,8 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
                 message: e instanceof Error ? e.message : String(e)
             });
             boardDataController.refreshAll();
+        } finally {
+            if (moves.current.get(key) === move) moves.current.delete(key);
         }
     }, [collection, columnProperty, orderProperty, context, dataClient, boardDataController, analyticsController, fullPath, snackbarController, t, onOrderNotKept]);
 
