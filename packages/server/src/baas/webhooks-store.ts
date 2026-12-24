@@ -124,6 +124,33 @@ function validateWebhookInput(input: WebhookInput): {
     };
 }
 
+/**
+ * Refuse an address or headers no request can be made with, which would
+ * otherwise fail at every delivery and be retried for a day. The messages name
+ * the part and never repeat it: it may hold a secret.
+ */
+function assertSendable({ url, headers }: { url?: string; headers?: Record<string, string> }): void {
+    if (url !== undefined) {
+        const { username, password } = new URL(url);
+        if (username || password) {
+            throw ApiError.badRequest(
+                "`url` cannot carry a user name and password. Send them in an `Authorization` header instead.",
+                "INVALID_INPUT"
+            );
+        }
+    }
+    for (const [name, value] of Object.entries(headers ?? {})) {
+        try {
+            new Headers([[name, value]]);
+        } catch {
+            throw ApiError.badRequest(
+                `\`headers\`: ${JSON.stringify(name)} cannot be sent. A name is letters, digits and dashes; a value is one line of Latin-1 text.`,
+                "INVALID_INPUT"
+            );
+        }
+    }
+}
+
 /** Redact webhook secret in API responses while indicating whether one is set. */
 function redactWebhook(wh: StoredWebhook): Omit<StoredWebhook, "secret"> & { hasSecret: boolean } {
     const { secret, ...rest } = wh;
@@ -172,6 +199,7 @@ export function createWebhooksStore(
 
     const create = async (input: WebhookInput): Promise<StoredWebhook> => {
         const valid = validateWebhookInput(input);
+        assertSendable(valid);
         const id = randomUUID();
         const rows = await admin.executeSql(
             `INSERT INTO "cora"."webhooks"
@@ -198,6 +226,12 @@ export function createWebhooksStore(
             secret: patch.secret !== undefined ? patch.secret : existing.secret,
             headers: patch.headers ?? existing.headers,
             enabled: patch.enabled ?? existing.enabled
+        });
+        // Only what changed: one stored before this was checked can still be
+        // renamed or switched off.
+        assertSendable({
+            url: valid.url === existing.url ? undefined : valid.url,
+            headers: Object.fromEntries(Object.entries(valid.headers).filter(([name, value]) => existing.headers?.[name] !== value))
         });
         const rows = await admin.executeSql(
             `UPDATE "cora"."webhooks"
