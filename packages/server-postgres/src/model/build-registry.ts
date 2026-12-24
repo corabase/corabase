@@ -33,6 +33,24 @@ export interface RegistrySchema {
  * runtime table is built over its catalogue table.
  */
 export function buildTableRegistry(schema: RegistrySchema): PostgresTableRegistry {
+    const registry = registerSchema(schema);
+
+    // Now that the tables resolve: refuse to start on a relation whose names
+    // do not exist. Compiling checks a relation against its target's
+    // declaration; only here is there a database to check its names against.
+    // Every one of these used to surface as an empty result at query time.
+    try {
+        assertRelationsResolve(registry);
+    } catch (err) {
+        if (!schema.keepUnresolvedRelations) throw err;
+        logger.warn(`[PostgresRegistry] ${err instanceof Error ? err.message : String(err)}`);
+    }
+
+    return registry;
+}
+
+/** The registry {@link buildTableRegistry} checks, not checked yet: `cora doctor` reports what the check finds. */
+export function registerSchema(schema: RegistrySchema): PostgresTableRegistry {
     const registry = new PostgresTableRegistry();
     const compiled = schema.compiledTables ?? [];
     registry.registerTables(compiled);
@@ -53,17 +71,6 @@ export function buildTableRegistry(schema: RegistrySchema): PostgresTableRegistr
 
     if (schema.enums) registry.registerEnums(schema.enums);
     if (schema.relations) registry.registerRelations(schema.relations);
-
-    // Now that the tables resolve: refuse to start on a relation whose names
-    // do not exist. Compiling checks a relation against its target's
-    // declaration; only here is there a database to check its names against.
-    // Every one of these used to surface as an empty result at query time.
-    try {
-        assertRelationsResolve(registry);
-    } catch (err) {
-        if (!schema.keepUnresolvedRelations) throw err;
-        logger.warn(`[PostgresRegistry] ${err instanceof Error ? err.message : String(err)}`);
-    }
 
     return registry;
 }

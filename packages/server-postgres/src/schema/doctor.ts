@@ -16,6 +16,8 @@ import { DEFAULT_DATA_SOURCE_KEY, LEGACY_SCHEMA_VERSION_PREFIX, type ColumnDescr
 import { CATALOGUE_COLUMNS, CATALOGUE_FOREIGN_KEYS } from "./catalogue-columns";
 import { generateSchema } from "./generate-drizzle-schema-logic";
 import { readCatalogueSchema } from "./catalogue-schema";
+import { registerSchema } from "../model/build-registry";
+import { findRelationDefects, type RelationDefect } from "../model/validate-relations";
 import { DECLARE_TO_SERVE } from "./undeclared-columns";
 import { compareGeneratedDeclarations, describeDeclarationDifferences } from "./generated-schema-staleness";
 import { describeSchemaDifference, readGeneratedSchemaDrift, type SchemaDifference } from "./generated-schema-diff";
@@ -38,7 +40,7 @@ export type IssueSeverity = "error" | "warning" | "info";
 
 export interface DoctorIssue {
     severity: IssueSeverity;
-    category: "missing_table" | "missing_column" | "type_mismatch" | "nullability_mismatch" | "extra_column" | "missing_constraint" | "primary_key_mismatch" | "schema_stale" | "missing_enum" | "enum_value_mismatch" | "missing_foreign_key" | "orphaned_junction" | "sdk_stale" | "sdk_not_generated" | "sdk_ungeneratable";
+    category: "missing_table" | "missing_column" | "type_mismatch" | "nullability_mismatch" | "extra_column" | "missing_constraint" | "primary_key_mismatch" | "schema_stale" | "missing_enum" | "enum_value_mismatch" | "missing_foreign_key" | "orphaned_junction" | "unresolved_relation" | "sdk_stale" | "sdk_not_generated" | "sdk_ungeneratable";
     table?: string;
     column?: string;
     expected?: string;
@@ -662,6 +664,7 @@ export async function checkTablesVsDatabase(
     const issues: DoctorIssue[] = [];
     // One database is read, the default one: a table routed to another has
     // no table here, and no push on this database creates one.
+    const declared = tables;
     tables = defaultDatabaseTables(tables);
     const descriptors = tables.map(table => table.descriptor);
     const bySlug = new Map(descriptors.map(descriptor => [descriptor.slug, descriptor]));
@@ -1038,7 +1041,8 @@ export async function checkTablesVsDatabase(
 
         // What a declared table holds and does not declare, as boot reads it:
         // not served, and still in the database.
-        const { undeclared } = await readCatalogueSchema({ client: pool, tables: descriptors, defaultSchema: "public" });
+        const catalogue = await readCatalogueSchema({ client: pool, tables: descriptors, defaultSchema: "public" });
+        const { undeclared } = catalogue;
         for (const { slug, table, columns, view } of undeclared) {
             const displayName = table.startsWith("public.") ? table.slice("public.".length) : table;
             for (const column of columns) {
@@ -1057,6 +1061,12 @@ export async function checkTablesVsDatabase(
                 });
             }
         }
+
+        // The check that stops boot, through boot's code: a relation naming a
+        // table or column this database does not have. A project it refuses
+        // must not read as in sync here.
+        const registry = registerSchema({ compiledTables: declared, tables: catalogue.tables, relations: catalogue.relations });
+        issues.push(...relationDefectIssues(findRelationDefects(registry), issues, descriptors));
     } finally {
         await pool.end();
     }
@@ -1064,6 +1074,47 @@ export async function checkTablesVsDatabase(
     // An `info` note — the orphaned junction — does not make the phase fail.
     return { passed: !issues.some(issue => issue.severity !== "info"),
 issues };
+}
+
+/**
+ * What boot refuses to start on, as doctor issues, in boot's words.
+ *
+ * Without the ones that are only a table or a column already reported missing:
+ * the push those ask for creates it, and boot then finds it.
+ */
+function relationDefectIssues(
+    defects: readonly RelationDefect[],
+    reported: readonly DoctorIssue[],
+    descriptors: readonly TableDescriptor[]
+): DoctorIssue[] {
+    const missing = reported.filter(issue => issue.category === "missing_table" || issue.category === "missing_column");
+    const names = (table: string): string => table.slice(table.lastIndexOf(".") + 1);
+    const awaitsPush = (table: string | undefined, ...columns: string[]): boolean => table !== undefined && missing.some(issue =>
+        issue.table !== undefined && names(issue.table) === names(table) &&
+        (issue.category === "missing_table" || (issue.column !== undefined && columns.includes(issue.column))));
+    return defects.filter(defect => {
+        const source = descriptors.find(d => d.slug === defect.table);
+        const relation = source?.relations.find(r => r.name === defect.relationName);
+        if (!source || !relation) return true;
+        const target = descriptors.find(d => d.slug === relation.target)?.table;
+        switch (relation.kind) {
+            case "belongsTo":
+                return !awaitsPush(target) && !awaitsPush(source.table, relation.localKey);
+            case "hasOne":
+            case "hasMany":
+                return !awaitsPush(target, relation.foreignKey) && !awaitsPush(source.table, ...(relation.sourceKey ? [relation.sourceKey] : []));
+            case "manyToMany":
+                return !awaitsPush(target) && !awaitsPush(relation.through.table, relation.through.sourceKey, relation.through.targetKey);
+            case "via":
+                return !awaitsPush(target) && !relation.steps.some(step => awaitsPush(step.table));
+        }
+    }).map(defect => ({
+        severity: "error" as const,
+        category: "unresolved_relation" as const,
+        table: defect.table,
+        message: `The server refuses to start: relation ${defect.table}.${defect.relationName} (${defect.kind}) cannot resolve. ${defect.problem}`,
+        fix: defect.fix
+    }));
 }
 
 /**
@@ -1240,6 +1291,7 @@ function formatCategory(cat: DoctorIssue["category"]): string {
         enum_value_mismatch: "Enum Value Mismatch",
         missing_foreign_key: "Missing Foreign Key",
         orphaned_junction: "Orphaned Junction Table",
+        unresolved_relation: "Relation Cannot Resolve",
         sdk_stale: "Stale SDK Types",
         sdk_not_generated: "SDK Types Not Generated",
         sdk_ungeneratable: "SDK Cannot Be Generated"
