@@ -88,15 +88,12 @@ const misconfigured = (label: string, detail: string): ApiError =>
 
 function column(table: PgTable, name: string | undefined, label: string, role: string): { key: string; column: AnyPgColumn } {
     // A `via` step names the junction's SQL column (`post_id`); a table the
-    // schema declares keys its columns by their key (`postId`). Looked up by
-    // key only, a `via` through a declared table with snake_case columns was
-    // refused as "no source column" on every write.
-    const byKey = name ? table[name as keyof typeof table] as AnyPgColumn | undefined : undefined;
+    // schema declares keys its columns by their key (`postId`), and one
+    // column's key may be another's SQL name.
+    const columns = Object.entries(getTableColumns(table)).map(([key, candidate]) => ({ key, column: candidate }));
     const found = name === undefined
         ? undefined
-        : byKey
-            ? { key: name, column: byKey }
-            : Object.entries(getTableColumns(table)).map(([key, candidate]) => ({ key, column: candidate })).find(entry => entry.column.name === name);
+        : columns.find(entry => entry.column.name === name) ?? columns.find(entry => entry.key === name);
     if (!found) {
         throw misconfigured(label, `no ${role} column '${name ?? "?"}' on the junction table`);
     }

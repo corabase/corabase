@@ -722,6 +722,10 @@ export class DrizzleConditionBuilder {
         const parentRow = (key: { column: AnyPgColumn; value: string | number }[]): SQL =>
             sql.join(key.map(({ column, value }) => sql`${column} = ${value}`), sql` AND `);
 
+        // A column of the parent row the relation names, as SQL knows it.
+        const parentColumn = (table: PgTable<any>, name: string): SQL =>
+            sql`${sql.identifier(joinColumn(table, name)?.name ?? name)}`;
+
         switch (relation.kind) {
             case "via": {
                 registry.refuseWithheldJoin(relation);
@@ -774,13 +778,13 @@ export class DrizzleConditionBuilder {
                 // scope condition that read the key separately could be built
                 // from a value the very next statement no longer agrees with.
                 const { table, key } = parent();
-                return sql`${fkColumn} = (SELECT ${sql.identifier(relation.sourceKey)} FROM ${table} WHERE ${parentRow(key)})`;
+                return sql`${fkColumn} = (SELECT ${parentColumn(table, relation.sourceKey)} FROM ${table} WHERE ${parentRow(key)})`;
             }
 
             case "belongsTo": {
                 // The single target row the parent's foreign key points at.
                 const { table, key } = parent();
-                return sql`${targetIdColumn} = (SELECT ${sql.identifier(relation.localKey)} FROM ${table} WHERE ${parentRow(key)})`;
+                return sql`${targetIdColumn} = (SELECT ${parentColumn(table, relation.localKey)} FROM ${table} WHERE ${parentRow(key)})`;
             }
 
             default: {

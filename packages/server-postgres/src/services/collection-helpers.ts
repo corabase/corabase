@@ -498,9 +498,10 @@ export function anyColumnAtKey(table: PgTable<any>, key: string): AnyPgColumn | 
  * the column name. Looking the step's name up as a key therefore found
  * nothing on every booted table, and a `via` relation loaded nothing at all.
  *
- * The key first, as the step may already name one; then the column whose SQL
- * name it is. `undefined` when the table has neither, which the caller turns
- * into an error naming the step.
+ * The column whose SQL name it is first: with `a` stored as "b" and `b` as "a",
+ * the step's `a` is the column `a`. Then the key, as a step may name one.
+ * `undefined` when the table has neither, which the caller turns into an error
+ * naming the step.
  */
 export function columnNamed(table: PgTable, name: string): AnyPgColumn | undefined {
     const columns: Record<string, AnyPgColumn> | undefined = getTableColumns(table);
@@ -509,8 +510,8 @@ export function columnNamed(table: PgTable, name: string): AnyPgColumn | undefin
         // are all there is to go by.
         return (table[name as keyof typeof table] as AnyPgColumn | undefined) || undefined;
     }
-    if (Object.prototype.hasOwnProperty.call(columns, name)) return columns[name];
-    return Object.values(columns).find(column => column.name === name);
+    return Object.values(columns).find(column => column.name === name)
+        ?? (Object.prototype.hasOwnProperty.call(columns, name) ? columns[name] : undefined);
 }
 
 /** A key that names a row: not absent, and not the empty string a form sends. `0` is one. */
