@@ -1,5 +1,5 @@
 ---
-sourceHash: 3fa1e05bdf6fff56
+sourceHash: db46127c53bf53d7
 title: Authentifizierung
 sidebar_label: Authentifizierung
 description: Konfigurieren Sie JWT-Authentifizierung, OAuth-Provider, SMTP-E-Mail, Bot-Schutz und die Users-Tabelle im Corabase-Backend.
@@ -136,6 +136,8 @@ Benutzererstellung und -aktualisierungen über das Auth-System — Registrierung
 
 OAuth führt dieselben Hooks wie die anderen Anmeldungen aus: `beforeLogin` (mit der Adresse des Providers und `"oauth"`), `beforeUserCreate`, wenn die Anmeldung das Konto erstellt, `afterUserCreate` und `onAuthenticated`. `onAuthenticated` wird auch bei einem Token-Refresh (`"refresh"`), einem Passwort-Reset (`"password-reset"`) und einem zweiten Faktor (`"mfa"`) ausgelöst. `beforeLogin` wird bei einem Refresh nicht ausgeführt, da dies keine Neuanmeldung ist. Um ein Konto zu sperren, das bereits angemeldet ist, deaktivieren Sie es mit `PUT /api/admin/users/:uid { disabled: true }`: Dies verweigert jede Anmeldung und jeden Refresh und beendet jede aktive Session und jeden Token, den es hält.
 
+`beforeUserCreate(data)` erhält die Daten, mit denen das Konto angelegt werden soll, und gibt sie zurück, geändert oder nicht. Um dem Konto Rollen zu geben, geben Sie `{ ...data, roles: ["member"] }` zurück. Rollen, die ein Administrator in `POST /api/admin/users` nennt, ersetzen sie. Eine Registrierung kann keine nennen.
+
 `beforeEmailChange(user, newEmail)` wird ausgeführt, wenn ein angemeldeter Benutzer beantragt, sein Konto auf eine andere Adresse zu übertragen. Eine Adressregel, die Sie bei der Registrierung in `beforeUserCreate` durchsetzen (z. B. nur die eigene Domain), gehört auch hierher, da sich ein Mitglied sonst mit einer zulässigen Adresse registrieren und anschließend zu einer beliebigen anderen wechseln könnte.
 
 Ein Hook, der die Aktion verweigert (`beforeUserCreate`, `beforeLogin`, `beforeUserDelete`, `beforeEmailChange`), wirft einen Fehler. Der Aufrufer erhält `400 HOOK_REJECTED` mit der Meldung des Fehlers oder dem Status, den der Fehler mitführt: ein `ApiError` oder ein beliebiger Fehler mit einem 4xx-`status`.
@@ -165,7 +167,7 @@ CAPTCHA_ROUTES=register,forgotPassword,magicLink,emailOtp   # optional; this is 
 
 Der Client sendet das Token des Widgets als `captchaToken` im JSON-Body oder im widget-eigenen Header `cf-turnstile-response` / `h-captcha-response`. Beide werden akzeptiert; setzen Sie `tokenField`, um einen anderen Body-Schlüssel zu verwenden.
 
-**`login` ist standardmäßig nicht geschützt.** Eine Challenge bei jeder Anmeldung belastet jeden echten Benutzer, und gegen Credential Stuffing sind der Rate Limiter und die Kontosperrung da. Fügen Sie es zu `routes` hinzu, wenn Sie es wünschen.
+**`login` ist standardmäßig nicht geschützt.** Eine Challenge bei jeder Anmeldung belastet jeden echten Benutzer. Der Rate Limiter begrenzt jede IP-Adresse auf 200 Anmeldungen und Registrierungen in 15 Minuten; er zählt nicht pro Konto, und Konten werden nie gesperrt. Fügen Sie `login` zu `routes` hinzu, um sich gegen Rateversuche zu schützen, die über viele Adressen verteilt sind, oder lehnen Sie eine Anmeldung selbst ab, indem Sie in `beforeLogin` einen Fehler werfen.
 
 `POST /auth/anonymous/link`, bei dem ein Gast eine E-Mail und ein Passwort erhält, gilt als Registrierung: Es erfordert die `register`-Challenge und führt `beforeUserCreate` aus, genau wie `/auth/register`. Die Gastanmeldung selbst (`POST /auth/anonymous`) erfordert keine Challenge.
 

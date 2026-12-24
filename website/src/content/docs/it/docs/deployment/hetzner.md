@@ -1,5 +1,5 @@
 ---
-sourceHash: 6044a38b4b506315
+sourceHash: 49315d2aad37be26
 title: Deploy di Corabase su Hetzner Cloud
 description: Esegui il deploy di un progetto Corabase su un server Hetzner Cloud con il proprio file Docker Compose e Caddy per HTTPS, oppure effettua il provisioning con Terraform, per un hosting basato nell'UE.
 sidebar_label: Hetzner Cloud
@@ -43,8 +43,10 @@ Dal tuo progetto, sul tuo computer locale:
 
 ```bash
 cora build
-rsync -a docker-compose.yml .env dist-bundle root@<server-ip>:/opt/my-app/
+rsync -a docker-compose.yml .env docker dist-bundle root@<server-ip>:/opt/my-app/
 ```
+
+`docker/` contiene lo script che crea il database e il suo ruolo al primo avvio. Senza, il runtime non può accedere a Postgres.
 
 `cora build` compila le tabelle, le funzioni e i cron all'interno di `dist-bundle/`, insieme alle relative dipendenze e al pannello di amministrazione compilato. Non è necessario compilare alcuna immagine applicativa: il server esegue l'immagine di runtime pubblicata montando al suo interno tale directory.
 
@@ -68,7 +70,7 @@ Successivamente, in `/opt/my-app/docker-compose.yml`, associa entrambe le porte 
 ```yaml
   db:
     ports:
-      - "127.0.0.1:5490:5432"
+      - "127.0.0.1:5490:5432"   # keep the first number your file has
   api:
     ports:
       - "127.0.0.1:${PORT:-3001}:3001"
@@ -176,9 +178,11 @@ L'avvio non esegue mai deliberatamente operazioni distruttive: non altera il tip
 Per questo motivo, [`cora db push`](/docs/architecture/schema-as-code) rimane necessario per qualsiasi modifica che non sia puramente incrementale, come un tipo di dato reso più restrittivo o la rimozione di un campo. Esegui il comando dalla tua copia locale del repository tramite un tunnel SSH collegato alla porta di loopback:
 
 ```bash
+# 5490: the port the `db` service publishes in your docker-compose.yml
 ssh -N -L 5490:127.0.0.1:5490 root@<server-ip>
+# in a second terminal, from your project
 pnpm exec cora db push --dry-run \
-  --database-url 'postgresql://rebase_app:<DATABASE_PASSWORD>@localhost:5490/rebase?sslmode=disable'
+  --database-url 'postgresql://cora_app:<DATABASE_PASSWORD>@localhost:5490/corabase?sslmode=disable'
 ```
 
 Esamina l'output SQL prodotto dalla simulazione (dry run) e riesegui il comando senza l'opzione `--dry-run`. `sslmode=disable` è previsto poiché il database gestito da Compose non ha TLS attivo; è il tunnel SSH a crittografare la connessione.

@@ -1,5 +1,5 @@
 ---
-sourceHash: 29b0643c190dbe0d
+sourceHash: 9b690d5c1a795cca
 title: Auto-hébergement
 sidebar_label: Auto-hébergement
 description: Exécutez Corabase n'importe où avec l'image runtime officielle et le bundle de votre projet — Docker Compose, Fly, Railway ou un simple VPS.
@@ -236,7 +236,7 @@ Jusqu'à la 0.41, la commande s'appelle `rebase-server`, que les versions suivan
 ExecStart=/usr/bin/corabase-server /srv/myapp/dist-bundle
 Restart=always
 Environment=NODE_ENV=production
-Environment=DATABASE_URL=postgresql://rebase:...@127.0.0.1:5432/rebase
+Environment=DATABASE_URL=postgresql://cora_app:...@127.0.0.1:5432/corabase
 Environment=ALLOW_LOCALHOST_IN_PRODUCTION=true
 Environment=JWT_SECRET=...
 Environment=CORABASE_SERVICE_KEY=...
@@ -246,7 +246,7 @@ Environment=CORABASE_ADMIN_EMAIL=you@example.com
 Environment=CORABASE_ADMIN_PASSWORD=...
 ```
 
-`NODE_ENV=production` n'est pas décoratif. S'il n'est pas défini, le processus s'exécute en mode développement : il reflète les origines localhost, sert la spécification OpenAPI et **laisse la fenêtre du premier administrateur ouverte** — ainsi, le premier inconnu tombant sur le formulaire d'inscription devient administrateur. Les deux lignes `CORABASE_ADMIN_*` remplacent cette fenêtre ; voir [Votre premier administrateur](/docs/getting-started/deployment/#your-first-admin).
+`NODE_ENV=production` n'est pas décoratif. S'il n'est pas défini, le processus s'exécute en mode développement : il reflète les origines localhost et **laisse la fenêtre du premier administrateur ouverte** — ainsi, le premier inconnu tombant sur le formulaire d'inscription devient administrateur. Les deux lignes `CORABASE_ADMIN_*` remplacent cette fenêtre ; voir [Votre premier administrateur](/docs/getting-started/deployment/#your-first-admin).
 
 `ALLOW_LOCALHOST_IN_PRODUCTION=true` est présent car la base de données se trouve sur la même machine. En production, le runtime refuse toute variable pointant vers localhost — dans un conteneur, le loopback correspond au conteneur lui-même, cette adresse est donc toujours une erreur — et cette ligne indique que l'adresse est intentionnelle. Supprimez-la lorsque la base de données s'exécute ailleurs.
 
@@ -339,6 +339,6 @@ Tout ce qui précède décrit un conteneur unique servant l'intégralité du pro
 image: corabase/server:0.43.1
 ```
 
-Redémarrez. Votre bundle reste inchangé. Au sein d'une même version majeure du contrat de runtime, un bundle validé continue de fonctionner — voir [Compatibilité](/docs/architecture/runtime-and-bundles/#compatibility).
+Dans un projet issu de `cora init`, le tag est `CORABASE_VERSION` dans `.env`. Lisez le [guide de mise à niveau](/docs/upgrading/) de chaque version que vous traversez, changez le tag, puis exécutez `docker compose up -d`. Votre bundle reste inchangé. Au sein d'une même version majeure du contrat de runtime, un bundle validé continue de fonctionner — voir [Compatibilité](/docs/architecture/runtime-and-bundles/#compatibility).
 
 Jusqu'à la 0.41, l'image s'appelait `rebasepro/server`. Ce namespace Docker Hub n'existe plus : un fichier compose, une valeur du chart ou un `FROM` de Dockerfile qui le nomme encore doit indiquer `corabase/server`, quelle que soit la version.

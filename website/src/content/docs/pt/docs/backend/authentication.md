@@ -1,5 +1,5 @@
 ---
-sourceHash: 3fa1e05bdf6fff56
+sourceHash: db46127c53bf53d7
 title: Autenticação
 sidebar_label: Autenticação
 description: Configure a autenticação JWT, provedores OAuth, e-mail SMTP, proteção contra bots e a tabela de usuários no backend do Corabase.
@@ -138,6 +138,8 @@ A criação e atualização de usuários pelo sistema de autenticação — cada
 
 O OAuth executa os mesmos hooks que os outros logins: `beforeLogin` (com o endereço do provedor e `"oauth"`), `beforeUserCreate` quando o login cria a conta, `afterUserCreate` e `onAuthenticated`. O `onAuthenticated` também é acionado na atualização de token (`"refresh"`), na redefinição de senha (`"password-reset"`) e em um segundo fator (`"mfa"`). `beforeLogin` não é executado em um refresh, que não é um login. Para suspender uma conta que já está conectada, desative-a com `PUT /api/admin/users/:uid { disabled: true }`: isso recusa cada login e refresh e encerra todas as sessões e tokens vinculados a ela.
 
+`beforeUserCreate(data)` recebe os dados com os quais a conta será criada e os retorna, alterados ou não. Para dar roles à conta, retorne `{ ...data, roles: ["member"] }`. As roles que um administrador informa em `POST /api/admin/users` as substituem. Um cadastro não pode informar nenhuma.
+
 `beforeEmailChange(user, newEmail)` é executado quando um usuário autenticado solicita a alteração de sua conta para outro endereço. Uma regra de endereço que você impõe no cadastro em `beforeUserCreate` (apenas seu próprio domínio, por exemplo) também deve ser colocada aqui, caso contrário um membro poderá se cadastrar com um endereço permitido e depois migrar para qualquer outro.
 
 Um hook que recusa a operação (`beforeUserCreate`, `beforeLogin`, `beforeUserDelete`, `beforeEmailChange`) lança um erro (throw). O chamador recebe `400 HOOK_REJECTED` com a mensagem do erro, ou o status que o erro carrega: um `ApiError` ou qualquer erro com um `status` 4xx.
@@ -167,7 +169,7 @@ CAPTCHA_ROUTES=register,forgotPassword,magicLink,emailOtp   # optional; this is 
 
 O cliente envia o token do widget como `captchaToken` no corpo JSON, ou no próprio cabeçalho `cf-turnstile-response` / `h-captcha-response` do widget. Ambos são aceitos; defina `tokenField` para usar uma chave de corpo diferente.
 
-**O `login` não é protegido por padrão.** Um desafio a cada login penaliza todos os usuários legítimos, e credential stuffing é exatamente o que o rate limiter e o bloqueio de conta mitigam. Adicione-o a `routes` se desejar.
+**O `login` não é protegido por padrão.** Um desafio a cada login penaliza todos os usuários legítimos. O rate limiter restringe cada endereço IP a 200 logins e cadastros em 15 minutos; não há contagem por conta, e as contas nunca são bloqueadas. Adicione `login` a `routes` contra tentativas distribuídas por muitos endereços, ou recuse você mesmo um login lançando um erro em `beforeLogin`.
 
 `POST /auth/anonymous/link`, onde um convidado recebe um e-mail e uma senha, conta como cadastro: ele exige o desafio de `register` e executa `beforeUserCreate`, exatamente como `/auth/register`. O login de convidado em si (`POST /auth/anonymous`) não exige desafio.
 

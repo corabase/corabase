@@ -1,5 +1,5 @@
 ---
-sourceHash: 3fa1e05bdf6fff56
+sourceHash: db46127c53bf53d7
 title: Autenticazione
 sidebar_label: Autenticazione
 description: Configura l'autenticazione JWT, i provider OAuth, le email SMTP, la protezione dai bot e la tabella degli utenti sul backend di Corabase.
@@ -164,6 +164,8 @@ si tratta di un nuovo accesso. Per bloccare un account già autenticato, disabil
 `PUT /api/admin/users/:uid { disabled: true }`: questo rifiuterà ogni tentativo di accesso e
 refresh, invalidando ogni sessione e token associato.
 
+`beforeUserCreate(data)` riceve i dati con cui sta per essere creato l'account e li restituisce, modificati o meno. Per assegnare ruoli all'account, restituisci `{ ...data, roles: ["member"] }`. I ruoli che un amministratore indica in `POST /api/admin/users` li sostituiscono. Una registrazione non può indicarne nessuno.
+
 `beforeEmailChange(user, newEmail)` viene eseguito quando un utente autenticato richiede di
 modificare l'indirizzo associato al proprio account. Eventuali vincoli sull'indirizzo imposti in fase di registrazione
 in `beforeUserCreate` (ad esempio, solo il proprio dominio) devono essere replicati qui, altrimenti
@@ -207,8 +209,9 @@ nell'header proprietario del widget (`cf-turnstile-response` / `h-captcha-respon
 supportate; imposta `tokenField` per utilizzare una proprietà diversa nel body.
 
 **`login` non è protetto per impostazione predefinita.** Sottoporre a verifica ogni tentativo di accesso penalizza tutti
-gli utenti legittimi, mentre per gli attacchi di credential stuffing sono già previsti il rate limiter e il blocco dell'account.
-Puoi comunque aggiungerlo a `routes` se necessario.
+gli utenti legittimi. Il rate limiter limita ogni indirizzo IP a 200 accessi e registrazioni in 15 minuti; non conta per
+account, e gli account non vengono mai bloccati. Aggiungi `login` a `routes` contro i tentativi distribuiti su molti
+indirizzi, oppure rifiuta tu stesso un accesso lanciando un errore da `beforeLogin`.
 
 `POST /auth/anonymous/link`, dove a un utente anonimo vengono associati email e password, viene considerata
 una registrazione: richiede la verifica per `register` ed esegue `beforeUserCreate`,

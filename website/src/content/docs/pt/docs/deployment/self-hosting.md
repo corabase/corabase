@@ -1,5 +1,5 @@
 ---
-sourceHash: 29b0643c190dbe0d
+sourceHash: 9b690d5c1a795cca
 title: Auto-hospedagem
 sidebar_label: Auto-hospedagem
 description: Execute o Corabase em qualquer lugar com a imagem oficial de runtime e o bundle do seu projeto — Docker Compose, Fly, Railway ou uma VPS comum.
@@ -378,7 +378,7 @@ Até a 0.41 o comando é `rebase-server`, que as versões seguintes ainda instal
 ExecStart=/usr/bin/corabase-server /srv/myapp/dist-bundle
 Restart=always
 Environment=NODE_ENV=production
-Environment=DATABASE_URL=postgresql://rebase:...@127.0.0.1:5432/rebase
+Environment=DATABASE_URL=postgresql://cora_app:...@127.0.0.1:5432/corabase
 Environment=ALLOW_LOCALHOST_IN_PRODUCTION=true
 Environment=JWT_SECRET=...
 Environment=CORABASE_SERVICE_KEY=...
@@ -389,7 +389,7 @@ Environment=CORABASE_ADMIN_PASSWORD=...
 ```
 
 `NODE_ENV=production` não é mero detalhe. Se não for definido, o processo será executado em
-modo de desenvolvimento: ele reflete origens de localhost, serve a especificação OpenAPI e
+modo de desenvolvimento: ele reflete origens de localhost e
 **deixa a janela do primeiro administrador aberta** — assim, o primeiro estranho que encontrar o
 formulário de cadastro se tornará o administrador. As duas linhas `CORABASE_ADMIN_*` são o que
 substituem essa janela; consulte [Seu primeiro
@@ -549,7 +549,7 @@ processos cooperativos. Consulte [Processos divididos](/docs/deployment/split-pr
 image: corabase/server:0.43.1
 ```
 
-Reinicie. Seu bundle permanece inalterado. Dentro de uma mesma versão major do contrato de runtime, um bundle que
+Em um projeto criado com `cora init`, a tag é `CORABASE_VERSION` no `.env`. Leia o [guia de atualização](/docs/upgrading/) de cada versão pela qual você passar, altere a tag e execute `docker compose up -d`. Seu bundle permanece inalterado. Dentro de uma mesma versão major do contrato de runtime, um bundle que
 foi validado continuará funcionando — consulte
 [Compatibilidade](/docs/architecture/runtime-and-bundles/#compatibility).
 
