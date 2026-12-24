@@ -1,5 +1,3 @@
-import { isRecordValue } from "@corabase/utils";
-
 /** How much of a long line is shown on either side of the place the error names. */
 const CONTEXT = 40;
 
@@ -14,9 +12,15 @@ const CONTEXT = 40;
  */
 export function describeSqlError(error: unknown, ran: string, buffer: string, lineLabel: (line: number) => string): string {
     const message = error instanceof Error ? error.message : String(error);
-    const details = typeof error === "object" && error !== null && "details" in error && isRecordValue(error.details) ? error.details : {};
+    const details = typeof error === "object" && error !== null && "details" in error ? error.details : undefined;
+    if (typeof details !== "object" || details === null) return message;
     const text = (value: unknown) => typeof value === "string" && value ? [value] : [];
-    return [message, ...place(details.position, ran, buffer, lineLabel), ...text(details.detail), ...text(details.hint)].join("\n");
+    return [
+        message,
+        ...("position" in details ? place(details.position, ran, buffer, lineLabel) : []),
+        ...("detail" in details ? text(details.detail) : []),
+        ...("hint" in details ? text(details.hint) : [])
+    ].join("\n");
 }
 
 function place(position: unknown, ran: string, buffer: string, lineLabel: (line: number) => string): string[] {
