@@ -19,7 +19,7 @@
  * Requires Docker.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { pgTable, varchar } from "drizzle-orm/pg-core";
@@ -28,6 +28,7 @@ import { startPgContainer, stopPgContainer, type PgContainer } from "./pg-setup.
 import { PostgresBackendDriver } from "../../src/PostgresBackendDriver.js";
 import { FixtureTableRegistry } from "../helpers/tables";
 import { RealtimeService, type SubscriptionAuthContext } from "../../src/services/realtimeService.js";
+import { PipelinedQuery } from "../../src/pipelined-transaction.js";
 import { provisionWalPublication } from "../../src/services/cdc/wal-cdc.js";
 import { ensureAppRole, CORABASE_USER_ROLE } from "../../src/security/rls-enforcement.js";
 
@@ -71,12 +72,20 @@ async function waitFor(fn: () => boolean, timeoutMs = 10_000, stepMs = 50): Prom
     }
 }
 
+/** The statements one `client.query` call sends: several for a pipelined batch. */
+function statementsOf(query: unknown): string[] {
+    if (query instanceof PipelinedQuery) return query.statements.map(({ text }) => text.trim());
+    if (typeof query === "string") return [query.trim()];
+    return query !== null && typeof query === "object" && "text" in query ? [String(query.text).trim()] : [];
+}
+
 const settle = (ms = 1500) => new Promise((r) => setTimeout(r, ms));
 
 describe("realtime fan-out under RLS (E2E)", () => {
     let container: PgContainer;
     let admin: pg.Client;
     let pool: pg.Pool;
+    const poolClients = new Set<unknown>();
     let realtime: RealtimeService;
     let driver: PostgresBackendDriver;
     const alice: CollectingSocket[] = [];
@@ -118,6 +127,7 @@ describe("realtime fan-out under RLS (E2E)", () => {
                 WITH CHECK (owner = current_setting('app.uid', true));
         `);
         pool = new pg.Pool({ connectionString: container.connectionString });
+        pool.on("connect", (client) => poolClients.add(client));
         const runSql = async (text: string) => (await pool.query(text)).rows as Record<string, unknown>[];
         await ensureAppRole(runSql, ["public"]);
 
@@ -190,5 +200,30 @@ describe("realtime fan-out under RLS (E2E)", () => {
         await waitFor(() => [...alice, aliceFiltered].every((ws) => ws.messages.length > 0));
         await settle();
         for (const ws of [...alice, aliceFiltered, bobSpy]) expect(ws.saw("moved-to-bob")).toBe(false);
+    });
+
+    it("a write costs each list it reaches its queries, with the identity in front of them and no BEGIN or COMMIT", async () => {
+        clearAll();
+        const batches: string[][] = [];
+        const send = pg.Client.prototype.query;
+        const spy = vi.spyOn(pg.Client.prototype, "query").mockImplementation(function (this: pg.Client, ...args: unknown[]) {
+            if (poolClients.has(this)) batches.push(statementsOf(args[0]));
+            return Reflect.apply(send, this, args);
+        });
+        try {
+            await admin.query(`INSERT INTO public.notes (id, owner, body) VALUES ('n-cost', 'alice', 'what-it-costs')`);
+            await waitFor(() => [...alice, aliceFiltered].every((ws) => ws.saw("what-it-costs")));
+            await settle();
+        } finally {
+            spy.mockRestore();
+        }
+
+        const sent = batches.flat();
+        expect(sent.filter((text) => /^(begin|start transaction|commit)/i.test(text))).toEqual([]);
+        // Three sockets of one person are one list. Bob's own filter cannot
+        // match the row, so four lists are read: two of Alice's, two of Bob's.
+        const pages = batches.filter((batch) => batch.some((text) => /from "notes"/i.test(text) && !/count\(/i.test(text)));
+        expect(pages).toHaveLength(4);
+        for (const batch of pages) expect(batch[0]).toContain("set_config");
     });
 });

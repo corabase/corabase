@@ -10,7 +10,9 @@ import { sql as drizzleSql } from "drizzle-orm";
 import { RealtimeProvider, CollectionSubscriptionConfig, SingleSubscriptionConfig, DrizzleClient, type PgSqlDatabase } from "../interfaces";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import { deserializeFilter, joinCompositeId, joinDataPath, normalizeDriverOrderBy, normalizeInclude, OrderBySpecError, parseOrderBySpecStrict, splitCompositeId, UnknownFilterOperatorError } from "@corabase/common";
-import { SNAPSHOT_COLUMN, applyAuthContext, snapshotOf } from "../security/rls-enforcement";
+import { SNAPSHOT_COLUMN, applyAuthContext, authContextStatement, snapshotOf } from "../security/rls-enforcement";
+import { pipelineTarget, runPipelinedTransaction } from "../pipelined-transaction";
+import { pooledTransactionSettings, transactionSettingsConfig, VALUE_FORMATS_LOCAL } from "../connection";
 import type { RequestIdentity } from "../security/rls-settings";
 import { withFieldViewer } from "./field-viewer";
 import { buildJunctionLinkMap, type JunctionLink } from "./cdc/junction-tables";
@@ -2438,6 +2440,48 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     }
 
     /**
+     * Run `work` in a read-only transaction as `auth`, opened as a request's
+     * read is: on a pg pool the identity goes in front of each query, in the
+     * same round trip, with no `BEGIN` or `COMMIT` of its own
+     * (`pipelined-transaction.ts`). A write costs one such read for every list
+     * it reaches, and each was five round trips on a connection the requests
+     * share where one or two do. Any other handle opens it statement by statement.
+     */
+    private readTransaction<T>(auth: SubscriptionAuthContext, work: (tx: DrizzleClient) => Promise<T>): Promise<T> {
+        const identity = {
+            uid: auth.uid,
+            roles: auth.roles,
+            isAnonymous: auth.isAnonymous === true,
+            // A refetch is a read under the same identity, and a
+            // tenancy policy reads a claim — without these a
+            // subscriber would receive rows the initial GET hid.
+            claims: auth.claims
+        };
+        const role = this.rlsRequest ?? this.rlsUserRole;
+        const target = pipelineTarget(this.db);
+        if (!target) {
+            return this.db.transaction(async (tx) => {
+                const checkCommits = this.commitVisibility.beginRead();
+                const snapshot = await applyAuthContext(tx, identity, role, { snapshot: checkCommits !== undefined });
+                if (snapshot !== undefined) checkCommits?.(snapshot);
+                return await work(tx);
+            }, { accessMode: "read only" });
+        }
+        const settings = pooledTransactionSettings(target.pool);
+        const formats = settings?.searchPath === false ? [{ text: VALUE_FORMATS_LOCAL }] : [];
+        const opening = authContextStatement(identity, role, transactionSettingsConfig(settings));
+        return runPipelinedTransaction(target.db, target.pool, [...formats, opening], { accessMode: "read only" }, async (tx) => {
+            const checkCommits = this.commitVisibility.beginRead();
+            if (checkCommits) {
+                // What this snapshot sees, the queries after it see too.
+                const snapshot = snapshotOf(await tx.execute(drizzleSql.raw(`SELECT ${SNAPSHOT_COLUMN}`)));
+                if (snapshot !== undefined) checkCommits(snapshot);
+            }
+            return await work(tx);
+        });
+    }
+
+    /**
      * Fetch a collection with optional RLS auth context, and with `meta: true`
      * the `meta` a socket frame carries beside the rows.
      *
@@ -2468,23 +2512,7 @@ roles: ["anon"] };
             // same row pipeline; without this the initial `GET` would withhold a
             // field and the first `.listen()` update would hand it over.
             return await withFieldViewer({ roles: activeAuth.roles ?? [] }, async () =>
-                await this.db.transaction(async (tx) => {
-                    const checkCommits = this.commitVisibility.beginRead();
-                    const snapshot = await applyAuthContext(
-                        tx,
-                        {
-                            uid: activeAuth.uid,
-                            roles: activeAuth.roles,
-                            isAnonymous: activeAuth.isAnonymous === true,
-                            // A refetch is a read under the same identity, and a
-                            // tenancy policy reads a claim — without these a
-                            // subscriber would receive rows the initial GET hid.
-                            claims: activeAuth.claims
-                        },
-                        this.rlsRequest ?? this.rlsUserRole,
-                        { snapshot: checkCommits !== undefined }
-                    );
-                    if (snapshot !== undefined) checkCommits?.(snapshot);
+                await this.readTransaction(activeAuth, async (tx) => {
                     // Bound to the subscriber's own transaction and identity, so
                     // a `beforeQuery` narrows a subscription frame exactly as it
                     // narrows the `find()` that asked the same question. Lazy and
@@ -2543,7 +2571,7 @@ roles: ["anon"] };
                         rows,
                         meta: options.meta ? await this.collectionMeta(txEntityService, notifyPath, collectionRequest, rows, options.group) : undefined
                     };
-                }, { accessMode: "read only" })
+                })
             );
         }
 
@@ -2742,23 +2770,7 @@ roles: ["anon"] };
             // same row pipeline; without this the initial `GET` would withhold a
             // field and the first `.listen()` update would hand it over.
             return await withFieldViewer({ roles: activeAuth.roles ?? [] }, async () =>
-                await this.db.transaction(async (tx) => {
-                    const checkCommits = this.commitVisibility.beginRead();
-                    const snapshot = await applyAuthContext(
-                        tx,
-                        {
-                            uid: activeAuth.uid,
-                            roles: activeAuth.roles,
-                            isAnonymous: activeAuth.isAnonymous === true,
-                            // A refetch is a read under the same identity, and a
-                            // tenancy policy reads a claim — without these a
-                            // subscriber would receive rows the initial GET hid.
-                            claims: activeAuth.claims
-                        },
-                        this.rlsRequest ?? this.rlsUserRole,
-                        { snapshot: checkCommits !== undefined }
-                    );
-                    if (snapshot !== undefined) checkCommits?.(snapshot);
+                await this.readTransaction(activeAuth, async (tx) => {
                     // Bound to the subscriber's own transaction and identity, so
                     // a `beforeQuery` narrows a subscription frame exactly as it
                     // narrows the `find()` that asked the same question. Lazy and
@@ -2786,7 +2798,7 @@ roles: ["anon"] };
                     }
 
                     return processedEntity;
-                }, { accessMode: "read only" })
+                })
             );
         }
 
