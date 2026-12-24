@@ -1377,7 +1377,22 @@ export class OfflineManager {
      */
     private clock = 0;
     private tick(ofWrite = false): number {
-        this.clock = Math.max(this.clock + 0.001, Date.now() + (ofWrite ? 0.999 : 0));
+        this.clock = Math.max(this.clock + 0.001, this.now() + (ofWrite ? 0.999 : 0));
+        return this.clock;
+    }
+    /** How far the device's clock has been set back since. */
+    private lag = 0;
+    /**
+     * The time, going on from where it was when the device's clock is set
+     * back. Taken as it is, it stood still until the clock had caught up: for
+     * as long, each frame counted as from before the last write, and what was
+     * just stored was the first to be evicted.
+     */
+    private now(): number {
+        const now = Date.now() + this.lag;
+        // A write counts from the end of its millisecond, and ticks add up.
+        if (now >= this.clock - 1_000) return now;
+        this.lag += this.clock - now;
         return this.clock;
     }
     private readonly repeatTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -3237,7 +3252,7 @@ data: u.data as AnyRow })),
         if (!this.isCurrent(ticket)) return;
         const state = this.collectionState(slug);
         const key = String(id);
-        const cachedAt = Date.now();
+        const cachedAt = this.now();
         state.rows.set(key, { row: { ...row }, cachedAt, rev: ++this.revCounter });
         state.freshRows.delete(key);
         this.forgetTombstone(slug, key);
@@ -3270,7 +3285,7 @@ data: u.data as AnyRow })),
         if (known) {
             state.absent.add(key);
             state.freshRows.add(key);
-            this.noteRow(state, key, { asOf, time: Date.now() });
+            this.noteRow(state, key, { asOf, time: this.now() });
             const { key: confirmedKey, entry } = this.noteConfirmed(slug, state, key, asOf, before);
             void this.writeCache(confirmedKey, entry.value);
             void this.writeCache(this.absentKey(slug, key), true);
@@ -3336,7 +3351,7 @@ data: u.data as AnyRow })),
         if ("read" in source) return (known?.asOf ?? 0) > source.read;
         if ("write" in source) return (known?.asOf ?? 0) > source.write;
         if (!state.rows.has(key)) return true;
-        const now = Date.now();
+        const now = this.now();
         return (known?.written ?? 0) > now - FRAME_DELAY_MS
             || (known !== undefined && known.frame !== source.frame && known.time > now - FRAMES_APART_MS);
     }
@@ -3379,7 +3394,7 @@ data: u.data as AnyRow })),
         let doubted = false;
         const state = await this.ensureCollection(slug);
         if (!this.isCurrent(ticket)) return false;
-        const cachedAt = Date.now();
+        const cachedAt = this.now();
         const writes: { key: string; entry: { value: unknown; cachedAt: number } }[] = [];
         const deletes: string[] = [];
         for (const raw of rows) {
@@ -3807,7 +3822,7 @@ data: u.data as AnyRow })),
         const state = this.collections.get(slug);
         if (!state || state.repeating || this.disposed) return;
         if (state.overtaken.size === 0) return;
-        if (Date.now() - state.repeatedAt > MAX_REPEAT_WAIT_MS) state.repeats = 0;
+        if (this.now() - state.repeatedAt > MAX_REPEAT_WAIT_MS) state.repeats = 0;
         state.repeating = true;
         const wait = Math.max(
             state.repeats === 0 ? 0 : Math.min(MAX_REPEAT_WAIT_MS, 500 * 2 ** state.repeats),
@@ -3821,7 +3836,7 @@ data: u.data as AnyRow })),
             // Nobody is looking any more: the next read is a fresh one.
             for (const key of state.overtaken) if (!reads.has(key)) state.overtaken.delete(key);
             state.repeats++;
-            state.repeatedAt = Date.now();
+            state.repeatedAt = this.now();
             const now = this.connectivity.shouldAttempt() ? [...state.overtaken] : [];
             void Promise.all(now.map((key) => reads.get(key)?.refresh())).then(() => {
                 state.repeating = false;
@@ -4373,7 +4388,7 @@ data: u.data as AnyRow })),
             void this.deleteCache(stale.map((key) => this.confirmedKey(slug, key)));
         }
         const value = writes.map(({ before, ...write }) => before === undefined ? write : { ...write, before: before && dehydrateRow(before) });
-        return { key: this.confirmedKey(slug, idKey), entry: { value, cachedAt: Date.now() } };
+        return { key: this.confirmedKey(slug, idKey), entry: { value, cachedAt: this.now() } };
     }
 
     private async readConfirmed(scope: string, slug: string): Promise<Map<string, ConfirmedWrite[]>> {
@@ -5204,7 +5219,7 @@ data: u.data as AnyRow })),
     private async loadRenumberedRows(ticket: ScopeTicket): Promise<void> {
         const entries = await this.store.listCacheEntries(`${ticket.scope}|alias|`).catch(() => []);
         if (!this.isCurrent(ticket)) return;
-        const stale = entries.filter((entry) => entry.cachedAt < Date.now() - RENUMBERED_KEPT_MS);
+        const stale = entries.filter((entry) => entry.cachedAt < this.now() - RENUMBERED_KEPT_MS);
         if (stale.length > 0) void this.deleteCache(stale.map((entry) => entry.key));
         for (const entry of entries) {
             if (stale.includes(entry)) continue;
@@ -5532,7 +5547,7 @@ data: u.data as AnyRow })),
             this.removeLocalRow(slug, key, ticket);
             return;
         }
-        const cachedAt = Date.now();
+        const cachedAt = this.now();
         this.noteRow(state, key, { asOf, time: cachedAt, written: cachedAt });
         state.rows.set(key, { row: merged, cachedAt, rev: ++this.revCounter });
         if (this.applyPendingToRow(slug, key, undefined, op.mutationId) === undefined) {
@@ -5867,7 +5882,7 @@ data: u.data as AnyRow })),
         try {
             // A write made after `close()` is still queued, for whoever is left to send.
             const channel = this.disposed ? new BroadcastChannel(CHANNEL_NAME) : this.channel;
-            channel.postMessage({ ...message, scope, sender: this.tabId, at: Date.now() });
+            channel.postMessage({ ...message, scope, sender: this.tabId, at: this.now() });
             if (this.disposed) channel.close();
         } catch {
             // Structured-clone failures here would only cost cross-tab freshness.
@@ -5947,7 +5962,7 @@ data: u.data as AnyRow })),
         }
         // And what the other tab has is news to the reads this one is waiting
         // for, though what it stored may be older than what this one just heard.
-        const time = Date.now();
+        const time = this.now();
         let inDoubt = this.isStraddled(state, writtenAt);
         const changed = new Map<string, AnyRow | undefined>();
         for (const [key, { row, rev }] of next) {
@@ -6070,7 +6085,7 @@ data: u.data as AnyRow })),
         }
     }
 
-    private async writeCache(key: string, value: unknown, cachedAt = Date.now()): Promise<void> {
+    private async writeCache(key: string, value: unknown, cachedAt = this.now()): Promise<void> {
         try {
             await this.store.setCache(key, { value, cachedAt });
         } catch {
