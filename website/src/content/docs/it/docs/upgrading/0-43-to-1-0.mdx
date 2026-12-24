@@ -1,5 +1,5 @@
 ---
-sourceHash: 7dfd2f2d92823dcd
+sourceHash: 7861d76c8a1fc6ef
 slug: it/docs/upgrading/0-43-to-1-0
 title: Aggiornare dalla 0.43 alla 1.0
 sidebar_label: 0.43 → 1.0
@@ -321,6 +321,39 @@ esce da `Insert` e `Update`, quindi il controllo dei tipi trova i punti.
 - scrivi direttamente le righe della tabella intermedia, per una tabella con contenuto
 - dichiara la tabella dei collegamenti con `defineTable`, se contiene solo collegamenti
 - usa [`rel.manyToMany`](/docs/collections/relations/), con `pivot` per le colonne del collegamento
+
+## 211. Un RPC che restituisce una riga di una tabella risponde con le colonne che la tabella serve
+
+**Chi riguarda:** chi chiama un RPC la cui funzione restituisce una tabella che dichiari, come fa
+`RETURNS SETOF people`.
+
+**Cosa è cambiato:** la risposta omette ciò che `/api/data/people` omette per chi chiama: le colonne
+`.private()`, quelle chiuse al suo ruolo e quelle che la tabella non dichiara. `SELECT *` nella funzione prima
+le consegnava a chiunque potesse chiamarla.
+
+**Il sintomo che vedresti:** una chiave che manca nella risposta. Se il server trattiene la tabella, la
+chiamata risponde `503 TABLE_WITHHELD`.
+
+**Cosa fare:** dichiara la colonna sulla tabella, se tutti quelli che leggono la tabella possono vederla. Se
+deve darla solo questa funzione, nomina ciò che restituisce:
+
+```sql
+CREATE FUNCTION find_person(code text)
+RETURNS TABLE (id uuid, name text, badge_code text) …
+```
+
+## 212. Una relazione inclusa verso una sola riga può essere null nei tipi
+
+**Chi riguarda:** codice TypeScript che legge un `belongsTo`, un `hasOne` o un `via` verso una sola riga
+inclusi, tramite `RowWith` o i tipi di riga dell'SDK generato.
+
+**Cosa è cambiato:** il tipo è `| null`, anche per un collegamento obbligatorio. Il server rispondeva già
+`null` quando non c'è nulla di collegato, e quando la riga è nascosta a chi chiama o nel cestino.
+
+**Il sintomo che vedresti:** dopo `cora generate-sdk`, `row.author.name` non compila più. In esecuzione non
+cambia nulla: su una riga simile quel codice falliva già.
+
+**Cosa fare:** scrivi `row.author?.name`, o gestisci `null`.
 
 ---
 

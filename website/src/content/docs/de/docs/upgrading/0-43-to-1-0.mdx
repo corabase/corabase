@@ -1,5 +1,5 @@
 ---
-sourceHash: 7dfd2f2d92823dcd
+sourceHash: 7861d76c8a1fc6ef
 slug: de/docs/upgrading/0-43-to-1-0
 title: Upgrade von 0.43 auf 1.0
 sidebar_label: 0.43 → 1.0
@@ -318,6 +318,40 @@ generierten Typen verschwindet das Feld aus `Insert` und `Update`, sodass die Ty
 - die Zeilen der mittleren Tabelle direkt schreiben, bei einer Tabelle mit Inhalt
 - die Verknüpfungstabelle mit `defineTable` deklarieren, wenn sie nur Verknüpfungen enthält
 - [`rel.manyToMany`](/docs/collections/relations/) verwenden, mit `pivot` für Spalten der Verknüpfung
+
+## 211. Ein RPC, der eine Zeile einer Tabelle zurückgibt, antwortet mit den Spalten, die die Tabelle ausliefert
+
+**Wen das betrifft:** Aufrufer eines RPC, dessen Funktion eine Tabelle zurückgibt, die Sie deklarieren, wie
+`RETURNS SETOF people`.
+
+**Was sich geändert hat:** Die Antwort lässt weg, was `/api/data/people` für diesen Aufrufer weglässt:
+`.private()`-Spalten, Spalten, die für seine Rolle geschlossen sind, und Spalten, die die Tabelle nicht
+deklariert. `SELECT *` in der Funktion gab sie früher jedem, der sie aufrufen durfte.
+
+**Das Symptom, das Sie sehen würden:** ein Schlüssel, der in der Antwort fehlt. Hält der Server die Tabelle
+zurück, antwortet der Aufruf mit `503 TABLE_WITHHELD`.
+
+**Was zu tun ist:** Deklarieren Sie die Spalte an der Tabelle, wenn jeder, der die Tabelle liest, sie sehen
+darf. Soll nur diese Funktion sie ausgeben, nennen Sie, was sie zurückgibt:
+
+```sql
+CREATE FUNCTION find_person(code text)
+RETURNS TABLE (id uuid, name text, badge_code text) …
+```
+
+## 212. Eine eingebundene Relation zu einer Zeile kann in den Typen null sein
+
+**Wen das betrifft:** TypeScript-Code, der ein eingebundenes `belongsTo`, `hasOne` oder ein `via` zu einer
+Zeile über `RowWith` oder über die Zeilentypen des generierten SDK liest.
+
+**Was sich geändert hat:** Der Typ ist `| null`, auch bei einer Pflichtverknüpfung. Der Server antwortete
+schon bisher mit `null`, wenn nichts verknüpft ist und wenn die Zeile für den Aufrufer verborgen oder im
+Papierkorb ist.
+
+**Das Symptom, das Sie sehen würden:** Nach `cora generate-sdk` kompiliert `row.author.name` nicht mehr. Zur
+Laufzeit ändert sich nichts: Bei einer solchen Zeile schlug dieser Code bereits fehl.
+
+**Was zu tun ist:** Schreiben Sie `row.author?.name`, oder behandeln Sie `null`.
 
 ---
 

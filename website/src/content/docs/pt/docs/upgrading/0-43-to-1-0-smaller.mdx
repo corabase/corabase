@@ -1,5 +1,5 @@
 ---
-sourceHash: 19ec14eff45cf430
+sourceHash: a5abf9b37c618cc4
 slug: pt/docs/upgrading/0-43-to-1-0-smaller
 title: "Atualizando da 0.43 para a 1.0: as mudanças menores"
 sidebar_label: "1.0: mudanças menores"
@@ -73,6 +73,22 @@ muitas senhas importadas esperam verificação.
 
 Google, GitHub e os outros preenchem um nome ou uma foto que está vazio, e nunca sobrescrevem um.
 Antes, cada login colocava de volta os do provedor por cima do que a pessoa tinha escolhido.
+
+## Um login é recusado quando o `transformAuthResponse` falha
+
+Antes, a resposta sem alterações era enviada. Agora um hook que lança um erro, ou que retorna algo sem
+`tokens.accessToken`, transforma a requisição em um 500 (ou na resposta do `ApiError` que ele lançou).
+Retorne a resposta que você recebeu, alterada ou não: um `{ accessToken }` plano é recusado. Um hook que
+só acrescenta extras deveria capturar os próprios erros e retornar a resposta sem alterações. Quando o
+hook falha em um cadastro ou em uma troca de senha, a conta ou a senha nova permanece, e a pessoa faz
+login de novo. Um refresh que falha mantém a sessão.
+
+## O login com Google precisa do scope `email`
+
+Um ID token sem endereço de e-mail recebe 401 `OAUTH_ERROR`, também para uma conta que já está vinculada.
+Antes ele criava uma conta com um endereço vazio. Se você mesmo pede o token ao Google, solicite
+`openid email`. Um provedor que você escreveu pode omitir o e-mail de uma identidade já vinculada, não o
+de uma nova.
 
 ## Um administrador que muda um e-mail começa o endereço novo do zero
 
@@ -202,6 +218,31 @@ A API deixa essa coluna de fora: de linhas, filtros, ordenações, realtime, his
 `user.metadata` para uma coluna que você adicionou à tabela de usuários com SQL. A inicialização e o
 `cora doctor` nomeiam cada uma. Declare as que você lê, com `.private()` ou `.access()` se nem todos que leem
 a tabela podem vê-las.
+
+## As colunas ocultas da tabela de usuários saem de `user.metadata`
+
+**Quem é afetado:** um aplicativo que lê de `user.metadata` uma coluna que acrescentou à tabela de usuários,
+quando a coluna é `.private()` ou tem um `.access({ read })` que a conta não atende.
+
+O login, o refresh e o `/api/auth/me` não a enviam mais. Abra a coluna à role com `.access()`, ou responda-a
+a partir de uma função sua. Os hooks continuam recebendo todas as colunas.
+
+## Criar um usuário: `metadata` não pode definir uma coluna mantida pela autenticação
+
+**Quem é afetado:** quem chama `POST /api/admin/users`, na 0.43.0.
+
+Uma chave de `metadata` que nomeia uma coluna dessas (`roles`, `id`, `email`) é recusada com 400
+`VALIDATION_EXCLUDED_FIELDS`. Envie `roles` como um campo próprio; quem chama precisa poder concedê-las. Um
+hook `beforeUserCreate` ainda pode dar roles, retornando `roles`. A 0.43.1 já faz isso.
+
+`GET /api/admin/users?orderBy=` ordena somente pelos campos que serve, e responde 400 a outro nome.
+
+## Uma tabela temporária não esconde mais uma tabela de mesmo nome
+
+**Quem é afetado:** uma função SQL que cria uma tabela temporária com o nome de uma das suas tabelas e depois
+a lê somente por esse nome.
+
+Agora ela lê a sua tabela. Escreva `pg_temp.name` onde você quer a temporária.
 
 ## Um `bigint` acima de 2^53 é uma string
 

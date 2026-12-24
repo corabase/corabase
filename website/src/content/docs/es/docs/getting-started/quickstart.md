@@ -1,5 +1,5 @@
 ---
-sourceHash: a3f8b7fb2488bf01
+sourceHash: f5cd9aeb412faa26
 title: Inicio rápido
 sidebar_label: Inicio rápido
 description: Crea un nuevo proyecto de Corabase y ponlo en marcha localmente en menos de 2 minutos.
@@ -67,7 +67,7 @@ Fija un puerto con `cora dev --port 3001`.
 |---|---|---|
 | `--yes` | `init` | No preguntar nunca. **Obligatorio cuando no hay una terminal para responder**, como en CI. Omite git init y la instalación de dependencias (los valores interactivos predeterminados aceptan ambos, así que pasa `--git` / `--install` si los deseas) |
 | `--headless` | `init` | Un backend sin `backend/schema/` y sin interfaz de usuario, que sirve las tablas de tu propia base de datos — consulta [Backend only](/docs/getting-started/headless/) |
-| `--template <name>` | `init` | Comenzar desde una plantilla distinta a la predeterminada |
+| `--template <name>` | `init` | `blog` (la predeterminada), `ecommerce` o `blank` (sin tablas de ejemplo). Las dos primeras traen filas de ejemplo: `pnpm run seed` las carga |
 | `--install` / `--no-install` | `init` | Ejecutar el gestor de paquetes automáticamente, o no hacerlo |
 | `--docker` | `dev` | Usar PostgreSQL en un contenedor en lugar del administrado. Los demás comandos lo seguirán hasta que `cora dev` se ejecute sin él. Una variable `DATABASE_URL` tiene prioridad: en ese caso no inicia nada y muestra un aviso |
 | `--no-db` | `dev` | No iniciar ninguna base de datos, ni el contenedor ni la administrada. Debes configurar `DATABASE_URL` tú mismo |

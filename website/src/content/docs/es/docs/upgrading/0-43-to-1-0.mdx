@@ -1,5 +1,5 @@
 ---
-sourceHash: 7dfd2f2d92823dcd
+sourceHash: 7861d76c8a1fc6ef
 slug: es/docs/upgrading/0-43-to-1-0
 title: Actualizar de 0.43 a 1.0
 sidebar_label: 0.43 → 1.0
@@ -322,6 +322,39 @@ desaparece de `Insert` y `Update`, así que la comprobación de tipos encuentra 
 - escribe directamente las filas de la tabla intermedia, si es una tabla con contenido
 - declara la tabla de enlaces con `defineTable`, si solo contiene enlaces
 - usa [`rel.manyToMany`](/docs/collections/relations/), con `pivot` para las columnas del enlace
+
+## 211. Un RPC que devuelve una fila de una tabla responde con las columnas que sirve la tabla
+
+**A quién afecta:** a quien llama a un RPC cuya función devuelve una tabla que declaras, como hace
+`RETURNS SETOF people`.
+
+**Qué cambió:** la respuesta omite lo que `/api/data/people` omite para quien llama: las columnas
+`.private()`, las cerradas a su rol y las que la tabla no declara. `SELECT *` en la función las entregaba
+antes a cualquiera que pudiera llamarla.
+
+**El síntoma que verías:** una clave que falta en la respuesta. Si el servidor retiene la tabla, la llamada
+responde `503 TABLE_WITHHELD`.
+
+**Qué hacer:** declara la columna en la tabla, si todos los que leen la tabla pueden verla. Si solo debe
+darla esta función, nombra lo que devuelve:
+
+```sql
+CREATE FUNCTION find_person(code text)
+RETURNS TABLE (id uuid, name text, badge_code text) …
+```
+
+## 212. Una relación incluida hacia una fila puede ser null en los tipos
+
+**A quién afecta:** al código TypeScript que lee un `belongsTo`, un `hasOne` o un `via` hacia una fila
+incluidos, a través de `RowWith` o de los tipos de fila del SDK generado.
+
+**Qué cambió:** el tipo es `| null`, también para un enlace obligatorio. El servidor ya respondía `null`
+cuando no hay nada enlazado, y cuando la fila está oculta para quien llama o en la papelera.
+
+**El síntoma que verías:** después de `cora generate-sdk`, `row.author.name` ya no compila. En ejecución no
+cambia nada: con una fila así ese código ya fallaba.
+
+**Qué hacer:** escribe `row.author?.name`, o trata el `null`.
 
 ---
 

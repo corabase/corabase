@@ -1,5 +1,5 @@
 ---
-sourceHash: 36a6b7a5e2f26b1e
+sourceHash: 533856a770107e61
 title: Environnement & Configuration
 sidebar_label: Configuration
 description: Toutes les variables d'environnement et options de configuration pour les projets Corabase.
@@ -204,7 +204,6 @@ un hook `storageAuthorize` exporté depuis `backend/storage.ts` (ce que fournit 
 | `STORAGE_RENDITION_CACHE` | Met en cache les rendus d'images générés (redimensionnements, conversions de format) au lieu de les produire à chaque requête. | `false` |
 
 ### Email (Optionnel)
-`MAGIC_LINK_URL`.
 
 | Variable | Description |
 |----------|-------------|
@@ -227,7 +226,7 @@ un hook `storageAuthorize` exporté depuis `backend/storage.ts` (ce que fournit 
 | `DB_POOL_IDLE_TIMEOUT` | Durée en millisecondes de conservation d'une connexion inactive | `30000` |
 | `DB_POOL_CONNECT_TIMEOUT` | Durée en millisecondes d'attente pour une connexion | `10000` |
 | `DATABASE_DIRECT_URL` | Connexion directe (hors pool). Le [temps réel](/docs/backend/realtime) en a besoin : `LISTEN`/`NOTIFY` ne survit pas à un pooler en mode transactionnel tel que PgBouncer, et sans cela les notifications de changement sont désactivées avec un avertissement plutôt que perdues silencieusement. Le [worker de tâches](/docs/backend/jobs) y maintient également son `LISTEN` de réveil. Remplit le `directConnectionString` de l'adaptateur Postgres lorsque celui-ci n'est pas défini. | — |
-| `DATABASE_READ_URL` | Réplique en lecture, comme un hot standby. Lorsqu'elle désigne un autre serveur, les lectures authentifiées (listes, lignes individuelles, décomptes, agrégats) y sont servies sous la même sécurité au niveau des lignes ; les écritures, l'authentification, le temps réel, les tâches cron, les jobs, la console SQL et `corabase.sql` restent sur le primaire. Un lecteur venant d'écrire lit depuis le primaire pendant `CORABASE_READ_STICKY_MS`, et tout le monde le fait tant que la réplique a un retard supérieur à `CORABASE_READ_MAX_LAG_MS` ou est en échec. Remplit le `readConnectionString` de l'adaptateur Postgres s'il n'est pas défini ; jusqu'à la version 0.28 incluse, le pool de la réplique était ouvert mais jamais utilisé pour la lecture. | — |
+| `DATABASE_READ_URL` | Réplique en lecture, comme un hot standby. Lorsqu'elle désigne un autre serveur, les lectures authentifiées (listes, lignes individuelles, décomptes, agrégats) y sont servies sous la même sécurité au niveau des lignes ; les écritures, l'authentification, le temps réel, les tâches cron, les jobs, la console SQL et `corabase.sql` restent sur le primaire. Un lecteur venant d'écrire lit depuis le primaire pendant `CORABASE_READ_STICKY_MS`, et tout le monde le fait tant que la réplique a un retard supérieur à `CORABASE_READ_MAX_LAG_MS` ou est en échec. Remplit le `readConnectionString` de l'adaptateur Postgres s'il n'est pas défini. | — |
 | `CORABASE_READ_STICKY_MS` | Après une écriture, durée pendant laquelle les lectures du même utilisateur vont au primaire, de sorte qu'une sauvegarde suivie d'une liste affiche la modification. Par instance de serveur. | `5000` |
 | `CORABASE_READ_MAX_LAG_MS` | Retard maximal de la réplique au-delà duquel chaque lecture est dirigée vers le primaire. | `1000` |
 | `DATABASE_POOLED` | `true` lorsque `DATABASE_URL` passe par un pooler en mode transactionnel comme PgBouncer. Le pool n'envoie alors aucun `search_path` ou `statement_timeout` à la connexion (le pooler les refuserait ou les ignorerait) et applique les deux dans chaque transaction ; le démarrage attribue au rôle de base de données un `search_path` par défaut fixé à `public` pour les instructions hors transaction. Quand le rôle a d'autres formats de date et de nombre que ceux que lit le serveur, celui-ci envoie les siens avec chaque instruction ; le rôle garde les siens. `DATABASE_DIRECT_URL` devient requis, et le temps réel, le réveil du job worker, la création d'index, les branches et la console SQL l'utilisent tous. L'URL de la réplique est également considérée comme utilisant un pool. Utilisez `DATABASE_POOLED__<KEY>` pour une autre source de données. | — |

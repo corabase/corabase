@@ -1,5 +1,5 @@
 ---
-sourceHash: 0a13e09dfce72e28
+sourceHash: 0f4bf7d5f3bd0242
 title: Estructura del proyecto
 sidebar_label: Estructura del proyecto
 description: "La estructura de un proyecto de Corabase: las tablas en backend/schema, los módulos de backend que lee el runtime y las personalizaciones del panel de administración en frontend/src/cms, con y sin el panel."
@@ -42,7 +42,8 @@ my-app/
 ├── tsconfig.json           # Typechecks scripts/; each workspace typechecks on its own
 ├── docker-compose.yml      # Self-hosting: Postgres + the published runtime image
 ├── scripts/
-│   └── example.ts          # Lists the tables and reads a few rows: `pnpm example`
+│   ├── example.ts          # Lists the tables and reads a few rows: `pnpm example`
+│   └── seed.ts             # Example rows: `pnpm run seed` (not in the blank template)
 │
 ├── backend/
 │   ├── schema/             # Your tables
@@ -75,7 +76,11 @@ my-api/
 ├── .env
 ├── corabase.json
 ├── package.json
+├── docker-compose.yml
+├── scripts/
+│   └── example.ts
 └── backend/
+    ├── resources.ts
     ├── storage.ts
     └── functions/
 ```

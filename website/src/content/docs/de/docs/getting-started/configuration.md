@@ -1,5 +1,5 @@
 ---
-sourceHash: 36a6b7a5e2f26b1e
+sourceHash: 533856a770107e61
 title: Umgebung & Konfiguration
 sidebar_label: Konfiguration
 description: Alle Umgebungsvariablen und Konfigurationsoptionen für Corabase-Projekte.
@@ -203,7 +203,6 @@ einem aus `backend/storage.ts` exportierten `storageAuthorize`-Hook (Standard im
 | `STORAGE_RENDITION_CACHE` | Generierte Bildversionen (Größenanpassungen, Formatkonvertierungen) zwischenspeichern, anstatt sie pro Anfrage neu zu generieren. | `false` |
 
 ### Email (Optional)
-`MAGIC_LINK_URL`.
 
 | Variable | Beschreibung |
 |----------|--------------|
@@ -226,7 +225,7 @@ einem aus `backend/storage.ts` exportierten `storageAuthorize`-Hook (Standard im
 | `DB_POOL_IDLE_TIMEOUT` | Millisekunden, die eine ungenutzte Verbindung gehalten wird | `30000` |
 | `DB_POOL_CONNECT_TIMEOUT` | Millisekunden, die auf eine Verbindung gewartet wird | `10000` |
 | `DATABASE_DIRECT_URL` | Direkte (nicht gepoolte) Verbindung. [Realtime](/docs/backend/realtime) benötigt eine solche: `LISTEN`/`NOTIFY` übersteht keinen Transaktions-Pooler wie PgBouncer, und ohne sie werden Änderungsbenachrichtigungen mit einer Warnung deaktiviert, anstatt stillschweigend verloren zu gehen. Der [Job-Worker](/docs/backend/jobs) führt darüber auch sein Wake-up-`LISTEN` aus. Füllt das `directConnectionString` des Postgres-Adapters, wenn dieses nicht gesetzt ist. | — |
-| `DATABASE_READ_URL` | Read-Replica, wie beispielsweise ein Hot Standby. Wenn hier ein anderer Server angegeben ist, werden authentifizierte Lesezugriffe (Listen, einzelne Zeilen, Counts, Aggregate) dort unter derselben Row-Level Security bedient; Schreibvorgänge, Anmeldungen, Realtime, Crons, Jobs, die SQL-Konsole und `corabase.sql` verbleiben auf der primären Datenbank. Ein Leser, der gerade geschrieben hat, liest für die Dauer von `CORABASE_READ_STICKY_MS` von der primären Datenbank, und alle Benutzer tun dies, solange das Replikat um mehr als `CORABASE_READ_MAX_LAG_MS` hinterherhinkt oder fehlschlägt. Füllt das `readConnectionString` des Postgres-Adapters, wenn dieses nicht gesetzt ist; bis einschließlich Version 0.28 wurde der Pool des Replikats geöffnet, aber nie daraus gelesen. | — |
+| `DATABASE_READ_URL` | Read-Replica, wie beispielsweise ein Hot Standby. Wenn hier ein anderer Server angegeben ist, werden authentifizierte Lesezugriffe (Listen, einzelne Zeilen, Counts, Aggregate) dort unter derselben Row-Level Security bedient; Schreibvorgänge, Anmeldungen, Realtime, Crons, Jobs, die SQL-Konsole und `corabase.sql` verbleiben auf der primären Datenbank. Ein Leser, der gerade geschrieben hat, liest für die Dauer von `CORABASE_READ_STICKY_MS` von der primären Datenbank, und alle Benutzer tun dies, solange das Replikat um mehr als `CORABASE_READ_MAX_LAG_MS` hinterherhinkt oder fehlschlägt. Füllt das `readConnectionString` des Postgres-Adapters, wenn dieses nicht gesetzt ist. | — |
 | `CORABASE_READ_STICKY_MS` | Dauer nach einem Schreibvorgang, für die Lesezugriffe desselben Benutzers an die primäre Datenbank geleitet werden, damit nach einem Speichern und anschließendem Auflisten die Änderungen sichtbar sind. Pro Serverinstanz. | `5000` |
 | `CORABASE_READ_MAX_LAG_MS` | Verzögerung des Replikats (Lag), ab der alle Lesezugriffe an die primäre Datenbank geleitet werden. | `1000` |
 | `DATABASE_POOLED` | `true`, wenn `DATABASE_URL` über einen Pooler im Transaktionsmodus wie PgBouncer läuft. Der Pool sendet dann beim Verbindungsaufbau kein `search_path` oder `statement_timeout` (der Pooler würde diese ablehnen oder verwerfen) und setzt beides in jeder Transaktion; beim Start erhält die Datenbankrolle für Anweisungen außerhalb einer Transaktion einen Standard-`search_path` von `public`. Hat die Rolle andere Datums- und Zahlenformate als die, die der Server liest, gibt er seine mit jeder Anweisung mit; die Rolle behält ihre eigenen. `DATABASE_DIRECT_URL` wird dadurch erforderlich, und Realtime, das Wake-up des Job-Workers, Indexerstellungen, Branching und die SQL-Konsole verwenden diese. Die URL des Replikats wird ebenfalls als gepoolt angenommen. `DATABASE_POOLED__<KEY>` für eine andere Datenquelle. | — |

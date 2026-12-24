@@ -1,5 +1,5 @@
 ---
-sourceHash: a3f8b7fb2488bf01
+sourceHash: f5cd9aeb412faa26
 title: Schnellstart
 sidebar_label: Schnellstart
 description: Erstelle ein neues Corabase-Projekt und führe es lokal in unter 2 Minuten aus.
@@ -67,7 +67,7 @@ Mit `cora dev --port 3001` kannst du einen festen Port vorgeben.
 |---|---|---|
 | `--yes` | `init` | Niemals nachfragen. **Erforderlich, wenn kein Terminal für Eingaben vorhanden ist**, wie z. B. in CI. Überspringt git init und die Installation der Abhängigkeiten – die interaktiven Standardwerte stimmen beiden zu; übergib also `--git` / `--install`, wenn du sie möchtest |
 | `--headless` | `init` | Ein Backend ohne `backend/schema/` und ohne UI, das die eigenen Tabellen deiner Datenbank bereitstellt – siehe [Nur Backend](/docs/getting-started/headless/) |
-| `--template <name>` | `init` | Mit einem anderen Template als dem Standard starten |
+| `--template <name>` | `init` | `blog` (der Standard), `ecommerce` oder `blank` (keine Beispieltabellen). Die ersten beiden bringen Beispielzeilen mit: `pnpm run seed` lädt sie |
 | `--install` / `--no-install` | `init` | Den Paketmanager automatisch ausführen oder überspringen |
 | `--docker` | `dev` | PostgreSQL in einem Container anstelle der verwalteten Instanz verwenden. Die anderen Befehle folgen diesem Verhalten, bis `cora dev` ohne dieses Flag ausgeführt wird. Eine gesetzte `DATABASE_URL` hat Vorrang: In dem Fall wird nichts gestartet, worauf hingewiesen wird |
 | `--no-db` | `dev` | Überhaupt keine Datenbank starten – weder den Container noch die verwaltete Instanz. Setze `DATABASE_URL` selbst |

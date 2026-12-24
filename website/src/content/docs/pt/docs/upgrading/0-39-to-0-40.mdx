@@ -1,5 +1,5 @@
 ---
-sourceHash: de4f577120b1fb92
+sourceHash: a8864fc9a6ab4dec
 slug: pt/docs/upgrading/0-39-to-0-40
 title: Atualizando da 0.39 para a 0.40
 sidebar_label: 0.39 → 0.40
@@ -82,6 +82,10 @@ imprime o SQL abaixo.
   As opções `WITH SET` / `WITH INHERIT` são sintaxe do PostgreSQL 16; antes da 16 escreva
   `GRANT cora_user TO your_app_role;` e deixe de fora as roles de administração. Ou mantenha a
   role de requisição antiga por enquanto: `CORABASE_RLS_REQUEST_ROLE=rebase_user`.
+- **Se o log ou o push diz que o seu schema `rebase` é de outra aplicação:** ele não contém nenhuma das
+  tabelas ou funções que o Corabase criou ali, então fica como está. Se for seu, execute
+  `ALTER SCHEMA rebase RENAME TO cora;` e faça o push de novo. Se já existe um `cora` novo sem
+  usuários, renomeie antes esse: `ALTER SCHEMA cora RENAME TO cora_unused;`.
 - **Com `CORABASE_PROVISION=false`:** o processo recusa um banco que ainda precisa se mudar.
   Execute uma vez `cora db push` (ou `cora db schema-rename`) contra ele.
 - **No seu código, quando for conveniente:** `schema: "rebase"` numa tabela — a tabela de

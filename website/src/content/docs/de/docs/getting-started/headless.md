@@ -1,11 +1,11 @@
 ---
-sourceHash: ebf452f01c19d912
+sourceHash: 9b26c64c02ced432
 title: Nur Backend (Headless)
 sidebar_label: Nur Backend
 description: Betreiben Sie Corabase als headless Backend-as-a-Service über Ihrer eigenen PostgreSQL-Datenbank – eine REST-API, Authentifizierung, Storage und Echtzeit, ohne Admin-Panel und ohne backend/schema.
 ---
 
-Corabase gibt es in zwei Varianten, und diese Seite beschreibt diejenige, die niemals einen Browser öffnet: eine REST-API, Auth, Storage, Realtime und Backups über einer PostgreSQL-Datenbank, die Sie bereits besitzen. Kein Admin-Panel, kein `backend/schema/`. Wenn Sie Supabase oder PostgREST in Betracht gezogen haben, ist dies das vergleichbare Äquivalent.
+Corabase gibt es in zwei Varianten, und diese Seite beschreibt diejenige, die niemals einen Browser öffnet: eine REST-API, Auth, Storage, Realtime und Backups über einer PostgreSQL-Datenbank, die Sie bereits besitzen. Kein Admin-Panel, kein `backend/schema/`.
 
 Alles auf dieser Seite funktioniert auch im vollständigen Projekt – es ist derselbe Server. Was `--headless` entfernt, sind das Frontend-Paket und die Tabellendateien, keine Funktionalität.
 
@@ -87,6 +87,16 @@ pnpm cora schema introspect
 Dateien landen in `backend/schema/`: ein `defineTable` pro Tabelle mit ihren Spalten, Relationen und ihren Policies als `rls` sowie eine `index.ts`, die diese exportiert. Ab diesem Punkt existieren Tabellen im Code des Projekts, und die Introspektion beim Start definiert nicht länger die API.
 
 Das Headless-Scaffolding installiert Atlas in `backend/`, sodass `cora db push`, `cora db generate` und `pnpm run db:migrate` wie in jedem Projekt auf diesen Tabellen funktionieren.
+
+## Das erste Konto anlegen
+
+Hier gibt es keinen Anmeldebildschirm. Legen Sie das erste Konto daher im Terminal an, während `pnpm run dev` läuft:
+
+```bash
+pnpm exec cora users create you@example.com --role admin --password <a password>
+```
+
+Mit der `docker-compose.yml` des Scaffolds legt der Server stattdessen das in `CORABASE_ADMIN_EMAIL` genannte Konto an.
 
 ## Verwendung
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 36a6b7a5e2f26b1e
+sourceHash: 533856a770107e61
 title: Ambiente & Configuração
 sidebar_label: Configuração
 description: Todas as variáveis de ambiente e opções de configuração para projetos Corabase.
@@ -204,7 +204,6 @@ um hook `storageAuthorize` exportado de `backend/storage.ts` (modelo padrão do 
 | `STORAGE_RENDITION_CACHE` | Armazena em cache rendições de imagens geradas (redimensionamentos, conversões de formato) em vez de gerá-las a cada requisição. | `false` |
 
 ### E-mail (Opcional)
-`MAGIC_LINK_URL`.
 
 | Variável | Descrição |
 |----------|-----------|
@@ -227,7 +226,7 @@ um hook `storageAuthorize` exportado de `backend/storage.ts` (modelo padrão do 
 | `DB_POOL_IDLE_TIMEOUT` | Tempo em milissegundos que uma conexão ociosa é mantida | `30000` |
 | `DB_POOL_CONNECT_TIMEOUT` | Tempo limite em milissegundos para aguardar uma conexão | `10000` |
 | `DATABASE_DIRECT_URL` | Conexão direta (sem pooler). O recurso de [Realtime](/docs/backend/realtime) necessita de uma: `LISTEN`/`NOTIFY` não funciona através de poolers em modo transação como o PgBouncer, e sem ela as notificações de alterações são desativadas com um aviso em vez de serem perdidas silenciosamente. O [job worker](/docs/backend/jobs) também mantém seu `LISTEN` de ativação através dela. Preenche a opção `directConnectionString` do adaptador Postgres quando ela estiver indefinida. | — |
-| `DATABASE_READ_URL` | Réplica de leitura, como um hot standby. Quando aponta para outro servidor, leituras autenticadas (listas, linhas únicas, contagens, agregações) são atendidas por ele sob a mesma segurança a nível de linha; operações de escrita, autenticação, realtime, crons, jobs, o console SQL e `corabase.sql` permanecem no nó primário. Um leitor que acabou de gravar lê do nó primário pelo intervalo de `CORABASE_READ_STICKY_MS`, e todos passam a ler do primário se a réplica estiver com atraso superior a `CORABASE_READ_MAX_LAG_MS` ou apresentar falhas. Preenche a opção `readConnectionString` do adaptador Postgres quando ela estiver indefinida; até a versão 0.28 (inclusive), o pool da réplica era aberto mas nunca lido. | — |
+| `DATABASE_READ_URL` | Réplica de leitura, como um hot standby. Quando aponta para outro servidor, leituras autenticadas (listas, linhas únicas, contagens, agregações) são atendidas por ele sob a mesma segurança a nível de linha; operações de escrita, autenticação, realtime, crons, jobs, o console SQL e `corabase.sql` permanecem no nó primário. Um leitor que acabou de gravar lê do nó primário pelo intervalo de `CORABASE_READ_STICKY_MS`, e todos passam a ler do primário se a réplica estiver com atraso superior a `CORABASE_READ_MAX_LAG_MS` ou apresentar falhas. Preenche a opção `readConnectionString` do adaptador Postgres quando ela estiver indefinida. | — |
 | `CORABASE_READ_STICKY_MS` | Após uma gravação, tempo em que as leituras do mesmo usuário continuam sendo direcionadas ao nó primário, garantindo que um salvamento seguido de uma listagem reflita as alterações. Definido por instância de servidor. | `5000` |
 | `CORABASE_READ_MAX_LAG_MS` | Limite de atraso (lag) da réplica a partir do qual todas as leituras são redirecionadas ao nó primário. | `1000` |
 | `DATABASE_POOLED` | `true` quando `DATABASE_URL` passar por um pooler em modo transação como o PgBouncer. O pool deixa de enviar `search_path` ou `statement_timeout` na conexão (o pooler os recusaria ou descartaria) e define ambos em cada transação; a inicialização define o `search_path` padrão do papel do banco de dados como `public` para instruções fora de transações. Quando o papel tem formatos de data e número diferentes dos que o servidor lê, o servidor envia os seus com cada instrução; o papel mantém os próprios. `DATABASE_DIRECT_URL` torna-se obrigatória, e realtime, a ativação do job worker, criações de índices, branching e o console SQL passam a usá-la. A URL da réplica também é considerada sob pool. Use `DATABASE_POOLED__<KEY>` para outra fonte de dados. | — |

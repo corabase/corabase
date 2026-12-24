@@ -1,5 +1,5 @@
 ---
-sourceHash: 7dfd2f2d92823dcd
+sourceHash: 7861d76c8a1fc6ef
 slug: fr/docs/upgrading/0-43-to-1-0
 title: Passer de la 0.43 à la 1.0
 sidebar_label: 0.43 → 1.0
@@ -329,6 +329,39 @@ le champ quitte `Insert` et `Update`, donc la vérification des types trouve les
 - écrivez directement les lignes de la table intermédiaire, pour une table qui a du contenu
 - déclarez la table de liens avec `defineTable`, si elle ne contient que des liens
 - utilisez [`rel.manyToMany`](/docs/collections/relations/), avec `pivot` pour les colonnes du lien
+
+## 211. Un RPC qui renvoie une ligne d'une table répond avec les colonnes que la table sert
+
+**Qui est concerné :** les appelants d'un RPC dont la fonction renvoie une table que vous déclarez, comme le
+fait `RETURNS SETOF people`.
+
+**Ce qui a changé :** la réponse laisse de côté ce que `/api/data/people` laisse de côté pour cet appelant :
+les colonnes `.private()`, celles fermées à son rôle et celles que la table ne déclare pas. `SELECT *` dans
+la fonction les donnait auparavant à quiconque pouvait l'appeler.
+
+**Le symptôme que vous verriez :** une clé qui manque dans la réponse. Si le serveur retient la table,
+l'appel répond `503 TABLE_WITHHELD`.
+
+**Ce qu'il faut faire :** déclarez la colonne sur la table, si tous ceux qui lisent la table peuvent la voir.
+Si seule cette fonction doit la donner, nommez ce qu'elle renvoie :
+
+```sql
+CREATE FUNCTION find_person(code text)
+RETURNS TABLE (id uuid, name text, badge_code text) …
+```
+
+## 212. Une relation incluse vers une seule ligne peut être null dans les types
+
+**Qui est concerné :** le code TypeScript qui lit un `belongsTo`, un `hasOne` ou un `via` vers une seule ligne
+inclus, à travers `RowWith` ou les types de lignes du SDK généré.
+
+**Ce qui a changé :** le type est `| null`, même pour un lien obligatoire. Le serveur répondait déjà `null`
+quand rien n'est lié, et quand la ligne est cachée à l'appelant ou dans la corbeille.
+
+**Le symptôme que vous verriez :** après `cora generate-sdk`, `row.author.name` ne compile plus. Rien ne
+change à l'exécution : sur une telle ligne, ce code échouait déjà.
+
+**Ce qu'il faut faire :** écrivez `row.author?.name`, ou traitez le `null`.
 
 ---
 

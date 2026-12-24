@@ -1,5 +1,5 @@
 ---
-sourceHash: ebf452f01c19d912
+sourceHash: 9b26c64c02ced432
 title: Solo backend (headless)
 sidebar_label: Solo backend
 description: Ejecuta Corabase como un Backend-as-a-Service headless sobre tu propio PostgreSQL — una API REST, autenticación, almacenamiento y tiempo real, sin panel de administración ni backend/schema.
@@ -7,8 +7,7 @@ description: Ejecuta Corabase como un Backend-as-a-Service headless sobre tu pro
 
 Corabase tiene dos formas, y esta página trata sobre la que nunca abre un navegador: una
 API REST, autenticación, almacenamiento, tiempo real y copias de seguridad sobre una base de datos PostgreSQL que
-ya tengas. Sin panel de administración, sin `backend/schema/`. Si estabas
-pensando en Supabase o PostgREST, esto es lo equivalente.
+ya tengas. Sin panel de administración, sin `backend/schema/`.
 
 Todo lo que se describe en esta página también funciona en el proyecto completo: es el mismo servidor.
 Lo que `--headless` elimina es el paquete de frontend y los archivos de tablas, no
@@ -122,6 +121,16 @@ ser lo que define la API.
 La estructura headless
 instala Atlas en `backend/`, por lo que `cora db push`, `cora db generate`
 y `pnpm run db:migrate` funcionan en esas tablas como en cualquier otro proyecto.
+
+## Crea la primera cuenta
+
+Aquí no hay pantalla de inicio de sesión, así que crea la primera cuenta desde la terminal, mientras se ejecuta `pnpm run dev`:
+
+```bash
+pnpm exec cora users create you@example.com --role admin --password <a password>
+```
+
+Con el `docker-compose.yml` del proyecto generado, el servidor crea en su lugar la cuenta indicada en `CORABASE_ADMIN_EMAIL`.
 
 ## Úsalo
 

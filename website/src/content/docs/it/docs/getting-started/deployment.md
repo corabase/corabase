@@ -1,5 +1,5 @@
 ---
-sourceHash: e47f27f80faf3790
+sourceHash: e439a9a6019b05ce
 title: Deployment
 sidebar_label: Deployment
 description: Distribuisci il tuo progetto Corabase in produzione utilizzando Docker, piattaforme cloud o configurazioni manuali.
@@ -45,11 +45,17 @@ services:
   db:
     image: pgvector/pgvector:pg18
     environment:
-      POSTGRES_USER: rebase_app
+      POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-changeme}
-      POSTGRES_DB: rebase
+      CORABASE_DB_USER: cora_app
+      CORABASE_DB_PASSWORD: ${DATABASE_PASSWORD:-changeme}
+      CORABASE_DB_NAME: corabase
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      # Creates the cora_app role and its database, the first time only.
+      - ./docker/postgres/init-roles.sh:/docker-entrypoint-initdb.d/10-corabase-roles.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U rebase_app -d rebase"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U cora_app -d corabase"]
 
   api:
     # The published runtime. Upgrading Corabase is a tag change, not a rebuild.
@@ -61,7 +67,7 @@ services:
       - "${PORT:-3001}:3001"
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://rebase_app:${DATABASE_PASSWORD:-changeme}@db:5432/rebase
+      DATABASE_URL: postgresql://cora_app:${DATABASE_PASSWORD:-changeme}@db:5432/corabase
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       CORABASE_SERVICE_KEY: ${CORABASE_SERVICE_KEY:?set CORABASE_SERVICE_KEY in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS in .env}
@@ -74,10 +80,15 @@ services:
       # Your built project, from `cora build`. Read-only: the build vendors
       # the bundle's dependencies by default, so nothing has to write here.
       - ./dist-bundle:/bundle:ro
+      # Uploaded files.
+      - storage:/storage
 
 volumes:
   postgres_data:
+  storage:
 ```
+
+Per eseguirlo su un server, copia lì `docker-compose.yml`, `.env`, `docker/` e `dist-bundle/`. [Un server, dal tuo progetto](/docs/deployment/hetzner/#one-server-from-your-project) lo spiega passo per passo, HTTPS incluso, per il server di qualsiasi provider.
 
 Vedi [Il tuo primo amministratore](#il-tuo-primo-amministratore) più in basso per le tre righe relative a `CORABASE_ADMIN_*` / `DISABLE_SELF_REGISTRATION`.
 
@@ -94,12 +105,14 @@ Il runtime crea le tabelle mancanti all'avvio, **comprese quelle dichiarate da `
 Ciò che l'avvio non fa mai è modificare elementi già esistenti: non altera il tipo di una colonna, non elimina nulla e non modifica le etichette di un enum esistente, poiché il riavvio di un container non deve rimodellare uno schema come effetto collaterale di un deploy. Tali operazioni passano attraverso la CLI, a partire da un checkout locale o da un job di CI puntato al database di produzione:
 
 ```bash
-pnpm run db:push
+pnpm exec cora db push --dry-run --database-url '<the production database>'
 ```
+
+Leggi l'SQL che stampa, poi esegui di nuovo il comando senza `--dry-run`. Senza `--database-url` modifica il tuo database di sviluppo.
 
 Eseguilo per qualsiasi modifica che non sia puramente additiva — un tipo ristretto o un campo rimosso. Una colonna rinominata verrebbe eliminata e aggiunta di nuovo, senza i suoi dati: [come rinominarla](/docs/cli/migrations/#rename-a-column-and-keep-its-data).
 
-Per un **flusso di lavoro in team basato su versioni**, esegui il commit dei file di migrazione con `pnpm run db:generate` ed esegui `pnpm run db:migrate` come passaggio di rilascio. In entrambi i casi il comando viene eseguito da un checkout del progetto, non all'interno del container in esecuzione — l'immagine del runtime viene distribuita senza la CLI.
+Per un **flusso di lavoro in team basato su versioni**, esegui il commit dei file di migrazione con `pnpm run db:generate` ed esegui `pnpm exec cora db migrate --database-url …` come passaggio di rilascio. In entrambi i casi il comando viene eseguito da un checkout del progetto, non all'interno del container in esecuzione — l'immagine del runtime viene distribuita senza la CLI.
 
 ## Il tuo primo amministratore
 
@@ -141,8 +154,8 @@ Prima di distribuire in produzione, assicurati di verificare quanto segue:
 | Elemento | Dettagli |
 |----------|----------|
 | **Primo admin** | Imposta `CORABASE_ADMIN_EMAIL` e `CORABASE_ADMIN_PASSWORD` **prima del primo avvio**, e `DISABLE_SELF_REGISTRATION=true`. In produzione, il primo account a registrarsi non viene promosso — vedi [Il tuo primo amministratore](#il-tuo-primo-amministratore). |
-| **NODE_ENV** | `NODE_ENV=production`. È ciò che chiude la finestra di bootstrap, rifiuta lo storage di file locale, richiede `CORS_ORIGINS` e disattiva la documentazione OpenAPI. Un deployment lasciato al valore predefinito viene eseguito in modalità di sviluppo. |
-| **Schema del database** | L'avvio crea in modalità additiva le tabelle dichiarate e la relativa RLS. Esegui `pnpm run db:push` (o `pnpm run db:migrate`) per qualsiasi operazione non puramente additiva. |
+| **NODE_ENV** | `NODE_ENV=production`. È ciò che chiude la finestra di bootstrap, rifiuta lo storage di file locale, richiede `CORS_ORIGINS` e non serve mai la Swagger UI. Un deployment lasciato al valore predefinito viene eseguito in modalità di sviluppo. |
+| **Schema del database** | L'avvio crea in modalità additiva le tabelle dichiarate e la relativa RLS. Esegui `cora db push` (o `cora db migrate`) sul database di produzione per qualsiasi operazione non puramente additiva. |
 | **JWT_SECRET** | Utilizza una stringa casuale crittograficamente sicura (≥ 32 caratteri). Non riutilizzarla mai tra ambienti diversi. |
 | **DATABASE_URL** | Utilizza un'istanza Postgres gestita (Neon, Supabase, RDS) con TLS abilitato |
 | **CORS_ORIGINS** | Sempre, non solo quando il frontend si trova su un altro dominio. Il runtime rifiuta l'avvio in produzione se mancano sia `CORS_ORIGINS` che `FRONTEND_URL`, poiché un'API che tenta di indovinare le origini consentite finirà prima o poi per autorizzare quella sbagliata. |
@@ -172,7 +185,7 @@ Le funzioni che richiedono semplicemente Node anziché un binario nativo funzion
 
 ## Servire il frontend
 
-In produzione, il backend può servire il frontend come una SPA statica:
+`cora build` compila il frontend nel bundle e il runtime lo serve: non c'è nulla da fare. Solo un server scritto da te (dopo `cora eject`, oppure [un server personalizzato](/docs/backend/custom-server)) deve servirlo:
 
 ```typescript
 import { serveSPA } from "@corabase/server";
@@ -219,7 +232,7 @@ Se desideri che l'amministrazione venga eseguita su un sotto-percorso (es. `/adm
 "admin": {
     "type": "static",
     "root": "frontend",
-    "build": "npm run build --workspace frontend",
+    "build": "pnpm --filter ./frontend run build",
     "output": "frontend/dist",
     "path": "/admin",
     "cms": "/admin"

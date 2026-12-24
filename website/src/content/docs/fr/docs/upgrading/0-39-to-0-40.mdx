@@ -1,5 +1,5 @@
 ---
-sourceHash: de4f577120b1fb92
+sourceHash: a8864fc9a6ab4dec
 slug: fr/docs/upgrading/0-39-to-0-40
 title: Passer de la 0.39 à la 0.40
 sidebar_label: 0.39 → 0.40
@@ -86,6 +86,11 @@ ci-dessous.
   16, écrivez `GRANT cora_user TO your_app_role;` et laissez de côté les rôles
   d'administration. Ou gardez l'ancien rôle de requête pour l'instant :
   `CORABASE_RLS_REQUEST_ROLE=rebase_user`.
+- **Si le log ou le push dit que votre schéma `rebase` est celui d'une autre application :** il ne
+  contient aucune des tables ou fonctions que Corabase y a créées, il est donc laissé tel quel. S'il
+  est à vous, exécutez `ALTER SCHEMA rebase RENAME TO cora;` et refaites le push. Si un nouveau
+  `cora` sans utilisateurs existe déjà, renommez d'abord celui-là :
+  `ALTER SCHEMA cora RENAME TO cora_unused;`.
 - **Avec `CORABASE_PROVISION=false` :** le processus refuse une base qui doit encore être
   déplacée. Exécutez une fois `cora db push` (ou `cora db schema-rename`) contre elle.
 - **Dans votre code, quand cela vous convient :** `schema: "rebase"` sur une table — la table

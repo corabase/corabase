@@ -1,5 +1,5 @@
 ---
-sourceHash: 3d46d7636a2f8ad7
+sourceHash: e9a5dbb61d0097e1
 slug: fr/docs/upgrading/0-43-to-1-0-before
 title: Avant de passer à la 1.0
 sidebar_label: Avant la 1.0
@@ -80,6 +80,9 @@ Si aucun de ces cas n'est le vôtre, les utilisateurs restent connectés.
 - **Votre code écrit un `rel.via` à travers une table qui contient plus que les liens.** L'écriture renvoie
   400, et la vérification des types échoue une fois le SDK généré de nouveau
   ([quoi écrire](/docs/upgrading/0-43-to-1-0/#210-a-via-relation-is-written-only-through-a-table-that-holds-links)).
+- **Votre code lit un `belongsTo` ou `hasOne` inclus sans `?.`.** La vérification des types y échoue
+  une fois le SDK généré de nouveau : la ligne peut être `null`
+  ([pourquoi](/docs/upgrading/0-43-to-1-0/#212-an-included-relation-to-one-row-may-be-null-in-the-types)).
 - **Vous avez un `defineView` qui n'est pas matérialisé, sur PostgreSQL 14 ou plus ancien.**
   Il lui faut PostgreSQL 15. Corabase lui-même est testé sur la version 18.
 - **Vos tests construisent un objet `corabase` à la main.** Le type exige désormais chaque
@@ -110,7 +113,9 @@ Si aucun de ces cas n'est le vôtre, les utilisateurs restent connectés.
 3. Essayez sur une copie de votre base de données, ou sur une preview.
 4. Changez le proxy et les webhooks. Exécutez `cora db push` si le provisionnement est
    désactivé.
-5. Déployez d'abord les serveurs, et regardez `/health`. Déployez ensuite les applications qui
+5. Déployez d'abord les serveurs, et regardez `/health`. Si vous exécutez
+   vous-même l'image `corabase/server`, changez aussi son tag : dans un projet issu de `cora init`,
+   c'est `CORABASE_VERSION` dans le `.env` du serveur, auquel la commande ne touche pas. Déployez ensuite les applications qui
    utilisent le SDK.
    Faites en sorte que les deux versions ne tournent ensemble que peu de temps, et mettez à niveau
    à la suite les applications d'hôtes voisins.

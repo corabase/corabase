@@ -1,5 +1,5 @@
 ---
-sourceHash: a3f8b7fb2488bf01
+sourceHash: f5cd9aeb412faa26
 title: Guida rapida
 sidebar_label: Guida rapida
 description: Crea un nuovo progetto Corabase e avvialo localmente in meno di 2 minuti.
@@ -67,7 +67,7 @@ Fissa una porta con `cora dev --port 3001`.
 |---|---|---|
 | `--yes` | `init` | Non richiedere mai conferme. **Obbligatorio quando non c'è un terminale a cui rispondere**, come nella CI. Salta il git init e l'installazione delle dipendenze — i valori predefiniti interattivi dicono sì a entrambi, quindi passa `--git` / `--install` se li desideri |
 | `--headless` | `init` | Un backend senza `backend/schema/` e senza UI, che serve le tabelle del tuo database — vedi [Backend only](/docs/getting-started/headless/) |
-| `--template <name>` | `init` | Avvia da un template diverso da quello predefinito |
+| `--template <name>` | `init` | `blog` (predefinito), `ecommerce` o `blank` (nessuna tabella di esempio). I primi due includono righe di esempio: `pnpm run seed` le carica |
 | `--install` / `--no-install` | `init` | Esegue il gestore di pacchetti per te, oppure lo ignora |
 | `--docker` | `dev` | Usa PostgreSQL in un container invece di quello gestito. Gli altri comandi lo seguono finché `cora dev` non viene eseguito senza di esso. Un `DATABASE_URL` ha la priorità: in tal caso non avvia nulla, e lo segnala |
 | `--no-db` | `dev` | Non avvia alcun database — né il container né quello gestito. Imposta autonomamente `DATABASE_URL` |

@@ -1,5 +1,5 @@
 ---
-sourceHash: 19ec14eff45cf430
+sourceHash: a5abf9b37c618cc4
 slug: de/docs/upgrading/0-43-to-1-0-smaller
 title: "Upgrade von 0.43 auf 1.0: die kleineren Änderungen"
 sidebar_label: "1.0: kleinere Änderungen"
@@ -71,6 +71,23 @@ importierte Passwörter auf ihre Prüfung warten.
 
 Google, GitHub und die anderen ergänzen einen fehlenden Namen oder ein fehlendes Foto und überschreiben nie ein vorhandenes.
 Vorher setzte jede Anmeldung die Angaben des Providers wieder über das, was die Person gewählt hatte.
+
+## Eine Anmeldung wird abgelehnt, wenn `transformAuthResponse` fehlschlägt
+
+Früher wurde die unveränderte Antwort gesendet. Jetzt macht ein Hook, der einen Fehler wirft oder
+etwas ohne `tokens.accessToken` zurückgibt, aus der Anfrage einen 500 (oder die Antwort des
+`ApiError`, den er geworfen hat). Geben Sie die Antwort zurück, die Sie bekommen haben, geändert oder
+nicht: Ein flaches `{ accessToken }` wird abgelehnt. Ein Hook, der nur Extras hinzufügt, sollte seine
+eigenen Fehler abfangen und die Antwort unverändert zurückgeben. Schlägt der Hook bei einer
+Registrierung oder einer Passwortänderung fehl, bestehen das Konto oder das neue Passwort, und die
+Person meldet sich noch einmal an. Ein fehlgeschlagener Refresh behält die Sitzung.
+
+## Die Google-Anmeldung braucht den Scope `email`
+
+Ein ID-Token ohne E-Mail-Adresse wird mit 401 `OAUTH_ERROR` beantwortet, auch bei einem Konto, das
+bereits verknüpft ist. Früher legte es ein Konto mit leerer Adresse an. Fordern Sie das Token selbst
+bei Google an, verlangen Sie `openid email`. Ein Provider, den Sie geschrieben haben, darf die E-Mail
+bei einer bereits verknüpften Identität weglassen, nicht bei einer neuen.
 
 ## Ein Administrator, der eine E-Mail ändert, beginnt mit der neuen Adresse bei null
 
@@ -199,6 +216,34 @@ Die API lässt eine solche Spalte weg: in Zeilen, Filtern, Sortierungen, Realtim
 in `user.metadata` bei einer Spalte, die Sie der Benutzertabelle per SQL hinzugefügt haben. Der Start und
 `cora doctor` nennen jede davon. Deklarieren Sie die, die Sie lesen, mit `.private()` oder `.access()`, wenn
 nicht alle, die die Tabelle lesen, sie sehen dürfen.
+
+## Verborgene Spalten der Users-Tabelle verlassen `user.metadata`
+
+**Wen das betrifft:** eine App, die eine Spalte, die sie der Users-Tabelle hinzugefügt hat, aus
+`user.metadata` liest, wenn die Spalte `.private()` ist oder ein `.access({ read })` hat, das das Konto
+nicht erfüllt.
+
+Anmeldung, Refresh und `/api/auth/me` senden sie nicht mehr. Öffnen Sie die Spalte mit `.access()` für die
+Rolle, oder beantworten Sie sie aus einer eigenen Funktion. Hooks bekommen weiterhin jede Spalte.
+
+## Einen Benutzer anlegen: `metadata` kann keine Spalte setzen, die Auth führt
+
+**Wen das betrifft:** einen Aufrufer von `POST /api/admin/users`, auf 0.43.0.
+
+Ein Schlüssel von `metadata`, der eine solche Spalte nennt (`roles`, `id`, `email`), wird mit 400
+`VALIDATION_EXCLUDED_FIELDS` abgelehnt. Senden Sie `roles` als eigenes Feld; der Aufrufer muss sie vergeben
+dürfen. Ein Hook `beforeUserCreate` kann weiterhin Rollen geben, indem er `roles` zurückgibt. 0.43.1 macht
+das bereits so.
+
+`GET /api/admin/users?orderBy=` sortiert nur nach den Feldern, die es ausliefert, und antwortet auf einen
+anderen Namen mit 400.
+
+## Eine temporäre Tabelle verdeckt keine Tabelle gleichen Namens mehr
+
+**Wen das betrifft:** eine SQL-Funktion, die eine temporäre Tabelle mit dem Namen einer Ihrer Tabellen
+anlegt und sie dann nur unter diesem Namen liest.
+
+Sie liest jetzt Ihre Tabelle. Schreiben Sie `pg_temp.name`, wo Sie die temporäre meinen.
 
 ## Ein `bigint` jenseits von 2^53 ist ein String
 
