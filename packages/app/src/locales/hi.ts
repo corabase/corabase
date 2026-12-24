@@ -1717,7 +1717,7 @@ export const hi: CorabaseTranslations = {
     studio_tables_policy_import: "कोड में आयात करें",
     studio_tables_policy_imported: "पॉलिसी कोड में आयात हुई",
     studio_tables_policy_roles: "भूमिकाएँ",
-    studio_tables_policy_saved: "पॉलिसी सहेजी गई",
+    studio_tables_policy_saved: "पॉलिसी आपके कोड में सहेजी गई। अगर सूची में वह अभी नहीं दिखती, तो अगली बार सर्वर शुरू होने या `cora db push` चलने पर Corabase उसे लागू करता है।",
     studio_tables_previous_page: "पिछला पेज",
     studio_tables_privileges_default: "डिफ़ॉल्ट अनुमतियाँ: केवल मालिक {{owner}} के पास कोई अनुमति है।",
     studio_tables_privileges_grantable_note: "* यह भूमिका यह अनुमति दूसरों को दे सकती है",

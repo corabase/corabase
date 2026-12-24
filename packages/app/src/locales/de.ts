@@ -1717,7 +1717,7 @@ export const de: CorabaseTranslations = {
     studio_tables_policy_import: "In den Code übernehmen",
     studio_tables_policy_imported: "Policy in den Code übernommen",
     studio_tables_policy_roles: "Rollen",
-    studio_tables_policy_saved: "Policy gespeichert",
+    studio_tables_policy_saved: "Policy in Ihrem Code gespeichert. Wenn die Liste sie noch nicht zeigt, wendet Corabase sie beim nächsten Serverstart oder `cora db push` an.",
     studio_tables_previous_page: "Vorherige Seite",
     studio_tables_privileges_default: "Standardrechte: nur der Eigentümer {{owner}} hat welche.",
     studio_tables_privileges_grantable_note: "* die Rolle darf dieses Recht weitergeben",

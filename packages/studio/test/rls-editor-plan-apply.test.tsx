@@ -321,6 +321,12 @@ describe("saving a policy on a mapped table", () => {
         expect(String(url)).not.toMatch(/collection\/save/);
         const body: unknown = JSON.parse(String(init?.body));
         expect(body).toEqual({ patches: [expect.objectContaining({ op: "setRls", table: "writers" })] });
+        // Only the file changed. "Policy saved" over a list without the policy
+        // read as a rule already in force.
+        await waitFor(() => expect(snackbarOpen).toHaveBeenCalledWith({
+            type: "success",
+            message: expect.stringMatching(/saved to your code.*`cora db push`/)
+        }));
         expect(applyTablePatches).not.toHaveBeenCalled();
         const statements = executeSql.mock.calls.map(call => String(call[0]));
         expect(statements.some(sql => /CREATE\s+POLICY/i.test(sql))).toBe(false);

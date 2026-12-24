@@ -1717,7 +1717,7 @@ export const it: CorabaseTranslations = {
     studio_tables_policy_import: "Importa nel codice",
     studio_tables_policy_imported: "Policy importata nel codice",
     studio_tables_policy_roles: "Ruoli",
-    studio_tables_policy_saved: "Policy salvata",
+    studio_tables_policy_saved: "Policy salvata nel tuo codice. Se l'elenco non la mostra ancora, Corabase la applica al prossimo avvio del server o al prossimo `cora db push`.",
     studio_tables_previous_page: "Pagina precedente",
     studio_tables_privileges_default: "Privilegi predefiniti: solo il proprietario, {{owner}}, ne ha.",
     studio_tables_privileges_grantable_note: "* il ruolo può concedere questo privilegio ad altri",
