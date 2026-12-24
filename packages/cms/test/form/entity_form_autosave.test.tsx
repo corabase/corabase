@@ -16,12 +16,14 @@ class ResizeObserverStub {
 }
 Object.assign(global, { ResizeObserver: ResizeObserverStub });
 
+const toasts: { title?: string; message: string }[] = [];
+
 jest.mock("@corabase/app", () => {
     const overrides: Record<string, unknown> = {
         useCorabaseContext: () => ({}),
         useCustomizationController: () => ({ plugins: [], propertyConfigs: {}, rowActions: [], rowViews: [], resolvedSlots: [] }),
         useAuthController: () => ({ user: { uid: "u1" } }),
-        useSnackbarController: () => ({ open: () => undefined })
+        useSnackbarController: () => ({ open: (toast: { title?: string; message: string }) => toasts.push(toast) })
     };
     return new Proxy({}, {
         get: (_t, key: string | symbol) =>
@@ -403,5 +405,33 @@ describe("the leave guard of a form that saves itself", () => {
 
         await act(async () => context.setFieldValue("price", 2));
         expect(armed()).toBe(false);
+    });
+});
+
+// Left within the two seconds, the form took the edit with it: the write was
+// refused by the form's own rules, and there was no form left to say so.
+describe("a form that saves itself, left before the autosave", () => {
+
+    beforeEach(() => { toasts.length = 0; });
+
+    it("says which edit it did not write", async () => {
+        const onSubmit = jest.fn(async (values: Post): Promise<AdminRow<Post>> => ({ id: "1", path: "posts", values }));
+        const { unmount } = open("existing", onSubmit);
+        await act(async () => context.setFieldValue("price", -3));
+        unmount();
+        await wait(5000);
+        expect(onSubmit).not.toHaveBeenCalled();
+        expect(toasts).toHaveLength(1);
+        expect(toasts[0].message).toMatch(/^Price: ./);
+    });
+
+    it("writes the one that validates, and says nothing", async () => {
+        const onSubmit = jest.fn(async (values: Post): Promise<AdminRow<Post>> => ({ id: "1", path: "posts", values }));
+        const { unmount } = open("existing", onSubmit);
+        await act(async () => context.setFieldValue("price", 3));
+        unmount();
+        await wait(5000);
+        expect(onSubmit).toHaveBeenCalledTimes(1);
+        expect(toasts).toEqual([]);
     });
 });

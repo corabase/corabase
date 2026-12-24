@@ -10,7 +10,7 @@ import { useDebouncedCallback } from "@corabase/ui";
 import { getDefaultValuesFor, getCopyValues, AdminRow, RowValues } from "@corabase/cms-types";
 import { hasRowId } from "../util/identity";
 import { isDisabled, isReadOnly } from "@corabase/app";
-import { useAuthController, useCustomizationController, useTranslation } from "@corabase/app";
+import { useAuthController, useCustomizationController, useSnackbarController, useTranslation } from "@corabase/app";
 
 import { getFormFieldKeys, resolveFormLayout } from "@corabase/app";
 import type { ResolvedFormField, ResolvedFormLayout } from "@corabase/app";
@@ -151,6 +151,14 @@ export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowF
      * it sent and the record it saved, when it saved one.
      */
     const autoSaveWrite = useRef<Promise<{ sent: M, saved: AdminRow<M> } | undefined> | undefined>(undefined);
+    // Leaving the form runs the autosave that was due. An edit it does not
+    // write then has no form left to show it in.
+    const snackbarController = useSnackbarController();
+    const gone = useRef(false);
+    useEffect(() => {
+        gone.current = false;
+        return () => { gone.current = true; };
+    }, []);
     useDebouncedCallback(valuesToBeSaved, () => {
         if (!valuesToBeSaved || !onSubmitProp) return;
         if (autoSaveWrite.current) {
@@ -170,6 +178,16 @@ export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowF
         const write = validateForSave(pending)
             .then((errors) => {
                 if (Object.keys(errors).length > 0) {
+                    if (gone.current) {
+                        snackbarController.open({
+                            type: "error",
+                            title: t("error_saving_entity"),
+                            message: Object.entries(errors)
+                                .map(([key, error]) => `${collection.properties?.[key]?.name ?? key}: ${error}`)
+                                .join(" ")
+                        });
+                        return;
+                    }
                     setSaveFailed(true);
                     formex.validate();
                     return;
