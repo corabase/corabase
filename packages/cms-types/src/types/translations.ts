@@ -1304,6 +1304,9 @@ export interface CorabaseTranslations {
     studio_rls_disable_rls?: string;
     studio_rls_create_policy?: string;
     studio_rls_policies?: string;
+    studio_rls_group_rule?: string;
+    studio_rls_group_corabase?: string;
+    studio_rls_group_database?: string;
     studio_rls_no_policies?: string;
     studio_rls_no_policies_desc?: string;
     studio_rls_add_first_policy?: string;

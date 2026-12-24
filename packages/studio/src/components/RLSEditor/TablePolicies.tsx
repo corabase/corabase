@@ -33,7 +33,7 @@ import type { JunctionPolicyDescriptor, PostgresPolicy, SecurityRule, TableDescr
 import { PolicyEditor } from "./PolicyEditor";
 import { isCancellation, isStaleEdit, saveRules } from "./saveRules";
 import { applyPolicyEdit, type PolicyEditRefusal, type PolicyRule } from "./policyRules";
-import { declaredPoliciesOf, listPolicies, type DeclaredPolicies, type ListedPolicy } from "./policyListing";
+import { declaredPoliciesOf, groupPolicies, listPolicies, type DeclaredPolicies, type ListedPolicy } from "./policyListing";
 import { quoteIdentifier } from "../../utils/sql_utils";
 import { schemaSourceProblem, SchemaSourceProblemAlert } from "../schema-source";
 import { TranslatedAround } from "../TranslatedAround";
@@ -329,6 +329,13 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
     const mergedPolicies = useMemo((): ListedPolicy[] =>
         listPolicies([...policies], activeDeclared, tableName).sort((a, b) => a.policyname.localeCompare(b.policyname)),
     [policies, activeDeclared, tableName]);
+    const policyGroups = useMemo(() => groupPolicies(mergedPolicies), [mergedPolicies]);
+
+    const groupTitle = (from: (typeof policyGroups)[number]["from"]): string => {
+        if (from === "corabase") return t("studio_rls_group_corabase");
+        if (from === "database") return t("studio_rls_group_database");
+        return t("studio_rls_group_rule", { rule: activeDeclared?.rules[from]?.name ?? String(from + 1) });
+    };
 
     const handleSave = async (newPolicy: Partial<PostgresPolicy>) => {
         if (!editingPolicy) return;
@@ -534,60 +541,68 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
             {mergedPolicies.length > 0 && (
                 <div className="flex flex-col gap-3">
                     <Typography variant="subtitle2">{t("studio_rls_policies")}</Typography>
-                    {mergedPolicies.map(policy => (
-                        <Paper key={policy.policyname} className={cls("p-3 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border rounded-lg", defaultBorderMixin)}>
-                            <div className="flex flex-col gap-2 min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                    <KeyIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark shrink-0"/>
-                                    <Typography variant="body2" className="truncate">{policy.policyname}</Typography>
-                                    {policy.status === "code_only" && (
-                                        <Tooltip title={t("studio_rls_unapplied_tooltip")}>
-                                            <span><StatusDot tone="idle" size="small">{t("studio_rls_unapplied")}</StatusDot></span>
-                                        </Tooltip>
-                                    )}
-                                    {/* The database holds this policy differently from its
-                                        declaration: TO list, command, mode, and whether each
-                                        clause is there — never the clause text. */}
-                                    {policy.drift && policy.drift.length > 0 && (
-                                        <Tooltip title={t("studio_rls_drift_tooltip", { fields: policy.drift.join(", ") })}>
-                                            <span><StatusDot tone="busy" size="small">{`${t("studio_rls_drift")}: ${policy.drift.join(", ")}`}</StatusDot></span>
-                                        </Tooltip>
-                                    )}
-                                    {/* A *drift* signal: the codebase does not declare this policy.
-                                        Without a codebase, or on external/unmanaged tables, live policies
-                                        are not codebase drift. */}
-                                    {policy.status === "live" && hasCodebase && !activeTableNonManaged && (
-                                        <Tooltip title={t("studio_tables_policy_db_only_tooltip")}>
-                                            <span><StatusDot tone="busy" size="small">{t("studio_tables_policy_db_only")}</StatusDot></span>
-                                        </Tooltip>
-                                    )}
-                                </div>
-                                <div className="flex flex-wrap gap-1.5">
-                                    {renderPolicyTag(t("studio_tables_policy_action"), policy.cmd)}
-                                    {renderPolicyTag(t("studio_tables_policy_roles"), Array.isArray(policy.roles) ? policy.roles.join(", ") : String(policy.roles))}
-                                    {policy.qual && renderPolicyTag("USING", policy.qual)}
-                                    {policy.with_check && renderPolicyTag("WITH CHECK", policy.with_check)}
-                                </div>
-                            </div>
-                            <div className="flex gap-2 shrink-0 items-center">
-                                {/* Writes a collection source file, so it needs a codebase on the other end. */}
-                                {policy.status === "live" && savesToCodebase && activeDescriptor && !declaredWithheld && (
-                                    <Button size="small" variant="outlined" onClick={() => void importToCodebase(policy)}>
-                                        {t("studio_tables_policy_import")}
-                                    </Button>
-                                )}
-                                <Button size="small" variant="text" onClick={() => setEditingPolicy(policy)}>
-                                    {t("studio_rls_edit")}
-                                </Button>
-                                {policy.status !== "code_only" && (
-                                    <Tooltip title={t("studio_rls_delete")} asChild={true}>
-                                        <IconButton aria-label={t("studio_rls_delete")} size="small" onClick={() => setConfirmDropPolicy(policy.policyname)}>
-                                            <Trash2Icon size={iconSize.smallest}/>
-                                        </IconButton>
-                                    </Tooltip>
-                                )}
-                            </div>
-                        </Paper>
+                    {policyGroups.map(group => (
+                        <section key={group.from} className="flex flex-col gap-3">
+                            {/* One group is the whole list, and needs no name. */}
+                            {policyGroups.length > 1 && (
+                                <Typography variant="caption" color="secondary" component="h3">{groupTitle(group.from)}</Typography>
+                            )}
+                            {group.policies.map(policy => (
+                                <Paper key={policy.policyname} className={cls("p-3 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border rounded-lg", defaultBorderMixin)}>
+                                    <div className="flex flex-col gap-2 min-w-0">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <KeyIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark shrink-0"/>
+                                            <Typography variant="body2" className="truncate">{policy.policyname}</Typography>
+                                            {policy.status === "code_only" && (
+                                                <Tooltip title={t("studio_rls_unapplied_tooltip")}>
+                                                    <span><StatusDot tone="idle" size="small">{t("studio_rls_unapplied")}</StatusDot></span>
+                                                </Tooltip>
+                                            )}
+                                            {/* The database holds this policy differently from its
+                                                declaration: TO list, command, mode, and whether each
+                                                clause is there — never the clause text. */}
+                                            {policy.drift && policy.drift.length > 0 && (
+                                                <Tooltip title={t("studio_rls_drift_tooltip", { fields: policy.drift.join(", ") })}>
+                                                    <span><StatusDot tone="busy" size="small">{`${t("studio_rls_drift")}: ${policy.drift.join(", ")}`}</StatusDot></span>
+                                                </Tooltip>
+                                            )}
+                                            {/* A *drift* signal: the codebase does not declare this policy.
+                                                Without a codebase, or on external/unmanaged tables, live policies
+                                                are not codebase drift. */}
+                                            {policy.status === "live" && hasCodebase && !activeTableNonManaged && (
+                                                <Tooltip title={t("studio_tables_policy_db_only_tooltip")}>
+                                                    <span><StatusDot tone="busy" size="small">{t("studio_tables_policy_db_only")}</StatusDot></span>
+                                                </Tooltip>
+                                            )}
+                                        </div>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {renderPolicyTag(t("studio_tables_policy_action"), policy.cmd)}
+                                            {renderPolicyTag(t("studio_tables_policy_roles"), Array.isArray(policy.roles) ? policy.roles.join(", ") : String(policy.roles))}
+                                            {policy.qual && renderPolicyTag("USING", policy.qual)}
+                                            {policy.with_check && renderPolicyTag("WITH CHECK", policy.with_check)}
+                                        </div>
+                                    </div>
+                                    <div className="flex gap-2 shrink-0 items-center">
+                                        {/* Writes a collection source file, so it needs a codebase on the other end. */}
+                                        {policy.status === "live" && savesToCodebase && activeDescriptor && !declaredWithheld && (
+                                            <Button size="small" variant="outlined" onClick={() => void importToCodebase(policy)}>
+                                                {t("studio_tables_policy_import")}
+                                            </Button>
+                                        )}
+                                        <Button size="small" variant="text" onClick={() => setEditingPolicy(policy)}>
+                                            {t("studio_rls_edit")}
+                                        </Button>
+                                        {policy.status !== "code_only" && (
+                                            <Tooltip title={t("studio_rls_delete")} asChild={true}>
+                                                <IconButton aria-label={t("studio_rls_delete")} size="small" onClick={() => setConfirmDropPolicy(policy.policyname)}>
+                                                    <Trash2Icon size={iconSize.smallest}/>
+                                                </IconButton>
+                                            </Tooltip>
+                                        )}
+                                    </div>
+                                </Paper>
+                            ))}
+                        </section>
                     ))}
                 </div>
             )}

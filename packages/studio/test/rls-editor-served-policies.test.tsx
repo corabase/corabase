@@ -4,7 +4,7 @@
 import { en } from "../../app/src/locales/en";
 import type { TablePatch } from "@corabase/types";
 import React from "react";
-import { describe, expect, it, jest, beforeEach } from "@jest/globals";
+import { afterEach, describe, expect, it, jest, beforeEach } from "@jest/globals";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { col, defineTable, rel } from "@corabase/types";
 import type { TableDescriptorsState } from "@corabase/app";
@@ -61,6 +61,7 @@ jest.mock("@corabase/app", () => ({
     useStudioCapabilities: () => ({ codebase: true }),
     useApiBase: () => "http://api.test/api",
     useApiConfig: () => ({ getAuthToken: async () => "token" }),
+    useAuthController: () => ({ getAuthToken: async () => "token" }),
     useCorabaseContext: () => ({ databaseAdmin }),
     useSnackbarController: () => ({ open: snackbarOpen }),
     useModeController: () => ({ mode: "light", setMode: jest.fn() }),
@@ -122,6 +123,26 @@ describe("the policies the server serves", () => {
         // Injected by the server, not yet applied.
         const baseline = await rowOf("posts_default_admin_read");
         expect(within(baseline).getByText(label("studio_rls_unapplied"))).toBeTruthy();
+    });
+
+    it("lists the policies of one rule together, the database's own next, and Corabase's last", async () => {
+        const books = defineTable("posts", {
+            columns: { id: col.serial().primaryKey(), title: col.text() },
+            rls: [
+                { name: "zz_staff_write", operations: ["insert", "update", "delete"], using: "true" },
+                { name: "aa_public_read", operation: "select", using: "true" }
+            ]
+        });
+        tables = readyTables(servedTables([books, tags]));
+        livePolicies = [live("posts", "made_by_a_dba")];
+        render(<RLSEditor/>);
+        await rowOf("made_by_a_dba");
+
+        const headings = screen.getAllByText(/^(Rule .+|Only in the database|Added by Corabase)$/);
+        expect(headings.map(heading => heading.textContent)).toEqual(["Rule zz_staff_write", "Rule aa_public_read", "Only in the database", "Added by Corabase"]);
+        const staff = screen.getByText("Rule zz_staff_write").closest("section");
+        if (!staff) throw new Error("no section");
+        expect(within(staff).getAllByRole("button", { name: label("studio_rls_edit") })).toHaveLength(3);
     });
 
     it("lists a junction's derived policies, served under the table that declares the relation", async () => {
@@ -186,6 +207,27 @@ describe("the policies the server serves", () => {
         await waitFor(() => expect(applyTablePatches).toHaveBeenCalled());
         // One rule replaced, at the index the server served it at.
         expect(applyTablePatches.mock.calls[0]).toEqual(["posts", [{ op: "replaceRule", table: "posts", index: 0, rule: { name: "everyone_reads", operation: "select", using: "true" }, expected: { name: "posts_raw_read", operation: "select", using: "true" } }]]);
+    });
+});
+
+describe("the policies of the database itself", () => {
+    const originalFetch = globalThis.fetch;
+    afterEach(() => {
+        Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: originalFetch });
+    });
+
+    it("open on the table picked beside them", async () => {
+        const body = { tables: ["posts", "tags"].map(name => ({ schema: "public", name, rlsEnabled: true, policies: [] })) };
+        Object.defineProperty(globalThis, "fetch", {
+            configurable: true,
+            writable: true,
+            value: async () => ({ ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body), json: async () => body })
+        });
+        render(<RLSEditor/>);
+        await screen.findAllByText("tags");
+        selectTable("tags");
+        fireEvent.click(screen.getByRole("tab", { name: label("studio_rls_tab_direct") }));
+        expect(await screen.findByText("public.tags")).toBeTruthy();
     });
 });
 
