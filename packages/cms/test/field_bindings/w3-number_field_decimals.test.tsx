@@ -42,7 +42,7 @@ function Harness({ onValue, initial = null }: { onValue: (value: string | number
         hideLabel: true,
         disabled: false,
         setFieldValue: () => undefined,
-        context: fakeFormContext({ price: initial })
+        context: fakeFormContext<Record<string, unknown>>({ price: initial })
     });
     return <TextFieldBinding {...props}/>;
 }
