@@ -1,5 +1,5 @@
 ---
-sourceHash: a82706b807f55402
+sourceHash: 10d780de4a443263
 title: Offline- & Local-First-Synchronisation
 sidebar_label: Offline
 description: Aktivieren Sie die Local-First-Sync-Engine des typisierten Corabase SDKs – eine lokale Zeilen-Datenbank, sofortige Offline-Schreibvorgänge mit Rollback und reaktive Live-Queries.
@@ -246,7 +246,22 @@ Ein Tab, in dem noch 0.43 läuft, teilt sich die Warteschlange mit neueren und b
 
 ## Benutzer
 
-Die lokale Datenbank und die Outbox sind pro angemeldetem Benutzer partitioniert. Zwischengespeicherte Zeilen entsprechen dem, was die Row-Level Security diesem Benutzer zu sehen erlaubt hat, und ein eingereihter Schreibvorgang muss unter der Identität seines Autors erneut abgespielt werden – das Abmelden und Neuanmelden als eine andere Person vermischt die beiden Bereiche daher nie. Beim Abmelden muss nichts gelöscht werden.
+Die lokale Datenbank und die Outbox sind pro angemeldetem Benutzer partitioniert. Zwischengespeicherte Zeilen entsprechen dem, was die Row-Level Security diesem Benutzer zu sehen erlaubt hat, und ein eingereihter Schreibvorgang muss unter der Identität seines Autors erneut abgespielt werden – das Abmelden und Neuanmelden als eine andere Person vermischt die beiden Bereiche daher nie.
+
+:::caution[Zeilen bleiben nach dem Abmelden auf dem Gerät]
+Beim Abmelden wird nichts gelöscht. Die Zeilen, die eine Person gelesen hat, und ihre nicht gesendeten Schreibvorgänge bleiben in der Datenbank des Browsers. Die App zeigt sie dem nächsten Benutzer nicht, aber wer die Entwicklertools des Browsers öffnen kann, kann sie lesen.
+:::
+
+Löschen Sie sie auf einem gemeinsam genutzten Computer **vor** `signOut()`: `clear()` wirkt auf die Person, die in diesem Moment angemeldet ist. Es verwirft auch nicht gesendete Schreibvorgänge. Senden Sie diese also zuerst, und fragen Sie nach, wenn einige nicht gesendet werden konnten:
+
+```typescript
+const { remaining } = await client.offline!.sync();
+if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
+await client.offline!.clear();
+await client.auth.signOut();
+```
+
+Schließen Sie zuerst die anderen Tabs der App: Ein Tab, der noch offen ist, speichert weiter, was er liest.
 
 ### Während die Sitzung wiederhergestellt wird
 

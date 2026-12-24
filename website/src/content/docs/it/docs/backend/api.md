@@ -1,5 +1,5 @@
 ---
-sourceHash: 84fd23e45f4329b9
+sourceHash: 2cbce0f0d0dcd740
 title: REST API
 sidebar_label: REST API
 description: Endpoint API REST generati automaticamente per ogni tabella, con filtri, ordinamento, paginazione e inclusione delle relazioni.
@@ -138,7 +138,7 @@ Per lo stesso motivo, l'uso combinato di `page` e `offset` restituisce un errore
 
 ### Escludere il conteggio
 
-`meta.total` è un `COUNT(*)` su tutte le righe corrispondenti — su tabelle di grandi dimensioni rappresenta gran parte del costo computazionale di una richiesta di elenco. `?count=none` (`GET /api/data/orders?count=none`) lo esclude: `meta.total` non sarà presente, mentre `meta.hasMore` rimarrà esatto (la query richiede una riga in più rispetto alla pagina). `?count=exact` è il valore predefinito; qualsiasi altro valore restituisce un errore 400 `INVALID_COUNT`. Una lettura con `?distinct=true` non viene mai conteggiata, così come una ricerca vettoriale con `vectorThreshold` (vedi [Ricerca vettoriale](/docs/backend/vector-search/)).
+`meta.total` è un `COUNT(*)` su tutte le righe corrispondenti — su tabelle di grandi dimensioni rappresenta gran parte del costo computazionale di una richiesta di elenco. `?count=none` (`GET /api/data/orders?count=none`) lo esclude: `meta.total` non sarà presente, mentre `meta.hasMore` rimarrà esatto (la query richiede una riga in più rispetto alla pagina). `?count=exact` è il valore predefinito; qualsiasi altro valore restituisce un errore 400 `INVALID_COUNT`. Una pagina con meno righe del suo `limit` è la fine dell'elenco, quindi il suo totale non richiede alcun `COUNT(*)`, a meno che non venga eseguito un hook `beforeQuery`. Una lettura con `?distinct=true` non viene mai conteggiata, così come una ricerca vettoriale con `vectorThreshold` (vedi [Ricerca vettoriale](/docs/backend/vector-search/)).
 
 ### Paginazione basata su cursore
 

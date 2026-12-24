@@ -1,5 +1,5 @@
 ---
-sourceHash: a82706b807f55402
+sourceHash: 10d780de4a443263
 title: Sincronizzazione offline e local-first
 sidebar_label: Offline
 description: "Abilita il motore di sincronizzazione local-first dell'SDK tipizzato di Corabase: un database locale di righe, scritture offline istantanee con rollback e live query reattive."
@@ -246,7 +246,22 @@ Una scheda ancora sulla 0.43 condivide la coda con quelle più recenti e mantien
 
 ## Utenti
 
-Il database locale e l'outbox sono partizionati per ciascun utente autenticato. Le righe memorizzate nella cache sono quelle che la row-level security ha consentito a quell'utente di visualizzare, e una scrittura in coda deve essere rieseguita a nome del suo autore: pertanto, disconnettersi ed effettuare l'accesso con un altro account non mescola mai i dati. La disconnessione non richiede alcuna cancellazione.
+Il database locale e l'outbox sono partizionati per ciascun utente autenticato. Le righe memorizzate nella cache sono quelle che la row-level security ha consentito a quell'utente di visualizzare, e una scrittura in coda deve essere rieseguita a nome del suo autore: pertanto, disconnettersi ed effettuare l'accesso con un altro account non mescola mai i dati.
+
+:::caution[Le righe restano sul dispositivo dopo la disconnessione]
+La disconnessione non cancella nulla. Le righe che una persona ha letto e le sue scritture non inviate restano nel database del browser. L'app non le mostra all'utente successivo, ma chiunque possa aprire gli strumenti di sviluppo del browser può leggerle.
+:::
+
+Su un computer condiviso, cancellale **prima** di `signOut()`: `clear()` agisce su chi è autenticato in quel momento. Scarta anche le scritture non inviate, quindi inviale prima e chiedi conferma quando alcune non è stato possibile inviarle:
+
+```typescript
+const { remaining } = await client.offline!.sync();
+if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
+await client.offline!.clear();
+await client.auth.signOut();
+```
+
+Chiudi prima le altre schede dell'app: una ancora aperta continua a salvare ciò che legge.
 
 ### Durante il ripristino della sessione
 

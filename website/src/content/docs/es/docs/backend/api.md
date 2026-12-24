@@ -1,5 +1,5 @@
 ---
-sourceHash: 84fd23e45f4329b9
+sourceHash: 2cbce0f0d0dcd740
 title: API REST
 sidebar_label: API REST
 description: Endpoints de API REST autogenerados para cada tabla, con filtrado, ordenación, paginación e inclusión de relaciones.
@@ -138,7 +138,7 @@ Por la misma razón, `page` y `offset` juntos devuelven un 400 `PAGE_WITH_OFFSET
 
 ### Omitir el recuento
 
-`meta.total` es un `COUNT(*)` sobre cada fila coincidente; en una tabla grande, representa la mayor parte del coste de una solicitud de listado. `?count=none` (`GET /api/data/orders?count=none`) lo omite: no hay `meta.total`, mientras que `meta.hasMore` sigue siendo exacto (la lectura solicita una fila más allá de la página). `?count=exact` es el valor predeterminado; cualquier otro valor devuelve un 400 `INVALID_COUNT`. Una lectura con `?distinct=true` nunca se cuenta, y tampoco una búsqueda vectorial con un `vectorThreshold` (consulta [Búsqueda vectorial](/docs/backend/vector-search/)).
+`meta.total` es un `COUNT(*)` sobre cada fila coincidente; en una tabla grande, representa la mayor parte del coste de una solicitud de listado. `?count=none` (`GET /api/data/orders?count=none`) lo omite: no hay `meta.total`, mientras que `meta.hasMore` sigue siendo exacto (la lectura solicita una fila más allá de la página). `?count=exact` es el valor predeterminado; cualquier otro valor devuelve un 400 `INVALID_COUNT`. Una página con menos filas que su `limit` es el final del listado, así que su total no necesita ningún `COUNT(*)`, salvo que se ejecute un hook `beforeQuery`. Una lectura con `?distinct=true` nunca se cuenta, y tampoco una búsqueda vectorial con un `vectorThreshold` (consulta [Búsqueda vectorial](/docs/backend/vector-search/)).
 
 ### Paginación por cursor
 

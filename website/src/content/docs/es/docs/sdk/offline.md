@@ -1,5 +1,5 @@
 ---
-sourceHash: a82706b807f55402
+sourceHash: 10d780de4a443263
 title: Sincronización offline y local-first
 sidebar_label: Offline
 description: Habilite el motor de sincronización local-first del SDK tipado de Corabase — una base de datos local de filas, escrituras offline instantáneas con rollback y consultas en vivo reactivas.
@@ -246,7 +246,22 @@ Una pestaña que aún ejecuta la 0.43 comparte la cola con las más nuevas y man
 
 ## Usuarios
 
-La base de datos local y la bandeja de salida están particionadas por usuario autenticado. Las filas en caché son las que la seguridad a nivel de fila (*row-level security*) permitió ver a ese usuario, y una escritura en cola debe reproducirse con su autor, por lo que cerrar sesión e iniciar sesión como otra persona nunca mezcla ambos datos. Cerrar sesión no requiere limpiar nada.
+La base de datos local y la bandeja de salida están particionadas por usuario autenticado. Las filas en caché son las que la seguridad a nivel de fila (*row-level security*) permitió ver a ese usuario, y una escritura en cola debe reproducirse con su autor, por lo que cerrar sesión e iniciar sesión como otra persona nunca mezcla ambos datos.
+
+:::caution[Las filas se quedan en el dispositivo tras cerrar sesión]
+Cerrar sesión no borra nada. Las filas que una persona ha leído y sus escrituras sin enviar se quedan en la base de datos del navegador. La aplicación no se las muestra al siguiente usuario, pero quien pueda abrir las herramientas de desarrollo del navegador puede leerlas.
+:::
+
+En un ordenador compartido, bórralas **antes** de `signOut()`: `clear()` actúa sobre quien tenga la sesión iniciada en ese momento. También descarta las escrituras sin enviar, así que envíalas primero y pregunta cuando alguna no se haya podido enviar:
+
+```typescript
+const { remaining } = await client.offline!.sync();
+if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
+await client.offline!.clear();
+await client.auth.signOut();
+```
+
+Cierra antes las demás pestañas de la aplicación: una que siga abierta continúa guardando lo que lee.
 
 ### Mientras se restaura la sesión
 

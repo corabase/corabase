@@ -753,7 +753,7 @@ The client SDK (`CorabaseWebSocketClient`) automatically reconnects when the con
 ### Reconnection sequence:
 
 1. Connection drops → `onclose` fires.
-2. Client sets `isAuthenticated = false`. Requests already written to the dead socket are rejected with `CONNECTION_LOST` and **not** re-sent (the server may have run them). Requests made while down wait in a queue, for up to 30s from the call, then fail with `REQUEST_TIMEOUT`.
+2. Client sets `isAuthenticated = false`. Requests already written to the dead socket are rejected with `CONNECTION_LOST` and **not** re-sent (the server may have run them). Requests made while down wait in a queue, for up to 30s from the call, then fail with `REQUEST_TIMEOUT`. Once the outage is reported (`client.ws.state` is `disconnected`), a request dials at once instead and fails with `CONNECTION_LOST` if that attempt fails; it was not sent.
 3. Reconnect after the backoff delay.
 4. On successful reconnect:
    - Auto-authenticates if `getAuthToken` is configured.

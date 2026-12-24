@@ -1,5 +1,5 @@
 ---
-sourceHash: 3bf30a4d60038650
+sourceHash: f458b7cc541e6e33
 slug: es/docs/cli/migrations
 title: "Migraciones"
 sidebar_label: "Migraciones"
@@ -97,7 +97,7 @@ sin la opción para aplicarla.
 
 ### Establecer una línea base (baseline) en una base de datos que Corabase ya ha iniciado
 
-Cada arranque de Corabase asegura el esquema y `cora db push` lo aplica directamente. Por lo tanto, una base de datos en la que se haya ejecutado cualquiera de los dos ya contiene las tablas y tipos que crearía la primera migración. En una base de datos de este tipo sin historial de migraciones, `cora db migrate` no ejecuta nada: indica las tablas que ya están presentes y el comando a ejecutar, con la versión de la migración más reciente ya completada. No registra la línea base automáticamente.
+Cada arranque de Corabase asegura el esquema y `cora db push` lo aplica directamente. Por lo tanto, una base de datos en la que se haya ejecutado cualquiera de los dos ya contiene las tablas y tipos que crearía la primera migración. En una base de datos de este tipo sin historial de migraciones, `cora db migrate` no ejecuta nada: indica las tablas que ya están presentes y el comando a ejecutar, con una versión ya completada. Es la anterior a la primera migración que elimina, renombra o cambia un tipo, porque un arranque nunca hace eso, o la más reciente si ninguna migración lo hace. No registra la línea base automáticamente.
 
 No hay ningún problema con la migración: la base de datos se aprovisionó de otra manera. Registra el estado en el que ya se encuentra una sola vez; el mismo comando ejecutará las migraciones posteriores y cualquier `cora db migrate` futuro será una ejecución común:
 
@@ -105,7 +105,7 @@ No hay ningún problema con la migración: la base de datos se aprovisionó de o
 cora db migrate --baseline 20260906101530
 ```
 
-La versión es el prefijo numérico del archivo de migración que describe lo que hay en la base de datos *ahora*. Esa migración y todo lo anterior a ella se registran como aplicados; todo lo posterior se ejecuta. El arranque nunca elimina ni renombra nada, por lo que si una de esas migraciones lo hace, establece la línea base en la versión anterior a ella. En una base de datos contra la que nunca se haya arrancado nada, no es necesaria una línea base: ejecuta las migraciones directamente.
+La versión es el prefijo numérico del archivo de migración que describe lo que hay en la base de datos *ahora*. Esa migración y todo lo anterior a ella se registran como aplicados; todo lo posterior se ejecuta. El arranque nunca elimina ni renombra nada, así que una migración que lo haga tiene que ejecutarse: establece la línea base en la versión anterior a ella, salvo que `cora db push` ya haya hecho ese cambio en esta base de datos. En una base de datos contra la que nunca se haya arrancado nada, no es necesaria una línea base: ejecuta las migraciones directamente.
 
 Lo mismo sucede más adelante en el flujo habitual: editas una tabla mientras `cora dev` está en ejecución y el arranque añade la columna antes de que `cora db generate` escriba la migración que la añade, por lo que `cora db migrate` se detiene en `column … already exists (42701)`. Establece la línea base de esa migración de la misma manera. `--baseline` funciona en una base de datos que ya registra migraciones: marca todo hasta esa versión como aplicado con `atlas migrate set` y lo notifica, o indica que no hay nada que registrar cuando el historial ya la alcanza. Una versión que ningún archivo en `drizzle/migrations` posea se rechaza antes de que se ejecute nada, indicando las versiones disponibles.
 

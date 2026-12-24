@@ -251,7 +251,22 @@ A tab still running 0.43 shares the queue with newer ones and keeps its own rule
 
 ## Users
 
-The local database and the outbox are partitioned per signed-in user. Cached rows are whatever row-level security let that user see, and a queued write has to replay as its author — so signing out and back in as someone else never mixes the two. Signing out does not need to clear anything.
+The local database and the outbox are partitioned per signed-in user. Cached rows are whatever row-level security let that user see, and a queued write has to replay as its author — so signing out and back in as someone else never mixes the two.
+
+:::caution[Rows stay on the device after sign-out]
+Signing out deletes nothing. The rows a person has read, and their unsent writes, stay in the browser's database. The app does not show them to the next user, but whoever can open the browser's developer tools can read them.
+:::
+
+On a shared computer, clear them **before** `signOut()`: `clear()` works on whoever is signed in at that moment. It discards unsent writes too, so send those first, and ask when some could not be sent:
+
+```typescript
+const { remaining } = await client.offline!.sync();
+if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
+await client.offline!.clear();
+await client.auth.signOut();
+```
+
+Close the app's other tabs first: one that is still open goes on storing what it reads.
 
 ### While the session is being restored
 

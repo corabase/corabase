@@ -157,7 +157,9 @@ For the same reason `page` and `offset` together are a 400
 what a list request costs. `?count=none` (`GET /api/data/orders?count=none`)
 skips it: no `meta.total`, while `meta.hasMore` stays exact (the read asks for one
 row past the page). `?count=exact` is the default; any other value is a 400
-`INVALID_COUNT`. A `?distinct=true` read is never counted, and neither is a
+`INVALID_COUNT`. A page with fewer rows than its
+`limit` is the end of the listing, so its total takes no `COUNT(*)`, unless a
+`beforeQuery` hook runs. A `?distinct=true` read is never counted, and neither is a
 vector search with a `vectorThreshold` (see [Vector Search](/docs/backend/vector-search/)).
 
 ### Cursor pagination

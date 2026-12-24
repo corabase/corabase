@@ -1,5 +1,5 @@
 ---
-sourceHash: 3bf30a4d60038650
+sourceHash: f458b7cc541e6e33
 slug: it/docs/cli/migrations
 title: "Migrazioni"
 sidebar_label: "Migrazioni"
@@ -97,7 +97,7 @@ senza il flag per applicarla.
 
 ### Baselining a database Corabase has already booted
 
-Ogni avvio di Corabase assicura la conformità dello schema, e `cora db push` lo applica direttamente. Di conseguenza, un database che abbia eseguito una di queste due operazioni possiede già le tabelle e i tipi che la prima migrazione andrebbe a creare. Su un database di questo tipo privo di cronologia delle migrazioni, `cora db migrate` non esegue nulla: elenca le tabelle già presenti e il comando da eseguire, completato con la versione della migrazione più recente. Non registra autonomamente la baseline.
+Ogni avvio di Corabase assicura la conformità dello schema, e `cora db push` lo applica direttamente. Di conseguenza, un database che abbia eseguito una di queste due operazioni possiede già le tabelle e i tipi che la prima migrazione andrebbe a creare. Su un database di questo tipo privo di cronologia delle migrazioni, `cora db migrate` non esegue nulla: elenca le tabelle già presenti e il comando da eseguire, con una versione già compilata. È quella che precede la prima migrazione che elimina, rinomina o cambia un tipo, perché un avvio non lo fa mai, oppure la più recente se nessuna migrazione lo fa. Non registra autonomamente la baseline.
 
 Non c'è alcun problema con la migrazione: il database è stato semplicemente predisposto con un altro metodo. Registra il punto in cui si trova attualmente, una sola volta; lo stesso comando eseguirà le migrazioni successive, e ogni `cora db migrate` successivo funzionerà normalmente:
 
@@ -105,7 +105,7 @@ Non c'è alcun problema con la migrazione: il database è stato semplicemente pr
 cora db migrate --baseline 20260906101530
 ```
 
-La versione corrisponde al prefisso numerico del file di migrazione che descrive lo stato *attuale* del database. Quella migrazione e tutte le precedenti vengono registrate come applicate; tutto ciò che segue viene eseguito. L'avvio non effettua mai drop o ridenominazioni: se una di queste migrazioni lo fa, imposta la baseline alla versione precedente. Su un database con cui non è mai stato effettuato un avvio, non è necessaria alcuna baseline: esegui direttamente la migrazione.
+La versione corrisponde al prefisso numerico del file di migrazione che descrive lo stato *attuale* del database. Quella migrazione e tutte le precedenti vengono registrate come applicate; tutto ciò che segue viene eseguito. L'avvio non effettua mai drop o ridenominazioni, quindi una migrazione che lo fa deve essere eseguita: imposta la baseline alla versione precedente, a meno che `cora db push` non abbia già fatto quella modifica in questo database. Su un database con cui non è mai stato effettuato un avvio, non è necessaria alcuna baseline: esegui direttamente la migrazione.
 
 La stessa cosa può verificarsi successivamente nel normale ciclo di sviluppo: modificando una tabella mentre `cora dev` è in esecuzione, l'avvio aggiunge la colonna prima che `cora db generate` scriva la migrazione che la introduce, quindi `cora db migrate` si arresta con `column … already exists (42701)`. Crea la baseline per quella migrazione allo stesso modo. `--baseline` funziona anche su un database che registra già le migrazioni: contrassegna tutto fino a quella versione come applicato tramite `atlas migrate set` e fornisce una conferma, oppure segnala che non c'è nulla da registrare se la cronologia include già quella versione. Una versione non presente in alcun file di `drizzle/migrations` viene rifiutata prima di eseguire qualsiasi operazione, elencando le versioni disponibili.
 

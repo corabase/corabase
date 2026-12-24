@@ -1,5 +1,5 @@
 ---
-sourceHash: 84fd23e45f4329b9
+sourceHash: 2cbce0f0d0dcd740
 title: API REST
 sidebar_label: API REST
 description: Points de terminaison d'API REST générés automatiquement pour chaque table, avec filtrage, tri, pagination et inclusion des relations.
@@ -138,7 +138,7 @@ Pour la même raison, l'utilisation conjointe de `page` et `offset` renvoie un c
 
 ### Ignorer le comptage
 
-`meta.total` correspond à un `COUNT(*)` sur chaque ligne correspondante — sur une table volumineuse, cela représente l'essentiel du coût d'une requête de listage. `?count=none` (`GET /api/data/orders?count=none`) permet de l'ignorer : pas de `meta.total`, tandis que `meta.hasMore` reste exact (la lecture demande une ligne supplémentaire au-delà de la page). `?count=exact` est la valeur par défaut ; toute autre valeur déclenche une erreur 400 `INVALID_COUNT`. Une lecture avec `?distinct=true` n'est jamais comptée, de même qu'une recherche vectorielle avec un `vectorThreshold` (voir [Recherche vectorielle](/docs/backend/vector-search/)).
+`meta.total` correspond à un `COUNT(*)` sur chaque ligne correspondante — sur une table volumineuse, cela représente l'essentiel du coût d'une requête de listage. `?count=none` (`GET /api/data/orders?count=none`) permet de l'ignorer : pas de `meta.total`, tandis que `meta.hasMore` reste exact (la lecture demande une ligne supplémentaire au-delà de la page). `?count=exact` est la valeur par défaut ; toute autre valeur déclenche une erreur 400 `INVALID_COUNT`. Une page qui contient moins de lignes que sa `limit` est la fin de la liste : son total ne demande donc aucun `COUNT(*)`, sauf si un hook `beforeQuery` s'exécute. Une lecture avec `?distinct=true` n'est jamais comptée, de même qu'une recherche vectorielle avec un `vectorThreshold` (voir [Recherche vectorielle](/docs/backend/vector-search/)).
 
 ### Pagination par curseur
 

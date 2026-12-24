@@ -1,5 +1,5 @@
 ---
-sourceHash: 42602a9d5aafecd1
+sourceHash: 451aa48b3aa64e9e
 title: Abonnements en temps réel
 sidebar_label: Temps réel
 description: Abonnez-vous aux modifications de données en direct avec le SDK typé Corabase grâce aux écouteurs temps réel basés sur WebSocket.
@@ -209,7 +209,7 @@ Le client WebSocket gère l'authentification automatiquement :
 - Si le serveur met fin à la session du socket — l'utilisateur s'est déconnecté de partout, cette session a été révoquée, le compte a été supprimé ou le jeton a expiré avant qu'un rafraîchissement n'atteigne le socket —, il ferme le socket avec le code `4001`. Le client se reconnecte comme après n'importe quelle interruption, en s'authentifiant avec la session détenue à ce moment-là (rafraîchie si possible), ou de manière anonyme s'il n'y en a pas. La révocation d'un rôle ne ferme pas le socket : elle s'applique à partir de la trame de données suivante. Voir [Authentification & RLS](/docs/backend/realtime/#authentication--rls).
 - Si la connexion reste interrompue pendant plus d'environ 15 secondes, le callback `onError` de chaque abonnement (et le `onError` de chaque canal rejoint) est appelé **une seule fois** avec une `CorabaseApiError` dont le `code` est `CONNECTION_LOST`. L'abonnement n'est pas interrompu : continuez d'afficher ce que vous avez, marquez-le comme potentiellement obsolète et attendez. Lorsque le socket est de retour, le prochain `onUpdate` de l'abonnement transportera tout ce qui a été écrit entre-temps.
 - `client.ws.state` représente l'état de la connexion — `idle`, `connecting`, `connected`, `reconnecting`, `disconnected` ou `closed` — et `client.ws.onStateChange(listener)` est notifié de chaque changement. `disconnected` est l'état dans lequel `CONNECTION_LOST` a été signalé.
-- Les requêtes envoyées via le socket sont délivrées **au plus une fois (at-most-once)**. Une requête envoyée au moment de la perte de connexion échoue avec `CONNECTION_LOST` et n'est jamais renvoyée, car le serveur a pu déjà l'exécuter. Une requête attendant toujours un socket après 30 secondes échoue avec `REQUEST_TIMEOUT` sans avoir été envoyée.
+- Les requêtes envoyées via le socket sont délivrées **au plus une fois (at-most-once)**. Une requête envoyée au moment de la perte de connexion échoue avec `CONNECTION_LOST` et n'est jamais renvoyée, car le serveur a pu déjà l'exécuter. Une requête attendant toujours un socket après 30 secondes échoue avec `REQUEST_TIMEOUT` sans avoir été envoyée. Une requête faite dans l'état `disconnected` demande aussitôt une nouvelle connexion et, si cette tentative échoue, échoue avec `CONNECTION_LOST`, elle aussi sans avoir été envoyée.
 
 Tous les éléments de la liste après la déconnexion ont été introduits dans la version 0.24.
 

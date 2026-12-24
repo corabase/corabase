@@ -1,5 +1,5 @@
 ---
-sourceHash: 3bf30a4d60038650
+sourceHash: f458b7cc541e6e33
 slug: de/docs/cli/migrations
 title: "Migrationen"
 sidebar_label: "Migrationen"
@@ -91,7 +91,7 @@ ohne das Flag aus, um sie anzuwenden.
 
 ### Erstellen einer Baseline für eine Datenbank, die Corabase bereits gebootet hat
 
-Jeder Corabase-Boot stellt das Schema sicher (`ensure`), und `cora db push` wendet es direkt an. Eine Datenbank, auf der jemals eines von beiden ausgeführt wurde, enthält daher bereits die Tabellen und Typen, die die erste Migration erstellen würde. Auf einer solchen Datenbank ohne Migrationshistorie führt `cora db migrate` nichts aus: Es nennt die bereits vorhandenen Tabellen und den auszuführenden Befehl mit der Version der neuesten Migration. Es zeichnet die Baseline nicht selbstständig auf.
+Jeder Corabase-Boot stellt das Schema sicher (`ensure`), und `cora db push` wendet es direkt an. Eine Datenbank, auf der jemals eines von beiden ausgeführt wurde, enthält daher bereits die Tabellen und Typen, die die erste Migration erstellen würde. Auf einer solchen Datenbank ohne Migrationshistorie führt `cora db migrate` nichts aus: Es nennt die bereits vorhandenen Tabellen und den auszuführenden Befehl mit bereits eingesetzter Version. Das ist die Version vor der ersten Migration, die etwas löscht, umbenennt oder einen Typ ändert, weil ein Boot das nie tut, oder die neueste, wenn keine Migration das tut. Es zeichnet die Baseline nicht selbstständig auf.
 
 Mit der Migration ist alles in Ordnung — die Datenbank wurde lediglich auf anderem Wege bereitgestellt. Erfassen Sie einmalig den aktuellen Stand; derselbe Befehl führt die nachfolgenden Migrationen aus, und jedes spätere `cora db migrate` verhält sich ganz gewöhnlich:
 
@@ -99,7 +99,7 @@ Mit der Migration ist alles in Ordnung — die Datenbank wurde lediglich auf and
 cora db migrate --baseline 20260906101530
 ```
 
-Die Version ist das numerische Präfix der Migrationsdatei, die den Zustand beschreibt, der sich *jetzt* in der Datenbank befindet. Diese Migration und alle vorherigen werden als angewendet markiert; alles danach wird ausgeführt. Boot löscht oder benennt niemals um; falls also eine dieser Migrationen dies tut, setzen Sie die Baseline auf die Version davor. Bei einer Datenbank, gegen die noch nie gebootet wurde, ist keine Baseline erforderlich — migrieren Sie direkt.
+Die Version ist das numerische Präfix der Migrationsdatei, die den Zustand beschreibt, der sich *jetzt* in der Datenbank befindet. Diese Migration und alle vorherigen werden als angewendet markiert; alles danach wird ausgeführt. Boot löscht oder benennt niemals um, eine Migration, die das tut, muss also laufen: Setzen Sie die Baseline auf die Version davor, es sei denn, `cora db push` hat diese Änderung in dieser Datenbank bereits vorgenommen. Bei einer Datenbank, gegen die noch nie gebootet wurde, ist keine Baseline erforderlich — migrieren Sie direkt.
 
 Dasselbe geschieht später im regulären Workflow: Wenn Sie eine Tabelle bearbeiten, während `cora dev` läuft, fügt Boot die Spalte hinzu, bevor `cora db generate` die Migration schreibt, die sie hinzufügt. Dadurch bricht `cora db migrate` mit `column … already exists (42701)` ab. Setzen Sie für diese Migration auf dieselbe Weise eine Baseline. `--baseline` funktioniert auch auf einer Datenbank, die bereits Migrationen aufzeichnet: Es markiert alles bis zu dieser Version mit `atlas migrate set` als angewendet und gibt dies aus, bzw. meldet, dass nichts aufzuzeichnen ist, wenn die Historie diese Version bereits erreicht hat. Eine Version, die in keiner Datei in `drizzle/migrations` vorkommt, wird abgelehnt, bevor etwas ausgeführt wird, unter Nennung der vorhandenen Versionen.
 

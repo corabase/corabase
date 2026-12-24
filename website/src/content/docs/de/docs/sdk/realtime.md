@@ -1,5 +1,5 @@
 ---
-sourceHash: 42602a9d5aafecd1
+sourceHash: 451aa48b3aa64e9e
 title: Realtime-Abonnements
 sidebar_label: Realtime
 description: Abonnieren Sie Live-Datenänderungen mit dem typisierten Corabase-SDK über WebSocket-basierte Realtime-Listener.
@@ -209,7 +209,7 @@ Der WebSocket-Client übernimmt die Authentifizierung automatisch:
 - Wenn der Server die Sitzung des Sockets beendet – der Benutzer hat sich überall abgemeldet, diese Sitzung wurde widerrufen, das Konto wurde gelöscht oder das Token ist abgelaufen, bevor eine Aktualisierung den Socket erreichte –, schließt er den Socket mit dem Code `4001`. Der Client verbindet sich wie nach jedem Verbindungsabbruch wieder und authentifiziert sich mit der Sitzung, die er zu diesem Zeitpunkt hält (aktualisiert, falls möglich), oder anonym, wenn keine vorhanden ist. Der Entzug einer Rolle schließt den Socket nicht: Er greift ab dem nächsten Daten-Frame. Siehe [Authentifizierung & RLS](/docs/backend/realtime/#authentication--rls).
 - Wenn die Verbindung länger als etwa 15 Sekunden unterbrochen bleibt, wird die `onError`-Funktion jedes Abonnements (und jedes beigetretenen Channels) **einmal** mit einem `CorabaseApiError` aufgerufen, dessen `code` `CONNECTION_LOST` lautet. Das Abonnement wird nicht beendet: Zeigen Sie weiterhin die vorhandenen Daten an, markieren Sie sie als möglicherweise veraltet und warten Sie. Sobald der Socket wieder da ist, enthält das nächste `onUpdate` des Abonnements alle in der Zwischenzeit geschriebenen Daten.
 - `client.ws.state` spiegelt den Zustand der Verbindung wider – `idle`, `connecting`, `connected`, `reconnecting`, `disconnected` oder `closed` – und `client.ws.onStateChange(listener)` wird über jede Änderung informiert. `disconnected` ist der Zustand, in dem `CONNECTION_LOST` gemeldet wurde.
-- Über den Socket gesendete Anfragen erfolgen nach dem Prinzip **At-Most-Once** (höchstens einmal). Eine Anfrage, die beim Verbindungsabbruch gesendet wurde, schlägt mit `CONNECTION_LOST` fehl und wird nie erneut gesendet, da der Server sie möglicherweise bereits ausgeführt hat. Eine Anfrage, die nach 30 Sekunden immer noch auf einen Socket wartet, schlägt mit `REQUEST_TIMEOUT` fehl, ohne gesendet worden zu sein.
+- Über den Socket gesendete Anfragen erfolgen nach dem Prinzip **At-Most-Once** (höchstens einmal). Eine Anfrage, die beim Verbindungsabbruch gesendet wurde, schlägt mit `CONNECTION_LOST` fehl und wird nie erneut gesendet, da der Server sie möglicherweise bereits ausgeführt hat. Eine Anfrage, die nach 30 Sekunden immer noch auf einen Socket wartet, schlägt mit `REQUEST_TIMEOUT` fehl, ohne gesendet worden zu sein. Eine Anfrage im Zustand `disconnected` fordert sofort eine neue Verbindung an und schlägt, wenn dieser Versuch scheitert, mit `CONNECTION_LOST` fehl, ebenfalls ohne gesendet worden zu sein.
 
 Alle Punkte in der Liste nach der Abmeldung wurden in Version 0.24 eingeführt.
 

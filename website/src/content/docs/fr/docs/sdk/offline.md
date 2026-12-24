@@ -1,5 +1,5 @@
 ---
-sourceHash: a82706b807f55402
+sourceHash: 10d780de4a443263
 title: Synchronisation hors ligne et « Local-First »
 sidebar_label: Hors ligne
 description: Activez le moteur de synchronisation local-first du SDK typé Corabase — une base de données locale de lignes, des écritures hors ligne instantanées avec rollback et des requêtes réactives en direct.
@@ -246,7 +246,22 @@ Un onglet qui tourne encore en 0.43 partage la file d'attente avec les plus réc
 
 ## Utilisateurs
 
-La base de données locale et la boîte d'envoi sont partitionnées par utilisateur connecté. Les lignes en cache correspondent à ce que la sécurité au niveau des lignes a permis à cet utilisateur de voir, et une écriture en attente doit être rejouée au nom de son auteur — ainsi, se déconnecter puis se reconnecter sous un autre compte ne mélange jamais les deux. La déconnexion n'a besoin de rien effacer.
+La base de données locale et la boîte d'envoi sont partitionnées par utilisateur connecté. Les lignes en cache correspondent à ce que la sécurité au niveau des lignes a permis à cet utilisateur de voir, et une écriture en attente doit être rejouée au nom de son auteur — ainsi, se déconnecter puis se reconnecter sous un autre compte ne mélange jamais les deux.
+
+:::caution[Les lignes restent sur l'appareil après la déconnexion]
+La déconnexion n'efface rien. Les lignes qu'une personne a lues et ses écritures non envoyées restent dans la base de données du navigateur. L'application ne les montre pas à l'utilisateur suivant, mais quiconque peut ouvrir les outils de développement du navigateur peut les lire.
+:::
+
+Sur un ordinateur partagé, effacez-les **avant** `signOut()` : `clear()` agit sur la personne connectée à ce moment-là. Il supprime aussi les écritures non envoyées ; envoyez-les donc d'abord, et demandez confirmation quand certaines n'ont pas pu l'être :
+
+```typescript
+const { remaining } = await client.offline!.sync();
+if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
+await client.offline!.clear();
+await client.auth.signOut();
+```
+
+Fermez d'abord les autres onglets de l'application : un onglet encore ouvert continue d'enregistrer ce qu'il lit.
 
 ### Pendant la restauration de la session
 

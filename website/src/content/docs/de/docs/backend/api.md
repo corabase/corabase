@@ -1,5 +1,5 @@
 ---
-sourceHash: 84fd23e45f4329b9
+sourceHash: 2cbce0f0d0dcd740
 title: REST API
 sidebar_label: REST API
 description: Automatisch generierte REST-API-Endpunkte für jede Tabelle mit Filterung, Sortierung, Paginierung und Einbindung von Relationen.
@@ -138,7 +138,7 @@ Aus demselben Grund führen `page` und `offset` zusammen zu einem 400 `PAGE_WITH
 
 ### Zählung überspringen
 
-`meta.total` ist ein `COUNT(*)` über jede passende Zeile — bei einer großen Tabelle der Hauptaufwand einer Listenanfrage. `?count=none` (`GET /api/data/orders?count=none`) überspringt dies: kein `meta.total`, während `meta.hasMore` exakt bleibt (der Lesevorgang fordert eine Zeile mehr als die Seite an). `?count=exact` ist der Standardwert; jeder andere Wert führt zu einem 400 `INVALID_COUNT`. Ein Lesevorgang mit `?distinct=true` wird nie gezählt, ebenso wenig wie eine Vektorsuche mit einem `vectorThreshold` (siehe [Vektorsuche](/docs/backend/vector-search/)).
+`meta.total` ist ein `COUNT(*)` über jede passende Zeile — bei einer großen Tabelle der Hauptaufwand einer Listenanfrage. `?count=none` (`GET /api/data/orders?count=none`) überspringt dies: kein `meta.total`, während `meta.hasMore` exakt bleibt (der Lesevorgang fordert eine Zeile mehr als die Seite an). `?count=exact` ist der Standardwert; jeder andere Wert führt zu einem 400 `INVALID_COUNT`. Eine Seite mit weniger Zeilen als ihr `limit` ist das Ende der Liste, ihre Gesamtzahl braucht daher kein `COUNT(*)`, außer wenn ein `beforeQuery`-Hook läuft. Ein Lesevorgang mit `?distinct=true` wird nie gezählt, ebenso wenig wie eine Vektorsuche mit einem `vectorThreshold` (siehe [Vektorsuche](/docs/backend/vector-search/)).
 
 ### Cursor-Paginierung
 

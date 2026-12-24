@@ -1,5 +1,5 @@
 ---
-sourceHash: 42602a9d5aafecd1
+sourceHash: 451aa48b3aa64e9e
 title: Inscrições em Tempo Real
 sidebar_label: Tempo Real
 description: Inscreva-se em alterações de dados em tempo real com o SDK tipado do Corabase usando listeners em tempo real baseados em WebSocket.
@@ -252,7 +252,7 @@ O cliente WebSocket lida com a autenticação automaticamente:
 - Se o servidor encerrar a sessão do socket — o usuário fez logout em todos os lugares, esta sessão foi revogada, a conta foi excluída ou o token expirou antes de uma atualização atingir o socket —, ele fecha o socket com o código `4001`. O cliente reconecta como em qualquer queda, autenticando-se com a sessão que possui no momento (atualizada, se possível) ou anonimamente quando não houver nenhuma. A remoção de uma role não fecha o socket: ela se aplica a partir do próximo frame de dados. Veja [Autenticação e RLS](/docs/backend/realtime/#authentication--rls).
 - Se a conexão permanecer inativa por mais de cerca de 15 segundos, o `onError` de cada inscrição (e o `onError` de cada canal conectado) é chamado **uma vez** com um `CorabaseApiError` cujo `code` é `CONNECTION_LOST`. A inscrição não é encerrada: continue exibindo o que você tem, marque como possivelmente desatualizado e aguarde. Quando o socket retornar, o próximo `onUpdate` da inscrição trará tudo o que foi gravado nesse intervalo.
 - `client.ws.state` é o estado da conexão — `idle`, `connecting`, `connected`, `reconnecting`, `disconnected` ou `closed` — e `client.ws.onStateChange(listener)` é notificado a cada alteração. `disconnected` é o estado no qual `CONNECTION_LOST` foi reportado.
-- Requisições enviadas pelo socket são do tipo **at-most-once**. Uma requisição enviada no momento em que a conexão caiu falha com `CONNECTION_LOST` e nunca é reenviada, já que o servidor pode já tê-la executado. Uma que ainda esteja aguardando por um socket após 30 segundos falha com `REQUEST_TIMEOUT` sem ser enviada.
+- Requisições enviadas pelo socket são do tipo **at-most-once**. Uma requisição enviada no momento em que a conexão caiu falha com `CONNECTION_LOST` e nunca é reenviada, já que o servidor pode já tê-la executado. Uma que ainda esteja aguardando por um socket após 30 segundos falha com `REQUEST_TIMEOUT` sem ser enviada. Uma feita enquanto o estado é `disconnected` pede uma nova conexão na hora e, se essa tentativa falha, falha com `CONNECTION_LOST`, também sem ser enviada.
 
 Tudo na lista após o logout chegou na versão 0.24.
 

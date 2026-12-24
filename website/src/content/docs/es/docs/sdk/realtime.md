@@ -1,5 +1,5 @@
 ---
-sourceHash: 42602a9d5aafecd1
+sourceHash: 451aa48b3aa64e9e
 title: Suscripciones en tiempo real
 sidebar_label: Tiempo real
 description: Suscríbase a los cambios de datos en vivo con el SDK tipado de Corabase mediante listeners en tiempo real basados en WebSocket.
@@ -209,7 +209,7 @@ El cliente WebSocket gestiona la autenticación automáticamente:
 - Si el servidor finaliza la sesión del socket — el usuario cerró sesión en todas partes, esta sesión fue revocada, la cuenta fue eliminada o el token expiró antes de que una actualización llegara al socket — cierra el socket con el código `4001`. El cliente se reconecta como después de cualquier caída, autenticándose con la sesión que posea en ese momento (actualizada si es posible) o de forma anónima cuando no haya ninguna. La revocación de un rol no cierra el socket: se aplica a partir del siguiente frame de datos. Consulte [Autenticación y RLS](/docs/backend/realtime/#authentication--rls).
 - Si la conexión permanece caída durante más de unos 15 segundos, se llama **una vez** al `onError` de cada suscripción (y al `onError` de cada canal al que se haya unido) con un `CorabaseApiError` cuyo `code` es `CONNECTION_LOST`. La suscripción no se finaliza: continúe mostrando lo que tiene, márquelo como posiblemente desactualizado y espere. Cuando el socket regrese, el próximo `onUpdate` de la suscripción traerá todo lo escrito mientras tanto.
 - `client.ws.state` es el estado de la conexión — `idle`, `connecting`, `connected`, `reconnecting`, `disconnected` o `closed` — y a `client.ws.onStateChange(listener)` se le notifica cada cambio. `disconnected` es el estado en el que se ha reportado `CONNECTION_LOST`.
-- Las solicitudes enviadas a través del socket son de tipo **a lo sumo una vez (at-most-once)**. Una solicitud que se envió cuando se cayó la conexión falla con `CONNECTION_LOST` y nunca se vuelve a enviar, ya que es posible que el servidor ya la haya ejecutado. Una que aún esté esperando un socket después de 30 segundos falla con `REQUEST_TIMEOUT` sin haber sido enviada.
+- Las solicitudes enviadas a través del socket son de tipo **a lo sumo una vez (at-most-once)**. Una solicitud que se envió cuando se cayó la conexión falla con `CONNECTION_LOST` y nunca se vuelve a enviar, ya que es posible que el servidor ya la haya ejecutado. Una que aún esté esperando un socket después de 30 segundos falla con `REQUEST_TIMEOUT` sin haber sido enviada. Una hecha mientras el estado es `disconnected` pide una conexión nueva de inmediato y, si ese intento falla, falla con `CONNECTION_LOST`, también sin haber sido enviada.
 
 Todo lo que figura en la lista después del cierre de sesión se incorporó en la versión 0.24.
 

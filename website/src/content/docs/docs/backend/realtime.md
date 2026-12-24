@@ -162,8 +162,8 @@ query run as them:
 
 2. **Debounced RLS refetch.** After **300ms** (`REFETCH_DEBOUNCE_MS`), the server
    refetches the table with your original filters and sort order. The query
-   runs inside a transaction that sets the transaction-local `app.user_id` and
-   `app.user_roles` from the subscriber's `SubscriptionAuthContext`, so Postgres
+   is sent together with the `app.user_id` and `app.user_roles` of the
+   subscriber's `SubscriptionAuthContext`, which hold for that query alone, so Postgres
    evaluates Row-Level Security under that client's identity and only the rows
    they are authorized to see are sent in the `collection_update`. The debounce
    also coalesces a burst of writes into one query. It waits for 300 ms without
@@ -217,8 +217,8 @@ The frame is `{ rows, pks, meta }`:
 }
 ```
 
-`meta` is counted inside the same RLS-bound transaction that read the rows, so
-it describes exactly the rows beside it. Without it, a client needing a total
+`meta` is counted right after the rows are read, under the same identity and the
+same policies, so it describes the rows beside it. Without it, a client needing a total
 had to issue a `GET /count` **per push** — one extra round trip per write, per
 subscriber, and a window in which the count and the rows described different
 states of the table.
@@ -236,10 +236,11 @@ table it touched — not with the number of open sockets:
 - Subscriptions that ask the same question (same path, filters, sort, page,
   `include`, `fields`, search) as the same principal (same user id, roles,
   guest flag and claims) share one refetch. A write to a list costs **one
-  transaction per such group** — the read and its count — however many sockets
+  read per such group** — the page and its count — however many sockets
   hold it; every member still gets a frame built from rows read under that
   identity. A first page that comes back shorter than its `limit` is the whole
-  set, so it is not counted at all.
+  set, so it is not counted at all. Sockets of one principal that subscribe to the same
+  question at the same moment also share the first read, as long as it has not begun.
 - A single-record subscription is asked only when its own record changes.
 - A list filtered with `==` or `in` on a column of the table is asked only
   when the write can reach it: when the row matched the filter before the
@@ -252,7 +253,7 @@ table it touched — not with the number of open sockets:
 - Different principals never share a read — that is what keeps a frame from
   carrying a row its reader may not see. A list that RLS alone narrows (the
   same unfiltered list, watched by a thousand different signed-in users) is a
-  thousand reads on every write to it, in a thousand transactions.
+  thousand reads on every write to it, each under its own identity.
 
 The pre-filter asks every list on the table, as before, whenever it cannot be
 sure a list is unaffected:
@@ -263,8 +264,9 @@ sure a list is unaffected:
   loads relations (`include`), a table with an `afterRead` hook, and a column
   with a field-level hook are never pre-filtered.
 - It needs the row's values before and after the write. A write through the
-  API supplies them for a create, and for an update that read the row first
-  (every REST update does). A change read from the WAL (`REALTIME_CDC=wal`, or
+  API supplies them for a create, and for an update that read the row first:
+  one with `If-Match`, or on a table with history, hooks, soft delete, a tenant
+  or per-column access. Any other update asks every list. A change read from the WAL (`REALTIME_CDC=wal`, or
   `auto` where the WAL is available) supplies the whole new row, but the old
   one only as its key unless the table has `REPLICA IDENTITY FULL` — so an
   external `UPDATE` or `DELETE` of a non-key column asks every list. The
@@ -276,9 +278,9 @@ Measured on a laptop against PostgreSQL 18 in Docker, with a 20-connection pool
 (`tooling/scripts/bench-realtime-fanout.mts`), one write to a table whose
 policy shows each user their own rows:
 
-| Subscribers on the table | Transactions for the write | Fan-out done after the write |
-|--------------------------|----------------------------|------------------------------|
-| 5,000 users, each `where owner == me`, write through the API | 1 | ~305 ms |
+| Subscribers on the table | Reads for the write | Fan-out done after the write |
+|--------------------------|---------------------|------------------------------|
+| 5,000 users, each `where owner == me`, a row created through the API | 1 | ~305 ms |
 | 5,000 users, each `where owner == me`, raw SQL read from the WAL | 1 | ~307 ms |
 | 5,000 sockets of one user, one list | 1 | ~311 ms |
 | 1,000 users, the same unfiltered list | 1,000 | ~780 ms |
@@ -487,7 +489,7 @@ The typed SDK automatically reconnects when the WebSocket connection drops:
 - **No give-up while anything is live** — While a subscription or a joined channel exists, the client keeps redialling at the 30-second ceiling for as long as the outage lasts. With nothing registered it stops after 5 failed attempts, and the next subscription dials again. In a browser, the `online` event and the tab becoming visible again both redial at once instead of waiting out the backoff.
 - **Outages are reported once** — When the connection has been down for 14 seconds, however many redials that took, every live subscription's `onError` and every joined channel's `onError` receives one `CorabaseApiError` with code `CONNECTION_LOST`. The subscription is **kept**: the error says its data is not updating, not that it has ended.
 - **Automatic resubscription** — On successful reconnect, all active subscriptions are re-registered with the server, and each one's next `onUpdate` carries whatever was written while the client was away. That update is the recovery signal. No manual intervention needed.
-- **Requests are at-most-once** — A request made while the socket is down waits for it, for up to 30 seconds from the call, and then fails with `REQUEST_TIMEOUT` without ever being sent. A request that was already sent when the connection dropped fails with `CONNECTION_LOST` and is **not** sent again: the server may or may not have run it, and only the caller knows whether running it twice is safe.
+- **Requests are at-most-once** — A request made while the socket is down waits for it, for up to 30 seconds from the call, and then fails with `REQUEST_TIMEOUT` without ever being sent. Once the outage has been reported, the request makes the client dial at once instead, and fails with `CONNECTION_LOST` when that attempt fails, also without being sent. A request that was already sent when the connection dropped fails with `CONNECTION_LOST` and is **not** sent again: the server may or may not have run it, and only the caller knows whether running it twice is safe.
 
 `client.ws.state` says where the connection is, and `onStateChange` is told every
 change:
@@ -522,7 +524,7 @@ The Corabase admin shows a banner of its own while the state is `disconnected`, 
 WebSocket subscriptions automatically respect Row-Level Security (RLS) policies. When the client is authenticated:
 
 1. The WebSocket connection authenticates using the same JWT token as the REST API.
-2. Every subscription refetch runs inside a PostgreSQL transaction with `set_config('app.user_id', ...)` and `set_config('app.user_roles', ...)` — ensuring RLS policies are enforced.
+2. Every subscription refetch is sent with `set_config('app.user_id', ...)` and `set_config('app.user_roles', ...)`, which hold for that query alone — ensuring RLS policies are enforced.
 3. The identity is checked again for as long as the socket is open, not only when it authenticates. Before each data frame the server asks what an HTTP request would ask: is the token still valid, was its session signed out or revoked, does the account still exist, and which roles does it hold now. Channel frames are checked at most every 5 seconds; while the auth store cannot answer, the last successful check is honoured for up to 60 seconds. Frames that arrive on one socket while its check is still under way — a client re-sending its subscriptions after a reconnect — share that check rather than each asking again; the next frame after it settles asks afresh. A socket that only listens is asked at least every 30 seconds, and a token stops being honoured at the instant it expires. A role taken away, or a scope taken from an API key, applies from the next data frame (or, for a frame that shared a check already under way, from the one after), to reads, writes and open subscriptions alike. A socket whose identity has ended receives an `AUTH_ERROR` frame and is closed with code `4001`. With the built-in auth the frame's code says why, as the HTTP routes say it: `SESSION_REVOKED` (signed out, revoked, or the account deleted), `ACCOUNT_DISABLED` or `TOKEN_EXPIRED`; another auth adapter's is `SESSION_ENDED`. An `AUTHENTICATE` for a revoked session or a disabled account is refused with `SESSION_REVOKED` or `ACCOUNT_DISABLED` (a token that does not verify, or has expired, with `INVALID_TOKEN`). The SDK does not ask again with the same token, and hands the refusal, code included, to the `onError` of whatever needed the account. The SDK authenticates its socket again each time it refreshes its token; a new token for the same identity (the same user id, roles, guest flag and claims) leaves the open subscriptions as they are, and one for a different identity refetches each of them as it. After a `4001` it reconnects with the session it holds then, or with none. A client speaking the protocol directly has to send a fresh token in `AUTHENTICATE` before the old one expires.
 
 This means each socket only receives updates for records its authenticated identity may see.
@@ -575,6 +577,7 @@ channel.onError((error) => {
 
 | Code | Means |
 |------|-------|
+| `INVALID_CHANNEL` | The channel's name is empty, contains a NUL character, or is longer than 2,600 bytes on a channel that keeps its messages. The join is refused |
 | `CHANNEL_FORBIDDEN` | You are not a member of the channel — join it before broadcasting or reading its history |
 | `RATE_LIMITED` | Past the channel frame budget (7,200 channel frames a minute per socket), or, for a history request, past the [data rate limit](#what-a-write-costs-and-the-limits) |
 | `CHANNEL_HISTORY_WRITE_FAILED` | A retained broadcast could not be persisted, so it was dropped |

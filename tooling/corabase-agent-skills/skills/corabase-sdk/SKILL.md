@@ -831,7 +831,8 @@ corabase.offline!.onStatusChange(({ online, syncing, pending, lastSyncedAt, last
 
 await corabase.offline!.sync();      // "retry now" — resolves { flushed, remaining }
 await corabase.offline!.pending();   // the queued mutations themselves
-await corabase.offline!.clear();     // DESTRUCTIVE: drops queued writes and local rows
+await corabase.offline!.clear();     // DESTRUCTIVE: drops queued writes and local rows.
+                                     // Sign-out keeps both on the device: on a shared computer, sync() and clear() before signOut()
 await corabase.offline!.pending({ orphaned: true });  // writes queued while signed out, held back from the signed-in user
 ```
 
