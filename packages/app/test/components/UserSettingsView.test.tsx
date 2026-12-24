@@ -307,14 +307,17 @@ describe("UserSettingsView profile", () => {
     });
 
     it("keeps what was typed when another tab is looked at, or the session is renewed", async () => {
-        const host = (displayName: string) => (
-            <AuthControllerContext.Provider value={{
+        const host = (displayName: string) => {
+            const authController = {
                 ...fakeAuthController({ user: fakeUser({ uid: "u1", email: "me@corp.com", displayName }) }),
                 fetchSessions: async () => []
-            }}>
-                <UserSettingsView/>
-            </AuthControllerContext.Provider>
-        );
+            };
+            return (
+                <AuthControllerContext.Provider value={authController}>
+                    <UserSettingsView/>
+                </AuthControllerContext.Provider>
+            );
+        };
         const { rerender } = render(host("Me"));
         fireEvent.change(screen.getByLabelText("display_name"), { target: { value: "Ann" } });
         await act(async () => { fireEvent.mouseDown(screen.getByRole("tab", { name: "sessions" })); });
@@ -332,12 +335,13 @@ describe("UserSettingsView profile", () => {
 describe("UserSettingsView revoke all sessions", () => {
     it("asks first, and says that this device is signed out too", async () => {
         const revokeAllSessions = jest.fn(async () => undefined);
+        const authController = {
+            ...fakeAuthController({ user: fakeUser({ uid: "u1", email: "me@corp.com" }) }),
+            fetchSessions: async () => [{ id: "s1", userAgent: "Laptop", createdAt: "2026-01-03T00:00:00Z" }],
+            revokeAllSessions
+        };
         render(
-            <AuthControllerContext.Provider value={{
-                ...fakeAuthController({ user: fakeUser({ uid: "u1", email: "me@corp.com" }) }),
-                fetchSessions: async () => [{ id: "s1", userAgent: "Laptop", createdAt: "2026-01-03T00:00:00Z" }],
-                revokeAllSessions
-            }}>
+            <AuthControllerContext.Provider value={authController}>
                 <UserSettingsView/>
             </AuthControllerContext.Provider>
         );
