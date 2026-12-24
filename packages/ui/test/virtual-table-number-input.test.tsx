@@ -210,3 +210,18 @@ describe.each([
         expect(saved).toEqual([]);
     });
 });
+
+/**
+ * Escape puts back what the cell had. Saved over by a pause, a numeric with
+ * more digits than a double holds could only be put back rounded: the stored
+ * 123456789012345678913.5 was 123456789012345680000 after the Escape.
+ */
+test("a number that may have come rounded is saved over only as the cell is left", () => {
+    const saved: (number | null)[] = [];
+    const { rerender } = render(<Cell initial={123456789012345680000} saved={saved}/>);
+    fireEvent.change(input(), { target: { value: "12" } });
+    pause();
+    expect(saved).toEqual([]);
+    rerender(<Cell initial={123456789012345680000} saved={saved} focused={false}/>);
+    expect(saved).toEqual([12]);
+});

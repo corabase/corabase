@@ -13,6 +13,21 @@ function parseText(text: string | null): number | string | null {
     return /^-?\d+$/.test(text) && !Number.isSafeInteger(Number(text)) ? text : parseFloat(text);
 }
 
+/**
+ * Whether a number may stand for another one: a numeric with more digits than
+ * a double holds comes here rounded.
+ */
+function mayBeRounded(value: number | string | null): boolean {
+    if (typeof value !== "number") return false;
+    const digits = String(value).replace(/e.*$/, "").replace(/\D/g, "").replace(/^0+/, "");
+    return digits.length > 15;
+}
+
+/** Typing is saved when it pauses for this long. */
+const PAUSE = 400;
+/** The longest a timer waits: saved only as the cell is left. */
+const NO_PAUSE = 2 ** 31 - 1;
+
 export function VirtualTableNumberInput(props: {
     /** Names the control for a screen reader: a column header is no name for it. */
     name?: string;
@@ -71,7 +86,9 @@ export function VirtualTableNumberInput(props: {
         else updateValue(typed);
     }, [internalValue, value, updateValue]);
 
-    useDebouncedCallback(internalValue, doUpdate, !focused, 400);
+    // Escape writes back what a pause has saved over, and a rounded number
+    // cannot be written back: it is saved over only as the cell is left.
+    useDebouncedCallback(internalValue, doUpdate, !focused, mayBeRounded(propValue) ? NO_PAUSE : PAUSE);
 
     useEffect(() => {
         if (!focused && propStringValue !== internalValue)
