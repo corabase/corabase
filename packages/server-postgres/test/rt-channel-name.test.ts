@@ -90,4 +90,32 @@ describe("RealtimeService — a channel's name", () => {
 
         expect(errorCodes(ws)).toEqual([]);
     });
+
+    // Postgres holds a retained message under its channel's name: text with no
+    // NUL in it, in an index that takes 2.7 kB of it. The join used to be
+    // answered, and every broadcast after it refused as a failed store.
+    it("refuses a name with a NUL character, naming the channel", async () => {
+        const ws = createClient(service, "c1");
+
+        await service.handleClientMessage("c1", { type: "join_channel", payload: { channel: "a\u0000b" } });
+
+        expect(errorCodes(ws)).toEqual(["INVALID_CHANNEL"]);
+        expect(JSON.parse(ws.send.mock.calls[0][0])).toMatchObject({ channel: "a\u0000b" });
+    });
+
+    it("refuses a name too long to retain, and only where the channel is retained", async () => {
+        await service.configureChannelHistory([{ match: "kept:*", limit: 10 }]);
+        const ws = createClient(service, "c1");
+        const join = (channel: string) => service.handleClientMessage("c1", { type: "join_channel", payload: { channel } });
+        // Counted as it is stored: two bytes a letter.
+        const kept = (bytes: number) => `kept:${"é".repeat((bytes - 5) / 2)}`;
+
+        await join(kept(2_601));
+        expect(errorCodes(ws)).toEqual(["INVALID_CHANNEL"]);
+
+        ws.send.mockClear();
+        await join(kept(2_599));
+        await join("é".repeat(5_000));
+        expect(errorCodes(ws)).toEqual([]);
+    });
 });

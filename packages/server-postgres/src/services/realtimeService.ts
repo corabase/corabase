@@ -3074,6 +3074,9 @@ roles: ["anon"] };
         this.channelAuthorizer = authorizer;
     }
 
+    /** What fits, beside a sequence number or a client's id, in the 2,704 bytes a btree index takes of a row. */
+    private static readonly MAX_RETAINED_CHANNEL_NAME_BYTES = 2_600;
+
     /** Which action each channel frame is asking to perform. */
     private static readonly CHANNEL_ACTIONS: Record<string, ChannelAction> = {
         join_channel: "join",
@@ -3108,6 +3111,18 @@ roles: ["anon"] };
         const channel = payload?.channel;
         if (typeof channel !== "string" || channel === "") {
             this.sendError(clientId, "A channel frame needs `channel`, a non-empty string.", undefined, "INVALID_CHANNEL");
+            return;
+        }
+        // Retained messages and the shared presences are stored under the
+        // name. One Postgres cannot store used to be joined, and then every
+        // broadcast to it refused.
+        const unstorable = channel.includes("\u0000")
+            ? "A channel's name cannot hold a NUL character."
+            : Buffer.byteLength(channel, "utf8") > RealtimeService.MAX_RETAINED_CHANNEL_NAME_BYTES && this.channelHistory?.retentionFor(channel)
+                ? `The name of a channel whose messages are kept can take ${RealtimeService.MAX_RETAINED_CHANNEL_NAME_BYTES} bytes at most.`
+                : undefined;
+        if (unstorable) {
+            this.sendError(clientId, unstorable, undefined, "INVALID_CHANNEL", channel);
             return;
         }
 
