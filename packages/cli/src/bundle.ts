@@ -1234,6 +1234,39 @@ force: true });
 }
 
 /**
+ * {@link cleanOutDir}, keeping the last build until this one has compiled.
+ *
+ * A type error is the usual way a build fails, and it used to take the bundle
+ * a `cora start` on the same machine restarts from. `restore` puts it back in
+ * place of the half-written output, and answers whether there was one.
+ */
+function setAsideOutDir(projectRoot: string, outDir: string): { restore(): boolean; discard(): void } {
+    const aside = path.join(projectStateWritePath(projectRoot), "previous-bundle");
+    fs.rmSync(aside, { recursive: true, force: true });
+    const relative = path.relative(projectRoot, outDir);
+    let kept = false;
+    if (relative !== "" && !relative.startsWith("..") && fs.existsSync(path.join(outDir, "manifest.json"))) {
+        try {
+            fs.mkdirSync(path.dirname(aside), { recursive: true });
+            fs.renameSync(outDir, aside);
+            kept = true;
+        } catch {
+            // A mounted directory cannot be moved: built over, as before.
+        }
+    }
+    cleanOutDir(projectRoot, outDir);
+    return {
+        restore: () => {
+            if (!kept) return false;
+            fs.rmSync(outDir, { recursive: true, force: true });
+            fs.renameSync(aside, outDir);
+            return true;
+        },
+        discard: () => fs.rmSync(aside, { recursive: true, force: true })
+    };
+}
+
+/**
  * Regenerate the Drizzle schema from the tables.
  *
  * Delegated to the database driver's own CLI — the same code `cora schema
@@ -1609,10 +1642,6 @@ export async function buildBundle(options: BuildBundleOptions): Promise<BuildBun
 
     log(options, chalk.dim(`  compiling ${includes.length} source group(s) → ${path.relative(projectRoot, outDir)}/`));
 
-    cleanOutDir(projectRoot, outDir);
-    const aliases = await readProjectPaths(projectRoot);
-    const tsconfigPath = await writeBundleTsconfig(projectRoot, outDir, includes, aliases, options);
-
     const tsc = resolveLocalBin(projectRoot, "tsc");
     if (!tsc) {
         throw new Error(
@@ -1620,13 +1649,21 @@ export async function buildBundle(options: BuildBundleOptions): Promise<BuildBun
         );
     }
 
+    const aliases = await readProjectPaths(projectRoot);
+    const previous = setAsideOutDir(projectRoot, outDir);
+    const tsconfigPath = await writeBundleTsconfig(projectRoot, outDir, includes, aliases, options);
+
     const { execa } = await import("execa");
     try {
         await execa(tsc, ["-p", tsconfigPath], { cwd: projectRoot,
 stdio: toolStdio(options.quietStdout) });
     } catch {
-        throw new Error("TypeScript compilation failed — the bundle was not written.");
+        const left = previous.restore()
+            ? `, and ${path.relative(projectRoot, outDir)}/ still holds the last build that compiled`
+            : "";
+        throw new Error(`TypeScript compilation failed — the bundle was not written${left}.`);
     }
+    previous.discard();
 
     // Node resolves these files directly, so their specifiers must be complete.
     const normalized = normalizeEsmSpecifiers(outDir, {

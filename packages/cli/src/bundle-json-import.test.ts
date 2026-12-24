@@ -54,6 +54,32 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+describe("a build that does not compile", () => {
+    // It said "the bundle was not written", having deleted the one before it:
+    // `cora start` had nothing left to start.
+    it("leaves the last build that did, and says so", async () => {
+        const { outDir } = await build();
+        const files = () => fs.readdirSync(outDir, { recursive: true }).sort();
+        const before = files();
+        const good = fs.readFileSync(path.join(scratch, "backend/functions/greet.ts"), "utf8");
+        write("backend/functions/greet.ts", `const broken: number = "x";\n${good}`);
+        write("backend/functions/added.ts", "export default { fetch: () => undefined, routes: [] };\n");
+
+        await expect(build()).rejects.toThrow("the bundle was not written, and dist-bundle/ still holds the last build that compiled.");
+        expect(files()).toEqual(before);
+
+        write("backend/functions/greet.ts", good);
+        await build();
+        expect(files()).toContain("backend/functions/added.js");
+        expect(fs.existsSync(path.join(scratch, ".corabase/previous-bundle"))).toBe(false);
+    });
+
+    it("does not speak of a build there never was", async () => {
+        write("backend/functions/greet.ts", "export const n: number = \"x\";\n");
+        await expect(build()).rejects.toThrow("the bundle was not written.");
+    });
+});
+
 describe("a JSON file a function imports", () => {
     it("is written next to the function, and the function loads under plain Node", async () => {
         const { outDir } = await build();
