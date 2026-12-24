@@ -1,5 +1,6 @@
 
 import { useEffect, useState, useMemo } from "react";
+import { deepEqual } from "fast-equals";
 import { joinDataPath } from "@corabase/common";
 import { User } from "@corabase/types";
 import { CorabaseContext, AdminCollection, AdminRow } from "@corabase/cms-types";
@@ -214,7 +215,11 @@ export function useFetch<M extends Record<string, any>, USER extends User = User
         let shown: AdminRow<M> | undefined = cached;
 
         const onEntityUpdate = async (delivered?: AdminRow<M> | null) => {
-            const updatedEntity = delivered && collection ? keepUndeliveredRelations(shown, delivered, collection) : delivered;
+            const current = delivered && collection ? keepUndeliveredRelations(shown, delivered, collection) : delivered;
+            // The record as it is on screen already, in another object: the
+            // first frame of one opened from a list. The form keeps the one it
+            // has, and draws nothing.
+            const updatedEntity = shown && deepEqual(shown, current) ? shown : current;
             shown = updatedEntity ?? undefined;
             showingEntity = Boolean(updatedEntity);
             writeCache(key, updatedEntity ?? undefined);
