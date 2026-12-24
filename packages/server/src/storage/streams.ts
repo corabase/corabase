@@ -7,6 +7,7 @@
  * over per request. These helpers are what the streamed paths share instead.
  */
 import fs from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 
 /** Anything that hands over bytes a chunk at a time: a Node readable, an SDK body. */
 type ByteSource = AsyncIterable<Uint8Array>;
@@ -96,6 +97,38 @@ export function meteredChunks(
  */
 export function fileWebStream(filePath: string, range?: { start: number; end: number }): ReadableStream<Uint8Array> {
     return webStreamFrom(() => fs.createReadStream(filePath, range ? { start: range.start, end: range.end } : {}));
+}
+
+const FILE_CHUNK_SIZE = 64 * 1024;
+
+/**
+ * An inclusive byte range of a file already open, as a web stream that reads a
+ * chunk when it is asked for one. It owns the handle: closed at the end of the
+ * range, on a failure, and when the reader leaves, even before the first chunk.
+ */
+export function openFileWebStream(file: FileHandle, range: { start: number; end: number }): ReadableStream<Uint8Array> {
+    let position = range.start;
+    return new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            try {
+                const wanted = Math.min(FILE_CHUNK_SIZE, range.end + 1 - position);
+                const { bytesRead, buffer } = wanted > 0
+                    ? await file.read(new Uint8Array(wanted), 0, wanted, position)
+                    : { bytesRead: 0, buffer: new Uint8Array() };
+                if (bytesRead > 0) controller.enqueue(buffer.subarray(0, bytesRead));
+                position += bytesRead;
+                if (bytesRead > 0 && position <= range.end) return;
+                await file.close();
+                controller.close();
+            } catch (err) {
+                await file.close().catch(() => undefined);
+                controller.error(err);
+            }
+        },
+        async cancel() {
+            await file.close();
+        }
+    }, { highWaterMark: 0 });
 }
 
 /** A buffer already in memory as a web stream of views onto it, never copies. */

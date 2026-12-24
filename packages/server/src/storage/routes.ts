@@ -10,7 +10,6 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
-import type { Stats } from "node:fs";
 import {
     StorageController,
     type StorageAuthorize,
@@ -20,7 +19,7 @@ import {
     type StoredObjectInfo,
     type StoredObjectStream
 } from "./types";
-import { bytesView, fileWebStream, readStreamFully } from "./streams";
+import { bytesView, openFileWebStream, readStreamFully } from "./streams";
 import { isAbsent, LocalStorageController, unstorableKeyOr } from "./LocalStorageController";
 import { UnknownStorageSourceError, type StorageRegistry } from "./storage-registry";
 import { DEFAULT_STORAGE_SOURCE_KEY, isAnonymousUid, isPublicStorageKey, scopeGrants, type DownloadConfig, type DownloadMetadata, type StorageSourceDefinition, type AuthAdapter } from "@corabase/types";
@@ -989,108 +988,116 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
 
             const absolutePath = localController.getAbsolutePath(resolvedPath, bucket ?? "default");
 
-            // `stat` rather than `access`: it answers the same existence
-            // question and also carries the size and mtime the validators are
-            // built from, so this is one syscall doing two jobs rather than two
-            // doing one each.
-            let localStat: Stats;
+            // Opened before it is described, and read through that handle: an
+            // upload that replaces the file puts another one at the path, and
+            // the bytes sent have to be those of the size and type announced.
+            let file: fsp.FileHandle;
             try {
-                localStat = await fsp.stat(absolutePath);
+                file = await fsp.open(absolutePath);
             } catch (error: unknown) {
                 if (!isAbsent(error)) throw error;
                 throw ApiError.notFound("File not found");
             }
-            // A folder is not an object. S3 and GCS answer 404 for one, and so
-            // does this: reading on regardless answered 500 with the
-            // filesystem's own error code (`EISDIR`) in the body.
-            if (!localStat.isFile()) {
-                throw ApiError.notFound("File not found");
-            }
-
-            // Get content type from metadata or infer from extension
-            let contentType = "application/octet-stream";
-            const metadataPath = `${absolutePath}.metadata.json`;
+            /** Whether the response body reads the file, and closes it. */
+            let handedOver = false;
             try {
-                const metadataRaw = await fsp.readFile(metadataPath, "utf-8");
-                const metadata = JSON.parse(metadataRaw);
-                contentType = metadata.contentType || contentType;
-            } catch {
-                // Ignore metadata errors (file may not exist)
-            }
+                const localStat = await file.stat();
+                // A folder is not an object. S3 and GCS answer 404 for one, and so
+                // does this: reading on regardless answered 500 with the
+                // filesystem's own error code (`EISDIR`) in the body.
+                if (!localStat.isFile()) {
+                    throw ApiError.notFound("File not found");
+                }
 
-            // Apply image transforms if requested and the file is a transformable image.
-            // Without `sharp` a rendition request is served the original: the
-            // caller asked for a smaller copy of an image it may read anyway.
-            if (transformOpts && isTransformableImage(contentType) && await imageTransformsAvailable()) {
-                const sourceVersion = buildEntityTag(localStat.size, localStat.mtimeMs);
-                const cacheKey = transformMemory.cache.buildKey(`${transformKeyPrefix}@${sourceVersion}`, transformOpts);
-                const transformed = await transformOnce(
-                    transformMemory,
-                    cacheKey,
-                    transformOpts,
-                    async () => Buffer.from(await fsp.readFile(absolutePath)),
-                    durableRenditions
-                        ? { cache: durableRenditions, controller: resolved, bucket }
-                        : undefined
-                );
-                const validators = objectValidators(transformed.data.byteLength, localStat.mtimeMs);
-                applyCacheHeaders(c, validators, cachePolicy(TRANSFORM_MAX_AGE));
+                // Get content type from metadata or infer from extension
+                let contentType = "application/octet-stream";
+                const metadataPath = `${absolutePath}.metadata.json`;
+                try {
+                    const metadataRaw = await fsp.readFile(metadataPath, "utf-8");
+                    const metadata = JSON.parse(metadataRaw);
+                    contentType = metadata.contentType || contentType;
+                } catch {
+                    // Ignore metadata errors (file may not exist)
+                }
+
+                // Apply image transforms if requested and the file is a transformable image.
+                // Without `sharp` a rendition request is served the original: the
+                // caller asked for a smaller copy of an image it may read anyway.
+                if (transformOpts && isTransformableImage(contentType) && await imageTransformsAvailable()) {
+                    const sourceVersion = buildEntityTag(localStat.size, localStat.mtimeMs);
+                    const cacheKey = transformMemory.cache.buildKey(`${transformKeyPrefix}@${sourceVersion}`, transformOpts);
+                    const transformed = await transformOnce(
+                        transformMemory,
+                        cacheKey,
+                        transformOpts,
+                        async () => Buffer.from(await fsp.readFile(absolutePath)),
+                        durableRenditions
+                            ? { cache: durableRenditions, controller: resolved, bucket }
+                            : undefined
+                    );
+                    const validators = objectValidators(transformed.data.byteLength, localStat.mtimeMs);
+                    applyCacheHeaders(c, validators, cachePolicy(TRANSFORM_MAX_AGE));
+                    if (isNotModified(c, validators)) return c.body(null, 304);
+                    c.header("Content-Type", transformed.contentType);
+                    return c.body(bytesView(transformed.data));
+                }
+
+                const validators = objectValidators(localStat.size, localStat.mtimeMs);
+                applyCacheHeaders(c, validators, cachePolicy(OBJECT_MAX_AGE));
+
+                const served = resolveServedContentType(contentType);
+                c.header("Content-Type", served.contentType);
+                if (served.attachment) c.header("Content-Disposition", "attachment");
+                if (served.contentSecurityPolicy) c.header("Content-Security-Policy", served.contentSecurityPolicy);
+
+                // Advertised before the conditional check so a 304 carries it too:
+                // a client revalidating a cached media file still needs to know it
+                // may seek once it has one.
+                c.header("Accept-Ranges", "bytes");
+
+                // Checked after the headers are set and before the file is read:
+                // the whole point is not to read or send the body.
                 if (isNotModified(c, validators)) return c.body(null, 304);
-                c.header("Content-Type", transformed.contentType);
-                return c.body(bytesView(transformed.data));
+
+                // Conditional first, then range — the order RFC 9110 requires.
+                const localRange = parseRange(applicableRange(c, validators), localStat.size);
+                if (localRange.kind === "unsatisfiable") {
+                    c.header("Content-Range", unsatisfiableContentRange(localStat.size));
+                    return c.body(null, 416);
+                }
+
+                // A HEAD is answered from the `stat`: Hono runs this handler for it
+                // and discards the body, so a body opened here would be read (or
+                // left holding a file descriptor) for nothing.
+                const isHead = c.req.method === "HEAD";
+
+                if (localRange.kind === "range") {
+                    const { start, end, length } = localRange.range;
+                    c.header("Content-Range", contentRange(localRange.range, localStat.size));
+                    c.header("Content-Length", String(length));
+                    // Only the requested slice leaves the disk, a chunk at a time.
+                    // Reading the whole file to answer a range would give up the
+                    // reason ranges exist.
+                    if (isHead) return c.body(null, 206);
+                    handedOver = true;
+                    return c.body(openFileWebStream(file, { start, end }), 206);
+                }
+
+                // Declared on the full response too, not only on a 206. A player
+                // sends HEAD before it seeks, and without a length it cannot work
+                // out what to ask for — which makes `Accept-Ranges` above an offer
+                // it has no way to take up.
+                c.header("Content-Length", String(localStat.size));
+
+                // Streamed from disk as the response is written. Read whole, the
+                // file sat in memory twice (the read, then a copy of it) for as
+                // long as the slowest client took to drain it.
+                if (isHead) return c.body(null, 200);
+                handedOver = true;
+                return c.body(openFileWebStream(file, { start: 0, end: localStat.size - 1 }));
+            } finally {
+                if (!handedOver) await file.close();
             }
-
-            const validators = objectValidators(localStat.size, localStat.mtimeMs);
-            applyCacheHeaders(c, validators, cachePolicy(OBJECT_MAX_AGE));
-
-            const served = resolveServedContentType(contentType);
-            c.header("Content-Type", served.contentType);
-            if (served.attachment) c.header("Content-Disposition", "attachment");
-            if (served.contentSecurityPolicy) c.header("Content-Security-Policy", served.contentSecurityPolicy);
-
-            // Advertised before the conditional check so a 304 carries it too:
-            // a client revalidating a cached media file still needs to know it
-            // may seek once it has one.
-            c.header("Accept-Ranges", "bytes");
-
-            // Checked after the headers are set and before the file is read:
-            // the whole point is not to read or send the body.
-            if (isNotModified(c, validators)) return c.body(null, 304);
-
-            // Conditional first, then range — the order RFC 9110 requires.
-            const localRange = parseRange(applicableRange(c, validators), localStat.size);
-            if (localRange.kind === "unsatisfiable") {
-                c.header("Content-Range", unsatisfiableContentRange(localStat.size));
-                return c.body(null, 416);
-            }
-
-            // A HEAD is answered from the `stat`: Hono runs this handler for it
-            // and discards the body, so a body opened here would be read (or
-            // left holding a file descriptor) for nothing.
-            const isHead = c.req.method === "HEAD";
-
-            if (localRange.kind === "range") {
-                const { start, end, length } = localRange.range;
-                c.header("Content-Range", contentRange(localRange.range, localStat.size));
-                c.header("Content-Length", String(length));
-                // Only the requested slice leaves the disk, a chunk at a time.
-                // Reading the whole file to answer a range would give up the
-                // reason ranges exist.
-                if (isHead) return c.body(null, 206);
-                return c.body(fileWebStream(absolutePath, { start, end }), 206);
-            }
-
-            // Declared on the full response too, not only on a 206. A player
-            // sends HEAD before it seeks, and without a length it cannot work
-            // out what to ask for — which makes `Accept-Ranges` above an offer
-            // it has no way to take up.
-            c.header("Content-Length", String(localStat.size));
-
-            // Streamed from disk as the response is written. Read whole, the
-            // file sat in memory twice (the read, then a copy of it) for as
-            // long as the slowest client took to drain it.
-            if (isHead) return c.body(null, 200);
-            return c.body(fileWebStream(absolutePath));
         }
 
         // For remote storage (S3, GCS, etc.), proxy the file through the backend.
