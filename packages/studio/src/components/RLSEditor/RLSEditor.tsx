@@ -122,6 +122,13 @@ function SidebarTableRow({ table, isSelected, onSelect, badge, dimmed, t }: {
 
 export const RLSEditor = ({ apiUrl = "" }: { apiUrl?: string }) => {
     const [mode, setMode] = useState<"inspector" | "direct">("inspector");
+    // Both tabs are about one table: the one in the URL.
+    const [searchParams, setSearchParams] = useSearchParams();
+    const showTable = (table: string) => setSearchParams(prev => {
+        const params = new URLSearchParams(prev);
+        params.set(RLS_TABLE_PARAM, table);
+        return params;
+    }, { replace: true });
     const { t } = useTranslation();
 
     return (
@@ -136,7 +143,7 @@ export const RLSEditor = ({ apiUrl = "" }: { apiUrl?: string }) => {
                 <Tab value="direct">{t("studio_rls_tab_direct")}</Tab>
             </Tabs>
             <div className="flex-1 min-h-0 overflow-hidden">
-                {mode === "direct" ? <DirectRlsPoliciesPanel /> : <RLSEditorInspector apiUrl={apiUrl} />}
+                {mode === "direct" ? <DirectRlsPoliciesPanel initialTable={searchParams.get(RLS_TABLE_PARAM)} onTableChange={showTable}/> : <RLSEditorInspector apiUrl={apiUrl} />}
             </div>
         </div>
     );

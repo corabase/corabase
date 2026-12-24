@@ -29,7 +29,7 @@ import {
     Trash2Icon,
     Typography
 } from "@corabase/ui";
-import { useSnackbarController, useTranslation } from "@corabase/app";
+import { ConfirmationDialog, useSnackbarController, useTranslation } from "@corabase/app";
 import {
     asBoolean,
     asNullableString,
@@ -85,12 +85,18 @@ function parseTable(raw: unknown): PgTableRls | null {
     };
 }
 
+const tableKey = (table: PgTableRls) => `${table.schema}.${table.name}`;
+
 /**
  * Direct PostgreSQL RLS policy manager over `/api/admin/db/tables`.
  * Works with zero `backend/schema` source files — every change applies live
  * to Postgres and reloads the data API immediately.
  */
-export function DirectRlsPoliciesPanel() {
+export function DirectRlsPoliciesPanel({ initialTable = null, onTableChange }: {
+    /** `schema.table` to open on; the first table without one. */
+    initialTable?: string | null;
+    onTableChange?: (table: string) => void;
+}) {
     const { requestJson } = useAdminFetch();
     const snackbar = useSnackbarController();
     const { t } = useTranslation();
@@ -98,7 +104,8 @@ export function DirectRlsPoliciesPanel() {
     const [tables, setTables] = useState<PgTableRls[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [selectedName, setSelectedName] = useState<string | null>(null);
+    const [selectedKey, setSelectedKey] = useState<string | null>(initialTable);
+    const [confirmDrop, setConfirmDrop] = useState<string | null>(null);
 
     const [dialogOpen, setDialogOpen] = useState(false);
     const [policyName, setPolicyName] = useState("");
@@ -116,7 +123,7 @@ export function DirectRlsPoliciesPanel() {
                 ? raw.tables.map(parseTable).filter((t): t is PgTableRls => t !== null)
                 : [];
             setTables(list);
-            setSelectedName((prev) => (prev && list.some((t) => t.name === prev) ? prev : (list[0]?.name ?? null)));
+            setSelectedKey((prev) => prev ?? (list[0] ? tableKey(list[0]) : null));
         } catch (err: unknown) {
             setError(err instanceof Error ? err.message : t("studio_rls_direct_load_failed"));
         } finally {
@@ -128,7 +135,7 @@ export function DirectRlsPoliciesPanel() {
         void load();
     }, [load]);
 
-    const selected = useMemo(() => tables.find((t) => t.name === selectedName) ?? null, [tables, selectedName]);
+    const selected = useMemo(() => tables.find((t) => tableKey(t) === selectedKey) ?? null, [tables, selectedKey]);
 
     const handleToggleRls = async (enabled: boolean) => {
         if (!selected) return;
@@ -197,12 +204,12 @@ export function DirectRlsPoliciesPanel() {
                         <div className="flex justify-center py-8"><CircularProgress size="small" /></div>
                     ) : tables.map((table) => (
                         <button
-                            key={table.name}
+                            key={tableKey(table)}
                             type="button"
-                            onClick={() => setSelectedName(table.name)}
+                            onClick={() => { setSelectedKey(tableKey(table)); onTableChange?.(tableKey(table)); }}
                             className={cls(
                                 "w-full text-left px-2.5 h-8 rounded-lg flex items-center justify-between gap-2 text-[13px] transition-colors cursor-pointer",
-                                table.name === selectedName
+                                tableKey(table) === selectedKey
                                     ? "bg-surface-active text-text-primary dark:text-text-primary-dark font-medium"
                                     : "text-text-secondary dark:text-text-secondary-dark hover:bg-surface-hover hover:text-text-primary dark:hover:text-text-primary-dark"
                             )}
@@ -281,7 +288,7 @@ export function DirectRlsPoliciesPanel() {
                                                     <IconButton
                                                         size="small"
                                                         aria-label={t("studio_rls_direct_drop_policy_aria", { name: p.name })}
-                                                        onClick={() => void handleDropPolicy(p.name)}
+                                                        onClick={() => setConfirmDrop(p.name)}
                                                     >
                                                         <Trash2Icon size={iconSize.smallest} className={"text-text-secondary hover:text-red-500 transition-colors"} />
                                                     </IconButton>
@@ -296,6 +303,18 @@ export function DirectRlsPoliciesPanel() {
                     </>
                 )}
             </main>
+
+            <ConfirmationDialog
+                open={confirmDrop !== null}
+                onAccept={() => {
+                    if (confirmDrop) void handleDropPolicy(confirmDrop);
+                    setConfirmDrop(null);
+                }}
+                acceptLabel={t("studio_rls_drop_policy_action")}
+                onCancel={() => setConfirmDrop(null)}
+                title={t("studio_rls_drop_policy_title")}
+                body={t("studio_rls_drop_policy_body", { policy: confirmDrop ?? "", table: selected?.name ?? "" })}
+            />
 
             <Dialog open={dialogOpen} onOpenChange={setDialogOpen} maxWidth="md" fullWidth>
                 <DialogTitle>{t("studio_rls_direct_new_policy_title", { name: selected?.name ?? "" })}</DialogTitle>

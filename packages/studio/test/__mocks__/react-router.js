@@ -11,15 +11,26 @@ const React = require("react");
  */
 const navigated = [];
 
+// One query string for every component on the page, and an empty one again when
+// the last of them is gone.
+let query = new URLSearchParams();
+const readers = new Set();
+const subscribe = (notify) => {
+    readers.add(notify);
+    return () => {
+        readers.delete(notify);
+        if (readers.size === 0) query = new URLSearchParams();
+    };
+};
+const setQuery = (next) => {
+    const value = typeof next === "function" ? next(query) : next;
+    if (value === query) return;
+    query = new URLSearchParams(value);
+    [...readers].forEach((notify) => notify());
+};
+
 function useSearchParams() {
-    const [params, setParams] = React.useState(() => new URLSearchParams());
-    const set = React.useCallback((next) => {
-        setParams((previous) => {
-            const value = typeof next === "function" ? next(previous) : next;
-            return value === previous ? previous : new URLSearchParams(value);
-        });
-    }, []);
-    return [params, set];
+    return [React.useSyncExternalStore(subscribe, () => query), setQuery];
 }
 
 function useNavigate() {
