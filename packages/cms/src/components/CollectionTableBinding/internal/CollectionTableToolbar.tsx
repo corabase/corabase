@@ -204,10 +204,11 @@ export function CollectionTableToolbar({
                             than its controls: the two groups cannot be squeezed
                             into each other. The right padding is room for the
                             last control's focus ring, which the scroller would
-                            otherwise cut. */}
+                            otherwise cut. Not shrunk: controls that arrive
+                            later have to widen it, or nothing measures again. */}
                         <div
                             ref={rowRef}
-                            className={"pl-2 @3xl/collection:pl-4 pr-1 flex flex-row justify-between items-center min-w-full w-max"}>
+                            className={"pl-2 @3xl/collection:pl-4 pr-1 flex flex-row justify-between items-center min-w-full w-max shrink-0"}>
 
                             {/* Takes the free space, which the preset chips in
                                 `actionsStart` grow into — and never narrower
