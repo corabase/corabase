@@ -12,7 +12,7 @@ import path from "path";
 import { execFileSync } from "child_process";
 import net from "net";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { cloudLinked, nextStepsLine, npmFailure, npmViewVersion, upgradeCommand, type UpgradeIo } from "./upgrade";
+import { askNpm, cloudLinked, nextStepsLine, npmFailure, npmViewVersion, upgradeCommand, type UpgradeIo } from "./upgrade";
 
 class Exited extends Error {
     constructor(readonly code: number) {
@@ -844,6 +844,30 @@ describe("npmViewVersion", () => {
     it("leaves the time an answer may take to the reader's npm configuration", () => {
         expect(npmViewVersion("@corabase/server@1.0.0").join(" ")).not.toContain("--fetch-timeout");
     });
+});
+
+describe("askNpm", () => {
+    // Behind a firewall that drops packets, `cora init` was silent for two and a half minutes.
+    it("says what it is waiting for when npm takes more than 3 seconds, and nothing when it does not", async () => {
+        const npmAnswering = (seconds: number) => {
+            const bin = path.join(root, `bin-${seconds}`);
+            fs.mkdirSync(bin);
+            fs.writeFileSync(path.join(bin, "npm"), `#!/bin/sh\nsleep ${seconds}\necho 1.2.3\n`, { mode: 0o755 });
+            vi.stubEnv("PATH", `${bin}${path.delimiter}${process.env.PATH}`);
+        };
+        try {
+            npmAnswering(0);
+            expect(await askNpm("@corabase/cli@latest")).toBe("1.2.3");
+            expect(stderr).toEqual([]);
+
+            npmAnswering(4);
+            expect(await askNpm("@corabase/cli@latest")).toBe("1.2.3");
+            expect(stderr.join("\n")).toContain("Waiting for the npm registry to answer");
+            expect(stdout).toEqual([]);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    }, 15_000);
 });
 
 describe("npmFailure", () => {

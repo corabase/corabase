@@ -240,7 +240,7 @@ const defaultIo: UpgradeIo = {
     // mapping — answers the question rather than whatever the CLI was run from.
     npmView: async (spec, cwd) => {
         try {
-            return (await execa("npm", npmViewVersion(spec), { cwd })).stdout;
+            return await askNpm(spec, cwd);
         } catch (err) {
             throw new Error(npmFailure(err));
         }
@@ -269,6 +269,24 @@ const defaultIo: UpgradeIo = {
  */
 export function npmViewVersion(spec: string): string[] {
     return ["view", spec, "version", "--fetch-retries=1", "--fetch-retry-mintimeout=1000", "--fetch-retry-maxtimeout=1000"];
+}
+
+/**
+ * Ask npm which version `spec` resolves to. Rejects with npm's own failure.
+ *
+ * npm takes two and a half minutes to give up on a registry whose packets are
+ * dropped and ten on one that never answers, and `npm view` prints nothing
+ * meanwhile, so after 3 seconds this says what is being waited for. On stderr: `--json` has stdout to itself.
+ */
+export async function askNpm(spec: string, cwd?: string): Promise<string> {
+    const waiting = setTimeout(() => {
+        console.error(chalk.gray("  Waiting for the npm registry to answer… npm can take minutes to give up on one it cannot reach."));
+    }, 3_000);
+    try {
+        return (await execa("npm", npmViewVersion(spec), { cwd })).stdout;
+    } finally {
+        clearTimeout(waiting);
+    }
 }
 
 /**
