@@ -605,14 +605,33 @@ export function atlasDevDatabaseUrl(
 
 export function getDevDatabaseUrl(databaseUrl: string): string {
     try {
-        const parsed = new URL(databaseUrl);
-        const dbName = parsed.pathname.slice(1);
-        parsed.pathname = `/${dbName}_dev_diff`;
-        return parsed.toString();
+        return scratchUrl(databaseUrl, databaseNameOf(databaseUrl), SCRATCH_SUFFIX);
     } catch {
-        return databaseUrl + "_dev_diff";
+        return databaseUrl + SCRATCH_SUFFIX;
     }
 }
+
+const SCRATCH_SUFFIX = "_dev_diff";
+
+/** The database a URL names, as the server knows it: a space is `%20` in the URL alone. */
+function databaseNameOf(url: string): string {
+    return decodeURIComponent(new URL(url).pathname.slice(1));
+}
+
+/**
+ * `databaseUrl` with the database `<name><suffix>`, the name cut to leave room
+ * for the suffix. Postgres cuts a name at 63 bytes itself, from the end: beside
+ * a database of 63 the "scratch" one was that same database.
+ */
+function scratchUrl(databaseUrl: string, name: string, suffix: string): string {
+    let base = name;
+    while (Buffer.byteLength(base + suffix) > 63) base = Array.from(base).slice(0, -1).join("");
+    const parsed = new URL(databaseUrl);
+    parsed.pathname = `/${encodeURIComponent(base + suffix)}`;
+    return parsed.toString();
+}
+
+const quoteName = (name: string): string => `"${name.replace(/"/g, "\"\"")}"`;
 
 /**
  * Written on a scratch database this CLI made, so that a later command can
@@ -644,7 +663,7 @@ export async function createDevDatabase(databaseUrl: string, devDatabaseUrl: str
     try {
         const { Client } = await import("pg");
         const parsed = new URL(databaseUrl);
-        const devDbName = new URL(devDatabaseUrl).pathname.slice(1);
+        const devDbName = databaseNameOf(devDatabaseUrl);
 
         parsed.pathname = "/postgres";
         const client = new Client({ connectionString: parsed.toString() });
@@ -656,11 +675,11 @@ export async function createDevDatabase(databaseUrl: string, devDatabaseUrl: str
             );
             if (res.rowCount !== 0) {
                 if (res.rows[0].note !== SCRATCH_DATABASE_NOTE) return { kind: "existed" };
-                const dropped = await client.query(`DROP DATABASE "${devDbName}"`).then(() => true, () => false);
+                const dropped = await client.query(`DROP DATABASE ${quoteName(devDbName)}`).then(() => true, () => false);
                 if (!dropped) return { kind: "existed" };
             }
-            await client.query(`CREATE DATABASE "${devDbName}"`);
-            await client.query(`COMMENT ON DATABASE "${devDbName}" IS '${SCRATCH_DATABASE_NOTE}'`);
+            await client.query(`CREATE DATABASE ${quoteName(devDbName)}`);
+            await client.query(`COMMENT ON DATABASE ${quoteName(devDbName)} IS '${SCRATCH_DATABASE_NOTE}'`);
             out(chalk.gray(`  ✓ Created validation database "${devDbName}"`));
             return { kind: "created" };
         } finally {
@@ -723,14 +742,14 @@ export async function dropDevDatabase(databaseUrl: string, devDatabaseUrl: strin
     try {
         const { Client } = await import("pg");
         const parsed = new URL(databaseUrl);
-        const devDbName = new URL(devDatabaseUrl).pathname.slice(1);
+        const devDbName = databaseNameOf(devDatabaseUrl);
 
         parsed.pathname = "/postgres";
         const client = new Client({ connectionString: parsed.toString() });
         client.on("error", () => undefined);
         await client.connect();
         try {
-            await client.query(`DROP DATABASE IF EXISTS "${devDbName}"`);
+            await client.query(`DROP DATABASE IF EXISTS ${quoteName(devDbName)}`);
             out(chalk.gray(`  ✓ Removed validation database "${devDbName}"`));
         } finally {
             await client.end();
