@@ -76,6 +76,7 @@ describe("the SQL console's sidebar", () => {
 describe("the JS console's sidebar", () => {
     const select = jest.fn<(code: string) => void>();
     const insert = jest.fn<(code: string) => void>();
+    const insertText = jest.fn<(text: string) => void>();
     const remove = jest.fn<(id: string) => void>();
     const show = () => render(<JSEditorSidebar
         tables={[{ slug: "posts", name: "posts", columns: ["title"], primaryKey: ["id"] }]}
@@ -83,7 +84,8 @@ describe("the JS console's sidebar", () => {
         history={["return 2"]}
         onSelectSnippet={select}
         onDeleteSnippet={remove}
-        onInsertCode={insert}/>);
+        onInsertCode={insert}
+        onInsertText={insertText}/>);
 
     it("opens a table and inserts a column", () => {
         show();
@@ -91,7 +93,8 @@ describe("the JS console's sidebar", () => {
         fireEvent.click(row("posts"));
         expect(row("posts").getAttribute("aria-expanded")).toBe("true");
         fireEvent.click(row("title"));
-        expect(insert).toHaveBeenLastCalledWith("\"title\"");
+        expect(insertText).toHaveBeenLastCalledWith("\"title\"");
+        expect(insert).not.toHaveBeenCalled();
     });
 
     it("inserts a reference card, and opens a snippet and a past run", () => {

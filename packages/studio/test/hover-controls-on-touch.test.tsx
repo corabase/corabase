@@ -69,6 +69,7 @@ describe("hover-revealed Studio controls on a touch screen", () => {
                 onSelectSnippet={() => undefined}
                 onDeleteSnippet={() => undefined}
                 onInsertCode={() => undefined}
+                onInsertText={() => undefined}
             />
         );
         expectShownOnTouchAndFocus(screen.getByRole("button", { name: "studio_js_insert_find_snippet" }));

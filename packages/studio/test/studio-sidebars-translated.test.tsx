@@ -113,6 +113,7 @@ describe("the JS editor's sidebar", () => {
                 onSelectSnippet={() => undefined}
                 onDeleteSnippet={() => undefined}
                 onInsertCode={onInsertCode}
+                onInsertText={() => undefined}
             />
         );
     }

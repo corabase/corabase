@@ -296,9 +296,15 @@ interface JSEditorContext {
 declare const context: JSEditorContext;
 `;
 
+/** The script editor's handle: the console's, and a way to write at the caret. */
+export interface JSMonacoEditorHandle extends MonacoEditorHandle {
+    /** Put `text` where the caret is, over the selection if there is one, as typing would. */
+    insertText: (text: string) => void;
+}
+
 export type JSMonacoEditorProps = {
     /** The script and its selection, read when Run acts on them. */
-    ref?: React.Ref<MonacoEditorHandle>;
+    ref?: React.Ref<JSMonacoEditorHandle>;
     value: string;
     onChange: (value: string | undefined) => void;
     onRun?: (selectedText?: string) => void;
@@ -336,7 +342,16 @@ export const JSMonacoEditor = ({
             if (!instance || !selection || selection.isEmpty()) return undefined;
             return instance.getModel()?.getValueInRange(selection)?.trim() || undefined;
         },
-        getValue: () => editorRef.current?.getValue()
+        getValue: () => editorRef.current?.getValue(),
+        insertText: (text: string) => {
+            const instance = editorRef.current;
+            const range = instance?.getSelection();
+            if (!instance || !range) return;
+            instance.pushUndoStop();
+            instance.executeEdits("sidebar", [{ range, text, forceMoveMarkers: true }]);
+            instance.pushUndoStop();
+            instance.focus();
+        }
     }), []);
 
     const handleEditorOnMount: OnMount = (editorInstance, monaco) => {

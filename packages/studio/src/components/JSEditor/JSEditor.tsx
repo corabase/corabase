@@ -39,8 +39,7 @@ import { useStudioUrlController, useStudioCollectionRegistry, useStudioSidePanel
 import { useCorabaseContext, useCorabaseClient, useSnackbarController, useApiConfig, useTranslation, useModeController, ErrorView, SelectableUser, IconForView } from "@corabase/app";
 
 import { createMemoryStorage, createCorabaseClient, type CreateAuthOptions } from "@corabase/client";
-import { JSMonacoEditor } from "./JSMonacoEditor";
-import type { MonacoEditorHandle } from "../SQLEditor/MonacoEditor";
+import { JSMonacoEditor, type JSMonacoEditorHandle } from "./JSMonacoEditor";
 import { JSEditorSidebar, JSSnippet } from "./JSEditorSidebar";
 import { AuthSimulationSelector } from "../AuthSimulationSelector";
 import { useRunAsUsers } from "../useRunAsUsers";
@@ -355,19 +354,42 @@ code: seeded } : tab));
 code: code ?? "" } : t));
     }, [activeTabId]);
 
-    const pickCode = useCallback((code: string) => {
-        updateActiveCode(code);
-        setSidebarOpen(false);
-    }, [updateActiveCode]);
+    /** The editor: the script Run executes, and where a column's name goes in. */
+    const editorHandle = useRef<JSMonacoEditorHandle>(null);
 
-    const addTab = useCallback(() => {
+    const addTab = useCallback((code: string = DEFAULT_CODE) => {
         const id = String(Date.now());
         const newTab: EditorTab = { id,
 name: t("studio_js_tab_name", { number: tabs.length + 1 }),
-code: DEFAULT_CODE };
+code };
         setTabs(prev => [...prev, newTab]);
         setActiveTabId(id);
     }, [tabs.length, t]);
+
+    /**
+     * A script picked in the sidebar fills the tab when nothing in it would be
+     * lost — the starter script, or one that is still in the sidebar or was
+     * itself picked there — and opens beside it otherwise.
+     */
+    const pickedRef = useRef(new Set<string>());
+    const pickCode = useCallback((code: string) => {
+        const held = editorHandle.current?.getValue() ?? tabs.find(tab => tab.id === activeTabId)?.code ?? "";
+        const recoverable = !held.trim()
+            || held === DEFAULT_CODE
+            || held === makeDefaultCode(firstSlug)
+            || pickedRef.current.has(held)
+            || history.includes(held)
+            || snippets.some(snippet => snippet.code === held);
+        pickedRef.current.add(code);
+        if (recoverable) updateActiveCode(code);
+        else addTab(code);
+        setSidebarOpen(false);
+    }, [tabs, activeTabId, firstSlug, history, snippets, updateActiveCode, addTab]);
+
+    const insertAtCaret = useCallback((text: string) => {
+        editorHandle.current?.insertText(text);
+        setSidebarOpen(false);
+    }, []);
 
     const closeTab = useCallback((tabId: string) => {
         setTabs(prev => {
@@ -439,9 +461,6 @@ release: () => client.close() };
     }, [apiConfig, corabaseClient, selectedUser, currentUser, authMode]);
 
     // ─── Execution engine ────────────────────────────────────────
-
-    /** The editor, for the script Run executes. */
-    const editorHandle = useRef<MonacoEditorHandle>(null);
 
     /**
      * Run `selectedText`, or else the script the editor holds now — read from
@@ -802,6 +821,7 @@ message: t("studio_sql_markdown_copy_failed") });
                             onSelectSnippet={pickCode}
                             onDeleteSnippet={deleteSnippet}
                             onInsertCode={pickCode}
+                            onInsertText={insertAtCaret}
                         />
                     }
                     content={
@@ -825,7 +845,7 @@ message: t("studio_sql_markdown_copy_failed") });
                                         </Tabs>
                                         <IconButton aria-label={t("new_tab")}
                                             size="small"
-                                            onClick={addTab}
+                                            onClick={() => addTab()}
                                             className="ml-2 flex-shrink-0"
                                         >
                                             <PlusIcon size={iconSize.smallest}/>

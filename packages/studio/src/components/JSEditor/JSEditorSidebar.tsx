@@ -36,7 +36,10 @@ interface JSEditorSidebarProps {
     history: string[];
     onSelectSnippet: (code: string) => void;
     onDeleteSnippet: (id: string) => void;
+    /** A whole script, picked to be opened. */
     onInsertCode: (code: string) => void;
+    /** A piece of one (a column's name), to go in at the caret. */
+    onInsertText: (text: string) => void;
 }
 
 type Translate = ReturnType<typeof useTranslation>["t"];
@@ -107,7 +110,8 @@ export const JSEditorSidebar = ({
     history,
     onSelectSnippet,
     onDeleteSnippet,
-    onInsertCode
+    onInsertCode,
+    onInsertText
 }: JSEditorSidebarProps) => {
     const { t } = useTranslation();
     const [activeTab, setActiveTab] = useState<"collections" | "snippets" | "history" | "reference">("collections");
@@ -155,6 +159,7 @@ export const JSEditorSidebar = ({
                                         key={table.slug}
                                         collection={table}
                                         onInsertCode={onInsertCode}
+                                        onInsertText={onInsertText}
                                     />
                                 ))
                             )}
@@ -288,7 +293,7 @@ export const JSEditorSidebar = ({
 
 // ─── Sub-components ──────────────────────────────────────────────────
 
-function CollectionItem({ collection, onInsertCode }: { collection: TableInfo; onInsertCode: (code: string) => void }) {
+function CollectionItem({ collection, onInsertCode, onInsertText }: { collection: TableInfo; onInsertCode: (code: string) => void; onInsertText: (text: string) => void }) {
     const [expanded, setExpanded] = useState(false);
     const { t } = useTranslation();
 
@@ -328,7 +333,7 @@ function CollectionItem({ collection, onInsertCode }: { collection: TableInfo; o
                             key={prop}
                             type="button"
                             className="w-full text-left flex items-center p-1 pl-2 hover:bg-surface-hover rounded-r cursor-pointer transition-colors group/prop relative min-h-[28px]"
-                            onClick={() => onInsertCode(`"${prop}"`)}
+                            onClick={() => onInsertText(`"${prop}"`)}
                         >
                             <ColumnsIcon size={12} className="mr-1.5 shrink-0 text-text-disabled dark:text-text-disabled-dark"/>
                             <Typography variant="caption" className="text-text-primary dark:text-text-primary-dark text-xs truncate flex-grow font-mono">{prop}</Typography>
