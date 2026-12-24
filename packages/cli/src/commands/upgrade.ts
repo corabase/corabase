@@ -263,10 +263,12 @@ const defaultIo: UpgradeIo = {
  * npm's arguments to ask the registry for the version `spec` resolves to.
  *
  * One quick retry, not npm's own two after 10 and 60 seconds: with no network
- * they are 70 silent seconds before a command says so.
+ * they are 70 silent seconds before a command says so. How long one answer may
+ * take stays npm's and the reader's `.npmrc`'s to say: a flag here outranks it,
+ * and a private registry can need more than any number worth writing.
  */
 export function npmViewVersion(spec: string): string[] {
-    return ["view", spec, "version", "--fetch-retries=1", "--fetch-retry-mintimeout=1000", "--fetch-retry-maxtimeout=1000", "--fetch-timeout=10000"];
+    return ["view", spec, "version", "--fetch-retries=1", "--fetch-retry-mintimeout=1000", "--fetch-retry-maxtimeout=1000"];
 }
 
 /**

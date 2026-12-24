@@ -839,6 +839,11 @@ describe("npmViewVersion", () => {
         expect(args).toContain("--fetch-retry-mintimeout=1000");
         expect(args).toContain("--fetch-retry-maxtimeout=1000");
     });
+
+    // A registry that took 12 seconds failed, under an `.npmrc` allowing it 60.
+    it("leaves the time an answer may take to the reader's npm configuration", () => {
+        expect(npmViewVersion("@corabase/server@1.0.0").join(" ")).not.toContain("--fetch-timeout");
+    });
 });
 
 describe("npmFailure", () => {
