@@ -763,8 +763,9 @@ export function LoginView({
                                             </Typography>
                                         </label>
                                     )}
-                                    {buttonsErrorMessage && (
-                                        <ErrorView error={buttonsErrorMessage}/>
+                                    {/* The form above shows the controller's refusal. */}
+                                    {providerError && (
+                                        <ErrorView error={providerError}/>
                                     )}
                                     {providerCount > 0 && (
                                         <>
@@ -1396,6 +1397,7 @@ function LoginForm({
                     <TextField placeholder={t("auth_display_name_placeholder")}
                         id={displayNameId}
                         className={loginFieldClasses}
+                        autoComplete="name"
                         value={displayName ?? ""}
                         disabled={authController.initialLoading}
                         type="text"
@@ -1411,6 +1413,7 @@ function LoginForm({
                 <TextField placeholder="you@example.com"
                     id={emailId}
                     className={loginFieldClasses}
+                    autoComplete="username"
                     autoFocus
                     value={email ?? ""}
                     disabled={authController.initialLoading}
@@ -1426,6 +1429,7 @@ function LoginForm({
                 <TextField
                     id={passwordId}
                     className={loginFieldClasses}
+                    autoComplete={registrationMode ? "new-password" : "current-password"}
                     value={password ?? ""}
                     disabled={authController.initialLoading}
                     inputRef={passwordRef}
@@ -2297,6 +2301,7 @@ function ForgotPasswordForm({
                     placeholder="you@example.com"
                     id={emailId}
                     className={loginFieldClasses}
+                    autoComplete="username"
                     autoFocus
                     value={email}
                     type="email"

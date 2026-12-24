@@ -1023,6 +1023,23 @@ enabledProviders: ["github"] }
             expect(mockAuthController.emailPasswordLogin).toHaveBeenCalledWith("test@corabase.dev", "password123");
         });
 
+        it("says once that a sign-in was refused", () => {
+            mockAuthController.authProviderError = new Error("Registration is disabled");
+            render(<LoginView authController={mockAuthController} layout="form-first"/>);
+            expect(screen.getAllByText("Registration is disabled")).toHaveLength(1);
+        });
+
+        it("names its fields for a password manager, saved or new", async () => {
+            render(<LoginView authController={mockAuthController} layout="form-first"/>);
+            expect(screen.getByPlaceholderText("you@example.com")).toHaveAttribute("autocomplete", "username");
+            expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "current-password");
+
+            fireEvent.click(screen.getByRole("button", { name: /Create one/i }));
+            await screen.findByRole("button", { name: /Create account/i });
+            expect(screen.getByPlaceholderText("you@example.com")).toHaveAttribute("autocomplete", "username");
+            expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "new-password");
+        });
+
         it("puts the providers in a row under the form, by name", () => {
             mockAuthController.capabilities.enabledProviders = ["google"];
             render(<LoginView authController={mockAuthController} layout="form-first" googleClientId={GOOGLE_ID}/>);
