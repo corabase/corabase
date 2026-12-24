@@ -372,19 +372,19 @@ code };
      * itself picked there — and opens beside it otherwise.
      */
     const pickedRef = useRef(new Set<string>());
+    const isRecoverable = useCallback((held: string) => !held.trim()
+        || held === DEFAULT_CODE
+        || held === makeDefaultCode(firstSlug)
+        || pickedRef.current.has(held)
+        || history.includes(held)
+        || snippets.some(snippet => snippet.code === held), [firstSlug, history, snippets]);
     const pickCode = useCallback((code: string) => {
-        const held = editorHandle.current?.getValue() ?? tabs.find(tab => tab.id === activeTabId)?.code ?? "";
-        const recoverable = !held.trim()
-            || held === DEFAULT_CODE
-            || held === makeDefaultCode(firstSlug)
-            || pickedRef.current.has(held)
-            || history.includes(held)
-            || snippets.some(snippet => snippet.code === held);
+        const recoverable = isRecoverable(editorHandle.current?.getValue() ?? tabs.find(tab => tab.id === activeTabId)?.code ?? "");
         pickedRef.current.add(code);
         if (recoverable) updateActiveCode(code);
         else addTab(code);
         setSidebarOpen(false);
-    }, [tabs, activeTabId, firstSlug, history, snippets, updateActiveCode, addTab]);
+    }, [tabs, activeTabId, isRecoverable, updateActiveCode, addTab]);
 
     const insertAtCaret = useCallback((text: string) => {
         editorHandle.current?.insertText(text);
@@ -392,6 +392,23 @@ code };
     }, []);
 
     const closeTab = useCallback((tabId: string) => {
+        const index = tabs.findIndex(tab => tab.id === tabId);
+        const written = tabId === activeTabId ? editorHandle.current?.getValue() : undefined;
+        const closed = { ...tabs[index], code: written ?? tabs[index].code };
+        // A script written here and kept nowhere else can be brought back.
+        if (!isRecoverable(closed.code)) {
+            snackbar.open({
+                type: "info",
+                message: t("studio_tab_closed", { name: closed.name }),
+                action: {
+                    label: t("undo"),
+                    onClick: () => {
+                        setTabs(prev => [...prev.slice(0, index), closed, ...prev.slice(index)]);
+                        setActiveTabId(closed.id);
+                    }
+                }
+            });
+        }
         setTabs(prev => {
             const filtered = prev.filter(t => t.id !== tabId);
             if (filtered.length === 0) {
@@ -406,7 +423,7 @@ code: DEFAULT_CODE };
             }
             return filtered;
         });
-    }, [activeTabId, t]);
+    }, [tabs, activeTabId, isRecoverable, snackbar, t]);
 
     // ─── Create an authenticated client for execution ────────────
 

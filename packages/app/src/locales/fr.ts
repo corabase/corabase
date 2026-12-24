@@ -1040,6 +1040,7 @@ export const fr: CorabaseTranslations = {
     studio_sql_sidebar_history_hint: "Les requêtes exécutées apparaîtront ici.",
     studio_sql_sidebar_delete_snippet: "Supprimer l'extrait",
     studio_sql_close_tab: "Fermer cet onglet de requête",
+    studio_tab_closed: "{{name}} fermée.",
     studio_sql_new_tab: "Nouvel onglet de requête",
     studio_sql_snippet_failed: "Impossible d'enregistrer l'extrait : {{message}}",
     studio_sql_snippet_share_team: "Partager avec l'équipe",

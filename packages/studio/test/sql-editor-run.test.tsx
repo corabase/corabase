@@ -35,13 +35,15 @@ const translation = {
 
 import { NO_TABLES } from "./helpers/tableDescriptors";
 
+const snackbar = { open: jest.fn<(options: { message: string; action?: { label: string; onClick: () => void } }) => void>() };
+
 jest.mock("@corabase/app", () => ({
     useTranslation: () => translation,
     useCorabaseContext: () => ({ databaseAdmin }),
     useStudioCollectionRegistry: () => ({ collections: [], getCollection: () => undefined }),
     useTableDescriptors: () => NO_TABLES,
     useStudioSidePanelController: () => ({ open: jest.fn(), close: jest.fn() }),
-    useSnackbarController: () => ({ open: jest.fn() }),
+    useSnackbarController: () => snackbar,
     useModeController: () => ({ mode: "light", setMode: jest.fn() }),
     useApiBase: () => "http://api.test/api",
     useApiConfig: () => ({ getAuthToken: async () => "token" }),
@@ -567,6 +569,38 @@ describe("picking SQL from the sidebar", () => {
         expect(buffer()).toBe(history);
         await pick();
         expect(tabNames()).toHaveLength(1);
+    });
+});
+
+describe("closing a tab", () => {
+    const closes = () => screen.getAllByLabelText(/^Close this query tab/);
+    const tabNames = () => screen.getAllByText(/^Query \d+$/).map(tab => tab.textContent);
+    beforeEach(() => { snackbar.open.mockClear(); });
+
+    it("offers the text back when it was typed and never run", async () => {
+        render(<SQLEditor/>);
+        await typeSql("SELECT a_long_query_being_written");
+        fireEvent.click(screen.getByLabelText(label("studio_sql_new_tab")));
+        expect(tabNames()).toEqual(["Query 1", "Query 2"]);
+
+        fireEvent.click(closes()[0]);
+        expect(tabNames()).toEqual(["Query 2"]);
+        const offer = snackbar.open.mock.calls[0]?.[0];
+        expect(offer?.message).toBe("Query 1 closed.");
+        expect(offer?.action?.label).toBe("Undo");
+
+        act(() => offer?.action?.onClick());
+        expect(tabNames()).toEqual(["Query 1", "Query 2"]);
+        expect((screen.getByLabelText("SQL") as HTMLTextAreaElement).value).toBe("SELECT a_long_query_being_written");
+    });
+
+    it("offers nothing when nothing is lost", async () => {
+        render(<SQLEditor/>);
+        await screen.findByLabelText("SQL");
+        fireEvent.click(screen.getByLabelText(label("studio_sql_new_tab")));
+        fireEvent.click(closes()[1]);
+        expect(tabNames()).toEqual(["Query 1"]);
+        expect(snackbar.open).not.toHaveBeenCalled();
     });
 });
 

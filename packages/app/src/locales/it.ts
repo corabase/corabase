@@ -1040,6 +1040,7 @@ export const it: CorabaseTranslations = {
     studio_sql_sidebar_history_hint: "Le query eseguite appariranno qui.",
     studio_sql_sidebar_delete_snippet: "Elimina frammento",
     studio_sql_close_tab: "Chiudi questa scheda di query",
+    studio_tab_closed: "{{name}} chiusa.",
     studio_sql_new_tab: "Nuova scheda di query",
     studio_sql_snippet_failed: "Impossibile salvare lo snippet: {{message}}",
     studio_sql_snippet_share_team: "Condividi con il team",

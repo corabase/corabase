@@ -833,11 +833,14 @@ role: connection.role });
      * picked there — and opens beside it otherwise.
      */
     const pickedRef = useRef(new Set<string>([STARTER_SQL.trim(), ""]));
-    const pickSql = (newSql: string) => {
-        const held = currentEditorText().trim();
-        const recoverable = pickedRef.current.has(held)
+    const isRecoverable = (text: string) => {
+        const held = text.trim();
+        return pickedRef.current.has(held)
             || history.some(entry => entry.trim() === held)
             || snippets.some(snippet => snippet.sql.trim() === held);
+    };
+    const pickSql = (newSql: string) => {
+        const recoverable = isRecoverable(currentEditorText());
         pickedRef.current.add(newSql.trim());
         if (recoverable) setSql(newSql);
         else handleAddTab(newSql);
@@ -862,9 +865,24 @@ role: connection.role });
     const handleCloseTab = (id: string) => {
         if (tabs.length === 1) return;
 
-        const tabIndex = tabs.findIndex(t => t.id === id);
-        const newTabs = tabs.filter(t => t.id !== id);
+        const tabIndex = tabs.findIndex(tab => tab.id === id);
+        const newTabs = tabs.filter(tab => tab.id !== id);
+        const closed = { ...tabs[tabIndex], sql: id === activeTabId ? currentEditorText() : tabs[tabIndex].sql };
         setTabs(newTabs);
+        // Text written here and kept nowhere else can be brought back.
+        if (!isRecoverable(closed.sql)) {
+            snackbarController.open({
+                type: "info",
+                message: t("studio_tab_closed", { name: closed.name }),
+                action: {
+                    label: t("undo"),
+                    onClick: () => {
+                        setTabs(prev => [...prev.slice(0, tabIndex), closed, ...prev.slice(tabIndex)]);
+                        setActiveTabId(closed.id);
+                    }
+                }
+            });
+        }
 
         if (activeTabId === id) {
             // Find a new active tab: the one at the same index, or the last one if we closed the last

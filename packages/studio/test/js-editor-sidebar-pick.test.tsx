@@ -8,7 +8,7 @@ import { useEnTranslation } from "./en-translation";
 import { servedTables } from "./helpers/servedTables";
 import { readyTables } from "./helpers/tableDescriptors";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 
 /**
  * Everything in the JS console's sidebar replaced the script in the open tab:
@@ -23,12 +23,14 @@ const appClient = { admin: { listUsersPaginated: async () => ({ users: [], total
 const apiConfig = { apiUrl: "http://api.test", getAuthToken: async () => "admin-token" };
 const registry = { getCollection: () => undefined };
 
+const snackbar = { open: jest.fn<(options: { message: string; action?: { label: string; onClick: () => void } }) => void>() };
+
 jest.mock("@corabase/app", () => ({
     useStudioCapabilities: () => ({ codebase: true }),
     useCorabaseContext: () => appContext,
     useCorabaseClient: () => appClient,
     useApiConfig: () => apiConfig,
-    useSnackbarController: () => ({ open: jest.fn() }),
+    useSnackbarController: () => snackbar,
     useTranslation: () => useEnTranslation(),
     useModeController: () => ({ mode: "light", setMode: jest.fn() }),
     useStudioUrlController: () => ({}),
@@ -67,7 +69,10 @@ const script = () => (screen.getByLabelText("Script") as HTMLTextAreaElement).va
 const type = (text: string) => fireEvent.change(screen.getByLabelText("Script"), { target: { value: text } });
 const scriptTabs = () => screen.getAllByRole("tab").filter(tab => /^Script \d/.test(tab.textContent ?? ""));
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+    localStorage.clear();
+    snackbar.open.mockClear();
+});
 
 describe("the JS console's sidebar", () => {
     it("puts a column's name where the caret is, and keeps the script", () => {
@@ -97,5 +102,28 @@ describe("the JS console's sidebar", () => {
 
         expect(script()).toContain("find({ limit: 20 })");
         expect(scriptTabs()).toHaveLength(1);
+    });
+
+    it("brings back a closed tab whose script was typed and never run, and offers nothing for one that lost nothing", () => {
+        render(<JSEditor/>);
+        type("// an hour of work");
+        fireEvent.click(screen.getByLabelText("New tab"));
+        expect(scriptTabs()).toHaveLength(2);
+
+        // The starter script: nothing to bring back.
+        fireEvent.click(screen.getAllByLabelText(/^Close tab/)[1]);
+        expect(scriptTabs()).toHaveLength(1);
+        expect(snackbar.open).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByLabelText("New tab"));
+        fireEvent.click(screen.getAllByLabelText(/^Close tab/)[0]);
+        expect(scriptTabs()).toHaveLength(1);
+        const offer = snackbar.open.mock.calls[0]?.[0];
+        expect(offer?.message).toBe("Script 1 closed.");
+        expect(offer?.action?.label).toBe("Undo");
+
+        act(() => offer?.action?.onClick());
+        expect(scriptTabs()).toHaveLength(2);
+        expect(script()).toBe("// an hour of work");
     });
 });

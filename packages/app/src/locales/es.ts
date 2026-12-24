@@ -1048,6 +1048,7 @@ export const es: CorabaseTranslations = {
     studio_sql_sidebar_history_hint: "Las consultas ejecutadas aparecerán aquí.",
     studio_sql_sidebar_delete_snippet: "Eliminar fragmento",
     studio_sql_close_tab: "Cerrar esta pestaña de consulta",
+    studio_tab_closed: "{{name}} cerrada.",
     studio_sql_new_tab: "Nueva pestaña de consulta",
     studio_sql_snippet_failed: "No se pudo guardar el fragmento: {{message}}",
     studio_sql_snippet_share_team: "Compartir con el equipo",
