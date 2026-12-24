@@ -13,7 +13,7 @@ async function serverAskingForPassword(): Promise<{ port: number; answers: strin
         socket.once("data", () => {
             socket.write(Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 3]));
             socket.once("data", answer => {
-                answers.push(answer.subarray(5, -1).toString("utf8"));
+                answers.push(Buffer.from(answer.toString()).subarray(5, -1).toString("utf8"));
                 socket.destroy();
             });
         });

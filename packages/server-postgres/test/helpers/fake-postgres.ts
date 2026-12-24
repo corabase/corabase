@@ -108,7 +108,10 @@ export async function fakePostgres(): Promise<FakePostgres> {
             }
         };
         const statements: string[] = [];
-        socket.on("data", (chunk) => { if (delay > 0) setTimeout(read, delay, chunk); else read(chunk); });
+        socket.on("data", (data) => {
+            const chunk = typeof data === "string" ? Buffer.from(data) : data;
+            if (delay > 0) setTimeout(read, delay, chunk); else read(chunk);
+        });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();

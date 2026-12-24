@@ -90,7 +90,7 @@ export async function smallPooler(databaseUrl: string, size: number): Promise<Sm
         client.once("data", startup => {
             if (opened < size) {
                 opened++;
-                mine = open(client, startup);
+                mine = open(client, typeof startup === "string" ? Buffer.from(startup) : startup);
             } else if (greeted) client.write(Buffer.concat(greeting));
             else {
                 queue = take().then(server => {

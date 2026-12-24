@@ -18,7 +18,7 @@ jest.mock("../src/utils/logger", () => ({
 }));
 
 beforeAll(() => configureJwt({ secret: "auth-transform-fails-closed-secret-32-chars", accessExpiresIn: "1h" }));
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => { jest.clearAllMocks(); });
 
 /** What the hook does with the parsed answer `value`; `undefined` for none. */
 type Behaviour = { throws: unknown } | { returns: string | undefined } | "works";
