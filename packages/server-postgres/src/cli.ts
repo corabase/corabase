@@ -106,7 +106,7 @@ import { nextStepAfterDbGenerate } from "./schema/generate-next-step";
 import { CommandStopped, DevDatabaseUnavailable, ScratchDatabase } from "./cli-scratch-database";
 import { requestAtlasDevDatabase } from "./atlas-dev-database-request";
 import { baselineVersionProblem, describeBaselinePlan, latestRecordedMigration, migrationsBeforeHistory, planBaseline } from "./schema/migrate-baseline";
-import { existingTables, provisionedWithoutHistoryProblem, pushOnMigratedDatabaseNote, tablesCreatedBy } from "./schema/migrate-path-guard";
+import { bootStoppedBefore, existingTables, provisionedWithoutHistoryProblem, pushOnMigratedDatabaseNote, tablesCreatedBy } from "./schema/migrate-path-guard";
 import { promptConfirm, promptTypedYes } from "./cli-prompt";
 import { applyDeclaredPolicies, applyPushPlan, dryRunPolicyPlan, policiesBetweenGrants, stampableTables, type PolicyStamping } from "./cli-push";
 import { branchNameIn, branchSourceIn, resolveBranchSwitches, unexpectedBranchArgs } from "./branch-argv";
@@ -374,8 +374,12 @@ function listMigrationFiles(): string[] {
 function latestMigrationVersion(): string | null {
     const newest = listMigrationFiles().at(-1);
     if (!newest) return null;
-    const match = /^(\d+)/.exec(newest);
-    return match ? match[1] : newest.replace(/\.sql$/, "");
+    return migrationVersion(newest);
+}
+
+/** The version a migration file's name starts with. */
+function migrationVersion(name: string): string {
+    return /^(\d+)/.exec(name)?.[1] ?? name.replace(/\.sql$/, "");
 }
 
 /** The migration file of one version: its path from here, and its text. */
@@ -400,9 +404,10 @@ async function refuseProvisionedWithoutHistory(databaseUrl: string): Promise<voi
         const latestRecorded = await latestRecordedMigration(databaseUrl);
         if (latestRecorded !== null) return;
         const dir = path.resolve(process.cwd(), migrationsDir());
-        const created = files.flatMap(file => tablesCreatedBy(fs.readFileSync(path.join(dir, file), "utf8")));
+        const migrations = files.map(file => ({ version: migrationVersion(file), sql: fs.readFileSync(path.join(dir, file), "utf8") }));
+        const created = migrations.flatMap(({ sql }) => tablesCreatedBy(sql));
         const existing = await withAppClient(databaseUrl, client => existingTables(client, created));
-        problem = provisionedWithoutHistoryProblem({ latestRecorded, existing, newestVersion: latestMigrationVersion(), commandSuffix: targetSuffix() });
+        problem = provisionedWithoutHistoryProblem({ latestRecorded, existing, newestVersion: latestMigrationVersion(), bootStopped: bootStoppedBefore(migrations), commandSuffix: targetSuffix() });
     } catch {
         return;
     }

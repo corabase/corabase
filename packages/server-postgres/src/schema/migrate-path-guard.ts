@@ -15,6 +15,8 @@
  * changes it outside them, and the next migration that makes the same change
  * stops the same way. That one is a note, not a refusal.
  */
+import { withoutSpans } from "../utils/sql-lexer";
+import { detectDestructiveStatements } from "./destructive-sql";
 
 /** How many existing tables the refusal names before "and N more". */
 const TABLES_NAMED = 3;
@@ -79,6 +81,19 @@ export async function existingTables(client: TableQueryable, tables: readonly Cr
 }
 
 /**
+ * The first migration that does what a boot never does — drop, rename, or
+ * change a column's type — and the version before it, or `null` when there is
+ * no such migration or none before it. A boot that set the database up got as
+ * far as that version, so it is the one to record: recording the newest marks
+ * a drop or a rename as done that never ran, and nothing says so.
+ */
+export function bootStoppedBefore(migrations: readonly { version: string; sql: string }[]): { version: string; next: string } | null {
+    const index = migrations.findIndex(({ sql }) =>
+        detectDestructiveStatements(sql).length > 0 || /\bRENAME\s+(?:COLUMN|TO)\b/i.test(withoutSpans(sql, ["string", "quoted-identifier", "line-comment", "block-comment"])));
+    return index > 0 ? { version: migrations[index - 1].version, next: migrations[index].version } : null;
+}
+
+/**
  * Why `cora db migrate` without `--baseline` cannot run here, or `null`.
  *
  * Only on a database that records no migration: with history, Atlas runs from
@@ -94,6 +109,8 @@ export function provisionedWithoutHistoryProblem(state: {
     latestRecorded: string | null;
     existing: readonly CreatedTable[];
     newestVersion: string | null;
+    /** See {@link bootStoppedBefore}. */
+    bootStopped?: { version: string; next: string } | null;
     /** What the printed command needs to reach the same database: `""`, or ` --database analytics`. */
     commandSuffix?: string;
 }): string | null {
@@ -103,7 +120,7 @@ export function provisionedWithoutHistoryProblem(state: {
     const listed = more > 0
         ? `${names.join(", ")} and ${more} more`
         : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-    const version = state.newestVersion;
+    const version = state.bootStopped?.version ?? state.newestVersion;
     return [
         "This database already has the tables your migrations create, and records no migration as applied. Nothing was run.",
         `A Corabase boot or \`cora db push\` set it up without migrations: ${listed} ${state.existing.length === 1 ? "is" : "are"} there, so the first migration would stop on "already exists".`,
@@ -112,7 +129,9 @@ export function provisionedWithoutHistoryProblem(state: {
         `  cora db migrate${state.commandSuffix ?? ""} --baseline ${version}`,
         "",
         `That marks ${version} and every migration before it as applied; every later \`cora db migrate\` is an ordinary one.`,
-        "Boot never drops or renames: if one of those migrations does, baseline at the version before it instead."
+        state.bootStopped
+            ? `${state.bootStopped.next} drops, renames or changes a type, which boot never does, so migrating runs it next. If \`cora db push\` has already made that change here, baseline at ${state.newestVersion} instead.`
+            : "Boot never drops or renames: if one of those migrations does, baseline at the version before it instead."
     ].join("\n");
 }
 

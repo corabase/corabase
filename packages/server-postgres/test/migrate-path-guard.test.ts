@@ -8,6 +8,7 @@
  */
 import { PGlite } from "@electric-sql/pglite";
 import {
+    bootStoppedBefore,
     existingTables,
     provisionedWithoutHistoryProblem,
     pushOnMigratedDatabaseNote,
@@ -59,6 +60,25 @@ describe("provisionedWithoutHistoryProblem", () => {
         );
         expect(lines[1]).toContain("\"authors\" and \"posts\" are there");
         expect(lines).toContain("  cora db migrate --baseline 20261122101530");
+    });
+
+    it("names the version before the first migration boot cannot have made", () => {
+        // It named the newest, which records a rename as done that never ran.
+        const migrations = [
+            { version: "1", sql: INIT },
+            { version: "2", sql: "ALTER TABLE \"public\".\"posts\" ADD COLUMN \"note\" text NULL DEFAULT 'rename to';" },
+            { version: "3", sql: "ALTER TABLE \"public\".\"posts\" RENAME COLUMN \"title\" TO \"headline\";" },
+            { version: "4", sql: "CREATE TABLE \"public\".\"pages\" (\"id\" uuid NOT NULL);" }
+        ];
+        const problemOf = (list: typeof migrations) => provisionedWithoutHistoryProblem({
+            latestRecorded: null, existing: [posts], newestVersion: list[list.length - 1].version, bootStopped: bootStoppedBefore(list)
+        }) ?? "";
+        expect(problemOf(migrations)).toContain("  cora db migrate --baseline 2\n");
+        expect(problemOf(migrations)).toContain("baseline at 4 instead");
+        expect(problemOf([migrations[0], { version: "3", sql: "ALTER TABLE \"public\".\"posts\" DROP COLUMN \"title\";" }])).toContain("--baseline 1\n");
+        expect(problemOf(migrations.slice(0, 2))).toContain("--baseline 2\n");
+        // Nothing before it to record.
+        expect(problemOf(migrations.slice(2))).toContain("--baseline 4\n");
     });
 
     it("names three tables and counts the rest", () => {
