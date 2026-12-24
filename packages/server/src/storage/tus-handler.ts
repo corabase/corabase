@@ -429,8 +429,8 @@ export class TusHandler {
             throw ApiError.badRequest("Upload-Length header is required");
         }
 
-        const uploadLength = parseInt(uploadLengthHeader, 10);
-        if (Number.isNaN(uploadLength) || uploadLength <= 0) {
+        const uploadLength = Number(uploadLengthHeader);
+        if (!/^\d+$/.test(uploadLengthHeader)) {
             throw ApiError.badRequest("Invalid Upload-Length");
         }
 
@@ -589,6 +589,18 @@ export class TusHandler {
         }
         this.uploads.set(id, upload);
 
+        // An empty file is complete as it is created: its client sends nothing
+        // more, so this answer is the one that says it is stored.
+        let stored: UploadFileResult | undefined;
+        if (uploadLength === 0) {
+            try {
+                stored = await this.finalize(upload);
+            } catch (error: unknown) {
+                await this.forget(id);
+                throw error;
+            }
+        }
+
         // A path, not an absolute URL. The origin this process would put in
         // one is the socket's: `@hono/node-server` reads the scheme from
         // `socket.encrypted`, so behind a TLS-terminating proxy — Cloud Run, an
@@ -605,7 +617,8 @@ export class TusHandler {
                 Location: location,
                 "Tus-Resumable": "1.0.0",
                 "Upload-Offset": "0",
-                [UPLOAD_RESULT_HEADER]: "on-complete"
+                [UPLOAD_RESULT_HEADER]: "on-complete",
+                ...(stored ? storedObjectHeaders(stored) : {})
             }
         });
     }
