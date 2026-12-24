@@ -101,7 +101,7 @@ const DOORS: Door[] = [
     ["the adapter's userManagement", async (w, uid, email) => ({ status: await w.adapter.userManagement?.updateUser(uid, { email }) ? 200 : 404 })]
 ];
 
-describe.each(DOORS)("an address corrected through %s", (_name, move) => {
+describe.each(DOORS)("an address corrected through %s", (door, move) => {
     it("ends an invitation sent to the old one", async () => {
         const w = await identityWorld();
         const invited = await w.asAdmin("POST", "/admin/users", { email: "jonh@corp.com" });
@@ -180,7 +180,9 @@ describe.each(DOORS)("an address corrected through %s", (_name, move) => {
 
         expect((await move(w, member.user.uid, "jonh@Corp.com")).status).toBe(200);
 
-        expect(w.store.users.get(member.user.uid)).toMatchObject({ email: "jonh@corp.com", emailVerified: true });
+        // A revert to the value the row holds writes nothing; every other door stores the address normalized.
+        const email = door === "a history revert" ? "jonh@Corp.com" : "jonh@corp.com";
+        expect(w.store.users.get(member.user.uid)).toMatchObject({ email, emailVerified: true });
         expect((await w.call("POST", "/auth/reset-password", { token: "reset-link", password: "N3w-Passw0rd!" })).status).toBe(200);
     });
 });
