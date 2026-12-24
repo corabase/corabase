@@ -8,7 +8,7 @@ import { DrizzleClient } from "../interfaces";
 import { DrizzleConditionBuilder } from "../utils/drizzle-conditions";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
-import { relationMisconfigured, parseIdValues, rowIdentityCondition } from "./collection-helpers";
+import { deriveRowAddress, relationMisconfigured, parseIdValues, rowIdentityCondition } from "./collection-helpers";
 import {
     catalogueTableOf,
     columnKeyOf,
@@ -47,7 +47,8 @@ interface RelationLinkElement {
  * A membership list is written as either the related rows (`[{ id: 1 }]`, what
  * the admin UI sends back after reading them) or as bare keys (`[1]`, `["t-1"]`,
  * what anyone writing the API by hand sends). Both shapes are accepted here, in
- * one place. A row may carry the link's own columns under `_pivot`.
+ * one place. A row may carry the link's own columns under `_pivot`. A row of a
+ * table whose key is not called `id` is read by its key columns.
  *
  * An element that carries no key is refused rather than skipped: dropping it
  * would silently write a shorter membership list than the caller asked for.
@@ -55,16 +56,18 @@ interface RelationLinkElement {
 function relationLinkElements(
     value: unknown,
     relationName: string,
-    tableSlug: string
+    tableSlug: string,
+    target: RuntimeTable,
+    registry: PostgresTableRegistry
 ): RelationLinkElement[] {
     if (!Array.isArray(value)) return [];
 
     return value.map((element, index) => {
         if (typeof element === "string" || typeof element === "number") return { id: element };
         if (element && typeof element === "object") {
-            const id = (element as { id?: unknown }).id;
+            const id = "id" in element ? element.id : deriveRowAddress(element as Record<string, unknown>, target, registry);
             const pivot = (element as Record<string, unknown>)[JUNCTION_PIVOT_KEY];
-            if (typeof id === "string" || typeof id === "number") {
+            if ((typeof id === "string" && id !== "") || typeof id === "number") {
                 return {
                     id,
                     pivot: pivot && typeof pivot === "object" && !Array.isArray(pivot)
@@ -73,10 +76,11 @@ function relationLinkElements(
                 };
             }
         }
-        throw new Error(
+        throw ApiError.badRequest(
             `Cannot write relation "${relationName}" on "${tableSlug}": element ${index} carries no id. ` +
             "Pass either the related rows (`[{ id: … }]`) or their keys (`[1, 2]`), not " +
-            `${element === null ? "null" : typeof element}.`
+            `${element === null ? "null" : typeof element}.`,
+            "VALIDATION_INVALID_VALUE"
         );
     });
 }
@@ -337,9 +341,9 @@ export class RelationWriteService {
             const relation = owner.relations.get(key);
             if (!relation || relation.cardinality !== "many") continue;
 
-            const elements = relationLinkElements(value, key, owner.slug);
-            const targetEntityIds = elements.map(element => element.id);
             const target = relationTarget(this.registry, relation);
+            const elements = relationLinkElements(value, key, owner.slug, target, this.registry);
+            const targetEntityIds = elements.map(element => element.id);
 
             const label = `${owner.slug}.${key}`;
 
@@ -509,7 +513,7 @@ export class RelationWriteService {
 
                 if (relation.kind === "manyToMany") {
                     const elements = Array.isArray(newValue)
-                        ? relationLinkElements(newValue, relation.name, owner.slug)
+                        ? relationLinkElements(newValue, relation.name, owner.slug, target, this.registry)
                         : [];
                     await applyJunctionMembership(
                         tx,
@@ -629,10 +633,10 @@ export class RelationWriteService {
         const label = `${owner.slug}.${relation.name}`;
         try {
             const elements = Array.isArray(newValue)
-                ? relationLinkElements(newValue, relation.name, owner.slug)
+                ? relationLinkElements(newValue, relation.name, owner.slug, target, this.registry)
                 : newValue === null || newValue === undefined
                     ? []
-                    : relationLinkElements([newValue], relation.name, owner.slug);
+                    : relationLinkElements([newValue], relation.name, owner.slug, target, this.registry);
 
             await this.writeViaMembership(tx, owner, sourceEntityId, target, relation, elements, label);
         } catch (error) {
