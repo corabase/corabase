@@ -727,6 +727,17 @@ export interface SessionHolder {
 }
 
 /**
+ * Whether a refresh failed without an answer about the session: offline, or a
+ * control plane that is failing. The session is still good then, and signing in
+ * again would fail the same way.
+ */
+export function refreshNotAnswered(error: unknown): boolean {
+    if (!(error instanceof Error)) return false;
+    if ("code" in error && error.code === "NETWORK_ERROR") return true;
+    return "status" in error && typeof error.status === "number" && (error.status >= 500 || error.status === 429);
+}
+
+/**
  * An access token with time left on it, refreshed first if it is close to
  * expiry. Rejects when there is no session, or it cannot be refreshed.
  *
@@ -916,7 +927,8 @@ export async function requireSessionClient(
     if (session.expiresAt <= Date.now() + EXPIRY_BUFFER_MS) {
         try {
             await client.auth.refreshSession();
-        } catch {
+        } catch (error) {
+            if (refreshNotAnswered(error)) reportError(error, `Failed to refresh your session for ${url}`);
             fail(
                 `Your session for ${chalk.cyan(url)} has expired.`,
                 `Run ${chalk.bold("cora cloud login")} to sign in again.`,

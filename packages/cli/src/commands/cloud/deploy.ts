@@ -33,6 +33,7 @@ import {
     failPassingOn,
     freshAccessToken,
     warn,
+    refreshNotAnswered,
     reportError,
     resolveTimeoutMs,
     note,
@@ -230,7 +231,8 @@ function progress(line: string): void {
 async function uploadToken(client: CloudClient, url: string): Promise<string> {
     try {
         return await freshAccessToken(client);
-    } catch {
+    } catch (error) {
+        if (refreshNotAnswered(error)) reportError(error, `Failed to refresh your session for ${url}`);
         fail(
             `Your session for ${url} has expired.`,
             "Run `cora cloud login` to sign in again, then deploy again.",

@@ -17,6 +17,7 @@ import {
     initOutputMode,
     projectHost,
     refuseDirectLink,
+    requireSessionClient,
     resolveProjectRef,
     resolveCloudUrl,
     setJsonModeForTest,
@@ -481,6 +482,41 @@ org: "1" } } };
  * again wrote the new session under the old host too and `whoami` kept
  * printing app.rebase.pro. Only `--url https://app.corabase.dev` got out.
  */
+describe("a session past its expiry", () => {
+    const url = "http://127.0.0.1:45999";
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+    });
+
+    // It said "has expired, sign in again" whatever had gone wrong, to somebody
+    // whose session was fine and whose next sign-in failed the same way.
+    it.each([
+        ["the server is failing", () => new Response("{}", { status: 503 }), "Failed to refresh your session", false],
+        ["there is no network", () => { throw new TypeError("fetch failed"); }, "Could not reach the server", false],
+        ["the server refuses it", () => new Response("{\"error\":{\"message\":\"revoked\",\"code\":\"INVALID_TOKEN\"}}", { status: 401 }), "has expired", true]
+    ])("is called expired only when that is so: %s", async (_, answer, said, expired) => {
+        const home = fs.mkdtempSync(path.join(os.tmpdir(), "corabase-session-"));
+        vi.spyOn(os, "homedir").mockReturnValue(home);
+        fs.mkdirSync(path.join(home, ".corabase"));
+        fs.writeFileSync(path.join(home, ".corabase", "credentials.json"), JSON.stringify({
+            current: url,
+            contexts: { [url]: { auth: JSON.stringify({ accessToken: "a", refreshToken: "r", expiresAt: 1000, user: { uid: "1", email: null } }) } }
+        }));
+        vi.stubGlobal("fetch", vi.fn(async () => answer()));
+        vi.spyOn(process, "exit").mockImplementation(code => { throw new Error(`exit ${code}`); });
+        const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+            await expect(requireSessionClient(["node", "cora", "cloud", "projects", "--url", url])).rejects.toThrow("exit 1");
+            const text = stderr.mock.calls.flat().join("\n");
+            expect(text).toContain(said);
+            expect(text.includes("sign in again")).toBe(expired);
+        } finally {
+            fs.rmSync(home, { recursive: true, force: true });
+        }
+    });
+});
+
 describe("a login stored under the pre-rename host moves to app.corabase.dev", () => {
     const OLD = "https://app.rebase.pro";
     const NEW = "https://app.corabase.dev";
