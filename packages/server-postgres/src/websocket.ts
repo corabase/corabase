@@ -541,6 +541,22 @@ function extractErrorMessage(error: unknown): string {
 }
 
 /**
+ * What Postgres said beside its message, for the console that ran the
+ * statement: where in the text it stopped (characters, from 1), and the
+ * detail and hint it gave. `undefined` for an error that is not Postgres's.
+ */
+function sqlErrorDetails(error: unknown): Record<string, string | number> | undefined {
+    if (typeof error !== "object" || error === null) return undefined;
+    if ("cause" in error && error.cause) return sqlErrorDetails(error.cause);
+    const details: Record<string, string | number> = {};
+    if ("code" in error && typeof error.code === "string" && /^[0-9A-Z]{5}$/.test(error.code)) details.sqlState = error.code;
+    if ("position" in error && Number(error.position) > 0) details.position = Number(error.position);
+    if ("detail" in error && typeof error.detail === "string") details.detail = error.detail;
+    if ("hint" in error && typeof error.hint === "string") details.hint = error.hint;
+    return Object.keys(details).length > 0 ? details : undefined;
+}
+
+/**
  * Who a socket reads and writes as, for its request frames and its
  * subscriptions alike.
  *
@@ -2201,8 +2217,12 @@ colors: true }));
                             }
                             // This is a query execution error (e.g., syntax error, permission denied).
                             // We return it cleanly to the client without logging a server stack trace.
-                            const errMsg = extractErrorMessage(sqlError);
-                            sendError("ERROR", "SQL_ERROR", errMsg);
+                            const details = sqlErrorDetails(sqlError);
+                            ws.send(JSON.stringify({
+                                type: "ERROR",
+                                requestId,
+                                payload: { error: { message: extractErrorMessage(sqlError), code: "SQL_ERROR", ...(details && { details }) } }
+                            }));
                         } finally {
                             if (cancel && requestId && sqlRuns.get(requestId) === cancel) sqlRuns.delete(requestId);
                         }

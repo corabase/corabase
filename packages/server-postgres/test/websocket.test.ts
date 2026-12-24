@@ -517,6 +517,29 @@ describe("WebSocket Server SQL error handling", () => {
                 }
             }
         });
+
+        // Where in the statement Postgres stopped, and its hint: the message
+        // alone does not say which line of a forty-line script to look at.
+        mockWs.send.mockClear();
+        mockDriver.admin.executeSql.mockRejectedValueOnce(new Error("Failed query", {
+            cause: Object.assign(new Error("column \"nme\" does not exist"), {
+                code: "42703",
+                position: "8",
+                hint: "Perhaps you meant to reference the column \"invoices.name\".",
+                detail: undefined,
+                file: "parse_relation.c"
+            })
+        }));
+        await messageCallback(Buffer.from(JSON.stringify({
+            type: "EXECUTE_SQL",
+            requestId: "req-2",
+            payload: { sql: "select nme from invoices", options: {} }
+        })));
+        expect(JSON.parse(mockWs.send.mock.calls[0][0]).payload.error).toEqual({
+            message: "column \"nme\" does not exist",
+            code: "SQL_ERROR",
+            details: { sqlState: "42703", position: 8, hint: "Perhaps you meant to reference the column \"invoices.name\"." }
+        });
     });
 });
 
