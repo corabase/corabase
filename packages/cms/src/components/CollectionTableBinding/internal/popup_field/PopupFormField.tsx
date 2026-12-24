@@ -14,6 +14,8 @@ import { useDraggable } from "./useDraggable";
 import { applyValueTransforms, CustomFieldValidator, getEntitySchema } from "../../../../form/validation";
 import { cellValidationProperties } from "../../../../form/resolve_cell_property";
 import { useWindowSize } from "./useWindowSize";
+import { errorReason } from "../../../../util/error_reason";
+import { trackUnsavedWrite } from "../../../../util/unsaved_writes";
 import { getPropertyInPath } from "../../../../util/property_utils";
 import { PropertyFieldBinding, zodToFormErrors } from "../../../../form";
 import { useAuthController, useCustomizationController, useData, useCorabaseContext } from "@corabase/app";
@@ -125,6 +127,16 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
     const corabaseContext = useCorabaseContext();
     const authController = useAuthController();
     const customizationController = useCustomizationController();
+
+    const snackbarController = useSnackbarController();
+
+    // Closed while its save is on the way, the popup is not there to say that
+    // it was refused, and the one open by then is another cell's.
+    const closed = React.useRef(false);
+    useEffect(() => {
+        closed.current = false;
+        return () => { closed.current = true; };
+    }, []);
 
     const [savingError, setSavingError] = React.useState<any>();
     const [popupLocation, setPopupLocation] = useState<{
@@ -293,14 +305,32 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
         },
         validateOnInitialRender: true,
         onSubmit: (values, actions) => {
+            const answered = trackUnsavedWrite();
             saveValue(values)
                 .then(() => {
+                    if (closed.current) return;
                     formex.resetForm({
                         values: values
                     })
                     onClose();
                 })
-                .finally(() => actions.setSubmitting(false));
+                .catch((e: unknown) => {
+                    const error = e instanceof Error ? e : new Error(String(e));
+                    if (!closed.current) {
+                        setSavingError(error);
+                        return;
+                    }
+                    const saved = propertyKey && getPropertyInPath(collection?.properties ?? {} as Properties, propertyKey as string);
+                    snackbarController.open({
+                        type: "error",
+                        title: t("error_saving_entity"),
+                        message: `${saved?.name ?? propertyKey}: ${errorReason(error)}`
+                    });
+                })
+                .finally(() => {
+                    answered();
+                    actions.setSubmitting(false);
+                });
         }
     });
 
@@ -310,6 +340,9 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
         setFieldValue,
         handleSubmit
     } = formex;
+
+    const { dirty } = formex;
+    useEffect(() => dirty ? trackUnsavedWrite() : undefined, [dirty]);
 
     const disabled = isSubmitting;
 
