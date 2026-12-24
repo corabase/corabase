@@ -590,6 +590,7 @@ export const pt: CorabaseTranslations = {
     is_false: "é falso",
     error_uploading_file_size: "Erro ao carregar o ficheiro: excede {{maxSize}} bytes",
     error_uploading_file_type: "Erro ao carregar o ficheiro: tipo de ficheiro não suportado",
+    error_uploading_one_file: "Erro ao carregar o ficheiro: aqui só pode ser adicionado um ficheiro",
     drag_drop_files: "Arraste ficheiros para aqui, ou clique para os editar",
     drag_drop_file: "Arraste um ficheiro para aqui, ou clique para o editar",
     multiple_deleted: "Exclusão múltipla",

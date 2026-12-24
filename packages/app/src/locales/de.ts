@@ -585,6 +585,7 @@ export const de: CorabaseTranslations = {
     is_false: "ist falsch",
     error_uploading_file_size: "Fehler beim Hochladen: Die Datei ist größer als {{maxSize}} Bytes",
     error_uploading_file_type: "Fehler beim Hochladen: Dieser Dateityp wird nicht unterstützt",
+    error_uploading_one_file: "Fehler beim Hochladen: Hier kann nur eine Datei hinzugefügt werden",
     drag_drop_files: "Dateien hierher ziehen oder hier klicken, um sie zu bearbeiten",
     drag_drop_file: "Datei hierher ziehen oder hier klicken, um sie zu bearbeiten",
     multiple_deleted: "Mehrere gelöscht",

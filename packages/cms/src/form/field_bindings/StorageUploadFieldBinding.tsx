@@ -32,6 +32,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { StorageFieldItem, useStorageUploadController } from "@corabase/app";
 import { StorageUploadProgress } from "../components/StorageUploadProgress";
 import { StorageItemPreview } from "../components/StorageItemPreview";
+import { fileRejectionMessages } from "../../util/file_rejections";
 import {
     cls,
     fieldBackgroundDisabledMixin,
@@ -298,21 +299,9 @@ function FileDropComponent({
             maxSize: storage.maxSize,
             onDrop: onFilesAdded,
             onDropRejected: (fileRejections) => {
-                for (const fileRejection of fileRejections) {
-                    for (const error of fileRejection.errors) {
-                        console.error("Error uploading file: ", error);
-                        if (error.code === "file-too-large") {
-                            snackbarContext.open({
-                                type: "error",
-                                message: t("error_uploading_file_size", { maxSize: String(storage.maxSize) })
-                            });
-                        } else if (error.code === "file-invalid-type") {
-                            snackbarContext.open({
-                                type: "error",
-                                message: t("error_uploading_file_type")
-                            });
-                        }
-                    }
+                console.error("Files refused: ", fileRejections);
+                for (const message of fileRejectionMessages(fileRejections, t, storage.maxSize)) {
+                    snackbarContext.open({ type: "error", message });
                 }
             }
         }

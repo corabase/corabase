@@ -593,6 +593,7 @@ export const en: CorabaseTranslations = {
     is_false: "is false",
     error_uploading_file_size: "Error uploading file: File is larger than {{maxSize}} bytes",
     error_uploading_file_type: "Error uploading file: File type is not supported",
+    error_uploading_one_file: "Error uploading file: Only one file can be added here",
     drag_drop_files: "Drag 'n' drop some files here, or click here to edit",
     drag_drop_file: "Drag 'n' drop a file here, or click here to edit",
     multiple_deleted: "Multiple deleted",

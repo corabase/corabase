@@ -585,6 +585,7 @@ export const fr: CorabaseTranslations = {
     is_false: "est faux",
     error_uploading_file_size: "Erreur lors de l'envoi : le fichier dépasse {{maxSize}} octets",
     error_uploading_file_type: "Erreur lors de l'envoi : ce type de fichier n'est pas pris en charge",
+    error_uploading_one_file: "Erreur lors de l'envoi : un seul fichier peut être ajouté ici",
     drag_drop_files: "Glissez-déposez des fichiers ici, ou cliquez pour les modifier",
     drag_drop_file: "Glissez-déposez un fichier ici, ou cliquez pour le modifier",
     multiple_deleted: "Suppression multiple terminée",

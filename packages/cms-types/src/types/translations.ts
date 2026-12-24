@@ -743,6 +743,7 @@ export interface CorabaseTranslations {
     is_false: string;
     error_uploading_file_size: string;
     error_uploading_file_type: string;
+    error_uploading_one_file?: string;
     drag_drop_files: string;
     drag_drop_file: string;
 

@@ -585,6 +585,7 @@ export const hi: CorabaseTranslations = {
     is_false: "असत्य है",
     error_uploading_file_size: "फ़ाइल अपलोड करने में त्रुटि: फ़ाइल {{maxSize}} बाइट से बड़ी है",
     error_uploading_file_type: "फ़ाइल अपलोड करने में त्रुटि: यह फ़ाइल प्रकार समर्थित नहीं है",
+    error_uploading_one_file: "फ़ाइल अपलोड करने में त्रुटि: यहाँ केवल एक फ़ाइल जोड़ी जा सकती है",
     drag_drop_files: "फ़ाइलें यहाँ खींचकर छोड़ें, या संपादित करने के लिए यहाँ क्लिक करें",
     drag_drop_file: "फ़ाइल यहाँ खींचकर छोड़ें, या संपादित करने के लिए यहाँ क्लिक करें",
     multiple_deleted: "कई हटाए गए",
