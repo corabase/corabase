@@ -137,7 +137,11 @@ export function SettingsTab({ table, onChanged, onTableReplaced }: SettingsTabPr
                         <Typography variant="subtitle2">{t("studio_tables_danger_zone")}</Typography>
                         <Typography variant="body2" color="secondary">{t("studio_tables_drop_description", { name: table.name })}</Typography>
                     </div>
-                    <Button variant="outlined" color="error" onClick={() => setDropOpen(true)}>{t("studio_tables_drop_table")}</Button>
+                    <Button variant="outlined" color="error" onClick={() => {
+                        // The name is typed for this drop: one left from a dialog that was cancelled armed the button.
+                        setDropConfirm("");
+                        setDropOpen(true);
+                    }}>{t("studio_tables_drop_table")}</Button>
                 </Card>
             )}
 
