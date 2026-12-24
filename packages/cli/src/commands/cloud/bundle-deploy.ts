@@ -20,6 +20,7 @@ import { Transform, type TransformCallback } from "stream";
 import { pipeline } from "stream/promises";
 import { spawn, execFileSync } from "child_process";
 import type { CorabaseBundleManifest } from "@corabase/types";
+import { readTimedFetch } from "./context";
 import type { RebuildSource } from "./rebuild-source";
 import { toolStdio } from "../../utils/tool-stdio";
 
@@ -652,7 +653,7 @@ export function controlPlaneBundleApi(url: string, token: () => Promise<string>,
             // with its own message.
             let res: Response;
             try {
-                res = await fetch(depsRoute({ hash }), { headers: { Authorization: `Bearer ${await token()}` } });
+                res = await readTimedFetch(depsRoute({ hash }), { headers: { Authorization: `Bearer ${await token()}` } });
             } catch {
                 return null;
             }

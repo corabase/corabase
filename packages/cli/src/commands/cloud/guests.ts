@@ -41,6 +41,7 @@ import {
     requireProject,
     success,
     warn,
+    readTimedFetch,
     type CloudClient
 } from "./context";
 import { isMissingRoute } from "./cron";
@@ -99,6 +100,7 @@ async function connectToApp(client: CloudClient, url: string, projectId: string)
         token,
         realtime: false,
         headers: { "User-Agent": cliUserAgent() },
+        fetch: readTimedFetch,
         auth: { persistSession: false, autoRefresh: false }
     });
 }

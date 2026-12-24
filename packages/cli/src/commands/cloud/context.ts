@@ -19,7 +19,7 @@ import { spawn } from "child_process";
 import chalk from "chalk";
 import arg from "arg";
 import inquirer from "inquirer";
-import { createMemoryStorage, createCorabaseClient, type AuthStorage } from "@corabase/client";
+import { CorabaseApiError, createMemoryStorage, createCorabaseClient, type AuthStorage } from "@corabase/client";
 import { findProjectRoot } from "../../utils/project";
 import { projectPathsToTry, projectStatePath, projectStateWritePath, removeProjectFile, userConfigPath } from "../../utils/project-files";
 import { parseCommandArgs } from "../../utils/args";
@@ -485,6 +485,35 @@ const normalizeUrl = normalizeCloudUrl;
 
 export type CloudClient = ReturnType<typeof createCorabaseClient>;
 
+/** How long a read may go unanswered. A control plane answers one in well under a second. */
+const READ_TIMEOUT_MS = 30_000;
+
+/**
+ * The global `fetch` — read at call time, so a test's stand-in is used — that
+ * gives up on a read nobody answers. Without it a server that accepts the
+ * connection and never replies held a command for minutes, in silence.
+ *
+ * A read is a GET, and the session refresh that goes before one. An upload may
+ * take as long as it takes, and any other write may have happened by the time
+ * it is given up on, so neither has a limit. A command that waits for a deploy
+ * asks again and again: each of its reads has the limit, the wait does not.
+ */
+export const readTimedFetch: typeof globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (method.toUpperCase() !== "GET" && !url.pathname.endsWith("/auth/refresh")) return globalThis.fetch(input, init);
+    const limit = AbortSignal.timeout(READ_TIMEOUT_MS);
+    try {
+        return await globalThis.fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, limit]) : limit });
+    } catch (error) {
+        if (!limit.aborted) throw error;
+        throw new CorabaseApiError(
+            `${url.origin} did not answer within ${READ_TIMEOUT_MS / 1000} seconds.`,
+            { status: 0, code: "NETWORK_ERROR", cause: error }
+        );
+    }
+};
+
 /**
  * Build an SDK client bound to a control-plane host, backed by the on-disk
  * credential store. `autoRefresh` is disabled so we never leave a dangling
@@ -515,6 +544,7 @@ export function createCloudClient(url: string): CloudClient {
         // minimum version — and it cannot do that for a caller that never
         // identified itself. Until this line, none of them did.
         headers: { "User-Agent": cliUserAgent() },
+        fetch: readTimedFetch,
         auth: {
             storage: createFileAuthStorage(url),
             persistSession: true,
@@ -608,12 +638,9 @@ export function noticeDeprecation(response: Response): void {
     warn(notice, link ? `See ${link}` : undefined);
 }
 
-/**
- * `fetch` for a token client: the global one — read at call time, so a test's
- * stand-in is used — with every answer shown to {@link noticeDeprecation}.
- */
+/** `fetch` for a token client: {@link readTimedFetch}, with every answer shown to {@link noticeDeprecation}. */
 const deprecationAwareFetch: typeof globalThis.fetch = async (input, init) => {
-    const response = await globalThis.fetch(input, init);
+    const response = await readTimedFetch(input, init);
     noticeDeprecation(response);
     return response;
 };
@@ -635,7 +662,7 @@ function tokenScopes(url: string, token: string): Promise<string[] | undefined> 
     if (!pending) {
         pending = (async () => {
             try {
-                const res = await fetch(`${url}/api/auth/scopes`, {
+                const res = await readTimedFetch(`${url}/api/auth/scopes`, {
                     headers: { Authorization: `Bearer ${token}`, "User-Agent": cliUserAgent() }
                 });
                 if (!res.ok) return undefined;
@@ -679,7 +706,7 @@ function namesAnotherProject(rawArgs: string[], projectId: string): boolean {
  */
 export async function probeToken(url: string, token: string): Promise<"accepted" | "refused" | "unknown"> {
     try {
-        const probe = await fetch(`${url}/api/auth/scopes`, {
+        const probe = await readTimedFetch(`${url}/api/auth/scopes`, {
             headers: { Authorization: `Bearer ${token}`, "User-Agent": cliUserAgent() }
         });
         if (probe.ok) return "accepted";
