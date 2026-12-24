@@ -515,6 +515,36 @@ export const readTimedFetch: typeof globalThis.fetch = async (input, init) => {
 };
 
 /**
+ * Send an archive to the control plane and return its answer. Rejects with a
+ * sentence: `fetch` says only "fetch failed" of a connection that dropped, and
+ * a refusal is an envelope of JSON around the one line worth reading.
+ *
+ * `what` names the upload, `the bundle`: more than one goes up in a deploy.
+ */
+export async function uploadArchive(what: string, url: string, init: RequestInit): Promise<Response> {
+    let res: Response;
+    try {
+        res = await globalThis.fetch(url, init);
+    } catch (error) {
+        const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+        throw new Error(
+            `The connection to ${new URL(url).origin} failed while ${what} was being uploaded: ${cause instanceof Error ? cause.message : String(cause)}`,
+            { cause: error }
+        );
+    }
+    if (res.ok) return res;
+    const text = await res.text().catch(() => "");
+    let said = text;
+    try {
+        const body: { error?: { message?: unknown } } | null = JSON.parse(text);
+        if (typeof body?.error?.message === "string") said = body.error.message;
+    } catch {
+        // Not JSON: a proxy's own page or line, shown as it came.
+    }
+    throw new Error(`Uploading ${what} was refused (${res.status}): ${said || res.statusText}`);
+}
+
+/**
  * Build an SDK client bound to a control-plane host, backed by the on-disk
  * credential store. `autoRefresh` is disabled so we never leave a dangling
  * setTimeout that keeps the CLI process alive; token refresh is done on demand

@@ -33,6 +33,7 @@ import type { CorabaseProjectManifest } from "@corabase/types";
 import { cliUserAgent } from "../../utils/version";
 import { PROJECT_FILES, projectPath } from "../../utils/project-files";
 import { withTempArchive } from "../../utils/temp-archive";
+import { uploadArchive } from "./context";
 
 /**
  * The control plane's cap on an uploaded source archive.
@@ -522,7 +523,7 @@ export function packSource(
 /** Upload a source archive; returns the control plane's id for it. */
 export async function uploadRebuildSource(url: string, token: string, projectId: string, tarPath: string): Promise<string> {
     const bytes = fs.readFileSync(tarPath);
-    const res = await fetch(`${url}/api/functions/deploy/source/upload?projectId=${encodeURIComponent(projectId)}`, {
+    const res = await uploadArchive("the project source", `${url}/api/functions/deploy/source/upload?projectId=${encodeURIComponent(projectId)}`, {
         method: "POST",
         headers: {
             Authorization: `Bearer ${token}`,
@@ -531,10 +532,6 @@ export async function uploadRebuildSource(url: string, token: string, projectId:
         },
         body: bytes
     });
-    if (!res.ok) {
-        const body = await res.text().catch(() => "");
-        throw new Error(`the upload was refused (${res.status}): ${body || res.statusText}`);
-    }
     const data: unknown = await res.json();
     const sourceId = typeof data === "object" && data !== null && "sourceId" in data ? data.sourceId : undefined;
     if (typeof sourceId !== "string" || !/^[0-9a-f]{32}$/i.test(sourceId)) {

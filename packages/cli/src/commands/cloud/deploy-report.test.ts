@@ -193,6 +193,32 @@ describe("a prebuilt bundle's age", () => {
     });
 });
 
+describe("a bundle upload that fails", () => {
+    const failed = async (upload: () => Promise<Response>): Promise<string> => {
+        vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) =>
+            String(input).includes("/deploy/bundle/upload") ? upload() : new Response("not found", { status: 404 })));
+        const lines: string[] = [];
+        vi.mocked(console.error).mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
+        await expect(deploy()).rejects.toThrow(Exited);
+        return plain(lines.join("\n"));
+    };
+
+    // "✗ fetch failed", and nothing about what had or had not happened.
+    it("says the connection dropped, and that nothing was deployed", async () => {
+        const text = await failed(() => Promise.reject(new TypeError("fetch failed", { cause: new Error("other side closed") })));
+        expect(text).toMatch(/The connection to https:\/\/cp-report-\d+\.example failed while the bundle was being uploaded: other side closed/);
+        expect(text).toContain("Nothing was deployed");
+    });
+
+    it("shows the control plane's sentence, and not the JSON around it", async () => {
+        const envelope = JSON.stringify({ error: { message: "The bundle is 1.2 GB; the limit is 1 GB.", code: "PAYLOAD_TOO_LARGE" } });
+        const text = await failed(async () => new Response(envelope, { status: 413 }));
+        expect(text).toContain("Uploading the bundle was refused (413): The bundle is 1.2 GB; the limit is 1 GB.");
+        expect(text).not.toContain("{");
+        expect(await failed(async () => new Response("upstream down", { status: 502 }))).toContain("(502): upstream down");
+    });
+});
+
 describe("a followed deploy that succeeded", () => {
     it("prints each app's URL and confirms the new version is live", async () => {
         await deploy();

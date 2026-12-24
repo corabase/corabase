@@ -20,7 +20,7 @@ import { Transform, type TransformCallback } from "stream";
 import { pipeline } from "stream/promises";
 import { spawn, execFileSync } from "child_process";
 import type { CorabaseBundleManifest } from "@corabase/types";
-import { readTimedFetch } from "./context";
+import { readTimedFetch, uploadArchive } from "./context";
 import type { RebuildSource } from "./rebuild-source";
 import { toolStdio } from "../../utils/tool-stdio";
 
@@ -662,16 +662,12 @@ export function controlPlaneBundleApi(url: string, token: () => Promise<string>,
             return isRecord(body) && typeof body.stored === "boolean" ? body.stored : null;
         },
         uploadDepsLayer: async (hash, sha256, archivePath) => {
-            const res = await fetch(depsRoute({ hash, sha256 }), {
+            await uploadArchive("the dependency layer", depsRoute({ hash, sha256 }), {
                 method: "POST",
                 headers: { Authorization: `Bearer ${await token()}`,
 "Content-Type": "application/gzip" },
                 body: await fs.openAsBlob(archivePath)
             });
-            if (!res.ok) {
-                const body = await res.text().catch(() => "");
-                throw new Error(`Dependency layer upload failed (${res.status}): ${body || res.statusText}`);
-            }
         },
         uploadBundle: async (archivePath, depsHash) => uploadBundle(url, await token(), projectId, archivePath, depsHash)
     };
@@ -687,7 +683,8 @@ export async function uploadBundle(
     depsHash?: string
 ): Promise<string> {
     const query = new URLSearchParams({ projectId, ...(depsHash ? { depsHash } : {}) });
-    const res = await fetch(
+    const res = await uploadArchive(
+        "the bundle",
         `${url}/api/functions/deploy/bundle/upload?${query.toString()}`,
         {
             method: "POST",
@@ -699,10 +696,6 @@ export async function uploadBundle(
             body: await fs.openAsBlob(tarPath)
         }
     );
-    if (!res.ok) {
-        const body = await res.text().catch(() => "");
-        throw new Error(`Bundle upload failed (${res.status}): ${body || res.statusText}`);
-    }
     const data = (await res.json()) as { bundleId?: string };
     if (!data.bundleId) throw new Error("Bundle upload endpoint did not return a bundle id.");
     return data.bundleId;

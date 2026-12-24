@@ -39,6 +39,7 @@ import {
     note,
     fetchTenantBaseDomain,
     projectHost,
+    uploadArchive,
     type CloudClient,
     billingAccountIdOf
 } from "./context";
@@ -241,6 +242,9 @@ async function uploadToken(client: CloudClient, url: string): Promise<string> {
     }
 }
 
+/** Under an upload that failed: nothing after it ran. */
+const NOTHING_DEPLOYED = "Nothing was deployed: what is live stays as it is. Run the command again to retry.";
+
 /** Upload a build-context tarball; returns the opaque `source` ref for deploy. */
 async function uploadSource(url: string, token: string, projectId: string, tarPath: string): Promise<string> {
     const bytes = fs.readFileSync(tarPath);
@@ -252,15 +256,15 @@ async function uploadSource(url: string, token: string, projectId: string, tarPa
         );
     }
     progress(chalk.gray(`  Uploading source (${sizeMb} MB)...`));
-    const res = await fetch(`${url}/api/functions/deploy/upload?projectId=${encodeURIComponent(projectId)}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`,
-"Content-Type": "application/gzip" },
-        body: bytes
-    });
-    if (!res.ok) {
-        const body = await res.text().catch(() => "");
-        fail(`Source upload failed (${res.status}): ${body || res.statusText}`);
+    let res: Response;
+    try {
+        res = await uploadArchive("the source", `${url}/api/functions/deploy/upload?projectId=${encodeURIComponent(projectId)}`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/gzip" },
+            body: bytes
+        });
+    } catch (error) {
+        fail(error instanceof Error ? error.message : String(error), NOTHING_DEPLOYED);
     }
     const data = (await res.json()) as { source?: string };
     if (!data.source) fail("Upload endpoint did not return a source reference.");
@@ -693,7 +697,7 @@ async function uploadAndTrigger(opts: {
             return uploaded.bundleId;
         });
     } catch (e) {
-        fail(e instanceof Error ? e.message : String(e));
+        fail(e instanceof Error ? e.message : String(e), NOTHING_DEPLOYED);
         return;
     }
 
