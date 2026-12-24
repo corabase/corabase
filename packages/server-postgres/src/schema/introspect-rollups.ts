@@ -8,12 +8,13 @@
  * the triggers are left out of the "not carried over" report, because the
  * column now says everything they do.
  *
- * The relation and the aggregated column are matched by their SQL names, which
- * the comment records, onto the names introspection gave them; the `where` is
- * kept exactly as it was written.
+ * The relation, the aggregated column and the columns of the `where` are
+ * matched by their SQL names, which the comment records, onto the names
+ * introspection gave them.
  */
+import { rollupConditionExpression } from "@corabase/common";
 import type { ColumnDescriptor, RelationDescriptor, RollupDescriptor } from "@corabase/types";
-import { parseRollupComment } from "./plan/rollup-trigger";
+import { parseRollupComment, renameRollupFields } from "./plan/rollup-trigger";
 
 /**
  * `columns` with the rollups the comments record for `schema.table` put back
@@ -41,6 +42,11 @@ export function applyIntrospectedRollups(
         const relation = relations.find(r => r.kind === "hasMany" && r.target === childTable && r.foreignKey === found.foreignKey);
         const rollup: RollupDescriptor = { ...found.rollup, relation: relation?.name ?? found.rollup.relation };
         if (found.value !== undefined) rollup.field = childKey(childTable, found.value) ?? found.rollup.field;
+        const names = found.where;
+        const where = names && rollupConditionExpression(rollup, table);
+        if (where) {
+            rollup.where = renameRollupFields(where, key => (names[key] === undefined ? undefined : childKey(childTable, names[key])) ?? key);
+        }
         return { ...column, rollup, readOnly: true };
     });
 }

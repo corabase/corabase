@@ -189,6 +189,35 @@ describe("rollups are kept by the database", () => {
         expect(rows).toEqual([{ member_count: 1 }]);
     });
 
+    it("finds the parent by a sourceKey, whether it is given by SQL name or by key", async () => {
+        const team = defineTable("team", {
+            columns: {
+                id: col.integer().primaryKey(),
+                // Each stored under the other's key.
+                code: col.text("label").notNull().unique(),
+                label: col.text("code"),
+                motto: col.text("motto_text").unique(),
+                byCode: col.integer("by_code").notNull().rollup("coded", { count: true }),
+                byMotto: col.integer("by_motto").notNull().rollup("mottoed", { count: true })
+            },
+            relations: {
+                coded: rel.hasMany(() => person, { foreignKey: "team_code", sourceKey: "label" }),
+                mottoed: rel.hasMany(() => person, { foreignKey: "team_motto", sourceKey: "motto" })
+            },
+            rls: "admin-only"
+        });
+        const person = defineTable("person", {
+            columns: { id: col.integer().primaryKey(), teamCode: col.text(), teamMotto: col.text() },
+            rls: "admin-only"
+        });
+        expect((await ensureTables(queryable(db), compileSchema([team, person]))).failures).toEqual([]);
+        await db.exec(`
+            INSERT INTO team (id, label, code, motto_text) VALUES (1, 'c1', 'c2', 'm1'), (2, 'c2', 'c1', 'm2');
+            INSERT INTO person VALUES (1, 'c1', 'm1'), (2, 'c1', 'm2'), (3, 'c2', 'm2');`);
+        expect((await db.query("SELECT id, by_code, by_motto FROM team ORDER BY id")).rows)
+            .toEqual([{ id: 1, by_code: 2, by_motto: 1 }, { id: 2, by_code: 1, by_motto: 2 }]);
+    });
+
     it("writes the same statements into triggers.sql, which a replay applies cleanly", async () => {
         const ddl = generatePostgresTriggersDdl(shop());
         expect(ddl).toContain("CREATE OR REPLACE FUNCTION cora.rollup_customers_order_count() RETURNS trigger");
@@ -198,6 +227,30 @@ describe("rollups are kept by the database", () => {
         await db.exec(ddl);
         const again = planTableSchemaEnsure(shop(), await readExistingSchema(queryable(db), ["public"]));
         expect(again.actions).toEqual([]);
+    });
+
+    it("introspects the `where` by the keys the child gets, not the ones it was declared with", async () => {
+        const team = defineTable("team", {
+            columns: {
+                id: col.integer().primaryKey(),
+                adults: col.integer().notNull().rollup("people", { count: true, where: policy.and(
+                    policy.compare(policy.field("firstName"), "neq", policy.literal("ghost")), policy.raw("{years} >= 18")
+                ) })
+            },
+            relations: { people: rel.hasMany(() => person) },
+            rls: "admin-only"
+        });
+        const person = defineTable("person", {
+            columns: { id: col.integer().primaryKey(), firstName: col.text("first_nm"), years: col.integer("age_y") },
+            relations: { team: rel.belongsTo(() => team) },
+            rls: "admin-only"
+        });
+        await ensureTables(queryable(db), compileSchema([team, person]));
+        const metadata = await readSchemaMetadata(queryable(db), "public", { forGeneration: true });
+        const read = describeTables(metadata, { purpose: "generate" }).tables;
+        expect(read.find(table => table.table === "team")?.columns.find(column => column.key === "adults")?.rollup?.where).toEqual(policy.and(
+            policy.compare(policy.field("firstNm"), "neq", policy.literal("ghost")), policy.raw("{ageY} >= 18")
+        ));
     });
 
     it("introspects as the rollup, prints `.rollup()`, and leaves its triggers out of the left-behind report", async () => {

@@ -68,14 +68,16 @@
  */
 import { createHash } from "node:crypto";
 import {
+    columnByKey,
+    columnBySqlName,
     compilePolicyExpression,
     rollupChildColumn,
     rollupConditionExpression,
     rollupConditionFields,
     type ResolvePolicyTable
 } from "@corabase/common";
-import { CORABASE_SCHEMA, normalizeRollup, type ColumnDescriptor, type RollupDescriptor, type TableDescriptor } from "@corabase/types";
-import { toPostgresIdentifier } from "@corabase/utils";
+import { CORABASE_SCHEMA, normalizeRollup, type ColumnDescriptor, type PolicyExpression, type PolicyOperand, type RollupDescriptor, type TableDescriptor } from "@corabase/types";
+import { toPostgresIdentifier, toWireKey } from "@corabase/utils";
 import type { TablePlan } from "./types";
 
 /** The prefix of every rollup function's name in `cora`. A frozen derived name. */
@@ -106,6 +108,11 @@ export interface RollupComment {
     foreignKey: string;
     /** The aggregated child column, by SQL name, for every aggregate but `count`. */
     value?: string;
+    /**
+     * The SQL names of the child columns the `where` names, by key: only those
+     * whose key introspection would not derive from the SQL name.
+     */
+    where?: Record<string, string>;
     rollup: RollupDescriptor;
     /** A hash of every statement that installs the rollup: a changed one is re-installed and backfilled. */
     hash: string;
@@ -202,8 +209,9 @@ export function planRollups(
             const child = bySlug.get(relation.target) ?? fail(`its target "${relation.target}" is not planned.`);
             const parentPlan = planOf(parent.slug) ?? fail("the table is not planned.");
             const childPlan = planOf(child.slug) ?? fail(`"${child.name}" is not planned.`);
-            const parentKey = relation.sourceKey
-                ?? parent.columns.find(c => c.key === parent.primaryKey[0])?.column
+            const parentKey = (relation.sourceKey !== undefined
+                ? (columnBySqlName(parent, relation.sourceKey) ?? columnByKey(parent, relation.sourceKey))?.column ?? relation.sourceKey
+                : columnByKey(parent, parent.primaryKey[0])?.column)
                 ?? fail("the table has no key the children can point at.");
 
             const columnOf = (key: string): ColumnDescriptor =>
@@ -255,6 +263,7 @@ export function planRollups(
                 child: `${childPlan.schema}.${childPlan.table}`,
                 foreignKey: foreignKey.column,
                 ...(value ? { value: value.column } : {}),
+                ...recordedWhereColumns(expression, child),
                 rollup,
                 hash: createHash("sha256").update([rollupFunctionSql(plan), ...plan.triggers.map(t => createRollupTriggerSql(plan, t))].join("\n")).digest("hex").slice(0, 16)
             };
@@ -494,6 +503,37 @@ export function diffRollupsAgainstCatalogue(plans: readonly RollupPlan[], existi
     return actions;
 }
 
+/** The part of the comment that names the columns of a `where`; nothing when introspection finds each by itself. */
+function recordedWhereColumns(where: PolicyExpression | undefined, child: TableDescriptor): Pick<RollupComment, "where"> {
+    const names: Record<string, string> = {};
+    if (where) {
+        renameRollupFields(where, key => {
+            const column = columnByKey(child, key)?.column;
+            if (column !== undefined && toWireKey(column) !== key) names[key] = column;
+            return key;
+        });
+    }
+    return Object.keys(names).length > 0 ? { where: names } : {};
+}
+
+/** A rollup's `where` with each column it names, in raw SQL too (`{key}`), under the name `rename` gives it. */
+export function renameRollupFields(expression: PolicyExpression, rename: (key: string) => string): PolicyExpression {
+    const operand = (value: PolicyOperand): PolicyOperand => value.kind === "field" ? { ...value, name: rename(value.name) } : value;
+    switch (expression.kind) {
+        case "and":
+        case "or":
+            return { ...expression, operands: expression.operands.map(each => renameRollupFields(each, rename)) };
+        case "not":
+            return { ...expression, operand: renameRollupFields(expression.operand, rename) };
+        case "compare":
+            return { ...expression, left: operand(expression.left), right: operand(expression.right) };
+        case "raw":
+            return { ...expression, sql: expression.sql.replace(/\{(\w+)\}/g, (_whole, key: string) => `{${rename(key)}}`) };
+        default:
+            return expression;
+    }
+}
+
 /** A rollup function's comment, read back: what introspection prints. `undefined` for anything else. */
 export function parseRollupComment(comment: string | null | undefined): RollupComment | undefined {
     if (!comment || !comment.startsWith(ROLLUP_COMMENT_PREFIX)) return undefined;
@@ -505,6 +545,7 @@ export function parseRollupComment(comment: string | null | undefined): RollupCo
         const child: unknown = Reflect.get(parsed, "child");
         const foreignKey: unknown = Reflect.get(parsed, "foreignKey");
         const value: unknown = Reflect.get(parsed, "value");
+        const named: unknown = Reflect.get(parsed, "where");
         const hash: unknown = Reflect.get(parsed, "hash");
         const rollup: unknown = Reflect.get(parsed, "rollup");
         if (typeof table !== "string" || typeof column !== "string" || typeof hash !== "string"
@@ -519,7 +560,15 @@ export function parseRollupComment(comment: string | null | undefined): RollupCo
             [aggregate]: aggregate === "count" ? true : field,
             ...(where !== undefined ? { where } : {})
         });
-        return { table, column, child, foreignKey, ...(typeof value === "string" ? { value } : {}), rollup: descriptor, hash };
+        const columns = typeof named === "object" && named !== null
+            ? Object.fromEntries(Object.entries(named).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+            : undefined;
+        return {
+            table, column, child, foreignKey,
+            ...(typeof value === "string" ? { value } : {}),
+            ...(columns ? { where: columns } : {}),
+            rollup: descriptor, hash
+        };
     } catch {
         return undefined;
     }
