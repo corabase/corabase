@@ -1087,7 +1087,7 @@ function simple<D, K extends ColumnKind>(kind: K & BuilderKind, type: ColumnType
  */
 export const col = {
     /** `UUID`. */
-    uuid: simple<string, "uuid">("uuid", { kind: "uuid" }),
+    uuid: /* @__PURE__ */ simple<string, "uuid">("uuid", { kind: "uuid" }),
     /** `TEXT`. `col.text({ enum: [...] })` accepts only those values. */
     text,
     /** `VARCHAR(n)`: `col.varchar({ length: n })`. */
@@ -1100,9 +1100,9 @@ export const col = {
      */
     enum: enumColumn,
     /** `SMALLINT`. */
-    smallint: simple<number, "smallint">("smallint", { kind: "smallint" }),
+    smallint: /* @__PURE__ */ simple<number, "smallint">("smallint", { kind: "smallint" }),
     /** `INTEGER`. */
-    integer: simple<number, "integer">("integer", { kind: "integer" }),
+    integer: /* @__PURE__ */ simple<number, "integer">("integer", { kind: "integer" }),
     /** `BIGINT`, read and written as a JavaScript number, past 2^53 as its digits: `col.bigint({ mode: "number" })`. */
     bigint,
     /** `SMALLSERIAL`. Prefer `col.smallint().generatedByDefaultAsIdentity()` in a new schema. */
@@ -1116,15 +1116,15 @@ export const col = {
     /** `BIGSERIAL`: `col.bigserial({ mode: "number" })`. Prefer an identity column in a new schema. */
     bigserial,
     /** `REAL`. */
-    real: simple<number, "real">("real", { kind: "real" }),
+    real: /* @__PURE__ */ simple<number, "real">("real", { kind: "real" }),
     /** `DOUBLE PRECISION`. */
-    doublePrecision: simple<number, "doublePrecision">("doublePrecision", { kind: "doublePrecision" }),
+    doublePrecision: /* @__PURE__ */ simple<number, "doublePrecision">("doublePrecision", { kind: "doublePrecision" }),
     /** `NUMERIC`, `NUMERIC(p)` or `NUMERIC(p, s)`: `col.numeric({ precision, scale })`. A JSON number. */
     numeric,
     /** Drizzle's alias of `col.numeric()`. */
     decimal,
     /** `BOOLEAN`. */
-    boolean: simple<boolean, "boolean">("boolean", { kind: "boolean" }),
+    boolean: /* @__PURE__ */ simple<boolean, "boolean">("boolean", { kind: "boolean" }),
     /** `TIMESTAMPTZ`: `col.timestamp({ withTimezone: true })`. An ISO string on the wire. */
     timestamp,
     /** `DATE`. `YYYY-MM-DD` on the wire. */
@@ -1146,7 +1146,7 @@ export const col = {
      */
     vector,
     /** `BYTEA`. Base64 text, in what a read serves and in what a write takes. */
-    bytea: simple<string, "bytea">("bytea", { kind: "bytea" }),
+    bytea: /* @__PURE__ */ simple<string, "bytea">("bytea", { kind: "bytea" }),
     /** A point on Earth, stored as `JSONB` `{ latitude, longitude }`. */
     geopoint(name?: string): ColumnBuilder<JsonGeoPoint, "geopoint"> {
         const def = namedDef({ kind: "jsonb" }, name, "geopoint");
@@ -1175,25 +1175,25 @@ export const col = {
      */
     custom,
     /** Refused: write `col.custom({ dataType: "interval" })`. */
-    interval: unsupported("interval"),
+    interval: /* @__PURE__ */ unsupported("interval"),
     /** Refused: write `col.custom({ dataType: "inet" })`. */
-    inet: unsupported("inet"),
+    inet: /* @__PURE__ */ unsupported("inet"),
     /** Refused: write `col.custom({ dataType: "cidr" })`. */
-    cidr: unsupported("cidr"),
+    cidr: /* @__PURE__ */ unsupported("cidr"),
     /** Refused: write `col.custom({ dataType: "macaddr" })`. */
-    macaddr: unsupported("macaddr"),
+    macaddr: /* @__PURE__ */ unsupported("macaddr"),
     /** Refused: write `col.custom({ dataType: "macaddr8" })`. */
-    macaddr8: unsupported("macaddr8"),
+    macaddr8: /* @__PURE__ */ unsupported("macaddr8"),
     /** Refused: write `col.custom({ dataType: "point" })`. */
-    point: unsupported("point"),
+    point: /* @__PURE__ */ unsupported("point"),
     /** Refused: write `col.custom({ dataType: "line" })`. */
-    line: unsupported("line"),
+    line: /* @__PURE__ */ unsupported("line"),
     /** Refused: write `col.custom({ dataType: "halfvec" })`. */
-    halfvec: unsupported("halfvec"),
+    halfvec: /* @__PURE__ */ unsupported("halfvec"),
     /** Refused: write `col.custom({ dataType: "sparsevec" })`. */
-    sparsevec: unsupported("sparsevec"),
+    sparsevec: /* @__PURE__ */ unsupported("sparsevec"),
     /** Refused: write `col.custom({ dataType: "bit" })`. */
-    bit: unsupported("bit")
+    bit: /* @__PURE__ */ unsupported("bit")
 };
 
 /**
