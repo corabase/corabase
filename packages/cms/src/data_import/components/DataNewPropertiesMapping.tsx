@@ -3,6 +3,7 @@ import { getPropertyInPath } from "../../util";
 import { Properties, Property } from "@corabase/cms-types";
 import {
     BooleanSwitchWithLabel,
+    cls,
     ChevronRightIcon,
     DateTimeField,
     ExpandablePanel,
@@ -31,6 +32,12 @@ export interface DataPropertyMappingProps {
     }) => any;
 }
 
+// The columns share the dialog's width. A phone gives the names more of it, and
+// does without the arrow: the picker beside them ran out of the dialog.
+const COLUMN_NAME = "w-2/5 sm:w-1/5 break-words";
+const COLUMN_ARROW = "hidden sm:table-cell";
+const COLUMN_VALUE = "w-3/5 sm:w-3/4";
+
 export function DataNewPropertiesMapping({
     importConfig,
     destinationProperties,
@@ -52,16 +59,16 @@ export function DataNewPropertiesMapping({
 
             <div className={"h-4"}/>
 
-            <Table style={{
+            <Table className={"w-full"} style={{
                 tableLayout: "fixed"
             }}>
                 <TableHeader>
-                    <TableCell header={true} style={{ width: "20%" }}>
+                    <TableCell header={true} className={COLUMN_NAME}>
                         {t("column_in_file")}
                     </TableCell>
-                    <TableCell header={true}>
+                    <TableCell header={true} className={COLUMN_ARROW}>
                     </TableCell>
-                    <TableCell header={true} style={{ width: "75%" }}>
+                    <TableCell header={true} className={COLUMN_VALUE}>
                         {t("map_to_property")}
                     </TableCell>
                 </TableHeader>
@@ -79,18 +86,17 @@ export function DataNewPropertiesMapping({
                                     : originProperty.type)
                                 : undefined;
                             return <TableRow key={importKey} style={{ height: "90px" }}>
-                                <TableCell style={{ width: "20%" }}>
+                                <TableCell className={COLUMN_NAME}>
                                     <Typography variant={"body2"}>{importKey}</Typography>
                                     {originProperty && <Typography
                                         variant={"caption"}
                                         color={"secondary"}
                                     >{origintype}</Typography>}
                                 </TableCell>
-                                <TableCell>
+                                <TableCell className={COLUMN_ARROW}>
                                     <ChevronRightIcon/>
                                 </TableCell>
-                                <TableCell className={importKey === idColumn ? "text-center" : undefined}
-                                    style={{ width: "75%" }}>
+                                <TableCell className={cls(COLUMN_VALUE, importKey === idColumn && "text-center")}>
                                     {buildPropertyView?.({
                                         isIdColumn: importKey === idColumn,
                                         property,
@@ -109,16 +115,16 @@ export function DataNewPropertiesMapping({
                 <div className={"text-sm text-surface-accent-500 dark:text-surface-accent-300 font-medium ml-3.5 mb-1"}>
                     {t("default_values_description")}
                 </div>
-                <Table style={{
+                <Table className={"w-full"} style={{
                     tableLayout: "fixed"
                 }}>
                     <TableHeader>
-                        <TableCell header={true} style={{ width: "30%" }}>
+                        <TableCell header={true} className={COLUMN_NAME}>
                             {t("property")}
                         </TableCell>
-                        <TableCell header={true}>
+                        <TableCell header={true} className={COLUMN_ARROW}>
                         </TableCell>
-                        <TableCell header={true} style={{ width: "65%" }}>
+                        <TableCell header={true} className={COLUMN_VALUE}>
                             {t("default_value")}
                         </TableCell>
                     </TableHeader>
@@ -133,14 +139,13 @@ export function DataNewPropertiesMapping({
                                     return null;
                                 }
                                 return <TableRow key={key} style={{ height: "70px" }}>
-                                    <TableCell style={{ width: "20%" }}>
+                                    <TableCell className={COLUMN_NAME}>
                                         <Typography variant={"body2"}>{key}</Typography>
                                     </TableCell>
-                                    <TableCell>
+                                    <TableCell className={COLUMN_ARROW}>
                                         <ChevronRightIcon/>
                                     </TableCell>
-                                    <TableCell className={key === idColumn ? "text-center" : undefined}
-                                        style={{ width: "75%" }}>
+                                    <TableCell className={cls(COLUMN_VALUE, key === idColumn && "text-center")}>
                                         <DefaultValuesField property={property}
                                             defaultValue={getIn(importConfig.defaultValues, key)}
                                             onValueChange={(value) => {

@@ -359,13 +359,14 @@ export function PropertySelectEntry({
         {new Array(level).fill(0).map((_, index) =>
             <div className={cls(defaultBorderMixin, "ml-8 border-l h-12")} key={index}/>)}
 
-        <div className={"m-4"}>
+        {/* Not on a phone: the name needs the width. */}
+        <div className={"m-4 max-sm:hidden"}>
             <Tooltip title={widget && fieldKindName(widget, t)}>
                 <PropertyConfigBadge propertyConfig={widget}/>
             </Tooltip>
         </div>
 
-        <div className={"flex flex-col grow p-2 pl-2"}>
+        <div className={"flex flex-col grow min-w-0 break-words p-2 pl-2"}>
             <Typography variant="body1"
                 component="span"
                 className="grow pr-2">
