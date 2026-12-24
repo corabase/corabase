@@ -306,6 +306,28 @@ status: "todo" })]);
         expect(result.current.columnData.todo.entities).toHaveLength(0);
     });
 
+    // Both moves came in one answer: the database never had the card where it
+    // was dropped here, and the board showed it there for good.
+    it("follows a card somebody else moved on, once this move is stored", async () => {
+        const { result } = renderBoard({ columns: ["todo", "doing", "done"] });
+        await waitFor(() => expect(listen).toHaveBeenCalledTimes(3));
+        await act(async () => {
+            updateFor("todo")([entity("1", { status: "todo" })]);
+            updateFor("doing")([]);
+            updateFor("done")([]);
+        });
+        act(() => result.current.moveItemOptimistically("1", "todo", "done", { status: "done" }));
+        const shown = () => Object.entries(result.current.columnData).filter(([, column]) => column.entities.length > 0).map(([name]) => name);
+        await act(async () => {
+            updateFor("todo")([]);
+            updateFor("doing")([entity("1", { status: "doing" })]);
+        });
+        // Not told apart yet from the answer of an older read.
+        expect(shown()).toEqual(["done"]);
+        await act(async () => result.current.settleMove?.("1"));
+        expect(shown()).toEqual(["doing"]);
+    });
+
     it("decrements column counts when entities are deleted", async () => {
         count.mockResolvedValue(5);
         const { result } = renderBoard();

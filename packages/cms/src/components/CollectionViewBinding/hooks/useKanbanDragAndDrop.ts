@@ -74,8 +74,8 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
     const snackbarController = useSnackbarController();
     const { t } = useTranslation();
 
-    /** The last move of each card that has not been stored. */
-    const moves = useRef(new Map<string, Promise<void>>());
+    /** The last move of each card that has not been stored, and whether a column is among what is not. */
+    const moves = useRef(new Map<string, { stored: Promise<void>; column: boolean }>());
 
     // Handle item reorder and column changes.
     // Uses string-based fractional indexing via `generateKeyBetween`
@@ -129,9 +129,11 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
             try {
                 const a = prevKey;
                 let b = nextKey;
-                if (a !== null && b !== null && a >= b) {
-                    // Handle duplicate or out-of-order keys to prevent fractional-indexing crash
-                    b = null;
+                // Two people who drop at one place at once give both cards one
+                // key. Nothing goes between those two: the card goes after
+                // them, before the next one, and not to the end of the column.
+                for (let index = movedIndex + 2; a !== null && b !== null && a >= b; index++) {
+                    b = index < targetColumnItems.length ? keyAt(index) : null;
                 }
                 const newKey = generateKeyBetween(a, b, ORDER_KEY_DIGITS);
                 updatedValues = setIn(updatedValues, orderProperty, newKey) as Record<string, unknown>;
@@ -143,8 +145,12 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
             }
         }
 
-        // Update column if it changed
-        if (isColumnChange) {
+        // Update column if it changed, or is still being stored: refused, that
+        // move would leave this one in the column the card came from.
+        const key = `${entity.path}/${entity.id}`;
+        const before = moves.current.get(key);
+        const writesColumn = isColumnChange || Boolean(before?.column);
+        if (writesColumn) {
             updatedValues = setIn(updatedValues, columnProperty, moveInfo.targetColumn) as Record<string, unknown>;
         }
 
@@ -178,8 +184,7 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
         // it went back.
         // Moved again before that, a card's moves are stored in the order they
         // were made: two at once could land in the other.
-        const key = `${entity.path}/${entity.id}`;
-        const move = (moves.current.get(key) ?? Promise.resolve())
+        const stored = (before?.stored ?? Promise.resolve())
             .catch(() => undefined)
             .then(async () => {
                 await saveRowWithCallbacks({
@@ -189,9 +194,12 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
                     context
                 });
             });
+        const move = { stored, column: writesColumn };
         moves.current.set(key, move);
+        const isLast = () => moves.current.get(key) === move;
         try {
-            await move;
+            await stored;
+            if (isLast()) boardDataController.settleMove?.(moveInfo.itemId);
         } catch (e) {
             console.error("Failed to save entity after reorder:", e);
             snackbarController.open({
@@ -199,9 +207,10 @@ export function useKanbanDragAndDrop<M extends Record<string, unknown>>({
                 title: t("error_saving_entity"),
                 message: e instanceof Error ? e.message : String(e)
             });
-            boardDataController.refreshAll();
+            // Moved again since, it is on its way to where it is shown.
+            if (isLast()) boardDataController.refreshAll();
         } finally {
-            if (moves.current.get(key) === move) moves.current.delete(key);
+            if (isLast()) moves.current.delete(key);
         }
     }, [collection, columnProperty, orderProperty, context, dataClient, boardDataController, analyticsController, fullPath, snackbarController, t, onOrderNotKept]);
 

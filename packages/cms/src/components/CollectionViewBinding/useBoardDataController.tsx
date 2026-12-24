@@ -64,6 +64,8 @@ export interface BoardDataController<M extends Record<string, unknown> = any, CO
     refreshAll: () => void;
     /** Update column counts and optionally move item optimistically */
     moveItemOptimistically: (itemId: string, sourceColumn: COLUMN, targetColumn: COLUMN, newValues?: Record<string, any>, newIndex?: number) => void;
+    /** The last move of an item is stored: from here on the item is where the database says */
+    settleMove?: (itemId: string) => void;
     /** Decrement column counts (for optimistic updates when deleting items) */
     decrementColumnCounts: (columnDeltas: Record<COLUMN, number>) => void;
     /** Whether any column is loading */
@@ -89,6 +91,16 @@ export interface UseBoardDataControllerProps<M extends Record<string, unknown> =
     searchString?: string;
     /** Additional filter values */
     filterValues?: FilterValues<string>;
+}
+
+/** An item shown where it was dropped until the database has it there. */
+interface PendingMove<M extends Record<string, unknown>> {
+    entity: AdminRow<M>;
+    expectedValues: Record<string, any>;
+    /** The values it had before this move, and before the ones still being stored. */
+    before: Record<string, any>[];
+    /** The database has it at a place it was not dropped at here: somebody else moved it. */
+    elsewhere?: boolean;
 }
 
 /**
@@ -167,7 +179,10 @@ export function useBoardDataController<M extends Record<string, unknown> = any, 
     const isCleaningUpRef = useRef(false);
 
     // Track items that are currently in an optimistic state (awaiting DB sync)
-    const pendingItemsRef = useRef<Record<string, { entity: AdminRow<M>, expectedValues: Record<string, any> }>>({});
+    const pendingItemsRef = useRef<Record<string, PendingMove<M>>>({});
+
+    /** Paints each column's last answer again. */
+    const repaintRef = useRef<Record<string, () => void>>({});
 
     // Stable keys for dependency comparison
     const columnsKey = useMemo(() => [...columns].sort().join(","), [columns]);
@@ -309,6 +324,10 @@ export function useBoardDataController<M extends Record<string, unknown> = any, 
                     if (currentOrderProperty && e.values?.[currentOrderProperty] !== expectedOrder) {
                         caughtUp = false;
                     }
+
+                    const inPlaceOf = (values: Record<string, any>) => e.values?.[currentColumnProperty] === values[currentColumnProperty]
+                        && (!currentOrderProperty || e.values?.[currentOrderProperty] === values[currentOrderProperty]);
+                    if (!caughtUp) pending.elsewhere = !pending.before.some(inPlaceOf);
 
                     if (caughtUp) {
                         // DB has caught up, clear pending state
@@ -475,7 +494,9 @@ values: { ...e.values,
             onChange: (state) => {
                 if (!isCurrent()) return;
                 if (state.rows) {
-                    void onUpdate(state.rows as AdminRow<M>[], state);
+                    const paint = () => void onUpdate(state.rows as AdminRow<M>[], state);
+                    repaintRef.current[column] = paint;
+                    paint();
                     return;
                 }
                 if (state.error) {
@@ -708,9 +729,11 @@ values: { ...e.values,
                 };
 
                 // Store in pending items ref
+                const earlier = pendingItemsRef.current[String(updatedEntity.id)];
                 pendingItemsRef.current[String(updatedEntity.id)] = {
                     entity: updatedEntity,
-                    expectedValues: newValuesMerged
+                    expectedValues: newValuesMerged,
+                    before: [...(earlier?.before ?? []), itemToMove.values]
                 };
 
                 const targetEntities = sourceColumn === targetColumn ? sourceEntities : [...(updated[targetColumn]?.entities || [])];
@@ -774,6 +797,16 @@ values: { ...e.values,
         });
     }, []);
 
+    // An entry is released when the database is read with the item where it was
+    // dropped. Moved on by somebody else before that was read, it never is, and
+    // the board went on showing it here.
+    const settleMove = useCallback((itemId: string) => {
+        const pending = pendingItemsRef.current[itemId];
+        if (!pending) return;
+        delete pendingItemsRef.current[itemId];
+        if (pending.elsewhere) Object.values(repaintRef.current).forEach(paint => paint());
+    }, []);
+
     // Optimistic update for column counts when deleting items
     const decrementColumnCounts = useCallback((columnDeltas: Record<COLUMN, number>) => {
         setColumnData(prev => {
@@ -810,6 +843,7 @@ values: { ...e.values,
         refreshColumn,
         refreshAll,
         moveItemOptimistically,
+        settleMove,
         decrementColumnCounts,
         loading,
         error
@@ -819,6 +853,7 @@ values: { ...e.values,
         refreshColumn,
         refreshAll,
         moveItemOptimistically,
+        settleMove,
         decrementColumnCounts,
         loading,
         error
