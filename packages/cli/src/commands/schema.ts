@@ -3,7 +3,7 @@
  */
 import arg from "arg";
 import chalk from "chalk";
-import { ensureDockerDatabase, spawnDriverCli } from "./db";
+import { DATABASE_SOURCE_ENV, ensureDockerDatabase, spawnDriverCli } from "./db";
 import {
     requireProjectRoot,
     requireBackendDir,
@@ -143,6 +143,8 @@ export async function schemaCommand(subcommand: string | undefined, rawArgs: str
         });
         Object.assign(env, prepared.env);
         env[DEV_DATABASE_KIND_ENV] = prepared.database.kind;
+        // What named the database, for the driver's banners: see `db`.
+        env[DATABASE_SOURCE_ENV] = prepared.database.source;
         for (const line of managedNotices(prepared)) console.log(chalk.gray(`  ${line}`));
     }
 

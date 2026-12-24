@@ -20,7 +20,7 @@ import { SCHEMA_DIR_FLAG_HELP, refuseMissingSchemaDir, refuseRemovedCollectionsF
 import { schemaDirArgs } from "../utils/schema-dir";
 import { reportSpawnFailure } from "../utils/spawn-error";
 import { DEV_DATABASE_KIND_ENV, managedNotices, prepareDatabaseEnv } from "../dev-db/prepare";
-import { absolutizeLocalPathArgs, ensureDockerDatabase, resolveDriverCli, spawnDriverCli } from "./db";
+import { absolutizeLocalPathArgs, DATABASE_SOURCE_ENV, ensureDockerDatabase, resolveDriverCli, spawnDriverCli } from "./db";
 import { declaredAdditionalKeys } from "../dev-db/declared-databases";
 
 import { ExitCode } from "../cli-contract";
@@ -119,6 +119,7 @@ export async function consoleCommand(rawArgs: string[]): Promise<void> {
     // failure to open it for that one — a managed database that has no free
     // connection is not "is your Postgres running?".
     resolved.env[DEV_DATABASE_KIND_ENV] = prepared.database.kind;
+    resolved.env[DATABASE_SOURCE_ENV] = prepared.database.source;
     for (const line of managedNotices(prepared)) say(line);
 
     const typedArgs = absolutizeLocalPathArgs(argsFromCommand(rawArgs, "console"), process.cwd());
