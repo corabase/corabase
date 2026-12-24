@@ -381,9 +381,10 @@ export function RolesView() {
             <ConfirmationDialog
                 open={confirmDeleteRole !== null}
                 onAccept={() => { if (confirmDeleteRole) void handleDeleteRole(confirmDeleteRole); }}
+                acceptLabel={t("delete")}
                 onCancel={() => setConfirmDeleteRole(null)}
                 title={confirmDeleteRole ? t("studio_users_delete_role_aria", { name: confirmDeleteRole }) : t("delete")}
-                body={confirmDeleteRole ? t("delete_confirmation", { defaultValue: `Delete role "${confirmDeleteRole}"? This action cannot be undone.` }) : ""}
+                body={confirmDeleteRole ? t("studio_users_delete_role_body", { name: confirmDeleteRole }) : ""}
             />
         </div>
     );

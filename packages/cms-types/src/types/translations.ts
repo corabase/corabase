@@ -2017,6 +2017,7 @@ export interface CorabaseTranslations {
     zero_code_panel_link?: string;
     studio_users_edit_role_aria?: string;
     studio_users_delete_role_aria?: string;
+    studio_users_delete_role_body?: string;
     studio_users_edit_user_title?: string;
     studio_users_new_password_label?: string;
     studio_users_disable_account?: string;
@@ -2054,6 +2055,7 @@ export interface CorabaseTranslations {
     studio_webhooks_test_aria?: string;
     studio_webhooks_edit_aria?: string;
     studio_webhooks_delete_aria?: string;
+    studio_webhooks_delete_body?: string;
     studio_webhooks_edit_title?: string;
     studio_webhooks_new_title?: string;
     studio_webhooks_name_placeholder?: string;
@@ -2464,6 +2466,7 @@ export interface CorabaseTranslations {
     studio_rls_disable_confirm_title?: string;
     studio_rls_disable_confirm_body?: string;
     studio_rls_drop_policy_title?: string;
+    studio_rls_drop_policy_action?: string;
     studio_rls_drop_policy_body?: string;
     studio_rls_unapplied?: string;
     studio_rls_unapplied_tooltip?: string;

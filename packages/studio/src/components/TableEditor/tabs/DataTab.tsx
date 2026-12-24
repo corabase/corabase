@@ -629,6 +629,7 @@ export function DataTab({ table }: DataTabProps) {
                 open={confirmDelete !== null}
                 loading={deleting}
                 onAccept={() => void deleteRows()}
+                acceptLabel={t("delete")}
                 onCancel={() => setConfirmDelete(null)}
                 title={t("studio_tables_delete_rows_title", { count: confirmDelete?.length ?? 0 })}
                 body={t("studio_tables_delete_rows_body", { count: confirmDelete?.length ?? 0, name: table.name })}

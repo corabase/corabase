@@ -49,13 +49,15 @@ jest.mock("@corabase/app", () => ({
     ErrorView: ({ error }: { error: unknown }) => <div role="alert">{String(error)}</div>,
     // The confirmation the console asks for, reduced to its title and its two
     // answers: a test can see it was asked, and answer it.
-    ConfirmationDialog: ({ open, title, onAccept, onCancel }: {
+    ConfirmationDialog: ({ open, title, body, onAccept, onCancel }: {
         open: boolean;
         title: string;
+        body?: React.ReactNode;
         onAccept: () => void;
         onCancel: () => void;
     }) => open
         ? <div role="dialog" aria-label={title}>
+            {body}
             <button onClick={onAccept}>accept</button>
             <button onClick={onCancel}>cancel</button>
         </div>
@@ -301,6 +303,9 @@ describe("the destructive-statement confirmation", () => {
             await run(text);
             const dialog = await screen.findByRole("dialog", { name: label("studio_sql_dangerous_operation") });
             expect(sent()).toEqual([]);
+            // What is about to run is on the question itself: the text may be a
+            // selection, and the editor is behind the dialog.
+            expect(dialog.textContent).toContain(text);
 
             fireEvent.click(within(dialog).getByRole("button", { name: "accept" }));
             await waitFor(() => expect(sent()).toEqual([text]));

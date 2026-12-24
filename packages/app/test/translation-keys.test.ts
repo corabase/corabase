@@ -20,7 +20,7 @@
  *
  * ## Scope
  *
- * Both source trees, because one catalogue serves both: the strings live in
+ * Every source tree, because one catalogue serves them all: the strings live in
  * `@corabase/app` and the admin's components are the largest consumer of them.
  *
  * Only literal keys — `t("save")`, not `t(dynamicKey)` or `` t(`x_${n}`) ``.
@@ -32,7 +32,7 @@ import path from "path";
 
 const ROOT = path.resolve(__dirname, "../../..");
 const EN = path.join(ROOT, "packages/app/src/locales/en.ts");
-const SOURCE_ROOTS = ["packages/app/src", "packages/cms/src"];
+const SOURCE_ROOTS = ["packages/app/src", "packages/cms/src", "packages/studio/src"];
 
 /** Top-level keys of the `en` catalogue, which is a flat object literal. */
 function declaredKeys(): Set<string> {

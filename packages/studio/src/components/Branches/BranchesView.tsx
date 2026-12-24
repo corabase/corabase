@@ -433,6 +433,7 @@ export function BranchesView() {
             <ConfirmationDialog
                 open={!!deleteTarget}
                 onAccept={handleDelete}
+                acceptLabel={t("delete")}
                 onCancel={() => setDeleteTarget(null)}
                 title={t("studio_branches_delete_title")}
                 body={

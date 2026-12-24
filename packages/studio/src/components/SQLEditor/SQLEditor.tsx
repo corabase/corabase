@@ -57,6 +57,7 @@ import { buildExplainAnalyzeScript, buildExplainSql, formatSql, keepLatestColumn
 import { ExplainVisualizer } from "./ExplainVisualizer";
 import { SqlParamsPanel } from "./SqlParamsPanel";
 import { ResultChart } from "./ResultChart";
+import { SqlBlock } from "../TableEditor/SqlBlock";
 import { useSqlSnippets, type SqlSnippetRemote } from "./useSqlSnippets";
 import { explainResultOfRows } from "../../utils/explain_plan";
 import { missingSqlParameters, sqlParameterNames, substituteSqlParameters, type SqlParameterValue } from "../../utils/sql_params";
@@ -579,8 +580,8 @@ role: selectedRole } : t));
     }, [fetchSchema, isLoadingConfig, selectedDatabase]);
 
     const [autoLimit, setAutoLimit] = useState(true);
-    const [isConfirmDialogOpen, setIsConfirmDialogOpen] = useState(false);
-    const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+    /** A destructive run waiting for its answer: the statement, and the run of it. */
+    const [pendingRun, setPendingRun] = useState<{ statement: string, run: () => void } | null>(null);
 
     // Inline editing state
     /**
@@ -1107,8 +1108,7 @@ planAnalyzed: false });
         if (statement === null) return;
 
         if (needsDestructiveConfirmation(statement)) {
-            setPendingAction(() => () => executeRun(statement, buffer));
-            setIsConfirmDialogOpen(true);
+            setPendingRun({ statement, run: () => executeRun(statement, buffer) });
             return;
         }
 
@@ -1997,13 +1997,22 @@ id: String(ra.entityId) })}
             </Dialog>
             {/* Confirmation Dialog */}
             <ConfirmationDialog
-                open={isConfirmDialogOpen}
-                onCancel={() => setIsConfirmDialogOpen(false)}
+                open={pendingRun !== null}
+                onCancel={() => setPendingRun(null)}
                 title={t("studio_sql_dangerous_operation")}
-                body={t("studio_sql_dangerous_operation_body")}
+                body={
+                    <div className="flex flex-col gap-3">
+                        <Typography variant="body2">{t("studio_sql_dangerous_operation_body")}</Typography>
+                        <SqlBlock sql={pendingRun?.statement ?? ""} maxHeight="max-h-48"/>
+                        {selectedDatabase && (
+                            <Typography variant="caption" color="secondary">{t("studio_sql_database")}: {selectedDatabase}</Typography>
+                        )}
+                    </div>
+                }
+                acceptLabel={t("studio_sql_run_query")}
                 onAccept={() => {
-                    if (pendingAction) pendingAction();
-                    setIsConfirmDialogOpen(false);
+                    pendingRun?.run();
+                    setPendingRun(null);
                 }}
             />
         </div>

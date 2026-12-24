@@ -461,9 +461,10 @@ export function WebhooksView() {
                         void handleDelete(target);
                     }
                 }}
+                acceptLabel={t("delete")}
                 onCancel={() => setConfirmDeleteWebhook(null)}
                 title={confirmDeleteWebhook ? t("studio_webhooks_delete_aria", { name: confirmDeleteWebhook.name }) : t("delete")}
-                body={confirmDeleteWebhook ? t("delete_confirmation", { defaultValue: `Delete webhook "${confirmDeleteWebhook.name}"? This action cannot be undone.` }) : ""}
+                body={confirmDeleteWebhook ? t("studio_webhooks_delete_body", { url: confirmDeleteWebhook.url }) : ""}
             />
         </div>
     );

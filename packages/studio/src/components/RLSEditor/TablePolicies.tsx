@@ -611,6 +611,7 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
                 open={confirmToggleRls !== null}
                 loading={confirming}
                 onAccept={applyToggleRls}
+                acceptLabel={confirmToggleRls?.enabled ? t("studio_rls_disable_rls") : t("studio_rls_enable_rls")}
                 onCancel={() => setConfirmToggleRls(null)}
                 title={confirmToggleRls?.enabled ? t("studio_rls_disable_confirm_title") : t("studio_rls_enable_confirm_title")}
                 body={confirmToggleRls?.enabled
@@ -632,6 +633,7 @@ export function TablePolicies({ schemaName, tableName, rlsEnabled, policies, isJ
                 open={confirmDropPolicy !== null}
                 loading={confirming}
                 onAccept={applyDropPolicy}
+                acceptLabel={t("studio_rls_drop_policy_action")}
                 onCancel={() => setConfirmDropPolicy(null)}
                 title={t("studio_rls_drop_policy_title")}
                 body={t("studio_rls_drop_policy_body", { policy: confirmDropPolicy ?? "", table: tableName })}
