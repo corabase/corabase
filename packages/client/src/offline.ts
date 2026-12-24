@@ -884,6 +884,26 @@ function pick(row: AnyRow, keys: readonly string[]): AnyRow {
     return out;
 }
 
+/**
+ * Read the store, and again when it fails. A browser that has stopped its
+ * database process under an app in the background, or whose last one crashed
+ * and still holds the files, has the database again moments later; taken for
+ * empty, it showed nothing and sent nothing until the page was reloaded.
+ */
+async function stubbornly<T>(read: () => Promise<T>): Promise<T> {
+    for (const wait of STORE_RETRY_WAITS_MS) {
+        try {
+            return await read();
+        } catch {
+            await new Promise((resolve) => setTimeout(resolve, wait));
+        }
+    }
+    return read();
+}
+
+/** How long after a read of the store that failed it is read again. */
+const STORE_RETRY_WAITS_MS = [50, 250];
+
 /** A snapshot as read back from the store, its projected rows revived. */
 function readSnapshot(value: unknown): QuerySnapshot {
     const snapshot = value as QuerySnapshot;
@@ -2943,11 +2963,11 @@ data: u.data as AnyRow })),
             state.loaded = (async () => {
                 await this.ensureQueueLoaded();
                 const [rows, snapshots, absent, confirmed, counts] = await Promise.all([
-                    this.store.listCacheEntries(`${scope}|row|${slug}|`).catch(() => []),
-                    this.store.listCacheEntries(`${scope}|q|${slug}|`).catch(() => []),
-                    this.store.listCache(`${scope}|abs|${slug}|`).catch(() => []),
-                    this.readConfirmed(scope, slug),
-                    this.store.listCacheEntries(`${scope}|count|${slug}|`).catch(() => []),
+                    stubbornly(() => this.store.listCacheEntries(`${scope}|row|${slug}|`)).catch(() => []),
+                    stubbornly(() => this.store.listCacheEntries(`${scope}|q|${slug}|`)).catch(() => []),
+                    stubbornly(() => this.store.listCache(`${scope}|abs|${slug}|`)).catch(() => []),
+                    this.readConfirmed(scope, slug).catch(() => new Map<string, ConfirmedWrite[]>()),
+                    stubbornly(() => this.store.listCacheEntries(`${scope}|count|${slug}|`)).catch(() => []),
                     this.loadRenumberedRows(this.currentTicket())
                 ]);
                 // A scope switch mid-load must not graft the previous user's
@@ -3897,7 +3917,7 @@ data: u.data as AnyRow })),
         if (this.scopeHold) return this.scopeKnown().then(() => this.ensureQueueLoaded());
         if (!this.queueLoad) {
             const scope = this.scope;
-            this.queueLoad = this.readQueue(`${scope}|`).then((queue) => {
+            const load = this.queueLoad = stubbornly(() => this.readQueue(`${scope}|`)).then((queue) => {
                 // A scope switch during the load must not graft the old
                 // user's queue onto the new one.
                 if (this.scope !== scope) return;
@@ -3907,7 +3927,10 @@ data: u.data as AnyRow })),
                 this.notifyQueue();
                 // Left by an earlier visit: nothing was set in this one to send it.
                 void this.resume();
-            }).catch(() => undefined);
+            }).catch(() => {
+                // The next to ask reads it again: what is in it is still to be sent.
+                if (this.queueLoad === load) this.queueLoad = undefined;
+            });
         }
         return this.queueLoad;
     }
@@ -4393,7 +4416,7 @@ data: u.data as AnyRow })),
 
     private async readConfirmed(scope: string, slug: string): Promise<Map<string, ConfirmedWrite[]>> {
         const prefix = `${scope}|w|${slug}|`;
-        const stored = await this.store.listCacheEntries(prefix).catch(() => []);
+        const stored = await stubbornly(() => this.store.listCacheEntries(prefix));
         return new Map(stored.map(({ key, value }) => [key.slice(prefix.length), (value as ConfirmedWrite[]).map((write) => (
             this.placed(write.before ? { ...write, before: hydrateRow<AnyRow>(write.before) } : write)
         ))]));
@@ -5217,7 +5240,7 @@ data: u.data as AnyRow })),
     }
 
     private async loadRenumberedRows(ticket: ScopeTicket): Promise<void> {
-        const entries = await this.store.listCacheEntries(`${ticket.scope}|alias|`).catch(() => []);
+        const entries = await stubbornly(() => this.store.listCacheEntries(`${ticket.scope}|alias|`)).catch(() => []);
         if (!this.isCurrent(ticket)) return;
         const stale = entries.filter((entry) => entry.cachedAt < this.now() - RENUMBERED_KEPT_MS);
         if (stale.length > 0) void this.deleteCache(stale.map((entry) => entry.key));
@@ -5924,13 +5947,16 @@ data: u.data as AnyRow })),
         await this.reloadQueue();
         const scope = this.scope;
         const asOf = this.tick();
-        const [rows, snapshots, absent, confirmed] = await Promise.all([
-            this.store.listCacheEntries(`${scope}|row|${slug}|`).catch(() => []),
-            this.store.listCacheEntries(`${scope}|q|${slug}|`).catch(() => []),
-            this.store.listCache(`${scope}|abs|${slug}|`).catch(() => []),
+        const stored = await Promise.all([
+            stubbornly(() => this.store.listCacheEntries(`${scope}|row|${slug}|`)),
+            stubbornly(() => this.store.listCacheEntries(`${scope}|q|${slug}|`)),
+            stubbornly(() => this.store.listCache(`${scope}|abs|${slug}|`)),
             this.readConfirmed(scope, slug),
             this.loadRenumberedRows(this.currentTicket())
-        ]);
+        ]).catch(() => undefined);
+        // Could not be read: what this tab holds is better than nothing at all.
+        if (!stored) return;
+        const [rows, snapshots, absent, confirmed] = stored;
         if (this.scope !== scope || this.collections.get(slug) !== state) return;
         const next = new Map<string, RowEntry>();
         for (const [key, stored] of this.withQueuedWrites(slug, rows)) {
