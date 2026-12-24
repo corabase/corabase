@@ -6,7 +6,11 @@ import { getLangFromUrl, useTranslations, useTranslatedPath } from "../i18n/ui";
 import { DEMO_URL } from "../utils/links";
 import { CLOUD_FLAGS } from "../data/cloud-offer";
 
-const currentPath = Astro.url.pathname.replace(/\/$/, "");
+// Both sides without the slash: the links end in one, and comparing them to a
+// path that had lost its own marked no page as the current one.
+const withoutSlash = (path: string) => path.replace(/\/$/, "");
+const currentPath = withoutSlash(Astro.url.pathname);
+const isCurrent = (href: string) => withoutSlash(href) === currentPath;
 const lang = getLangFromUrl(Astro.url);
 const t = useTranslations(lang);
 const translatePath = useTranslatedPath(lang);
@@ -204,13 +208,14 @@ const flatNavLinks = [
             <div class="hidden lg:flex items-center gap-2 text-sm font-semibold" id="nav-desktop-control">
                 {dropdownNavLinks.map(link => (
                     link.columns ? (
-                            <NavigationDropdown title={link.label} href={link.href}>
+                            <NavigationDropdown title={link.label} href={link.href} current={isCurrent(link.href)}>
                                 <div class="grid grid-cols-3 gap-x-10 gap-y-3">
                                     {link.columns.map(column => (
                                             <div class="flex flex-col gap-1">
                                                 <p class="px-3 pb-2 text-2xs font-semibold uppercase tracking-[0.18em] text-tone-500">{column.heading}</p>
                                                 {column.items.map(subLink => (
                                                         <a href={subLink.href}
+                                                           aria-current={isCurrent(subLink.href) ? "page" : undefined}
                                                            class="flex items-start gap-3 px-3 py-2.5 rounded-lg hover:bg-tone-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
                                                             <svg class="w-6 h-6 text-primary-light shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                                                 <path d={iconSvgPaths[subLink.icon] || ""} />
@@ -228,8 +233,8 @@ const flatNavLinks = [
                     ) : (
                             <a
                                     href={link.href}
-                                    class={`p-3 transition-colors hover:text-primary-light ${currentPath === link.href ? "text-primary-light" : "text-tone-300"}`}
-                                    aria-current={currentPath === link.href ? "page" : undefined}
+                                    class={`p-3 transition-colors hover:text-primary-light ${isCurrent(link.href) ? "text-primary-light" : "text-tone-300"}`}
+                                    aria-current={isCurrent(link.href) ? "page" : undefined}
                             >
                                 {link.label}
                             </a>
@@ -242,8 +247,8 @@ const flatNavLinks = [
                 {flatNavLinks.map(link => (
                     <a
                         href={link.href}
-                        class={`p-3 transition-colors hover:text-primary-light ${currentPath === link.href ? "text-primary-light" : "text-tone-300"}`}
-                                    aria-current={currentPath === link.href ? "page" : undefined}
+                        class={`p-3 transition-colors hover:text-primary-light ${isCurrent(link.href) ? "text-primary-light" : "text-tone-300"}`}
+                                    aria-current={isCurrent(link.href) ? "page" : undefined}
                     >
                         {link.label}
                     </a>
@@ -312,7 +317,7 @@ const flatNavLinks = [
                     id="mobile-menu-button"
                     data-track
             >
-                <span class="sr-only">Open main menu</span>
+                <span class="sr-only" id="mobile-menu-label" data-open={t("nav.menu.open")} data-close={t("nav.menu.close")}>{t("nav.menu.open")}</span>
                 <!-- Icon when menu is closed -->
                 <svg class="block h-6 w-6" id="menu-icon-closed" viewBox="0 0 24 24" stroke-width="1.5"
                      stroke="currentColor" aria-hidden="true">
@@ -352,8 +357,9 @@ const flatNavLinks = [
                                     {link.columns.flatMap(c => c.items).map(subLink => (
                                             <a
                                                     href={subLink.href}
+                                                    aria-current={isCurrent(subLink.href) ? "page" : undefined}
                                                     class={`block text-xl font-medium transition-colors w-full text-center py-2 rounded-lg ${
-                                                        currentPath === subLink.href
+                                                        isCurrent(subLink.href)
                                                             ? "bg-primary/20 text-primary-light"
                                                             : "text-tone-400 hover:bg-tone-max/10 hover:text-tone-max"
                                                     }`}
@@ -366,8 +372,9 @@ const flatNavLinks = [
                     ) : (
                             <a
                                     href={link.href}
+                                    aria-current={isCurrent(link.href) ? "page" : undefined}
                                     class={`block text-2xl font-semibold transition-colors w-full text-center py-3 rounded-lg ${
-                                        currentPath === link.href
+                                        isCurrent(link.href)
                                             ? "bg-primary/20 text-primary-light"
                                             : "text-tone-300 hover:bg-tone-max/10 hover:text-tone-max"
                                     }`}
@@ -417,8 +424,9 @@ const flatNavLinks = [
                     {flatNavLinks.map(link => (
                         <a
                             href={link.href}
+                            aria-current={isCurrent(link.href) ? "page" : undefined}
                             class={`block text-2xl font-semibold transition-colors w-full text-center py-3 rounded-lg ${
-                                currentPath === link.href
+                                isCurrent(link.href)
                                     ? "bg-primary/20 text-primary-light"
                                     : "text-tone-300 hover:bg-tone-max/10 hover:text-tone-max"
                             }`}
@@ -610,13 +618,22 @@ const flatNavLinks = [
         const menuIconClosed = document.getElementById('menu-icon-closed');
         const menuIconOpen = document.getElementById('menu-icon-open');
 
+        const menuLabel = document.getElementById('mobile-menu-label');
+
+        // The open menu covers the page, so what is under it takes no focus.
+        function setPageInert(inert) {
+            document.querySelectorAll('#app-shell > main, #app-shell > footer').forEach(function(el) { el.inert = inert; });
+        }
+
         function closeMobileMenu() {
             if (!mobileMenu) return;
             mobileMenu.classList.add('hidden');
             menuIconClosed.classList.remove('hidden');
             menuIconOpen.classList.add('hidden');
             document.body.style.overflow = '';
+            setPageInert(false);
             mobileMenuButton.setAttribute('aria-expanded', 'false');
+            if (menuLabel) menuLabel.textContent = menuLabel.dataset.open;
         }
 
         mobileMenuButton.addEventListener('click', function() {
@@ -630,16 +647,29 @@ const flatNavLinks = [
                 menuIconClosed.classList.add('hidden');
                 menuIconOpen.classList.remove('hidden');
                 document.body.style.overflow = 'hidden';
+                setPageInert(true);
                 mobileMenuButton.setAttribute('aria-expanded', 'true');
+                if (menuLabel) menuLabel.textContent = menuLabel.dataset.close;
             }
         });
+
+        // The document and the media query outlive this header (it is replaced on
+        // every navigation), so their listeners go with it.
+        var teardown = new AbortController();
+        document.addEventListener('astro:before-swap', function() { teardown.abort(); }, { once: true });
 
         document.addEventListener('keydown', function(e) {
             if (e.key === 'Escape' && mobileMenuButton.getAttribute('aria-expanded') === 'true') {
                 closeMobileMenu();
                 mobileMenuButton.focus();
             }
-        });
+        }, { signal: teardown.signal });
+
+        // A tablet turned to landscape shows the desktop bar: the menu and its
+        // button are gone, and the page stayed locked with no way to unlock it.
+        window.matchMedia('(min-width: 1024px)').addEventListener('change', function(e) {
+            if (e.matches && mobileMenuButton.getAttribute('aria-expanded') === 'true') closeMobileMenu();
+        }, { signal: teardown.signal });
 
         // Mobile submenu toggles (control variant with dropdowns)
         var mobileMenuToggles = document.querySelectorAll('[id^="mobile-menu-toggle-"]');
@@ -684,9 +714,6 @@ const flatNavLinks = [
                             variant_id: document.documentElement.getAttribute('data-ab-navigation-structure') || 'unassigned'
                         });
                     }
-
-                    // Log to console for debugging
-                    console.log('Header link clicked: ' + linkText + ' (' + href + ') - ' + linkType + (isMobile ? ' [mobile]' : ''));
                 });
             }
         }
