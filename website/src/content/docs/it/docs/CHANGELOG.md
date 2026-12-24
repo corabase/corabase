@@ -52,6 +52,8 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 - **`cora upgrade --json` lists what it changed and what it left.** `removedNames` holds the files where it renamed something 0.43 removed, and `nameLeftovers` the places left to you, each with `file`, `line` and `message`.
 - **`callerClaims` is exported from `@corabase/server`:** the custom claims of the person calling an MCP tool, for a tool of yours that reads data as them.
 - **The schema edits `replaceRule` and `removeRule` take an optional `expected` rule.** When the rule at that position is another one, the server answers 409 `SCHEMA_EDIT_STALE_FILE` and writes nothing. Without `expected` they behave as before.
+- **`ConfirmationDialog` takes an optional `acceptLabel`,** the word on the button that accepts ("Delete"). It says "Ok" without one.
+- **An error of SQL run over the socket says where the statement stopped.** The `details` of `SQL_ERROR` hold Postgres's `sqlState`, `position`, `detail` and `hint`, where it gave them.
 
 ### Changed
 
@@ -104,6 +106,16 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 - **`cora db push` stops when its plan would drop or change something your project does not declare,** when it cannot read the whole plan, and when the plan has a statement it does not know. No flag approves any of these.
 - **A question that asks you to type "yes" takes the whole word.** `y` no longer approves a destructive `cora db push`, a restore, a request-role migration or a schema rename.
 - **`cora upgrade` lists what 1.0 leaves to you:** `onEntityClick`, calls that now need the current password, `linkAnonymous()` and scripts with `--field`. Its next step is to type-check the backend and the frontend.
+- **Live lists cost the database fewer round trips.** A list's read sends the caller's identity with each query and opens no transaction of its own, and sockets of one user that open the same list at the same moment share its first read. The server needs far fewer queries when every page reconnects after a deploy.
+- **Deep pages with a cursor start reading at the cursor,** instead of walking over every page before it. Ascending order over a column that may be null reads as before.
+- **A list page that reaches the end of its listing runs no separate count.**
+- **`PATCH` and `DELETE` of one row without `If-Match` no longer read the row first,** on a table where nothing needs it: no history, hooks, soft delete, tenant or per-column access.
+- **`include` with `fields` reads only those columns from the database,** and `GET /:id` with either reads the row once, except on a table with read hooks. `GET /api/auth/me` makes one read fewer.
+- **Wide tables scroll smoothly.** A row draws the cells in view first, and the others when scrolling stops.
+- **The panel does less to show a page.** Opening a record subscribes to it once, its form is not drawn again when the same values arrive, Studio's policies load together, and on a slow connection the first table shows sooner when you are already signed in.
+- **Studio's confirmation dialogs open on Cancel and show the SQL they run.**
+- **Leaving a form with unsaved changes offers "Keep editing" and "Leave without saving",** where the buttons said Cancel and Ok.
+- **Atlas's own offers no longer appear in `cora db`, and its usage reporting is off.** A value you set yourself for `ATLAS_NO_ANON_TELEMETRY` is kept.
 
 ### Deprecated
 
@@ -132,6 +144,10 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 - **`cora db push` removes a generated column together with the column it reads,** where it refused and asked you to drop the generated column first.
 - **A default, comment or name that says "drop table" no longer asks for `--allow-destructive`,** and `cora db migrate --refuse-destructive` no longer stops on it.
 - **`cora db migrate` names the migrations it did not run** because they are older than the first one the database ran. It said that it had completed.
+- **`cora db migrate` no longer suggests recording a rename or a drop that never ran.** On a database that a start or a push set up, the `--baseline` it prints is the version before the first migration that drops, renames or changes a type.
+- **The hint for a renamed column gives a statement that keeps its values.** It copied them into a column that did not exist yet. It now renames the column, in the database or in the migration file.
+- **A `cora db push` stopped with Ctrl-C no longer makes every later push fail,** and two `cora db` commands at once no longer disturb each other. For a scratch database left by an older release, the push says how to remove it.
+- **`cora db push` works on a database whose name has a space or an accent, or is 63 letters long.**
 - **A live schema edit never changes the default database for a table stored on another one.** It could alter or create a table of the same name there. The edit is refused, and can be committed as source for the next start to apply.
 - **The orphan sweep and `cora storage orphans` keep a file that is named inside JSON, Markdown, a list or a URL, or only in a table the backend does not serve.** They reported it as unused, and the sweep deleted it. When a table can't be read, nothing is deleted.
 - **`POST /bulk/delete?hard=true` with a filter leaves the trash alone** unless the filter names the soft-delete column. On a table without delete hooks or history it also erased the matching rows already in the trash.
@@ -178,8 +194,9 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 - **An RPC whose function raises a success status answers 400.** `RAISE SQLSTATE 'PT200'` was answered as a success, although the call was undone. Only `PT400` to `PT599` set the status.
 - **A function called through the SDK gets the form data it was sent.** With `functions.invoke` and `client.call`, a `FormData` went out as `{}`, and so did a `Blob`, `Map`, `Set` or `URLSearchParams`, which are now refused with `UNSUPPORTED_OPTION`.
 - **A download cut off mid-way is a `NETWORK_ERROR`** in the SDK.
-- **A running server reads its tables again after `cora db push` or `cora db migrate`.** One that was running while a column was dropped answered 500 for that table until it was restarted.
+- **A running server reads its tables again after `cora db push` or `cora db migrate`.** One that was running while a column was dropped answered 500 for that table until it was restarted. Open live lists are read again then too, and when only the policies changed: a stricter rule left the rows it hides on the screen.
 - **A server that could not read a change to its roles, webhooks, storage policies or scheduled jobs tries again until it can.** It kept the old ones until the next change or a restart.
+- **`GET /api/admin/schema/status` answers `enabled: false` on a server without the schema's source,** where it was a 501, and a failed request on each load of the panel.
 - **Hooks attached with `backend.setTableHooks` stay when a server that reads its tables from the database reads them again.**
 - **A `?` or `#` in the key of a nested path no longer cuts the address short.**
 - **A realtime frame that names no table, row or field is answered with `BAD_REQUEST`,** not a server error.
@@ -248,6 +265,13 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 - **`cora init --yes --introspect` asks nothing,** and Ctrl-C at a question of the introspection writes no tables.
 - **After `cora eject`, `cora start` runs the project's own server,** not an old `dist-bundle/`, unless you pass `--bundle`. Before a first build it says to build.
 - **A second `cora dev` in the same project is refused,** and names the first.
+- **`cora dev` stops its servers when its terminal closes or it crashes.** They stayed up and held their ports.
+- **The first `cora dev` no longer says that its cached secrets are lost on a restart.**
+- **A `cora build` that does not compile keeps the last bundle,** so `cora start` still has one to run.
+- **A database that does not answer, or does not exist, is reported once and within about 30 seconds.** A push could take over two minutes and `cora doctor` almost four. The message says what to check, or how to create the database.
+- **`cora init` and `cora upgrade` say at once that npm cannot be reached,** where they were silent for over a minute.
+- **`cora schema introspect` and `cora console` name where the database's address came from** when they cannot connect: a flag, the shell, a branch or `.env`.
+- **A relation to a table whose import was forgotten is reported as that,** not as an import cycle.
 - **The CLI says plainly what is wrong with a `DATABASE_URL`, a database host or password, a folder that is no project, or a typo in `backend/schema`,** with the file and the value where it knows them.
 - **An existing integer key that becomes identity or serial continues from its highest value,** where inserts failed on ids already taken.
 - **Tables that use `citext`, another extension's type or a domain can be pushed.** One partitioned table no longer blocks a push: it is left alone, and the push says so.
@@ -264,7 +288,15 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 - **Editing or removing a rule after somebody else changed the list no longer hits the wrong rule.** Studio offers to load the rules again.
 - **Studio says when a rule change writes its policies.** Committing rules alone said that nothing runs against the database, and a junction of an "external" or "unmanaged" table was said to be re-applied on every start.
 - **Studio's Logs says when "Hide noise" leaves out every entry,** instead of showing a blank pane.
-- **Studio's Tables, SQL editor, JS console and Policies work at phone width,** and the SQL editor's Run button stays on screen on a tablet or a small laptop.
+- **Studio works at phone width:** Tables, the SQL editor, the JS console, Policies, Storage, Scheduled jobs, API keys, Branches, the API explorer and a role's scopes. The SQL editor's Run button stays on screen on a tablet or a small laptop.
+- **Studio's SQL and JS consoles keep what you typed when you pick something in the sidebar,** and closing a tab offers an Undo.
+- **The SQL console shows the line of an error and Postgres's hint,** and says when "Limit 1000" cut the result.
+- **A schema change or an API key that is refused keeps its form open and says why.**
+- **Saving a policy to the code says when it takes effect.** The policies in the database open on the table you picked, and are listed under the rule they come from.
+- **Studio's API explorer asks for a missing path value,** where it sent the request without it.
+- **Download in Studio's Storage saves the file under its name.** It opened a tab, or did nothing when the browser blocked it.
+- **Studio's Roles say so when they cannot be read,** where the list was empty. The number on Advisors matches the list, the warning about row-level security counts only your own tables, and Backups names no destination when none is configured.
+- **Selected names and schema links in Studio are readable in dark mode.**
 - **Studio's security advisor grades a finding by what the policy gives away on this server.** A new project no longer opens on two critical findings. `rls-check` grades as before.
 - **A change made by `psql` or another server right after an API write to the same row reaches every live list it affects,** when changes are read from the WAL. With trigger capture, a list can still miss one made within 300 ms.
 - **With synchronous replication, a write made outside the server reaches live queries,** when changes are read from the WAL. It could be read before it was visible, and was then never shown.
@@ -278,6 +310,8 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 - **Subscribing to a row by an upper-case or unhyphenated UUID receives its updates.**
 - **A live row with an `include` follows links made or removed by SQL or through another server.** `listenById` of a post with its tags kept the old tags.
 - **An `unsubscribe` sent right after its `subscribe` always ends it.**
+- **Joining a channel whose name Postgres cannot store is refused with `INVALID_CHANNEL`:** a name with a NUL character, or longer than 2,600 bytes on a channel that keeps its messages. The join was accepted, and every broadcast to it failed.
+- **While the server is away, a request over the socket fails at once with `CONNECTION_LOST`,** once the outage has been reported. It waited 30 seconds. The panel's "Live updates paused" notice goes away when the server is back, also when nothing on the page is live.
 - **Stopping the server while a realtime listener is reconnecting leaves no database connection or replication slot open.**
 - **An offline client recovers by itself when the server is back.** A page loaded with `keepLastUser` while the API was down confirms its session and sends what was queued, and a list whose read failed is read again.
 - **With `offline`, an older answer no longer replaces a newer change on screen,** and `LiveResult.error` clears once realtime has delivered the rows. A write the server confirmed stays on screen and in counts until a later read has it. A row created and deleted before realtime could report it leaves the screen.
@@ -306,16 +340,21 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 - **A form with `formAutoSave` warns before you leave when the last save failed or the form is invalid.**
 - **Vector fields accept negative numbers as you type, and Cancel restores the previous value.** A location field that holds text that is not a coordinate stops the save and says why.
 - **Disabled list, block and key-value fields are disabled at every level.**
-- **Copy in a record's own menu opens the copy,** where it ended in an error. A copy can be given another related record before it is saved.
+- **Copy in a record's own menu opens the copy,** where it ended in an error. A copy, or a record stored again with "Save as new", can be given another related record before it is saved.
 - **When the database refuses a delete or an inline edit, the panel says why,** also when the edited row has scrolled out of view.
 - **A board says how many rows have no value in its column.** They are in none of its lists.
+- **A file that the import or an upload cannot take is refused in words.** Nothing happened when you dropped one. A table cell that holds one file no longer takes several and drops all but the first.
+- **A table that waits for its first rows shows that it is loading,** where it looked empty, and the page of a record that does not exist leads back to its table.
+- **The title of a board card uses the card's whole width.**
+- **The sign-in form with `layout="form-first"` shows a refusal once,** and password managers recognise the fields of the sign-in and sign-up forms.
+- **Account settings say that they saved, and keep what you typed** when you change tab or the session is renewed. "Revoke all sessions" asks first.
 - **A number too long for its table cell ends in "…".** It was cut at the start and read as another number.
-- **The filter dialog fits a phone.**
+- **The filter and import dialogs fit a phone,** and Enter applies the filters.
 - **A mistake in a `customizeTable` file is shown on the page in development,** where the page stayed white.
 - **A relation picked before the current one had loaded no longer shows "Loading…" for ever.**
 - **A table keeps loading rows after a sort,** after its end was reached during a reload, and when the first page does not fill it.
 - **The panel and Studio can be used from the keyboard in more places.** Sorting a column, opening a board card, removing a value of a multi-select or relation field, opening a related record, favourite stars, navigation groups, Studio's side lists and clickable chips all take the focus, and closing a relation or user list returns it to its field. So do the user menu, Studio's storage list, `Autocomplete` suggestions, the clear button of a user field, and closing a console tab.
-- **Screen readers hear a name for every checkbox, switch and select, whether a Studio chip is on, and the error of a field with the field,** for every kind of field. Table headers and board columns are no longer announced as buttons that do nothing.
+- **Screen readers hear a name for every checkbox, switch and select, whether a Studio chip is on, and the error of a field with the field,** for every kind of field. Table headers and board columns are no longer announced as buttons that do nothing. A control in a table cell is named after its column.
 - **The panel follows its language everywhere:** in the sign-in screen, validation messages, filters, field editors, history, import and export, the text editor, saved apps, Studio's tools and the kit's own words. Labels already on screen follow a change of language.
 - **In `@corabase/ui`:** `BooleanSwitchWithLabel` and `VirtualTable` render on a server; a disabled `Button` drawn as a link is not followed; `TextField` and `DebouncedTextField` show their `defaultValue`, and the second reports no change when it is left without typing; `VirtualTableSelect` is empty for a missing value and shows the label of a numeric option; a `Slider`'s `aria-label` names the slider; picking with Enter does not reorder an open `MultiSelect`; `FileUpload` does not call `onFilesAdded` when every file is refused.
 - **A table column at the left edge of the window can be resized, and a click on a column's edge changes nothing.** Cards that arrive while a board column is dragged appear when it is dropped.
