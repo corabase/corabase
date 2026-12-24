@@ -491,6 +491,8 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(({
                         shrink={labelShrunk}
                         className={cls(
                             "pointer-events-none absolute left-0",
+                            // At rest it shares its line with the chevron.
+                            !labelShrunk && "max-w-[calc(100%-56px)]",
                             size === "large" ? "top-1" : "top-[-1px]",
                             disabled
                                 ? "text-text-disabled dark:text-text-disabled-dark"
