@@ -218,7 +218,7 @@ describe("PostgresBackendDriver.delete — soft delete", () => {
         await stand().delete({
             row: { id: "7", path: "posts" },
         });
-        expect(notifyUpdate).toHaveBeenCalledWith("posts", "7", null, undefined);
+        expect(notifyUpdate).toHaveBeenCalledWith("posts", "7", null, undefined, true, "app", undefined);
     });
 
     it("still runs beforeDelete, and a veto still blocks it", async () => {

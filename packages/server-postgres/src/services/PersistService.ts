@@ -94,6 +94,14 @@ export interface PersistSaveOptions {
     /** Called when the row answered is one the caller may not be shown. */
     onUnreadable?: () => void;
     /**
+     * Asks for the stored row an update replaces, whole, in one statement
+     * more. It is locked as it is read, right before the UPDATE, so it is the
+     * version that UPDATE replaces: a read without the lock may be of one
+     * another write has replaced since. Not called when the caller's policies
+     * hide the row from an update, which then changes nothing.
+     */
+    onReplaced?: (row: Record<string, unknown>) => void;
+    /**
      * An upsert's caller that must know whether it inserted. The INSERT then
      * runs alone first, and this is called when a stored row holds the key,
      * before the statement that updates it. The statement's own answer does not
@@ -168,6 +176,8 @@ export interface DeleteRowOptions {
     matching?: RowFilter;
     hard?: boolean;
     onDeleted?: (key: Record<string, unknown>) => void;
+    /** Called with the row the statement removed, whole, from its own `RETURNING`. */
+    onReplaced?: (row: Record<string, unknown>) => void;
 }
 
 /** A row a filtered write read is not there under its filter any more. */
@@ -485,10 +495,11 @@ export class PersistService {
         // catch — had aborted the whole transaction, and the write answered
         // TRANSACTION_ABORTED (or a 25P02 from the history entry after it).
         const keys = Object.fromEntries(primaryKeys.map(({ fieldName }) => [fieldName, table[fieldName as keyof typeof table] as AnyPgColumn]));
+        const whole = options?.onReplaced && this.fetchService.writtenRowShape(runtime.slug);
         let deleted: Record<string, unknown>[];
         try {
             deleted = await inOwnTransactionUnlessUndoneWhole(this.db, tx => {
-                const statement = tx.delete(table).where(condition).returning(keys);
+                const statement = tx.delete(table).where(condition).returning(whole ? { ...whole.columns, ...keys } : keys);
                 if (options?.commitsTransaction) commitWithNextStatement();
                 return statement;
             });
@@ -502,6 +513,7 @@ export class PersistService {
             throw options?.matching && refusal.statusCode === 404 ? new RowLeftFilterError() : refusal;
         }
         options?.onDeleted?.(deleted[0]);
+        if (whole) options?.onReplaced?.(whole.render(deleted[0]));
     }
 
     /**
@@ -853,7 +865,12 @@ export class PersistService {
                         : [];
                     const named = rowIdentityCondition(table, idInfoArray, id, effectiveCollectionPath);
                     const condition = (options?.live ? andSoftDelete(named, runtime, table) : named) ?? named;
+                    const whole = options?.onReplaced && this.fetchService.writtenRowShape(runtime.slug);
                     if (scalarKeys.length > 0 || compiledOps) {
+                        if (whole) {
+                            const [replaced] = await tx.select(whole.columns).from(table).where(condition).for("no key update");
+                            if (replaced) options?.onReplaced?.(whole.render(replaced));
+                        }
                         const updateQuery = tx.update(table).set({
                             ...(entityData as Record<string, unknown>),
                             ...(compiledOps ?? {})
@@ -880,8 +897,9 @@ export class PersistService {
                     } else if (options?.unreadRow) {
                         // Nothing to set, so no UPDATE says whether the row is
                         // there; read it, as the caller would have.
-                        const [present] = await tx.select(returningKeys).from(table).where(condition).limit(1);
+                        const [present] = await tx.select(whole?.columns ?? returningKeys).from(table).where(condition).limit(1);
                         if (!present) throw ApiError.notFound(`No row "${id}" in "${effectiveCollectionPath}" to update.`);
+                        if (whole) options?.onReplaced?.(whole.render(present));
                     }
                 } else {
                     const dataForInsert = { ...(entityData as Record<string, unknown>) };

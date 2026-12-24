@@ -202,6 +202,33 @@ describe("realtime fan-out under RLS (E2E)", () => {
         for (const ws of [...alice, aliceFiltered, bobSpy]) expect(ws.saw("moved-to-bob")).toBe(false);
     });
 
+    it.each(["PATCH", "DELETE"])("a %s that waited for another writer names the row that writer left, so the list it moved to looks again", async (method) => {
+        const id = `n-race-${method}`;
+        await admin.query("INSERT INTO public.notes (id, owner, body) VALUES ($1, 'alice', 'raced')", [id]);
+        await waitFor(() => [...alice, aliceFiltered].every((ws) => ws.saw(id)));
+        await settle();
+        const announced = vi.spyOn(realtime, "notifyUpdate");
+        try {
+            await admin.query("BEGIN");
+            await admin.query("UPDATE public.notes SET owner = 'bob' WHERE id = $1", [id]);
+            const written = method === "PATCH"
+                ? driver.save({ path: "notes", id, values: { body: "after" }, status: "existing" })
+                : driver.delete({ row: { id, path: "notes" } });
+            await settle(300);
+            await admin.query("COMMIT");
+            await written;
+            const image = announced.mock.calls.find((call) => call[1] === id && call[5] === "app")?.[6];
+            expect(image).toMatchObject({
+                before: { owner: "bob", body: "raced" },
+                after: method === "PATCH" ? { owner: "bob", body: "after" } : null
+            });
+            // What it asked for is not the next test's to count.
+            await settle();
+        } finally {
+            announced.mockRestore();
+        }
+    });
+
     it("a write costs each list it reaches its queries, with the identity in front of them and no BEGIN or COMMIT", async () => {
         clearAll();
         const batches: string[][] = [];

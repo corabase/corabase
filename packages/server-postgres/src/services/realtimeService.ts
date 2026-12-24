@@ -1199,6 +1199,16 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     }
 
     /**
+     * Whether a list open here on `path` is asked only about the rows its
+     * filter admits. A write then says which row it replaced: without the old
+     * values every such list looks again. Of this instance alone, as a write's
+     * image is: the others are told the row's address.
+     */
+    narrowsListsOn(path: string): boolean {
+        return this.prefilterIndex.has(path);
+    }
+
+    /**
      * The pre-filtered list groups on `path` that `image` may reach, or
      * `undefined` when the change cannot say which value it had in a field
      * groups are indexed by — then every group on the path is asked, as for

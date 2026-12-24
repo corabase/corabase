@@ -2060,9 +2060,13 @@ export class PostgresBackendDriver implements DataDriver {
             outcome = "existing";
             previousValuesForHistory = locked.row as Partial<M>;
         } : undefined;
+        const replaced: { row?: Record<string, unknown> } = {};
         try {
             const persistOptions = {
                 returning,
+                onReplaced: status === "existing" && this.realtimeService.narrowsListsOn(path)
+                    ? (row: Record<string, unknown>) => { replaced.row = row; }
+                    : undefined,
                 onUnreadable: () => { unreadable = true; },
                 upsert: upserting,
                 onConflict,
@@ -2188,14 +2192,14 @@ export class PostgresBackendDriver implements DataDriver {
 
             // Notify real-time subscribers (deferred if inside a transaction)
             // Which list subscriptions this write can reach: the stored row
-            // after, and before it what the pre-write read found — nothing for
-            // a create, unknown for an upsert or an update that skipped the
-            // read. Raw stored values, never `savedRow` (an `afterRead` view)
+            // after, and before it the row the UPDATE replaced, read only while
+            // a list here is narrowed by it — nothing for a create, unknown
+            // for an upsert. Raw stored values, never `savedRow` (an `afterRead` view)
             // nor the writer's masked or withheld columns: a list filtered on
             // one was judged by its mask, and kept a row that had changed.
             const image: RowChangeImage = {
                 before: upserting ? undefined
-                    : status === "existing" ? storedRowOf(previousValuesForHistory as Record<string, unknown> | undefined) : null,
+                    : status === "existing" ? storedRowOf(replaced.row ?? previousValuesForHistory as Record<string, unknown> | undefined) : null,
                 // Unknown where the row could not be read: a trigger may have
                 // changed the columns a list filters on.
                 after: unreadable ? undefined : storedRowOf(storedRow as Record<string, unknown>)
@@ -3284,16 +3288,23 @@ export class PostgresBackendDriver implements DataDriver {
         // the row's address comes back from the statement.
         const softDeleting = !hard && resolveSoftDelete(runtime) !== undefined;
         const judged = precondition !== undefined && !(precondition.onlyPresence && !precondition.lock);
+        // Which lists open here the row was in, from the statement that
+        // removes it: see the image in `saveInFrame`.
+        const removed: { image?: RowChangeImage } = {};
+        const onReplaced = this.realtimeService.narrowsListsOn(targetPath)
+            ? (row: Record<string, unknown>) => { removed.image = { before: storedRowOf(row), after: null }; }
+            : undefined;
         if (!judged && !isNestedPath(targetPath) && !softDeleting && !runtime?.descriptor.history
             && !declaresAnyHook(hooks)) {
             let deletedAddress = this.canonicalAddress(runtime, row.id);
             await this.dataService.delete(targetPath, row.id, undefined, {
                 commitsTransaction: this.lastWriteCommits(runtime),
+                onReplaced,
                 onDeleted: (key) => { if (runtime) deletedAddress = deriveRowAddress(key, runtime, this.registry) || deletedAddress; }
             });
-            const notification = { path: targetPath, id: deletedAddress, row: null, databaseId: undefined };
+            const notification = { path: targetPath, id: deletedAddress, row: null, databaseId: undefined, image: removed.image };
             if (this._deferNotifications) this._pendingNotifications.push(notification);
-            else await this.realtimeService.notifyUpdate(notification.path, notification.id, null, notification.databaseId);
+            else await this.realtimeService.notifyUpdate(targetPath, deletedAddress, null, undefined, true, "app", removed.image);
             return;
         }
 
@@ -3355,19 +3366,21 @@ export class PostgresBackendDriver implements DataDriver {
         // needs no extra permission, because it is the same verb.
         const softDelete = hard ? undefined : resolveSoftDelete(runtime);
         if (softDelete) {
-            await this.dataService.save(
+            const trashed = await this.dataService.save(
                 targetPath,
                 { [softDelete.field]: new Date() } as Partial<M>,
                 row.id,
                 undefined,
-                { live: true }
+                { live: true, onReplaced }
             );
+            // Still stored, and in the lists that show the trash.
+            if (removed.image) removed.image.after = storedRowOf(trashed);
         } else {
             await this.dataService.delete(
                 targetPath,
                 row.id,
                 undefined,
-                { matching, hard }
+                { matching, hard, onReplaced }
             );
         }
 
@@ -3418,14 +3431,18 @@ export class PostgresBackendDriver implements DataDriver {
                 path: targetPath,
                 id: address,
                 row: null,
-                databaseId: undefined
+                databaseId: undefined,
+                image: removed.image
             });
         } else {
             await this.realtimeService.notifyUpdate(
                 targetPath,
                 address,
                 null,
-                undefined
+                undefined,
+                true,
+                "app",
+                removed.image
             );
         }
 
