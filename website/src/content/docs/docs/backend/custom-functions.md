@@ -44,7 +44,7 @@ directory is scanned rather than imported, so the watcher cannot infer it.)
 ```typescript
 import { createCorabaseClient } from "@corabase/client";
 
-const client = createCorabaseClient({ baseUrl: "http://localhost:3000" });
+const client = createCorabaseClient({ baseUrl: import.meta.env.VITE_API_URL }); // the URL `cora dev` printed
 
 const { message } = await client.functions.invoke<{ message: string }>(
     "hello",                 // the filename, without extension — one path segment
@@ -270,7 +270,7 @@ Reading `getUser(c)` is **not** a guard. An anonymous caller gets `undefined` an
 
 ### Scopes and app scopes
 
-`requireAdmin` admits the `admin` role and nobody else. For an action a narrower role or an API key should reach, guard the route with `requireScope`. It takes a built-in [scope](/docs/backend/roles-and-scopes/), or one the app declares under `auth.scopes` on the users collection, such as `"project:deploy": { label: "Deploy projects", target: "project" }`:
+`requireAdmin` admits the `admin` role and nobody else. For an action a narrower role or an API key should reach, guard the route with `requireScope`. It takes a built-in [scope](/docs/backend/roles-and-scopes/), or one the app declares under `auth.scopes` on the users table, such as `"project:deploy": { label: "Deploy projects", target: "project" }`:
 
 ```typescript
 import { defineFunction, requireAuth, requireScope, hasScope } from "@corabase/server/functions";
@@ -337,7 +337,7 @@ export default defineFunction((app, { corabase }) => {
         const id = c.req.param("id");
         await corabase.dataAsAdmin.table<Record<string, unknown>>("jobs").update(id, {
             status: "published",
-            approved_at: new Date().toISOString(),
+            approvedAt: new Date().toISOString(),
         });
         return c.json({ success: true });
     });
@@ -412,7 +412,7 @@ export default defineFunction((app) => {
 });
 ```
 
-It is `getSql(c)` with a different identity: the restricted request role, the admin arm of your policies, read-only unless `{ write: true }`, and the same `SQL_NOT_ALLOWED` guard. Unlike the owner's `corabase.sql()`, it cannot run DDL, and of the auth store it reaches only what an admin reaches through the users collection: sessions, keys and MFA secrets are withheld from the request role, and a password hash is dropped from the rows. A lone statement costs one round trip, as `corabase.sql()` does. From a script, `openCorabase()` has it too.
+It is `getSql(c)` with a different identity: the restricted request role, the admin arm of your policies, read-only unless `{ write: true }`, and the same `SQL_NOT_ALLOWED` guard. Unlike the owner's `corabase.sql()`, it cannot run DDL, and of the auth store it reaches only what an admin reaches through the users table: sessions, keys and MFA secrets are withheld from the request role, and a password hash is dropped from the rows. A lone statement costs one round trip, as `corabase.sql()` does. From a script, `openCorabase()` has it too.
 
 ### 4. `corabase.sql()` — owner SQL, and the one Node-only accessor
 
@@ -541,8 +541,8 @@ export default defineFunction((app, { corabase }) => {
         if (event.type === "checkout.session.completed") {
             const session = event.data.object;
             await corabase.dataAsAdmin.table("subscriptions").create({
-                user_id: session.client_reference_id,
-                stripe_id: session.subscription,
+                userId: session.client_reference_id,
+                stripeId: session.subscription,
                 status: "active",
             });
             // Fulfilment can outlive the response; the 200 tells Stripe to stop retrying.

@@ -36,8 +36,8 @@ the compiler without a usable posture is refused. See
 
 :::note[Coming from collections?]
 `rls` replaces `securityRules`, and it is required. A rule written for
-`securityRules` is a valid entry of `rls` as it is. The upgrade guide for this
-release covers `defaultSecurityRules` and `disableDefaultPolicies`.
+`securityRules` is a valid entry of `rls` as it is. [Upgrading
+0.30 → 0.31](/docs/upgrading/0-30-to-0-31/) covers `defaultSecurityRules` and `disableDefaultPolicies`.
 :::
 
 ## The postures
@@ -317,7 +317,7 @@ export const tasks = defineTable("tasks", {
     rls: [
         {
             operation: "select",
-            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id = cora.uid())",
+            using: "EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = {org_id} AND m.user_id::text = cora.uid())",
         },
         { operation: "update", mode: "restrictive", using: "{is_locked} = false", withCheck: "{is_locked} = false" },
     ],
@@ -328,6 +328,10 @@ Before 0.40 these lived in the `rebase` schema, and `rebase.uid()` and its sibli
 work: raw SQL in a rule is rewritten to `cora.*` when it compiles, and a database moved
 to 0.40 keeps `rebase` as a compatibility schema of wrappers, for SQL written outside your
 tables. See [Upgrading 0.39 → 0.40](/docs/upgrading/0-39-to-0-40/).
+
+`cora.uid()` is text. A shorthand or a structured condition casts the column it is
+compared with; in raw SQL, write the cast for a uuid or integer column yourself, as
+`m.user_id::text` above.
 
 Raw SQL is enforced by Postgres alone: the CMS cannot evaluate it. Prefer a
 shorthand or a structured condition wherever one can say the same thing.

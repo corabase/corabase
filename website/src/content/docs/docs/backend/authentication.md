@@ -164,8 +164,8 @@ a sign-in. To stop an account that is already signed in, disable it with
 refresh and ends every session and token it holds.
 
 `beforeUserCreate(data)` gets what the account is about to be created with and returns it,
-changed or not. To give the account roles, return `{ ...data, roles: ["member"] }`. Nobody else
-can set them on the way: roles inside a request's `metadata` are refused.
+changed or not. To give the account roles, return `{ ...data, roles: ["member"] }`. Roles
+an administrator names in `POST /api/admin/users` replace them. A sign-up cannot name any.
 
 `beforeEmailChange(user, newEmail)` runs when a signed-in user asks to
 move their account to another address. An address rule you enforce at sign-up

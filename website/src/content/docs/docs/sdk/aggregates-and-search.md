@@ -311,7 +311,7 @@ for every row of the table. Page with `meta.hasMore`, which stays exact.
 
 ### What you have to provide
 
-- **pgvector.** A `vector` property compiles to a `VECTOR(n)` column, and that
+- **pgvector.** A `vector` column compiles to a `VECTOR(n)` column, and that
   type comes from the `vector` extension. Corabase will install it for you, but
   only where you say it may:
 
@@ -342,7 +342,7 @@ is resolved against a database that can never have pgvector.
 
 `cora db generate` appends that file to the migration it writes, so a
 migration replayed against a fresh database builds the column too. A change to
-the vector property alone produces no migration, because the schema Atlas diffs
+the vector column alone produces no migration, because the schema Atlas diffs
 is unchanged — `db generate` says so when it happens.
 
 ### The index
@@ -352,20 +352,19 @@ table and reported at boot. Cosine because that is what `vectorSearch` measures
 with unless you pass `distance` — an index serves exactly one operator, so a
 `l2` query against a cosine index quietly goes back to scanning.
 
-Tune it, or turn it off, on the property:
+Tune it, or turn it off, on the column:
 
 ```ts
-embedding: {
-    type: "vector",
+embedding: col.vector({
     dimensions: 1536,
     // Defaults: one HNSW index, cosine. Any of these may be omitted.
     index: {
-        method: "hnsw",              // or "ivfflat"
-        distance: ["cosine", "l2"],  // one index each
-        m: 24,                       // hnsw
-        efConstruction: 128          // hnsw
+        method: "hnsw",            // or "ivfflat"
+        metric: ["cosine", "l2"],  // one index each
+        m: 24,                     // hnsw
+        efConstruction: 128        // hnsw
     }
-}
+}),
 ```
 
 `index: false` keeps the exact scan on purpose. Above 2000 dimensions pgvector

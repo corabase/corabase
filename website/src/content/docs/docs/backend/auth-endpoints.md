@@ -349,7 +349,7 @@ Then, from the client:
 const profile = await client.auth.findUserByEmail("teammate@example.com");
 // → { uid, displayName, photoURL } | null   (never email/roles/metadata)
 if (profile) {
-    await client.data.team_members.create({ team_id, user_id: profile.uid });
+    await client.data.teamMembers.create({ teamId, userId: profile.uid });
 }
 ```
 

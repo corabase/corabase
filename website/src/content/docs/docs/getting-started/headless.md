@@ -6,8 +6,7 @@ description: Run Corabase as a headless Backend-as-a-Service over your own Postg
 
 Corabase has two shapes, and this page is the one that never opens a browser: a
 REST API, auth, storage, realtime and backups over a PostgreSQL database you
-already have. No admin panel, no `backend/schema/`. If you were
-reaching for Supabase or PostgREST, this is the comparable thing.
+already have. No admin panel, no `backend/schema/`.
 
 Everything on this page also works in the full project — it is the same server.
 What `--headless` removes is the frontend package and the table files, not
@@ -121,6 +120,18 @@ being what defines the API.
 The headless
 scaffold installs Atlas in `backend/`, so `cora db push`, `cora db generate`
 and `pnpm run db:migrate` work on those tables as in any project.
+
+## Create the first account
+
+There is no sign-in screen here, so make the first account from the terminal,
+while `pnpm run dev` runs:
+
+```bash
+pnpm exec cora users create you@example.com --role admin --password <a password>
+```
+
+Under the scaffold's `docker-compose.yml` the server creates the account named in
+`CORABASE_ADMIN_EMAIL` instead.
 
 ## Use it
 

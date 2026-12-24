@@ -49,8 +49,8 @@ optional, and the panel's form lets a record be created without it.
 :::note[Coming from collections?]
 Table hooks are the server `callbacks` of a collection, with the same
 lifecycle. Each hook receives the table's descriptor as `table`, and `afterRead`
-and the delete hooks receive the row as `values`. The upgrade guide for this
-release lists the renames.
+and the delete hooks receive the row as `values`. [Upgrading
+0.30 → 0.31](/docs/upgrading/0-30-to-0-31/) lists the renames.
 :::
 
 ## The hooks

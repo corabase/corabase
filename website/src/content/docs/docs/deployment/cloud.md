@@ -447,7 +447,7 @@ says so when the address has no account.
 
 ## Cloud access and your app's users
 
-Two separate sets of people are involved, as in Firebase and Supabase:
+Two separate sets of people are involved:
 
 - **Cloud access** is who can work on the project in Corabase Cloud. An
   organization's owners and admins are `admin` on every project it owns, and

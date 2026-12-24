@@ -147,7 +147,7 @@ the first to commit, reads what it wrote, and is refused with `412`.
 
 ### Field operations
 
-A property's value in a `PATCH` body may be an operation on the stored value
+A column's value in a `PATCH` body may be an operation on the stored value
 rather than a value:
 
 ```bash
@@ -158,12 +158,12 @@ curl -X PATCH /api/data/posts/p1 -d '{
 }'
 ```
 
-| Operator | Property type | Becomes |
+| Operator | Column type | Becomes |
 |----------|---------------|---------|
-| `$inc` | `number` | `SET col = COALESCE(col, 0) + n` |
-| `$push` | `array` | `array_append(col, …)`, or a jsonb concatenation |
-| `$pull` | `array` | `array_remove(col, …)`, or a jsonb re-aggregation |
-| `$merge` | `map` | `col || '…'::jsonb` (a **shallow** merge) |
+| `$inc` | number | `SET col = COALESCE(col, 0) + n` |
+| `$push` | array | `array_append(col, …)`, or a jsonb concatenation |
+| `$pull` | array | `array_remove(col, …)`, or a jsonb re-aggregation |
+| `$merge` | JSON object | `col || '…'::jsonb` (a **shallow** merge) |
 
 The point is the read the caller no longer makes. Expressing `views + 1` as a
 value means reading it first, and two requests that each read `4`, add one and
@@ -171,32 +171,32 @@ write `5` end at `5` — with nothing in either response saying an increment wen
 missing. Compiled into the statement, the arithmetic happens inside the row lock
 and cannot lose.
 
-Exactly one operator per field. An operator on a property type it is not defined
+Exactly one operator per field. An operator on a column type it is not defined
 on, an unknown `$operator`, or an operand of the wrong shape is a `400`
 (`INVALID_FIELD_OPERATION`) naming the field — a misspelling is never written to
 the column as a JSON document.
 
-A `map` is the exception, because its value *is* a JSON document and may carry
-`$` keys of its own — a JSON Schema's `$schema` and `$id`, a document exported from another database. On a
-`map`, only an object with exactly one key that is one of the operators above is
+A JSON object column is the exception, because its value *is* a JSON document and may carry
+`$` keys of its own — a JSON Schema's `$schema` and `$id`, a document exported from another database. On
+such a column, only an object with exactly one key that is one of the operators above is
 an operation; any other object is stored as sent, `$` keys and all. So
 `{ "meta": { "$merge": { … } } }` merges, and
 `{ "meta": { "$schema": "https://json-schema.org/draft/2020-12/schema" } }` is
-stored. A misspelled operator on a `map` is therefore stored too; on every other
-type it is still refused. The offline client has no schema to tell a `map` from
-anything else, so while offline it refuses such a value as a field operation;
+stored. A misspelled operator there is therefore stored too; on every other
+type it is still refused. The offline client has no schema to tell such a column from
+any other, so while offline it refuses such a value as a field operation;
 send it once the connection is back.
 
 Operations apply to updates only: over a row that
 does not exist yet there is nothing to operate on, so they are refused on
 `POST`, on `/bulk` creates, and on upserts.
 
-An operation answers to the property's `validation` as a value does. Pushed
-elements are judged by the element rules, merged keys by the map's properties,
+An operation answers to the column's `.validate()` rules as a value does. Pushed
+elements are judged by the element rules, merged keys by the object's own columns,
 and the value an operation *produces* by the declared bounds: a number's `min`,
-`max`, `moreThan`, `lessThan`, `positive` and `negative`, an array's `min` and
-`max` items. That last check is a condition on the same `UPDATE`, not a read
-before it. On `stock: { validation: { min: 0 } }`, `{ "stock": { "$inc": -1 } }`
+`max`, `moreThan`, `lessThan`, `positive` and `negative`, an array's `minItems` and
+`maxItems`. That last check is a condition on the same `UPDATE`, not a read
+before it. On `stock: col.integer().validate({ min: 0 })`, `{ "stock": { "$inc": -1 } }`
 succeeds while the stock is at least 1 and is refused at 0 with the `400`
 (`VALIDATION_CONSTRAINT`) that `{ "stock": -1 }` gets, naming the field and the
 bound. Two concurrent decrements of a stock of 1 cannot both succeed, because
@@ -334,7 +334,7 @@ POST /api/data/_batch
     { "op": "create", "table": "orders",
       "values": { "total": 40 }, "ref": "order" },
     { "op": "create", "table": "order_items",
-      "values": { "order_id": { "$ref": "order.id" }, "sku": "A-1" } },
+      "values": { "orderId": { "$ref": "order.id" }, "sku": "A-1" } },
     { "op": "update", "table": "stock",
       "id": "A-1", "values": { "count": { "$inc": -1 } } },
     { "op": "delete", "table": "carts", "id": "c-9" }

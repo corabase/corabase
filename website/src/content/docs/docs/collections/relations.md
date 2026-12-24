@@ -35,8 +35,8 @@ target is not a table or view of the schema is refused there.
 
 :::note[Coming from collections?]
 Relations are no longer properties. The foreign-key column of a `belongsTo` is
-derived from the relation, or bound to a column you declare. The upgrade guide
-for this release shows the mapping.
+derived from the relation, or bound to a column you declare. [Upgrading
+0.30 → 0.31](/docs/upgrading/0-30-to-0-31/) shows the mapping.
 :::
 
 ## The five kinds
@@ -155,7 +155,7 @@ caller names none. It is one sort key or several, each
 `[column, "asc" | "desc", nulls?]`, naming the target's columns:
 
 ```ts
-posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["published_at", "desc"]] }),
+posts: rel.hasMany(() => posts, { foreignKey: "author_id", orderBy: [["publishedAt", "desc"]] }),
 ```
 
 The declared order applies to an include, a single-parent relation read and a

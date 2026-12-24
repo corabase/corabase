@@ -47,7 +47,7 @@ Three things are worth reading off this example before anything else:
 :::note[Coming from collections?]
 Tables replace the `config/collections` files of earlier releases. The CMS
 reads its defaults from the tables; its own customizations live in the
-frontend. The upgrade guide for this release covers the move.
+frontend. [Upgrading 0.30 → 0.31](/docs/upgrading/0-30-to-0-31/) covers the move.
 :::
 
 ## The `backend/schema` directory

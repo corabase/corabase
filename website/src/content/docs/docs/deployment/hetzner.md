@@ -42,8 +42,10 @@ From your project, on your machine:
 
 ```bash
 cora build
-rsync -a docker-compose.yml .env dist-bundle root@<server-ip>:/opt/my-app/
+rsync -a docker-compose.yml .env docker dist-bundle root@<server-ip>:/opt/my-app/
 ```
+
+`docker/` holds the script that creates the database and its role at the first start. Without it the runtime cannot sign in to Postgres.
 
 `cora build` compiles your tables, functions and crons into `dist-bundle/`, with their dependencies and the built admin panel. There is no application image to build: the server runs the published runtime image with that directory mounted into it.
 
@@ -67,7 +69,7 @@ Then, in `/opt/my-app/docker-compose.yml`, bind both published ports to loopback
 ```yaml
   db:
     ports:
-      - "127.0.0.1:5490:5432"
+      - "127.0.0.1:5490:5432"   # keep the first number your file has
   api:
     ports:
       - "127.0.0.1:${PORT:-3001}:3001"
@@ -175,9 +177,11 @@ What boot deliberately never does is anything destructive: it does not alter a c
 One thing therefore still needs [`cora db push`](/docs/architecture/schema-as-code): any change that is not purely additive — a narrowed type or a removed field. Run it from your checkout, through an SSH tunnel to the loopback port:
 
 ```bash
+# 5490: the port the `db` service publishes in your docker-compose.yml
 ssh -N -L 5490:127.0.0.1:5490 root@<server-ip>
+# in a second terminal, from your project
 pnpm exec cora db push --dry-run \
-  --database-url 'postgresql://rebase_app:<DATABASE_PASSWORD>@localhost:5490/rebase?sslmode=disable'
+  --database-url 'postgresql://cora_app:<DATABASE_PASSWORD>@localhost:5490/corabase?sslmode=disable'
 ```
 
 Read the SQL the dry run prints, then run it again without `--dry-run`. `sslmode=disable` is there because the Compose database has no TLS; the tunnel is what encrypts the connection.

@@ -207,8 +207,8 @@ does, with how to turn it on.
   [personal key](/docs/backend/api-keys/#personal-keys) as its owner, a service key
   as `api-key:<id>`.
 - **The SDK's vocabulary, REST's answers.** The tools take what the SDK takes —
-  `where` (`{"status": ["==", "paid"]}`), `orderBy` (`["created_at", "desc"]` or
-  `"created_at:desc"`), `limit`, `offset`, `searchString`, and `data` for a
+  `where` (`{"status": ["==", "paid"]}`), `orderBy` (`["createdAt", "desc"]` or
+  `"createdAt:desc"`), `limit`, `offset`, `searchString`, and `data` for a
   write — and read through `GET /api/data/<table>`'s path, so a row comes
   back as REST serves it (ISO dates, a `belongsTo` as its foreign key, e.g.
   `authorId`) and can be sent back in an update unchanged. `query_table`
@@ -284,7 +284,7 @@ createCorabaseBackend({
             description: "Orders not yet shipped, oldest first. Optionally for one customer.",
             inputSchema: {
                 type: "object",
-                properties: { customer_id: { type: "string" } },
+                properties: { customerId: { type: "string" } },
                 additionalProperties: false
             },
             requiredScope: "data:read",
@@ -293,9 +293,9 @@ createCorabaseBackend({
                 // The caller's own driver: every query runs as them, under their RLS.
                 const db = await mcpCallerDriver(ctx);
                 const filter: FilterValues<string> = { status: ["==", "open"] };
-                if (args.customer_id) filter.customer_id = ["==", args.customer_id];
-                const rows = await db.fetchCollection({ path: "orders", filter, orderBy: "created_at", order: "asc", limit: 100 });
-                if (rows.length === 0 && args.customer_id) throw new McpToolError("That customer has no open orders.");
+                if (args.customerId) filter.customerId = ["==", args.customerId];
+                const rows = await db.fetchCollection({ path: "orders", filter, orderBy: "createdAt", order: "asc", limit: 100 });
+                if (rows.length === 0 && args.customerId) throw new McpToolError("That customer has no open orders.");
                 return { orders: rows };
             }
         }]

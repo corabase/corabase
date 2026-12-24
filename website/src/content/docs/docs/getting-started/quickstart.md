@@ -66,7 +66,7 @@ Pin a port with `cora dev --port 3001`.
 |---|---|---|
 | `--yes` | `init` | Never prompt. **Required when there is no terminal to answer**, such as CI. It skips git init and dependency install — the interactive defaults say yes to both, so pass `--git` / `--install` if you want them |
 | `--headless` | `init` | A backend with no `backend/schema/` and no UI, serving your database's own tables — see [Backend only](/docs/getting-started/headless/) |
-| `--template <name>` | `init` | Start from a template other than the default |
+| `--template <name>` | `init` | `blog` (the default), `ecommerce` or `blank` (no example tables). The first two come with example rows: `pnpm run seed` loads them |
 | `--install` / `--no-install` | `init` | Run the package manager for you, or leave it |
 | `--docker` | `dev` | Use PostgreSQL in a container instead of the managed one. The other commands follow it until `cora dev` runs without it. A `DATABASE_URL` outranks it: then it starts nothing, and says so |
 | `--no-db` | `dev` | Start no database at all — not the container and not the managed one. Set `DATABASE_URL` yourself |

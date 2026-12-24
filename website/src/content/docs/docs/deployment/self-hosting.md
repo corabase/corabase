@@ -378,7 +378,7 @@ corabase-server /srv/myapp/dist-bundle
 ExecStart=/usr/bin/corabase-server /srv/myapp/dist-bundle
 Restart=always
 Environment=NODE_ENV=production
-Environment=DATABASE_URL=postgresql://rebase:...@127.0.0.1:5432/rebase
+Environment=DATABASE_URL=postgresql://cora_app:...@127.0.0.1:5432/corabase
 Environment=ALLOW_LOCALHOST_IN_PRODUCTION=true
 Environment=JWT_SECRET=...
 Environment=CORABASE_SERVICE_KEY=...
@@ -389,7 +389,7 @@ Environment=CORABASE_ADMIN_PASSWORD=...
 ```
 
 `NODE_ENV=production` is not decoration. Left unset the process runs in
-development mode: it reflects localhost origins, serves the OpenAPI spec, and
+development mode: it reflects localhost origins and
 **leaves the first-admin window open** — so the first stranger to find the
 sign-up form becomes the administrator. The two `CORABASE_ADMIN_*` lines are what
 replace that window; see [Your first
@@ -550,7 +550,9 @@ processes. See [Split processes](/docs/deployment/split-processes/).
 image: corabase/server:0.43.1
 ```
 
-Restart. Your bundle is unchanged. Within a runtime contract major, a bundle that
+In a project from `cora init` the tag is `CORABASE_VERSION` in `.env`. Read the
+[upgrade guide](/docs/upgrading/) of each version you pass, change the tag, then
+`docker compose up -d`. Your bundle is unchanged. Within a runtime contract major, a bundle that
 validated keeps working — see
 [Compatibility](/docs/architecture/runtime-and-bundles/#compatibility).
 
