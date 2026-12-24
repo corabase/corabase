@@ -1174,6 +1174,11 @@ displayName: user.displayName });
                 let user = await authRepo.getUserByIdentity(provider.id, externalUser.providerId);
 
                 if (!user) {
+                    // An account is found and made by its address.
+                    if (!normalizeEmail(externalUser.email)) {
+                        logger.error(`[OAuth] ${provider.id} gave no email address`);
+                        throw ApiError.unauthorized(`${provider.id} shared no email address, which signing in needs.`, "OAUTH_ERROR");
+                    }
                     // Check if email exists (link accounts)
                     user = await authRepo.getUserByEmail(externalUser.email);
 
@@ -1413,7 +1418,7 @@ displayName: user.displayName });
                     if (!isRegistrationAllowed()) {
                         throw ApiError.forbidden("A guest cannot become an account here: registration is disabled on this backend.", "REGISTRATION_DISABLED");
                     }
-                    const vouchedEmail = externalUser.emailVerified === true ? normalizeEmail(externalUser.email) : undefined;
+                    const vouchedEmail = externalUser.emailVerified === true ? normalizeEmail(externalUser.email) || undefined : undefined;
                     if (vouchedEmail && await authRepo.getUserByEmail(vouchedEmail)) {
                         throw ApiError.conflict(
                             `An account with this ${provider.id} address already exists. Sign in to it instead.`,
