@@ -455,7 +455,7 @@ position });
         }, [checkFilterCombination, onFilterUpdate, sortBy]);
 
         const labels = useUiLabels();
-        const empty = !loading && (data?.length ?? 0) === 0;
+        const empty = (data?.length ?? 0) === 0;
         const customView = (error && (data?.length ?? 0) === 0)
             ? <CenteredView maxWidth={"2xl"}
                 className="flex flex-col gap-2">
@@ -859,7 +859,7 @@ const SafeLinkRenderer: React.FC<{
     const parts = text.split(urlRegex);
 
     return (
-        <div className={"break-all"}>
+        <div className={"break-words"}>
             {parts.map((part, i) => (
                 <React.Fragment key={i}>
                     {part}
