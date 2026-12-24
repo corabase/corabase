@@ -386,8 +386,9 @@ const twitterImageType = /\.jpe?g$/.test(ogImage) ? "image/jpeg" : "image/png";
     <link rel="stylesheet" href="/styles/fonts-mono.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="/styles/fonts-mono.css"></noscript>
     <!-- What scrolls into view starts transparent and a script reveals it. With
-         no script to do that, whole sections of a page stayed empty. -->
-    <noscript><style is:inline>.animate-on-scroll { opacity: 1; }</style></noscript>
+         no script to do that, whole sections of a page stayed empty. `!important`
+         because the page's own CSS comes after this, with the same specificity. -->
+    <noscript><style is:inline>.animate-on-scroll { opacity: 1 !important; }</style></noscript>
     <link rel="canonical" href={canonical}>
     {alternates.map((alt) => (
         <link rel="alternate" hreflang={alt.hreflang} href={alt.href}>
