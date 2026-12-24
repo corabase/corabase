@@ -47,6 +47,7 @@ export interface CorabaseTranslations {
     unsaved_changes_body: string;
     discard_changes: string;
     keep_editing: string;
+    leave_without_saving?: string;
     /** Dialog title when clearing a new/copy form */
     clear_form?: string;
     /** Confirmation body when discarding changes on an existing entity */
@@ -1178,6 +1179,7 @@ export interface CorabaseTranslations {
     studio_sql_update_no_row?: string;
     studio_sql_ran_as_other_role?: string;
     studio_sql_result_truncated?: string;
+    studio_sql_auto_limited?: string;
     studio_sql_download_full_csv?: string;
     studio_sql_downloading_full_csv?: string;
     studio_sql_download_full_failed?: string;
