@@ -31,7 +31,7 @@ import {
     type ResolveUploadConstraints,
     type ResolveUploadPathConstraints
 } from "./column-limits";
-import { objectValidators, isNotModified, applyCacheHeaders, buildEntityTag } from "./cache-headers";
+import { objectValidators, isNotModified, applicableRange, applyCacheHeaders, buildEntityTag } from "./cache-headers";
 import { parseRange, contentRange, unsatisfiableContentRange } from "./range";
 import { bearerTokenAuth as jwtRequireAuth, optionalAuth as jwtOptionalAuth, queryTokenAuth, fileTokenAuth, publicObjectAuth, refuse } from "../auth/middleware";
 import { adapterRefusal } from "../auth/adapter-middleware";
@@ -1058,7 +1058,7 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
             if (isNotModified(c, validators)) return c.body(null, 304);
 
             // Conditional first, then range — the order RFC 9110 requires.
-            const localRange = parseRange(c.req.header("range"), localStat.size);
+            const localRange = parseRange(applicableRange(c, validators), localStat.size);
             if (localRange.kind === "unsatisfiable") {
                 c.header("Content-Range", unsatisfiableContentRange(localStat.size));
                 return c.body(null, 416);
@@ -1169,7 +1169,7 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
                 return c.body(null, 304);
             }
 
-            const remoteRange = parseRange(c.req.header("range"), info.size);
+            const remoteRange = parseRange(applicableRange(c, validators), info.size);
             if (remoteRange.kind === "unsatisfiable") {
                 await opened?.stream.cancel();
                 c.header("Content-Range", unsatisfiableContentRange(info.size));
@@ -1259,7 +1259,7 @@ export function createStorageRoutes(config: StorageRoutesConfig): Hono<HonoEnv> 
         c.header("Accept-Ranges", "bytes");
         if (isNotModified(c, remoteValidators)) return c.body(null, 304);
 
-        const remoteRange = parseRange(c.req.header("range"), fileObject.size);
+        const remoteRange = parseRange(applicableRange(c, remoteValidators), fileObject.size);
         if (remoteRange.kind === "unsatisfiable") {
             c.header("Content-Range", unsatisfiableContentRange(fileObject.size));
             return c.body(null, 416);
