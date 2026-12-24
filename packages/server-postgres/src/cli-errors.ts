@@ -1551,24 +1551,27 @@ export function formatForeignGeneratedColumnBanner(
 }
 
 /**
- * The scratch database holds something, so Atlas will not plan in it: a
- * command stopped by an older release left it, or another one is using it.
+ * The scratch database holds something, so Atlas will not plan in it. One this
+ * command had just made got it from `template1`; any other was left by a
+ * command an older release stopped in, or is somebody's own.
  */
-function formatScratchNotCleanBanner(devDatabase: string | undefined): string {
-    const derived = devDatabase === undefined || devDatabase.endsWith("_dev_diff");
-    return [
-        "",
-        `  Atlas plans in an empty database, and ${devDatabase ? `"${devDatabase}"` : "the one it was given"} is not empty. Nothing was changed.`,
-        ...(derived
+function formatScratchNotCleanBanner(devDatabase: string | undefined, madeNow: boolean): string {
+    const intro = `  Atlas plans in an empty database, and ${devDatabase ? `"${devDatabase}"` : "the one it was given"} is not empty. Nothing was changed.`;
+    const derived = devDatabase !== undefined && devDatabase.endsWith("_dev_diff");
+    const fix = madeNow
+        ? [
+            "  It was made just now, so that came from the server's template1, which every new",
+            "  database is a copy of. Remove it there, or point CORABASE_ATLAS_DEV_URL at an empty database."
+        ]
+        : derived
             ? [
-                "  A command that was stopped left it that way, unless another push is running now.",
-                "  Remove it, then run this again:",
+                "  A command that was stopped may have left it that way. If nothing in it is yours, run",
+                "  this on the server's postgres database, then the command again:",
                 "",
-                "    cora db branch prune --include-dev-diff"
+                `    DROP DATABASE "${devDatabase.replace(/"/g, "\"\"")}";`
             ]
-            : ["  Empty it, or point CORABASE_ATLAS_DEV_URL at one that is."]),
-        ""
-    ].join("\n");
+            : ["  Empty it, or point CORABASE_ATLAS_DEV_URL at one that is."];
+    return ["", intro, ...fix, ""].join("\n");
 }
 
 /**
@@ -1589,6 +1592,8 @@ export async function diagnoseAtlasFailure(context: {
     managedDatabase?: boolean;
     /** The empty database Atlas planned against. */
     devDatabase?: string;
+    /** Whether this command made it. */
+    devDatabaseMadeNow?: boolean;
     /** The migrations directory, and a migration's file and text by version. */
     migrations?: {
         url: string;
@@ -1604,7 +1609,7 @@ export async function diagnoseAtlasFailure(context: {
     const refusedView = explainRefusedView(stderr);
     if (refusedView) return refusedView;
 
-    if (/connected database is not clean/.test(stderr)) return formatScratchNotCleanBanner(context.devDatabase);
+    if (/connected database is not clean/.test(stderr)) return formatScratchNotCleanBanner(context.devDatabase, context.devDatabaseMadeNow === true);
 
     if (domain === "migrate" && isBlockedByReader(stderr) && /\bDROP\s+(?:COLUMN|TABLE)\b|\sTYPE\s/i.test((parseFailedStatement(stderr) ?? "").replace(/^DROP TYPE\b/i, ""))) {
         const version = parseFailedMigrationVersion(stderr);

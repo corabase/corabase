@@ -67,16 +67,27 @@ const ENUM_DROP =
 describe("a scratch database that is not empty", () => {
     const stderr = 'Error: sql/sqlimport: taking database snapshot before computing module state: sql/migrate: connected database is not clean: found schema "cora"';
 
-    it("names it and the command that removes it", async () => {
+    // It said `cora db branch prune --include-dev-diff`, which also removes
+    // every other project's scratch databases on the server, and its branches
+    // with no entry here.
+    it("names it and the statement that removes that one", async () => {
         const said = await diagnoseAtlasFailure({ domain: "schema", args: ["apply"], stderr, devDatabase: "app_dev_diff" });
         expect(said).toContain('"app_dev_diff" is not empty');
-        expect(said).toContain("cora db branch prune --include-dev-diff");
+        expect(said).toContain('DROP DATABASE "app_dev_diff";');
+        expect(said).not.toContain("prune");
+    });
+
+    // Removing it changed nothing: the next one is a copy of template1 too.
+    it("points at template1 when this command had just made it", async () => {
+        const said = await diagnoseAtlasFailure({ domain: "schema", args: ["apply"], stderr, devDatabase: "app_dev_diff", devDatabaseMadeNow: true });
+        expect(said).toContain("template1");
+        expect(said).not.toContain("DROP DATABASE");
     });
 
     it("does not offer to drop one the developer named", async () => {
         const said = await diagnoseAtlasFailure({ domain: "schema", args: ["apply"], stderr, devDatabase: "planning" });
         expect(said).toContain("CORABASE_ATLAS_DEV_URL");
-        expect(said).not.toContain("prune");
+        expect(said).not.toContain("DROP DATABASE");
     });
 });
 
