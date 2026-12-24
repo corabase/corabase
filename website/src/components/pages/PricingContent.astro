@@ -540,9 +540,11 @@ const fieldClass = "w-full rounded-lg border border-hairline bg-surface-field px
         labels: Record<"minimum" | "app" | "database" | "disk" | "secondCopy" | "files" | "awake" | "hourly", string>;
     }
 
-    const dataEl = document.getElementById("cloud-calc-data");
-    const form = document.getElementById("cloud-calc");
-    if (dataEl && form instanceof HTMLFormElement) {
+    function initCalculator() {
+        const dataEl = document.getElementById("cloud-calc-data");
+        const form = document.getElementById("cloud-calc");
+        if (!dataEl || !(form instanceof HTMLFormElement) || form.dataset.bound) return;
+        form.dataset.bound = "1";
         const data = JSON.parse(dataEl.textContent ?? "{}") as CalcData;
         const cents = (n: number) => Math.round(n * 100) / 100;
         const money = (n: number) => `€${n.toFixed(2)}`;
@@ -624,3 +626,8 @@ const fieldClass = "w-full rounded-lg border border-hairline bg-surface-field px
         render();
     }
 </script>
+
+    // Again after every client-side navigation: a module script runs once, and
+    // on a second visit to this page the calculator was a form nothing read.
+    initCalculator();
+    document.addEventListener("astro:page-load", initCalculator);
