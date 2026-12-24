@@ -46,6 +46,12 @@ beforeEach(() => {
 const preview = new FakeResponse({ json: { statements: ["ALTER TABLE invoices ADD COLUMN priority text NOT NULL;"] } });
 const nameField = () => screen.queryByPlaceholderText<HTMLInputElement>("status");
 
+async function runShownSql() {
+    const run = await screen.findByText<HTMLButtonElement>("studio_tables_ddl_run");
+    await waitFor(() => expect(run.disabled).toBe(false));
+    fireEvent.click(run);
+}
+
 async function review() {
     const onChanged = jest.fn();
     render(<StructureTab table={table} tables={[table]} details={null} onChanged={onChanged}/>);
@@ -59,7 +65,7 @@ describe("the add column form", () => {
     it("keeps what was typed when Postgres refuses the change", async () => {
         answer = (dryRun) => dryRun ? preview : new FakeResponse({ status: 400, json: { error: { message: refusal } } });
         const onChanged = await review();
-        fireEvent.click(await screen.findByText("studio_tables_ddl_run"));
+        await runShownSql();
         await waitFor(() => expect(snackbar.open).toHaveBeenCalledWith({ type: "error", message: refusal }));
         expect(nameField()?.value).toBe("priority");
         expect(onChanged).not.toHaveBeenCalled();
@@ -75,7 +81,7 @@ describe("the add column form", () => {
     it("closes once the change ran", async () => {
         answer = (dryRun) => dryRun ? preview : new FakeResponse({ json: {} });
         const onChanged = await review();
-        fireEvent.click(await screen.findByText("studio_tables_ddl_run"));
+        await runShownSql();
         await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
         expect(nameField()).toBeNull();
     });
