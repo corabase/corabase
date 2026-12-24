@@ -1,5 +1,5 @@
 ---
-sourceHash: 8081b7a5956221ea
+sourceHash: 602756e0c7ae376f
 title: SDK typé — Prise en main
 sidebar_label: Prise en main
 description: Installez et configurez le SDK typé Corabase pour interagir avec votre backend depuis n'importe quelle application JavaScript ou TypeScript.
@@ -25,7 +25,7 @@ pnpm add @corabase/client
 
 ## Création d'un client
 
-`cora dev` dérive un port libre à partir du chemin du projet plutôt que d'en utiliser un fixe, donc **lisez `baseUrl` depuis l'URL qu'il affiche** — aucun port n'est partagé par tous les projets. Dans un frontend Vite, il s'agit de la variable `VITE_API_URL` que le scaffolding écrit dans `.env` ; dans un script, d'une variable d'environnement qui vous est propre.
+`cora dev` dérive un port libre à partir du chemin du projet plutôt que d'en utiliser un fixe, donc **lisez `baseUrl` depuis l'URL qu'il affiche** — aucun port n'est partagé par tous les projets. Dans un frontend Vite que `cora dev` démarre, il s'agit de `VITE_API_URL`, que `cora dev` définit (laissez-la vide dans `.env`) ; dans un script, d'une variable d'environnement qui vous est propre.
 
 ```typescript
 import { createCorabaseClient } from "@corabase/client";
@@ -111,7 +111,13 @@ Une clé de colonne que *vous* avez écrite est votre clé, quelle que soit sa f
 
 ## Exemple rapide
 
+L'API répond 401 à un appelant qui n'est pas connecté, sauf si le serveur tourne avec
+`AUTH_REQUIRE=false`. Connectez-vous d'abord. Un script sur un serveur à vous transmet plutôt la clé de
+service comme `token`, qui ne doit jamais atteindre un navigateur.
+
 ```typescript
+await client.auth.signInWithEmail(email, password);
+
 // Create
 const product = await client.data.products.create({
     name: "Camera",

@@ -1,5 +1,5 @@
 ---
-sourceHash: 739bb51523cd7e60
+sourceHash: 4e9636e21c61d286
 title: Relationen abfragen
 sidebar_label: Relationen
 description: "Verknüpfte Entitäten in eine Abfrage einbeziehen und eine untergeordnete Tabelle über deren übergeordnete Tabelle mit den Relations-Accessoren des SDKs lesen."
@@ -175,7 +175,7 @@ data[0].authorId;       // "uuid-1234" — still there
 data[0].author?.name;   // "Jane Doe"
 ```
 
-Ein generierter `Database`-Typ typisiert alle drei präzise: `Insert` und `Update` akzeptieren beide Schreibweisen, `Row` enthält `authorId` bedingungslos und `author` ist auf `Row` optional – `RowWith<"posts", ["author"]>` ist die Zeile, in der es als **erforderlich** typisiert ist, für einen Lesevorgang, der danach gefragt hat. Siehe [Typisierte Includes](#typisierte-includes).
+Ein generierter `Database`-Typ typisiert alle drei präzise: `Insert` und `Update` akzeptieren beide Schreibweisen, `Row` enthält `authorId` bedingungslos und `author` ist auf `Row` optional – `RowWith<"posts", ["author"]>` ist die Zeile, in der es als **erforderlich** typisiert ist, für einen Lesevorgang, der danach gefragt hat. Es ist `null`, wenn nichts verknüpft ist oder wenn die Zeile für den Aufrufer verborgen oder soft-gelöscht ist, auch bei einer Pflichtverknüpfung. Siehe [Typisierte Includes](#typisierte-includes).
 
 Der einzige Fall, in dem die drei zusammenfallen, ist eine Relation, die identisch mit ihrem eigenen Fremdschlüssel benannt ist. Dort wird die eingebundene Zeile *über* der Spalte ausgeliefert, und der generierte Typ bildet dies ab, indem er diesen Schlüssel als beides typisiert.
 
@@ -192,7 +192,7 @@ const ok: IncludeFor<"posts"> = { comments: { limit: 5, include: { author: true 
 const typo: IncludeFor<"posts"> = { comments: { include: { authr: true } } };
 ```
 
-`IncludeFor<A>` beschränkt die Schlüssel eines Includes auf tatsächlich existierende Relationen, und zwar auf jeder Ebene – und ein typisierter Client prüft `include` auf dieselbe Weise, sowohl in `find({ include })` als auch in `.include(...)`, sodass `posts.include("authr")` ein Compile-Fehler statt eines 400 `UNKNOWN_RELATION` ist. Die Zeilen, die ein Lesevorgang zurückgibt, typisieren jede Relation weiterhin als optional; `RowWith<A, I>` ist diese Zeile, bei der jede eingebundene Relation als **erforderlich** markiert ist, um das Gelesene zu typisieren – nach dem Anfordern des Autors benötigt ein `RowWith<"posts", ["author"]>` also kein `?.` bei `row.author.name`. Der Lesevorgang selbst gibt diesen Typ nicht zurück; geben Sie ihn daher dort an, wo Sie die Zeilen verwenden:
+`IncludeFor<A>` beschränkt die Schlüssel eines Includes auf tatsächlich existierende Relationen, und zwar auf jeder Ebene – und ein typisierter Client prüft `include` auf dieselbe Weise, sowohl in `find({ include })` als auch in `.include(...)`, sodass `posts.include("authr")` ein Compile-Fehler statt eines 400 `UNKNOWN_RELATION` ist. Die Zeilen, die ein Lesevorgang zurückgibt, typisieren jede Relation weiterhin als optional; `RowWith<A, I>` ist diese Zeile, bei der jede eingebundene Relation als **erforderlich** markiert ist, um das Gelesene zu typisieren. Ein `RowWith<"posts", ["author"]>` hat `author`, aber es kann `null` sein: Schreiben Sie `row.author?.name`. Der Lesevorgang selbst gibt diesen Typ nicht zurück; geben Sie ihn daher dort an, wo Sie die Zeilen verwenden:
 
 ```typescript no-verify
 const { data } = await client.data.posts.find({ include: ["author"] });

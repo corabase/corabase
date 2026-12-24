@@ -1,5 +1,5 @@
 ---
-sourceHash: 09d90d42d8ca776d
+sourceHash: a82706b807f55402
 title: Synchronisation hors ligne et « Local-First »
 sidebar_label: Hors ligne
 description: Activez le moteur de synchronisation local-first du SDK typé Corabase — une base de données locale de lignes, des écritures hors ligne instantanées avec rollback et des requêtes réactives en direct.
@@ -24,7 +24,7 @@ const client = createCorabaseClient({
 });
 ```
 
-Dans le navigateur, tout persiste dans IndexedDB, de sorte qu'un rechargement conserve à la fois les lignes locales et les écritures non envoyées. Ailleurs (Node, tests), il bascule vers la mémoire ; d'autres environnements d'exécution peuvent fournir leur propre stockage.
+Dans le navigateur, tout persiste dans IndexedDB, de sorte qu'un rechargement conserve à la fois les lignes locales et les écritures non envoyées. Si le navigateur n'ouvre jamais cette base de données, le client continue en mémoire au bout de cinq secondes et journalise un avertissement. Ailleurs (Node, tests), il bascule vers la mémoire ; d'autres environnements d'exécution peuvent fournir leur propre stockage.
 
 ## Ce qui change
 

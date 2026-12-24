@@ -1,5 +1,5 @@
 ---
-sourceHash: 6fae61c341582c5c
+sourceHash: 749e4a208faf4af7
 title: Consultar datos
 sidebar_label: Consultar datos
 description: Operaciones CRUD, constructor de consultas fluido, operadores de filtrado, ordenación, selección de columnas y agregaciones con el SDK tipado de Corabase.
@@ -124,7 +124,7 @@ const { data } = await client.data.products
 | `.fields(...columns)` | Devuelve [únicamente estas columnas](#devolver-menos-columnas) | `.fields("id", "title")` |
 | `.distinct()` | Colapsa filas que sean idénticas en esas columnas | `.fields("status").distinct()` |
 | `.search(text)` | Búsqueda de texto — consulta [Search](/docs/backend/search) | `.search("laptop")` |
-| `.vectorSearch(prop, vector, opts?)` | Búsqueda de vecinos más cercanos sobre una propiedad `vector` | `.vectorSearch("embedding", vec)` |
+| `.vectorSearch(prop, vector, opts?)` | Búsqueda de vecinos más cercanos sobre una columna `vector` | `.vectorSearch("embedding", vec)` |
 | `.include(...relations)` | [Carga filas relacionadas](/docs/sdk/relations#loading-related-rows) | `.include("author", "tags")` |
 | `.find()` | Ejecuta la consulta | Devuelve `FindResult<M>` |
 | `.aggregate(params)` | [Reduce en lugar de devolver filas](#agregaciones) | `.aggregate({ select: [{ fn: "count" }] })` |
@@ -190,7 +190,7 @@ await client.data.products.find({
         featured: ["==", true],
         price: [">=", 100],
         category: ["in", ["electronics", "gadgets"]],
-        deleted_at: ["!=", null]
+        deletedAt: ["!=", null]
     }
 });
 
@@ -276,7 +276,7 @@ Vale la pena conocer tres codificaciones, ya que son aquellas en las que una cad
 
 | Condición | Formato de red | Nota |
 |-----------|----------------|------|
-| `cond("deleted_at", "==", null)` | `deleted_at.isnull.null` | `eq.null` busca la cadena de cuatro caracteres `null` |
+| `cond("deletedAt", "==", null)` | `deletedAt.isnull.null` | `eq.null` busca la cadena de cuatro caracteres `null` |
 | `cond("id", "in", [])` | `id.in.(\)` | `in.()` es una lista que contiene una cadena vacía, lo cual representa una consulta diferente |
 | `cond("author.name", "==", "bob")` | `author.name.eq.bob` | una [ruta de relación](/docs/sdk/relations#querying-through-a-relation) conserva su punto |
 
@@ -370,7 +370,7 @@ const { data } = await client.data.posts.fields("id", "title").find();
 Siempre se cumplen dos condiciones, independientemente de lo que especifiques:
 
 - **La clave primaria siempre se incluye en la respuesta.** Una fila que no se puede direccionar no se puede actualizar, eliminar ni utilizar para avanzar en la paginación, y `meta.nextCursor` se deriva de ella, por lo que una proyección sin la clave primaria deshabilitaría silenciosamente la navegación por cursor.
-- **Las columnas marcadas como `excludeFromApi` permanecen ocultas.** Especificarlas no hace que se revelen.
+- **Las columnas marcadas como `.private()` permanecen ocultas.** Especificarlas no hace que se revelen.
 
 Una columna desconocida genera un error 400 `UNKNOWN_FIELD`. Si se interpretara como "omitirla", un error tipográfico como `fields: ["titel"]` devolvería filas sin títulos y sin ninguna pista del motivo.
 

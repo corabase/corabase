@@ -1,5 +1,5 @@
 ---
-sourceHash: 6fae61c341582c5c
+sourceHash: 749e4a208faf4af7
 title: Interrogazione dei dati
 sidebar_label: Interrogazione dei dati
 description: Operazioni CRUD, fluent query builder, operatori di filtro, ordinamento, selezione delle colonne e aggregazioni con l'SDK tipizzato di Corabase.
@@ -125,7 +125,7 @@ const { data } = await client.data.products
 | `.fields(...columns)` | Restituisce [solo queste colonne](#restituzione-di-un-sottoinsieme-di-colonne) | `.fields("id", "title")` |
 | `.distinct()` | Collassa le righe identiche su quelle colonne | `.fields("status").distinct()` |
 | `.search(text)` | Ricerca di testo — vedi [Ricerca](/docs/backend/search) | `.search("laptop")` |
-| `.vectorSearch(prop, vector, opts?)` | Ricerca dei vicini più prossimi (nearest-neighbour) su una proprietà `vector` | `.vectorSearch("embedding", vec)` |
+| `.vectorSearch(prop, vector, opts?)` | Ricerca dei vicini più prossimi (nearest-neighbour) su una colonna `vector` | `.vectorSearch("embedding", vec)` |
 | `.include(...relations)` | [Carica le righe correlate](/docs/sdk/relations#loading-related-rows) | `.include("author", "tags")` |
 | `.find()` | Esegue la query | Restituisce `FindResult<M>` |
 | `.aggregate(params)` | [Applica una funzione di aggregazione anziché restituire le righe](#aggregazioni) | `.aggregate({ select: [{ fn: "count" }] })` |
@@ -211,7 +211,7 @@ await client.data.products.find({
         featured: ["==", true],
         price: [">=", 100],
         category: ["in", ["electronics", "gadgets"]],
-        deleted_at: ["!=", null]
+        deletedAt: ["!=", null]
     }
 });
 
@@ -319,7 +319,7 @@ scrivendo a mano la query string:
 
 | Condizione | Formato wire | Nota |
 |------------|--------------|------|
-| `cond("deleted_at", "==", null)` | `deleted_at.isnull.null` | `eq.null` cerca la stringa di quattro caratteri `null` |
+| `cond("deletedAt", "==", null)` | `deletedAt.isnull.null` | `eq.null` cerca la stringa di quattro caratteri `null` |
 | `cond("id", "in", [])` | `id.in.(\)` | `in.()` è un elenco contenente una singola stringa vuota, che corrisponde a una query diversa |
 | `cond("author.name", "==", "bob")` | `author.name.eq.bob` | un [percorso di relazione](/docs/sdk/relations#querying-through-a-relation) mantiene il suo punto |
 
@@ -437,7 +437,7 @@ Due regole valgono sempre, indipendentemente da cosa specifichi:
 - **La chiave primaria viene sempre restituita.** Una riga che non può essere indirizzata non può essere
   aggiornata, eliminata o superata con la paginazione — e `meta.nextCursor` deriva da essa, quindi
   una proiezione priva di chiave primaria disabiliterebbe silenziosamente il posizionamento del cursore.
-- **Le colonne `excludeFromApi` rimangono nascoste.** Specificare una di esse non la renderà visibile.
+- **Le colonne `.private()` rimangono nascoste.** Specificare una di esse non la renderà visibile.
 
 Una colonna sconosciuta restituisce un errore 400 `UNKNOWN_FIELD`. Se venisse interpretata come "ometterla", un refuso come
 `fields: ["titel"]` restituirebbe righe prive di titoli senza alcun indizio sul motivo.

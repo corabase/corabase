@@ -1,5 +1,5 @@
 ---
-sourceHash: 8081b7a5956221ea
+sourceHash: 602756e0c7ae376f
 title: Typed SDK — Per iniziare
 sidebar_label: Per iniziare
 description: Installa e configura l'SDK tipizzato di Corabase per interagire con il tuo backend da qualsiasi applicazione JavaScript o TypeScript.
@@ -25,7 +25,7 @@ pnpm add @corabase/client
 
 ## Creazione di un client
 
-`cora dev` ricava una porta libera dal percorso del progetto invece di usarne una fissa, quindi **leggi `baseUrl` dall'URL che ha stampato** — non c'è una porta comune a tutti i progetti. In un frontend Vite, questa corrisponde alla variabile `VITE_API_URL` che lo scaffold scrive in `.env`; in uno script, a una tua variabile d'ambiente.
+`cora dev` ricava una porta libera dal percorso del progetto invece di usarne una fissa, quindi **leggi `baseUrl` dall'URL che ha stampato** — non c'è una porta comune a tutti i progetti. In un frontend Vite avviato da `cora dev`, questa corrisponde a `VITE_API_URL`, che imposta `cora dev` (lasciala vuota in `.env`); in uno script, a una tua variabile d'ambiente.
 
 ```typescript
 import { createCorabaseClient } from "@corabase/client";
@@ -111,7 +111,13 @@ Una chiave di colonna definita *da te* rimane la tua chiave, qualunque sia la su
 
 ## Esempio rapido
 
+L'API risponde 401 a chi non ha effettuato l'accesso, a meno che il server non giri con
+`AUTH_REQUIRE=false`. Accedi prima. Uno script su un tuo server passa invece la service key come `token`,
+che non deve mai arrivare a un browser.
+
 ```typescript
+await client.auth.signInWithEmail(email, password);
+
 // Create
 const product = await client.data.products.create({
     name: "Camera",

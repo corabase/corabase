@@ -1,5 +1,5 @@
 ---
-sourceHash: 09d90d42d8ca776d
+sourceHash: a82706b807f55402
 title: Sincronização Offline e Local-First
 sidebar_label: Offline
 description: Ative o motor de sincronização local-first do SDK tipado do Corabase — um banco de dados local de linhas, gravações offline instantâneas com reversão e consultas reativas em tempo real.
@@ -24,7 +24,7 @@ const client = createCorabaseClient({
 });
 ```
 
-No navegador, tudo persiste no IndexedDB, portanto uma recarga de página mantém tanto as linhas locais quanto as gravações não enviadas. Em outros ambientes (Node, testes), ele recorre à memória; outros runtimes podem fornecer seu próprio armazenamento.
+No navegador, tudo persiste no IndexedDB, portanto uma recarga de página mantém tanto as linhas locais quanto as gravações não enviadas. Se o navegador nunca abre esse banco de dados, após cinco segundos o cliente continua em memória e registra um aviso no log. Em outros ambientes (Node, testes), ele recorre à memória; outros runtimes podem fornecer seu próprio armazenamento.
 
 ## O que muda
 

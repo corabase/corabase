@@ -1,5 +1,5 @@
 ---
-sourceHash: 94d8da3a93467955
+sourceHash: 07118cc4ee35d78c
 title: Aggregate und Suche
 sidebar_label: Aggregate & Suche
 description: "Zählen, summieren und gruppieren mit dem SDK, in JSON-Spalten filtern und Volltext- sowie Vektorsuche über den Client ausführen."
@@ -236,7 +236,7 @@ Mit einem `threshold` enthält das Ergebnis kein `meta.total` – das Zählen de
 
 ### Was Sie bereitstellen müssen
 
-- **pgvector.** Eine `vector`-Eigenschaft kompiliert zu einer `VECTOR(n)`-Spalte, und dieser Typ stammt aus der `vector`-Extension. Corabase installiert sie für Sie, jedoch nur dort, wo Sie es explizit erlauben:
+- **pgvector.** Eine `vector`-Spalte kompiliert zu einer `VECTOR(n)`-Spalte, und dieser Typ stammt aus der `vector`-Extension. Corabase installiert sie für Sie, jedoch nur dort, wo Sie es explizit erlauben:
 
   ```ts
   // backend/resources.ts
@@ -249,26 +249,25 @@ Mit einem `threshold` enthält das Ergebnis kein `meta.total` – das Zählen de
 
 Die Spalte, ihr ANN-Index und dieser `CREATE EXTENSION`-Befehl werden in `.corabase/sql/vector.sql` neben `schema.sql` und `policies.sql` generiert, und `cora db push` wendet sie für Sie an. Sie befinden sich in einer eigenen Datei, da Atlas – die Engine hinter `db push` – sein Diff berechnet, indem es `schema.sql` in einer temporären Scratch-Datenbank materialisiert, die zu Beginn jedes Laufs geleert wird. Ein `VECTOR(n)` darin würde sonst gegen eine Datenbank aufgelöst, die niemals über pgvector verfügen kann.
 
-`cora db generate` hängt diese Datei an die geschriebene Migration an, sodass eine Migration, die auf einer frischen Datenbank ausgeführt wird, die Spalte ebenfalls erstellt. Eine Änderung ausschließlich an der Vector-Eigenschaft erzeugt keine Migration, da das von Atlas verglichene Schema unverändert ist – `db generate` weist darauf hin, wenn dies geschieht.
+`cora db generate` hängt diese Datei an die geschriebene Migration an, sodass eine Migration, die auf einer frischen Datenbank ausgeführt wird, die Spalte ebenfalls erstellt. Eine Änderung ausschließlich an der Vector-Spalte erzeugt keine Migration, da das von Atlas verglichene Schema unverändert ist – `db generate` weist darauf hin, wenn dies geschieht.
 
 ### Der Index
 
 Jede Vektorspalte erhält einen HNSW-Index für Kosinus-Distanz (Cosine Distance), der zusammen mit der Tabelle erstellt und beim Start gemeldet wird. Kosinus deshalb, weil `vectorSearch` standardmäßig damit misst, sofern Sie kein `distance` übergeben – ein Index bedient genau einen Operator, weshalb eine `l2`-Abfrage auf einem Kosinus-Index stillschweigend auf einen sequenziellen Scan zurückfällt.
 
-Passen Sie ihn über die Eigenschaft an oder deaktivieren Sie ihn:
+Passen Sie ihn über die Spalte an oder deaktivieren Sie ihn:
 
 ```ts
-embedding: {
-    type: "vector",
+embedding: col.vector({
     dimensions: 1536,
     // Defaults: one HNSW index, cosine. Any of these may be omitted.
     index: {
-        method: "hnsw",              // or "ivfflat"
-        distance: ["cosine", "l2"],  // one index each
-        m: 24,                       // hnsw
-        efConstruction: 128          // hnsw
+        method: "hnsw",            // or "ivfflat"
+        metric: ["cosine", "l2"],  // one index each
+        m: 24,                     // hnsw
+        efConstruction: 128        // hnsw
     }
-}
+}),
 ```
 
 `index: false` behält den exakten Scan bewusst bei. Bei mehr als 2000 Dimensionen kann pgvector keinen der beiden Indextypen erstellen; die Spalte wird daher ohne Index angelegt, worauf beim Booten hingewiesen wird – `vectorSearch` liefert weiterhin Ergebnisse über einen exakten Scan.

@@ -1,5 +1,5 @@
 ---
-sourceHash: 9441dcfa11737103
+sourceHash: 91f56349eaeb5a3e
 title: Storage e File
 sidebar_label: Storage
 description: Carica, scarica, elenca ed elimina file utilizzando il modulo storage dell'SDK tipizzato di Corabase.
@@ -81,12 +81,12 @@ L'SDK memorizza nella cache gli URL firmati per evitare chiamate ridondanti al s
 
 ### URL privati vs pubblici
 
-- **I file privati** ottengono un URL con un **token di download di breve durata con ambito limitato al percorso** (`?token=…`, 5 minuti a meno che il server non imposti `STORAGE_DOWNLOAD_TOKEN_TTL`, che la versione 0.23 non legge) — mai il tuo token di accesso. Poiché scade, **non persistere un URL privato**; memorizza il **percorso** del file e chiama nuovamente `getSignedUrl()` quando lo renderizzi.
-- **I file pubblici** (archiviati sotto il prefisso `public/` — imposta `storage: { public: true }` sulla proprietà, o passa `public: true` a `putObject`) ottengono un URL **stabile, senza token, permanente e memorizzabile nella cache del CDN** senza round-trip verso il server. Questi possono essere salvati in sicurezza in un database e collegati direttamente (hotlinking).
+- **I file privati** ottengono un URL con un **token di download di breve durata con ambito limitato al percorso** (`?token=…`, 5 minuti a meno che il server non imposti `STORAGE_DOWNLOAD_TOKEN_TTL`) — mai il tuo token di accesso. Poiché scade, **non persistere un URL privato**; memorizza il **percorso** del file e chiama nuovamente `getSignedUrl()` quando lo renderizzi.
+- **I file pubblici** (archiviati sotto il prefisso `public/` — dichiara la colonna `col.storage({ path, public: true })`, o passa `public: true` a `putObject`) ottengono un URL **stabile, senza token, permanente e memorizzabile nella cache del CDN** senza round-trip verso il server. Questi possono essere salvati in sicurezza in un database e collegati direttamente (hotlinking).
 
 ### File all'interno del testo
 
-Anche il testo che incorpora un file — come le immagini in un campo markdown — non può contenere un URL privato; pertanto, contiene invece un **riferimento di archiviazione (storage reference)**: `rebase-storage:posts/cover.png`, con `?storageId=media` quando il file si trova in una sorgente con nome. Questo è ciò che l'editor markdown del pannello di amministrazione scrive per un'immagine caricata. Sostituisci i riferimenti con gli URL quando renderizzi il testo:
+Anche il testo che incorpora un file — come le immagini in un campo markdown — non può contenere un URL privato; pertanto, contiene invece un **riferimento di archiviazione (storage reference)**: `corabase-storage:posts/cover.png`, con `?storageId=media` quando il file si trova in una sorgente con nome. (Il testo salvato prima della 0.43 contiene `rebase-storage:`, che viene ancora letto.) Questo è ciò che l'editor markdown del pannello di amministrazione scrive per un'immagine caricata. Sostituisci i riferimenti con gli URL quando renderizzi il testo:
 
 ```typescript
 import { resolveStorageReferences } from "@corabase/client";

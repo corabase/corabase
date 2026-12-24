@@ -1,5 +1,5 @@
 ---
-sourceHash: 94d8da3a93467955
+sourceHash: 07118cc4ee35d78c
 title: Aggregati e ricerca
 sidebar_label: Aggregati e ricerca
 description: "Conta, somma e raggruppa con l'SDK, filtra all'interno delle colonne JSON ed esegui ricerche full-text e vettoriali dal client."
@@ -311,7 +311,7 @@ per ogni riga della tabella. Esegui la paginazione con `meta.hasMore`, che riman
 
 ### Cosa devi fornire
 
-- **pgvector.** Una proprietà `vector` compila in una colonna `VECTOR(n)`, e tale
+- **pgvector.** Una colonna `vector` compila in una colonna `VECTOR(n)`, e tale
   tipo proviene dall'estensione `vector`. Corabase la installerà al posto tuo, ma
   solo laddove specifichi che può farlo:
 
@@ -342,7 +342,7 @@ verrebbe risolto a fronte di un database che non può mai avere pgvector.
 
 `cora db generate` aggiunge quel file alla migrazione generata, in modo che una
 migrazione rieseguita su un database pulito crei anche la colonna. Una modifica alla sola
-proprietà vector non produce alcuna migrazione, poiché lo schema confrontato da Atlas
+colonna vector non produce alcuna migrazione, poiché lo schema confrontato da Atlas
 rimane invariato — `db generate` lo segnala quando accade.
 
 ### L'indice
@@ -352,20 +352,19 @@ tabella e segnalato all'avvio. La distanza del coseno viene adottata in quanto m
 misura `vectorSearch`, a meno che non si passi esplicitamente il parametro `distance` — un indice supporta esattamente un operatore, quindi una
 query `l2` eseguita a fronte di un indice per la distanza del coseno torna silenziosamente a eseguire una scansione completa.
 
-È possibile ottimizzarlo, o disabilitarlo, sulla proprietà:
+È possibile ottimizzarlo, o disabilitarlo, sulla colonna:
 
 ```ts
-embedding: {
-    type: "vector",
+embedding: col.vector({
     dimensions: 1536,
     // Valori predefiniti: un indice HNSW, cosine. Ognuno di questi può essere omesso.
     index: {
-        method: "hnsw",              // o "ivfflat"
-        distance: ["cosine", "l2"],  // un indice per ciascuna metrica
-        m: 24,                       // hnsw
-        efConstruction: 128          // hnsw
+        method: "hnsw",            // o "ivfflat"
+        metric: ["cosine", "l2"],  // un indice per ciascuna metrica
+        m: 24,                     // hnsw
+        efConstruction: 128        // hnsw
     }
-}
+}),
 ```
 
 L'impostazione `index: false` mantiene intenzionalmente la scansione esatta. Al di sopra di 2000 dimensioni pgvector

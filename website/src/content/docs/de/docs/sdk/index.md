@@ -1,5 +1,5 @@
 ---
-sourceHash: 8081b7a5956221ea
+sourceHash: 602756e0c7ae376f
 title: Typisiertes SDK — Erste Schritte
 sidebar_label: Erste Schritte
 description: Installieren und konfigurieren Sie das typisierte Corabase-SDK, um von jeder JavaScript- oder TypeScript-Anwendung aus mit Ihrem Backend zu interagieren.
@@ -25,7 +25,7 @@ pnpm add @corabase/client
 
 ## Einen Client erstellen
 
-`cora dev` leitet einen freien Port aus dem Pfad des Projekts ab, anstatt einen festen Port zu verwenden. **Lesen Sie `baseUrl` daher aus der ausgegebenen URL ab** — es gibt keinen Port, den sich alle Projekte teilen. In einem Vite-Frontend ist dies `VITE_API_URL`, die das Scaffold in `.env` schreibt; in einem Skript eine eigene Umgebungsvariable.
+`cora dev` leitet einen freien Port aus dem Pfad des Projekts ab, anstatt einen festen Port zu verwenden. **Lesen Sie `baseUrl` daher aus der ausgegebenen URL ab** — es gibt keinen Port, den sich alle Projekte teilen. In einem Vite-Frontend, das `cora dev` startet, ist dies `VITE_API_URL`, das `cora dev` setzt (lassen Sie es in `.env` leer); in einem Skript eine eigene Umgebungsvariable.
 
 ```typescript
 import { createCorabaseClient } from "@corabase/client";
@@ -111,7 +111,13 @@ Ein Spaltenschlüssel, den *Sie* geschrieben haben, ist Ihr Schlüssel, unabhän
 
 ## Schnelles Beispiel
 
+Die API antwortet einem Aufrufer, der nicht angemeldet ist, mit 401, es sei denn, der Server läuft mit
+`AUTH_REQUIRE=false`. Melden Sie sich zuerst an. Ein Skript auf einem eigenen Server übergibt stattdessen den
+Service-Key als `token`; dieser darf nie in einen Browser gelangen.
+
 ```typescript
+await client.auth.signInWithEmail(email, password);
+
 // Erstellen
 const product = await client.data.products.create({
     name: "Camera",

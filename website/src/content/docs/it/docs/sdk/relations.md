@@ -1,5 +1,5 @@
 ---
-sourceHash: 739bb51523cd7e60
+sourceHash: 4e9636e21c61d286
 title: Interrogare le relazioni
 sidebar_label: Relazioni
 description: "Includi entità correlate in una query e leggi una tabella figlia tramite il genitore con gli accessor di relazione dell'SDK."
@@ -205,7 +205,8 @@ data[0].author?.name;   // "Jane Doe"
 Un tipo `Database` generato tipizza tutti e tre con precisione: `Insert` e `Update` accettano
 entrambe le forme di scrittura, `Row` include incondizionatamente `authorId`, e `author` è
 facoltativo in `Row` — `RowWith<"posts", ["author"]>` è la riga con tale proprietà
-**obbligatoria**, per una lettura che l'ha richiesta. Vedi [Include tipizzati](#include-tipizzati).
+**obbligatoria**, per una lettura che l'ha richiesta. È `null` quando non c'è nulla di collegato, o quando la riga
+è nascosta a chi chiama o eliminata con soft-delete, anche se il collegamento è obbligatorio. Vedi [Include tipizzati](#include-tipizzati).
 
 L'unico caso in cui i tre collassano è una relazione con un nome identico alla propria
 chiave esterna. In quel caso la riga inclusa viene servita *al posto* della colonna, e il
@@ -230,8 +231,8 @@ livello — e un client tipizzato controlla `include` nello stesso modo, in `fin
 e in `.include(...)`, così che `posts.include("authr")` sia un errore di compilazione anziché
 un 400 `UNKNOWN_RELATION`. Le righe restituite da una lettura continuano a tipizzare ogni relazione
 come facoltativa; `RowWith<A, I>` è quella riga con ogni relazione inclusa resa
-**obbligatoria**, utile per annotare ciò che leggi — in questo modo, dopo aver richiesto l'autore,
-un `RowWith<"posts", ["author"]>` non necessita di `?.` su `row.author.name`. La lettura
+**obbligatoria**, utile per annotare ciò che leggi. Un `RowWith<"posts", ["author"]>` ha `author`,
+ma può essere `null`: scrivi `row.author?.name`. La lettura
 in sé non restituisce quel tipo, quindi indicalo dove usi le righe:
 
 ```typescript no-verify

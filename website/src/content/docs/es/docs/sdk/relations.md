@@ -1,5 +1,5 @@
 ---
-sourceHash: 739bb51523cd7e60
+sourceHash: 4e9636e21c61d286
 title: Consultar relaciones
 sidebar_label: Relaciones
 description: "Incluye entidades relacionadas en una consulta y lee una tabla secundaria a través de su principal con los accesores de relaciones del SDK."
@@ -205,7 +205,8 @@ data[0].author?.name;   // "Jane Doe"
 Un tipo `Database` generado tipa las tres con precisión: `Insert` y `Update` aceptan
 cualquiera de las dos formas de escritura, `Row` contiene `authorId` incondicionalmente, y `author` es
 opcional en `Row`; `RowWith<"posts", ["author"]>` es la fila con esta propiedad como
-**obligatoria**, para una lectura que la solicitó. Consulta [Includes tipados](#includes-tipados).
+**obligatoria**, para una lectura que la solicitó. Es `null` cuando no hay nada enlazado, o cuando la fila está
+oculta para quien llama o borrada de forma suave, aunque el enlace sea obligatorio. Consulta [Includes tipados](#includes-tipados).
 
 El único caso en el que las tres colapsan en una sola es una relación nombrada idénticamente a su
 propia clave foránea. En ese caso, la fila incluida se sirve *sobre* la columna, y el
@@ -230,8 +231,8 @@ niveles; y un cliente tipado comprueba `include` de la misma manera, tanto en `f
 como en `.include(...)`, por lo que `posts.include("authr")` es un error de compilación en lugar
 de un 400 `UNKNOWN_RELATION`. Las filas que devuelve una lectura aún tipan cada relación
 como opcional; `RowWith<A, I>` es esa fila con cada relación incluida convertida en
-**obligatoria**, para anotar lo que lees; de modo que después de solicitar el autor,
-un `RowWith<"posts", ["author"]>` no necesita `?.` en `row.author.name`. La lectura
+**obligatoria**, para anotar lo que lees. Un `RowWith<"posts", ["author"]>` tiene `author`,
+pero puede ser `null`: escribe `row.author?.name`. La lectura
 en sí no devuelve ese tipo, así que indícalo donde uses las filas:
 
 ```typescript no-verify

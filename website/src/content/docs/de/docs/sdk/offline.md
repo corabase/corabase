@@ -1,5 +1,5 @@
 ---
-sourceHash: 09d90d42d8ca776d
+sourceHash: a82706b807f55402
 title: Offline- & Local-First-Synchronisation
 sidebar_label: Offline
 description: Aktivieren Sie die Local-First-Sync-Engine des typisierten Corabase SDKs – eine lokale Zeilen-Datenbank, sofortige Offline-Schreibvorgänge mit Rollback und reaktive Live-Queries.
@@ -24,7 +24,7 @@ const client = createCorabaseClient({
 });
 ```
 
-Im Browser wird alles in IndexedDB persistent gespeichert, sodass beim Neuladen sowohl die lokalen Zeilen als auch die nicht gesendeten Schreibvorgänge erhalten bleiben. Anderswo (Node, Tests) greift ein Fallback auf den Arbeitsspeicher; andere Runtimes können ihren eigenen Speicher bereitstellen.
+Im Browser wird alles in IndexedDB persistent gespeichert, sodass beim Neuladen sowohl die lokalen Zeilen als auch die nicht gesendeten Schreibvorgänge erhalten bleiben. Öffnet der Browser diese Datenbank nie, arbeitet der Client nach fünf Sekunden im Arbeitsspeicher weiter und protokolliert eine Warnung. Anderswo (Node, Tests) greift ein Fallback auf den Arbeitsspeicher; andere Runtimes können ihren eigenen Speicher bereitstellen.
 
 ## Was sich ändert
 
