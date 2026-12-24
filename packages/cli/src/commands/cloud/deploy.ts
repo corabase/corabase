@@ -106,7 +106,7 @@ import {
     type RuntimeLogsPage,
     type RuntimeLogsQuery
 } from "./runtime-logs";
-import { buildBundle, UNVENDORED_COST, unvendoredReason } from "../../bundle";
+import { buildBundle, unfinishedBuildSince, UNVENDORED_COST, unvendoredReason } from "../../bundle";
 import { buildAssetApp } from "../build";
 import { foldableApps, foldFrontendIntoBundle } from "../../fold-static";
 import { checkStaticSyntax, formatSyntaxErrors, type StaticSyntaxError } from "../../static-syntax-check";
@@ -474,12 +474,36 @@ app: target.app as CorabaseBackendAppConfig };
         // bundle deploys as cleanly as a vendored one, so nothing later says it.
         const unvendored = unvendoredReason(result);
         if (unvendored) warn(`Dependencies not bundled: ${unvendored}`, UNVENDORED_COST);
+    } else {
+        sayWhenBuilt(projectRoot, bundleDir);
     }
 
     await uploadAndTrigger({ ...opts,
 projectRoot,
 bundleDir,
 onPacked: releaseBuild });
+}
+
+/**
+ * How old a prebuilt bundle is. Its directory keeps the last build that
+ * finished, so after one that did not, this deploys what was there before.
+ */
+function sayWhenBuilt(projectRoot: string, bundleDir: string): void {
+    let builtAt: string | undefined;
+    try {
+        builtAt = readBundleManifest(bundleDir).build?.createdAt;
+    } catch {
+        // `uploadAndTrigger` refuses it, and says why.
+    }
+    if (!builtAt) return;
+    progress(chalk.gray(`  This bundle was built ${fmtDate(builtAt)}.`));
+    const unfinished = unfinishedBuildSince(projectRoot, bundleDir, builtAt);
+    if (unfinished) {
+        warn(
+            `The last \`cora build\` (${unfinished.toLocaleString()}) did not finish, so this bundle is the one built before it.`,
+            "Fix the build and run it again to deploy what the project holds now."
+        );
+    }
 }
 
 /** Printed under a successful deploy: the way back, where it is needed. */
