@@ -23,7 +23,7 @@ import {
     downgradedPins,
     findChangedBehaviour,
     findLegacyCliCommands,
-    findLegacyRuntimeVersionPins,
+    findRuntimeVersionPins,
     installCommand,
     isDowngrade,
     pinnedVersion,
@@ -40,7 +40,7 @@ import {
     UpgradeError,
     type ChangedPin,
     type LegacyCommandLine,
-    type LegacyRuntimeVersionPin,
+    type RuntimeVersionPin,
     type NameLeftoverInFile,
     type OverrideFinding,
     type SkippedSpec,
@@ -101,7 +101,7 @@ ${chalk.bold("What it changes")}
   .windsurfrules, .github/copilot-instructions.md, ai-instructions.md).
   Command lines that run @rebasepro/cli (package.json scripts, CI workflows,
   Dockerfiles) are listed with what to change, and left as written, and so is
-  a compose file that tags the runtime image with \${REBASE_VERSION}.
+  a compose file whose runtime image .env keeps on an older release.
   The files Corabase keeps in the project take their current names: .rebase/ is
   moved to .corabase/, rebase.resources.json to corabase.resources.json, and
   .rebase-dev-url, .rebase-dev-port, .rebase-dev-secrets.json and .rebaseignore
@@ -186,11 +186,11 @@ export interface UpgradeResult {
      */
     legacyCommands: LegacyCommandLine[];
     /**
-     * The compose files that tag the runtime image with `${REBASE_VERSION}`,
-     * and what `.env` pins it to: the self-hosted runtime's release, which
-     * the upgrade does not move.
+     * The compose files that take the runtime image's tag from
+     * `CORABASE_VERSION` (or `REBASE_VERSION`), and the older release `.env`
+     * pins it to: the self-hosted runtime's, which the upgrade does not move.
      */
-    runtimeVersionPins: LegacyRuntimeVersionPin[];
+    runtimeVersionPins: RuntimeVersionPin[];
 }
 
 /**
@@ -411,7 +411,7 @@ export async function upgradeCommand(rawArgs: string[], io: UpgradeIo = defaultI
     // to change; listed, so a CI job does not fetch the 0.38 CLI after this
     // reported success.
     const legacyCommands = findLegacyCliCommands(projectRoot);
-    const runtimeVersionPins = findLegacyRuntimeVersionPins(projectRoot);
+    const runtimeVersionPins = findRuntimeVersionPins(projectRoot, plan.target);
     // The files Corabase keeps in the project follow: `.corabase/` and the rest
     // take their current names, and `.gitignore` keeps ignoring them.
     const projectFiles = renameLegacyProjectFiles(projectRoot, dryRun);
@@ -648,13 +648,15 @@ export function legacyCommandsNotice(commands: readonly LegacyCommandLine[]): st
     ];
 }
 
-/** What to say about a compose file whose runtime image tag is `${REBASE_VERSION}`; nothing when there is none. */
-export function runtimeVersionPinsNotice(pins: readonly LegacyRuntimeVersionPin[], target: string): string[] {
+/** What to say about a compose file whose runtime image this upgrade leaves behind; nothing when there is none. */
+export function runtimeVersionPinsNotice(pins: readonly RuntimeVersionPin[], target: string): string[] {
     return pins.flatMap(pin => [
         `⚠ ${pin.file}:${pin.line} tags the runtime image with \${${pin.variable}}` +
             (pin.value ? `, which .env pins to ${pin.value}.` : ", which .env does not set (the file's default applies)."),
         `  That is the self-hosted runtime's release, and this upgrade did not move it: set ${pin.variable}=${target} in .env to run ${target}.`,
-        `  The docs and new projects call it CORABASE_VERSION; compose does not read one name for the other, so rename it in ${pin.file} and .env together, or keep ${pin.variable}.`
+        ...(pin.variable === "REBASE_VERSION"
+            ? [`  The docs and new projects call it CORABASE_VERSION; compose does not read one name for the other, so rename it in ${pin.file} and .env together, or keep REBASE_VERSION.`]
+            : [])
     ]);
 }
 

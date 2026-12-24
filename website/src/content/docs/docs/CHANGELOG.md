@@ -118,6 +118,7 @@ description: Every released change to Corabase — new features, fixes, and the 
 
 ### Fixed
 
+- **`cora upgrade` says when the self-hosted server stays on the old release.** A project's `.env` pins the image with `CORABASE_VERSION`, and the upgrade moved only the packages, without a word.
 - **`cora db push` leaves alone an index, table or enum with a comma, quote, brace or line break in its name.** A comma made it drop a hand-made index without asking, and a quote failed every push.
 - **A schema named `rebase` that is not Corabase's is left alone.** Since 0.40, a push or a start renamed it to `cora`, with another application's tables in it.
 - **`cora db push` asks before a `DROP` that follows a default of several lines in the same statement.**

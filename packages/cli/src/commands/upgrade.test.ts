@@ -316,6 +316,30 @@ describe("cora upgrade --json", () => {
         expect(text).toContain("CORABASE_VERSION");
     });
 
+    it("names the runtime image a scaffold pins in .env, when it stays older than the packages", async () => {
+        write(".git/HEAD", "ref: refs/heads/main\n");
+        write("corabase.json", JSON.stringify({ corabase: "^1", apps: { backend: { type: "backend", runtime: "managed" } } }));
+        write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+        write("backend/package.json", JSON.stringify({ dependencies: { "@corabase/server": "^0.42.0" } }, null, 2) + "\n");
+        write("docker-compose.yml", "# change CORABASE_VERSION and restart\nservices:\n  api:\n    image: corabase/server:${CORABASE_VERSION:-latest}\n");
+        write(".env", "CORABASE_VERSION=0.42.0\n");
+        process.chdir(root);
+
+        expect(await run(["--to", "0.43.0", "--no-install", "--dry-run"], io())).toBe(0);
+        const text = stdout.join("\n");
+        expect(text).toContain("docker-compose.yml:4 tags the runtime image with ${CORABASE_VERSION}, which .env pins to 0.42.0.");
+        expect(text).toContain("set CORABASE_VERSION=0.43.0 in .env");
+        expect(text).not.toContain("REBASE_VERSION; compose");
+
+        // Already there, or no release to compare: nothing to say.
+        for (const value of ["0.43.0", "0.43.1", "latest", "my-build"]) {
+            write(".env", `CORABASE_VERSION=${value}\n`);
+            stdout.length = 0;
+            expect(await run(["--to", "0.43.0", "--no-install", "--dry-run"], io())).toBe(0);
+            expect(stdout.join("\n"), value).not.toContain("tags the runtime image");
+        }
+    });
+
     it("keeps the edits and exits non-zero when the install fails", async () => {
         project();
         const fake = io({ install: vi.fn(async () => { throw new Error("ERR_PNPM_NO_MATCHING_VERSION"); }) });

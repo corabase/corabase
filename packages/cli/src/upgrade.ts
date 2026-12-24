@@ -1602,42 +1602,43 @@ export async function findChangedBehaviour(projectRoot: string, git: GitRunner =
     ];
 }
 
-/** A compose file that tags the runtime image with the pre-rename variable, as {@link findLegacyRuntimeVersionPins} reports it. */
-export interface LegacyRuntimeVersionPin {
+/** A compose file that takes the runtime image's tag from a variable, as {@link findRuntimeVersionPins} reports it. */
+export interface RuntimeVersionPin {
     /** Relative to the project root, POSIX separators. */
     file: string;
     /** 1-based: the first line that reads the variable. */
     line: number;
-    variable: "REBASE_VERSION";
+    variable: "REBASE_VERSION" | "CORABASE_VERSION";
     /** What the project's `.env` sets it to, or null when it sets nothing. */
     value: string | null;
 }
 
 const COMPOSE_FILE = /^(?:docker-)?compose[\w.-]*\.ya?ml$/;
-const LEGACY_RUNTIME_VERSION = /\$\{?REBASE_VERSION(?![A-Za-z0-9_])/;
+const RUNTIME_VERSION = /\$\{?(REBASE_VERSION|CORABASE_VERSION)(?![A-Za-z0-9_])/;
 
 /**
- * The compose files that read the runtime image's tag from `REBASE_VERSION`,
- * the name every scaffold before 0.39 wrote (`image:
- * rebasepro/server:${REBASE_VERSION:-latest}`, `.env` holding
- * `REBASE_VERSION=0.38.1`). Reported, never rewritten.
+ * The compose files whose runtime image stays behind when `target` is
+ * installed: the tag comes from a variable, `.env` holds its value, and the
+ * upgrade moves the packages and not that value. Reported, never rewritten:
+ * which release the self-hosted runtime runs is the project's decision, so
+ * this says where it is set and what to change.
  *
- * The upgrade moves the image's repository and the packages, not that pin, so
- * the self-hosted runtime stays on the old release; and the docs and new
- * scaffolds say `CORABASE_VERSION`, which compose's interpolation does not
- * alias — a reader who changes it changes nothing. Which release the runtime
- * runs is the project's decision, so this says where it is set and what to
- * change rather than changing it.
+ * `CORABASE_VERSION` is what a scaffold writes, `.env` pinned to the release it
+ * was made with; it is reported when that release is older than `target`.
+ * `REBASE_VERSION`, from the scaffolds before 0.39, is reported whatever it
+ * holds: compose does not read one name for the other, so a reader who follows
+ * the docs and changes `CORABASE_VERSION` changes nothing.
  */
-export function findLegacyRuntimeVersionPins(projectRoot: string, git: GitRunner = runGit): LegacyRuntimeVersionPin[] {
-    let value: string | null = null;
+export function findRuntimeVersionPins(projectRoot: string, target: string, git: GitRunner = runGit): RuntimeVersionPin[] {
+    let env = "";
     try {
-        const env = fs.readFileSync(path.join(projectRoot, ".env"), "utf8");
-        value = /^[ \t]*(?:export[ \t]+)?REBASE_VERSION[ \t]*=[ \t]*["']?([^"'\s#]+)/m.exec(env)?.[1] ?? null;
+        env = fs.readFileSync(path.join(projectRoot, ".env"), "utf8");
     } catch {
         // No .env: compose falls back to the file's own default.
     }
-    const found: LegacyRuntimeVersionPin[] = [];
+    const valueOf = (variable: RuntimeVersionPin["variable"]): string | null =>
+        new RegExp(`^[ \\t]*(?:export[ \\t]+)?${variable}[ \\t]*=[ \\t]*["']?([^"'\\s#]+)`, "m").exec(env)?.[1] ?? null;
+    const found: RuntimeVersionPin[] = [];
     walkProjectSource(projectRoot, git, (full, name) => {
         if (!COMPOSE_FILE.test(name)) return;
         let text: string;
@@ -1646,9 +1647,14 @@ export function findLegacyRuntimeVersionPins(projectRoot: string, git: GitRunner
         } catch {
             return;
         }
-        const index = text.split(/\r?\n/).findIndex(line => LEGACY_RUNTIME_VERSION.test(line) && !/^\s*#/.test(line));
+        const lines = text.split(/\r?\n/);
+        const index = lines.findIndex(line => RUNTIME_VERSION.test(line) && !/^\s*#/.test(line));
         if (index === -1) return;
-        found.push({ file: relativeTo(projectRoot, full), line: index + 1, variable: "REBASE_VERSION", value });
+        const variable = RUNTIME_VERSION.exec(lines[index])?.[1] === "REBASE_VERSION" ? "REBASE_VERSION" : "CORABASE_VERSION";
+        const value = valueOf(variable);
+        // `latest`, a digest or a tag of the project's own says no release to compare.
+        if (variable === "CORABASE_VERSION" && !(value && /^\d+\.\d+\.\d+/.test(value) && isDowngrade(target, value))) return;
+        found.push({ file: relativeTo(projectRoot, full), line: index + 1, variable, value });
     });
     return found.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }
