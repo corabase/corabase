@@ -1425,13 +1425,14 @@ export class RestApiGenerator {
                 const ifMatch = c.req.header(IF_MATCH_HEADER);
                 const precondition = await this.storedRowPrecondition(writer, address, id, restoring, ifMatch);
 
-                const entity = await this.updatingUsers(table, [{ uid: id, values: body }], ([values]) => writer.save({
-                    path,
-                    id,
-                    values,
-                    status: "existing",
-                    ...(precondition ? { precondition } : {})
-                }));
+                const entity = await this.updatingUsers(table, [{ uid: id, values: body }], ([values]) =>
+                    this.refusedAsMissing(writer, address, id, restoring, precondition, (judging) => writer.save({
+                        path,
+                        id,
+                        values,
+                        status: "existing",
+                        ...judging
+                    })));
                 // The version just written, so the caller's next conditional
                 // write can name it without reading the row back. Hashed from the
                 // row this write answers with, which is the rendering a `GET`
@@ -1506,10 +1507,54 @@ export class RestApiGenerator {
             return undefined;
         }
 
-        if (isAuthTable(table)) {
+        const judgedHere = isAuthTable(table);
+        if (judgedHere) {
             await judge(await RestApiGenerator.rowForETag(driver, address, id, undefined, withDeleted));
         }
-        return { lock: ifMatch !== undefined, check: judge };
+        return {
+            lock: ifMatch !== undefined,
+            // A row addressed through its parent is judged as one of that
+            // parent's, which is more than being there.
+            onlyPresence: !ifMatch && !judgedHere && !address.path.includes("/"),
+            check: judge
+        };
+    }
+
+    /**
+     * Run a write with its precondition. One that asks only whether the row is
+     * there the driver may leave unasked, and let the write find out: a write
+     * that then fails is asked it here, because a row that is not there is a
+     * 404 before anything else that is wrong with the request.
+     */
+    private async refusedAsMissing<T>(
+        driver: DataDriver,
+        address: RowAddress,
+        id: string,
+        withDeleted: true | undefined,
+        precondition: RowPrecondition | undefined,
+        write: (judging: { precondition?: RowPrecondition }) => Promise<T>
+    ): Promise<T> {
+        if (!precondition?.onlyPresence) return write(precondition ? { precondition } : {});
+        let judged = false;
+        const check: RowPrecondition["check"] = (stored) => {
+            judged = true;
+            return precondition.check(stored);
+        };
+        try {
+            return await write({ precondition: { ...precondition, check } });
+        } catch (error) {
+            // A server's failure says nothing about the row, and what became
+            // of the write may be unknown.
+            if (judged || (error instanceof ApiError && error.statusCode >= 500)) throw error;
+            let stored: Record<string, unknown> | undefined;
+            try {
+                stored = await RestApiGenerator.rowForETag(driver, address, id, undefined, withDeleted);
+            } catch {
+                throw error;
+            }
+            await precondition.check(stored);
+            throw error;
+        }
     }
 
     /**
@@ -1560,9 +1605,10 @@ export class RestApiGenerator {
                     writer, address, id, hardDelete ? true : undefined, c.req.header(IF_MATCH_HEADER)
                 );
 
-                await this.deletingUsers(unlinks ? undefined : table, [id], () => writer.delete({
+                const withDeleted = hardDelete ? true : undefined;
+                await this.deletingUsers(unlinks ? undefined : table, [id], () => this.refusedAsMissing(writer, address, id, withDeleted, precondition, (judging) => writer.delete({
                     hard: hardDelete,
-                    ...(precondition ? { precondition } : {}),
+                    ...judging,
                     row: {
                         // The address is the one in the URL, not something read
                         // back off the row: a row is only its columns, so
@@ -1572,7 +1618,7 @@ export class RestApiGenerator {
                         id,
                         path
                     },
-                }));
+                })));
             },
             answer: () => null,
             respond: () => new Response(null, { status: 204 })

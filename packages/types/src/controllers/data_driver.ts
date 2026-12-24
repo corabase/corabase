@@ -335,6 +335,13 @@ export interface RowPrecondition {
      */
     lock?: boolean;
     /**
+     * {@link check} asks only whether the row is there, and the caller asks
+     * again itself when the write fails. A driver that needs the row for
+     * nothing else may then skip the read and the check: its write matches
+     * nothing, and fails, where the row is not there.
+     */
+    onlyPresence?: boolean;
+    /**
      * Judge the row as this caller reads it at the address written (their
      * policies, their `beforeQuery`, the trash hidden unless the write is a
      * restore or a purge) — `undefined` when there is none. Throw to refuse the

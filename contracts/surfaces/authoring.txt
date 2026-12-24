@@ -3217,6 +3217,7 @@ RowOfTable<C, R>
 RowPrecondition requires check
 RowPrecondition.check(stored: Record<string, unknown> | undefined): Promise<void> | void
 RowPrecondition.lock?: boolean
+RowPrecondition.onlyPresence?: boolean
 RowStatus | "copy"
 RowStatus | "existing"
 RowStatus | "new"

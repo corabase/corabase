@@ -1008,7 +1008,7 @@ interface RolesOnlySecurityRule { access, check, condition, mode, name, operatio
 interface RolesOverlapPolicyExpression { kind, roles }
 interface RollupDescriptor { aggregate, field, relation, where }
 interface RowHistoryEntry { action, changed_fields, entity_id, format, id, previous_values, table_name, updated_at, updated_by, values }
-interface RowPrecondition { check, lock }
+interface RowPrecondition { check, lock, onlyPresence }
 interface RpcConfig { access, args, description, rateLimit, schema, write }
 interface RpcDef { brand, config, name }
 interface RpcRateLimit { limit, windowMs }

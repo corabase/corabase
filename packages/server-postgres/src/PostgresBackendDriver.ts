@@ -1770,7 +1770,7 @@ export class PostgresBackendDriver implements DataDriver {
                                                             status,
                                                             upsert,
                                                             onConflict,
-                                                            precondition,
+                                                            precondition: requested,
                                                             returning
                                                         }: SaveProps<M>, frame: WriteFrame,
                                                         /**
@@ -1816,6 +1816,12 @@ export class PostgresBackendDriver implements DataDriver {
                 assertKeyUnchanged(runtime, this.registry, id, values as Record<string, unknown>, path);
             }
         };
+        const readsStoredRow = this.writeReadsStoredRow(runtime, path, hooks);
+        // Judged on a read of its own only where something asks for the row.
+        // Whether it is there, the UPDATE says as well.
+        const precondition = requested?.onlyPresence && !requested.lock && !readsStoredRow && !hasAfterRead(hooks)
+            ? undefined
+            : requested;
         // A caller's precondition is answered first, as the REST routes
         // answered their own read of the row before handing the body on: a
         // body that is wrong for a row that is not there is still a 404.
@@ -1825,7 +1831,6 @@ export class PostgresBackendDriver implements DataDriver {
         const upserting = upsert === true && status !== "existing";
         // Read first only for what needs the stored row; otherwise the
         // INSERT's conflict branch below is the update, in one statement.
-        const readsStoredRow = this.writeReadsStoredRow(runtime, path, hooks);
         if (upserting && runtime && readsStoredRow) {
             let stored = await this.findUpsertTarget<M>(
                 path, runtime, values, id, onConflict
@@ -3277,7 +3282,8 @@ export class PostgresBackendDriver implements DataDriver {
         // the read would have answered it — see `explainZeroRowWrite` — and
         // the row's address comes back from the statement.
         const softDeleting = !hard && resolveSoftDelete(runtime) !== undefined;
-        if (!precondition && !isNestedPath(targetPath) && !softDeleting && !runtime?.descriptor.history
+        const judged = precondition !== undefined && !(precondition.onlyPresence && !precondition.lock);
+        if (!judged && !isNestedPath(targetPath) && !softDeleting && !runtime?.descriptor.history
             && !declaresAnyHook(hooks)) {
             await this.dataService.delete(targetPath, row.id, undefined, {
                 commitsTransaction: this.lastWriteCommits(runtime)
