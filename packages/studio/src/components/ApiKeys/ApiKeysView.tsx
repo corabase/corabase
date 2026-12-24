@@ -43,6 +43,7 @@ import { groupKeyScopes, isPersonalKeysDisabled, readScopeListing, type ScopeGro
 import { everyTargetLabel, heldScopeLine, localizeScopes, planeHint, planeLabel, targetLabel, type Translate } from "./scope-words";
 import { classifyLoadFailure, type LoadFailure } from "../load-failure";
 import { LoadFailureView } from "../load-failure-view";
+import { ListDetailPanels } from "../SidebarPanels";
 
 /* ═══════════════════════════════════════════════════════════════
    Helpers
@@ -274,9 +275,11 @@ function KeysPane({
                 header and the key's header start on the same line. */}
             <div className="flex flex-col h-full w-full overflow-hidden bg-surface-card">
                 {tabs}
-                <div className="flex flex-1 min-h-0 w-full overflow-hidden">
-                    {/* ── Key List ── */}
-                    <div className={cls("flex flex-col w-[320px] min-w-[260px] border-r h-full bg-surface-sheet", defaultBorderMixin)}>
+                <ListDetailPanels
+                    listLabel={t("studio_tool_api_keys")}
+                    detailOpen={selectedKey !== undefined}
+                    onBack={() => setSelectedId(null)}
+                    list={<>
                         <div className={cls("flex items-center justify-between px-4 h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
                             <div className="flex items-center gap-2">
                                 <KeyRoundIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark"/>
@@ -335,10 +338,8 @@ function KeysPane({
                                 </>
                             )}
                         </div>
-                    </div>
-
-                    {/* ── Detail Panel ── */}
-                    <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+                    </>}
+                    detail={<>
                         {!selectedKey ? (
                             <div className="flex items-center justify-center h-full">
                                 {!personalOff && (
@@ -353,8 +354,8 @@ function KeysPane({
                                 onRevoke={() => setConfirmRevoke(selectedKey)}
                             />
                         )}
-                    </div>
-                </div>
+                    </>}
+                />
             </div>
 
             {/* Revoke Confirmation Dialog */}

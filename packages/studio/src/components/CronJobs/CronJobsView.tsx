@@ -30,6 +30,7 @@ import type { CorabaseClient } from "@corabase/types";
 
 import { classifyLoadFailure, type LoadFailure } from "../load-failure";
 import { LoadFailureView } from "../load-failure-view";
+import { ListDetailPanels } from "../SidebarPanels";
 
 function formatDuration(ms: number): string {
     if (ms < 1000) return `${ms}ms`;
@@ -353,9 +354,11 @@ message: e instanceof Error ? e.message : String(e) });
     );
 
     return (
-        <div className="flex h-full w-full overflow-hidden bg-surface-card">
-            {/* ── Job List ── */}
-            <div className={cls("flex flex-col w-[320px] min-w-[260px] border-r h-full bg-surface-sheet", defaultBorderMixin)}>
+        <ListDetailPanels
+            listLabel={t("studio_tool_cron")}
+            detailOpen={selectedJob !== undefined}
+            onBack={() => setSelectedId(null)}
+            list={<>
                 <div className={cls("flex items-center justify-between px-4 h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
                     <div className="flex items-center gap-2">
                         <ClockIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark"/>
@@ -392,10 +395,8 @@ message: e instanceof Error ? e.message : String(e) });
                         </button>
                     ))}
                 </div>
-            </div>
-
-            {/* ── Detail Panel ── */}
-            <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+            </>}
+            detail={<>
                 {!selectedJob ? (
                     <div className="flex items-center justify-center h-full">
                         <Typography variant="body2" color="disabled">{t("studio_cron_select_job")}</Typography>
@@ -481,8 +482,8 @@ message: e instanceof Error ? e.message : String(e) });
                         </div>
                     </>
                 )}
-            </div>
-        </div>
+            </>}
+        />
     );
 }
 

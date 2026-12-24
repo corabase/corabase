@@ -96,3 +96,40 @@ export function SidebarPanels({
         </div>
     );
 }
+
+/**
+ * A list with the picked item's detail beside it. In a narrow view one at a
+ * time: the list until something is picked, then the detail under a way back.
+ */
+export function ListDetailPanels({ list, listLabel, detail, detailOpen, onBack }: {
+    list: React.ReactNode;
+    /** What the list holds, e.g. "API keys": the text of the way back. */
+    listLabel: string;
+    detail: React.ReactNode;
+    /** Whether something is picked. */
+    detailOpen: boolean;
+    /** Unpick it. */
+    onBack: () => void;
+}) {
+    const [ref, narrow] = useNarrowView();
+    return (
+        <div ref={ref} className="flex h-full w-full min-w-0 overflow-hidden bg-surface-card">
+            <div className={cls(
+                "flex flex-col h-full bg-surface-sheet",
+                narrow ? "w-full" : "w-[320px] min-w-[260px] border-r",
+                defaultBorderMixin,
+                narrow && detailOpen && "hidden"
+            )}>
+                {list}
+            </div>
+            <div className={cls("flex-1 flex flex-col min-w-0 h-full overflow-hidden", narrow && !detailOpen && "hidden")}>
+                {narrow && detailOpen && (
+                    <div className={cls("h-[42px] shrink-0 px-2 flex items-center border-b bg-surface-sheet", defaultBorderMixin)}>
+                        <Button size="small" variant="text" onClick={onBack} startIcon={<ArrowLeftIcon/>}>{listLabel}</Button>
+                    </div>
+                )}
+                {detail}
+            </div>
+        </div>
+    );
+}

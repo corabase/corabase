@@ -33,6 +33,7 @@ import { classifyLoadFailure, type LoadFailure } from "../load-failure";
 import { BranchDiffView } from "./BranchDiffView";
 
 import { LoadFailureView } from "../load-failure-view";
+import { ListDetailPanels } from "../SidebarPanels";
 
 function formatSize(bytes: number | undefined): string {
     if (bytes === undefined || bytes === null) return "—";
@@ -192,9 +193,12 @@ export function BranchesView() {
     const selected = branches.find(b => b.name === selectedBranch);
 
     return (
-        <div className="flex h-full w-full overflow-hidden bg-surface-card">
-            {/* ── Branch List ── */}
-            <div className={cls("flex flex-col w-[320px] min-w-[260px] border-r h-full bg-surface-sheet", defaultBorderMixin)}>
+        <>
+            <ListDetailPanels
+                listLabel={t("studio_tool_branches")}
+                detailOpen={selected !== undefined}
+                onBack={() => setSelectedBranch(null)}
+                list={<>
                 <div className={cls("flex items-center justify-between px-4 h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
                     <div className="flex items-center gap-2">
                         <GitBranchIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark"/>
@@ -264,10 +268,8 @@ export function BranchesView() {
                         ))
                     )}
                 </div>
-            </div>
-
-            {/* ── Detail Panel ── */}
-            <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+                </>}
+                detail={<>
                 {!selected ? (
                     <div className="flex flex-col items-center justify-center h-full gap-3">
                         <GitBranchIcon size={iconSize.large} className="text-surface-200 dark:text-surface-700"/>
@@ -370,7 +372,8 @@ export function BranchesView() {
                         />
                     </>
                 )}
-            </div>
+                </>}
+            />
 
             {/* ── Create Dialog ── */}
             <Dialog open={createOpen} onOpenChange={(open) => {
@@ -443,7 +446,7 @@ export function BranchesView() {
                 }
                 loading={deleting}
             />
-        </div>
+        </>
     );
 }
 

@@ -19,6 +19,7 @@ import { parseOpenApiSpec } from "./parseSpec";
 import { AdminRequestError } from "../../utils/adminFetch";
 import { classifyLoadFailure, type LoadFailure } from "../load-failure";
 import { LoadFailureView } from "../load-failure-view";
+import { SidebarToggle, useNarrowView } from "../SidebarPanels";
 import { TranslatedAround } from "../TranslatedAround";
 
 /** A response that parsed, but not into a specification: there is no server text to show. */
@@ -46,6 +47,9 @@ export function ApiExplorer() {
     const [selectedEndpoint, setSelectedEndpoint] = useState<ParsedEndpoint | null>(null);
     const [sidebarFilter, setSidebarFilter] = useState("");
     const [tryItOpen, setTryItOpen] = useState(false);
+    const [viewRef, narrow] = useNarrowView();
+    /** In a narrow view: the endpoint list is shown, in place of the endpoint. */
+    const [sideOpen, setSideOpen] = useState(false);
 
     // Fetch OpenAPI spec
     useEffect(() => {
@@ -167,13 +171,22 @@ allEndpoints: [] };
     };
 
     return (
-        <div className="flex h-full w-full overflow-hidden">
+        <div ref={viewRef} className={cls("flex h-full w-full overflow-hidden", narrow && "flex-col")}>
+            {narrow && (
+                <SidebarToggle
+                    label={spec.info?.title ?? t("studio_api_explorer_reference")}
+                    open={sideOpen}
+                    onOpenChange={setSideOpen}
+                />
+            )}
             {/* ── Sidebar ──────────────────────────────────────── */}
             <div
                 className={cls(
-                    "w-72 min-w-[272px] flex flex-col h-full overflow-hidden border-r",
+                    "flex flex-col overflow-hidden",
+                    narrow ? "flex-1 min-h-0" : "w-72 min-w-[272px] h-full border-r",
                     defaultBorderMixin,
-                    "bg-surface-sheet"
+                    "bg-surface-sheet",
+                    narrow && !sideOpen && "hidden"
                 )}
             >
                 {/* Header */}
@@ -222,6 +235,7 @@ allEndpoints: [] };
                                         onClick={() => {
                                             setSelectedEndpoint(ep);
                                             setTryItOpen(false);
+                                            setSideOpen(false);
                                         }}
                                         className={cls(
                                             "!justify-between !px-2.5 !py-1.5 !text-left !text-sm",
@@ -256,7 +270,7 @@ allEndpoints: [] };
             </div>
 
             {/* ── Main content ─────────────────────────────────── */}
-            <div className="flex-1 flex flex-col h-full overflow-hidden">
+            <div className={cls("flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden", narrow && sideOpen && "hidden")}>
                 {selectedEndpoint ? (
                     <>
                         {/* Top bar */}
