@@ -31,7 +31,7 @@ import {
     Trash2Icon,
     Typography
 } from "@corabase/ui";
-import { useSnackbarController, useTranslation } from "@corabase/app";
+import { ConfirmationDialog, useSnackbarController, useTranslation } from "@corabase/app";
 import {
     asBoolean,
     asString,
@@ -86,6 +86,9 @@ export function DbCronJobsPanel() {
     const [httpUrl, setHttpUrl] = useState("https://");
     const [enabled, setEnabled] = useState(true);
     const [saving, setSaving] = useState(false);
+    /** The one waiting for "Delete" to be confirmed: the row as it was when asked, whatever the list says by then. */
+    const [pendingDelete, setPendingDelete] = useState<StoredCronJobRow | null>(null);
+    const [deleting, setDeleting] = useState(false);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -169,12 +172,16 @@ export function DbCronJobsPanel() {
     };
 
     const handleDelete = async (j: StoredCronJobRow) => {
+        setDeleting(true);
         try {
             await requestJson(`/admin/cron/jobs/${encodeURIComponent(j.id)}`, { method: "DELETE" });
             snackbar.open({ type: "success", message: t("studio_cron_db_deleted", { name: j.name }) });
             await load();
         } catch (err: unknown) {
             snackbar.open({ type: "error", message: err instanceof Error ? err.message : t("studio_cron_db_delete_failed") });
+        } finally {
+            setDeleting(false);
+            setPendingDelete(null);
         }
     };
 
@@ -245,7 +252,7 @@ export function DbCronJobsPanel() {
                                         <IconButton size="small" aria-label={t("studio_cron_db_edit_aria", { name: j.name })} onClick={() => openEdit(j)}>
                                             <PencilIcon size={iconSize.small} />
                                         </IconButton>
-                                        <IconButton size="small" aria-label={t("studio_cron_db_delete_aria", { name: j.name })} onClick={() => void handleDelete(j)}>
+                                        <IconButton size="small" aria-label={t("studio_cron_db_delete_aria", { name: j.name })} onClick={() => setPendingDelete(j)}>
                                             <Trash2Icon size={iconSize.smallest} className={"text-text-secondary hover:text-red-500 transition-colors"} />
                                         </IconButton>
                                     </TableCell>
@@ -301,6 +308,22 @@ export function DbCronJobsPanel() {
                     </Button>
                 </DialogActions>
             </Dialog>
+
+            {pendingDelete && (
+                <ConfirmationDialog
+                    open
+                    loading={deleting}
+                    title={t("studio_cron_db_delete_aria", { name: pendingDelete.name })}
+                    body={
+                        <Typography variant="mono" className="text-sm break-words">
+                            {`${pendingDelete.schedule}  ${pendingDelete.kind === "sql" ? asString(pendingDelete.config.sql) : `POST ${asString(pendingDelete.config.url)}`}`}
+                        </Typography>
+                    }
+                    acceptLabel={t("delete")}
+                    onAccept={() => void handleDelete(pendingDelete)}
+                    onCancel={() => setPendingDelete(null)}
+                />
+            )}
         </div>
     );
 }

@@ -32,7 +32,7 @@ import {
     Trash2Icon,
     Typography
 } from "@corabase/ui";
-import { useSnackbarController, useTranslation } from "@corabase/app";
+import { ConfirmationDialog, useSnackbarController, useTranslation } from "@corabase/app";
 import {
     asBoolean,
     asNumber,
@@ -117,6 +117,9 @@ export function StoragePoliciesPanel() {
     const [priority, setPriority] = useState("100");
     const [enabled, setEnabled] = useState(true);
     const [saving, setSaving] = useState(false);
+    /** The one waiting for "Delete" to be confirmed: the row as it was when asked, whatever the list says by then. */
+    const [pendingDelete, setPendingDelete] = useState<StoragePolicyRow | null>(null);
+    const [deleting, setDeleting] = useState(false);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -235,12 +238,16 @@ export function StoragePoliciesPanel() {
     };
 
     const handleDelete = async (p: StoragePolicyRow) => {
+        setDeleting(true);
         try {
             await requestJson(`/admin/storage/policies/${encodeURIComponent(p.id)}`, { method: "DELETE" });
             snackbar.open({ type: "success", message: t("studio_storage_policies_deleted") });
             await load();
         } catch (err: unknown) {
             snackbar.open({ type: "error", message: err instanceof Error ? err.message : t("studio_storage_policies_delete_failed") });
+        } finally {
+            setDeleting(false);
+            setPendingDelete(null);
         }
     };
 
@@ -321,7 +328,7 @@ export function StoragePoliciesPanel() {
                                         <IconButton size="small" aria-label={t("studio_storage_policies_edit_aria")} onClick={() => openEdit(p)}>
                                             <PencilIcon size={iconSize.small} />
                                         </IconButton>
-                                        <IconButton size="small" aria-label={t("studio_storage_policies_delete_aria")} onClick={() => void handleDelete(p)}>
+                                        <IconButton size="small" aria-label={t("studio_storage_policies_delete_aria")} onClick={() => setPendingDelete(p)}>
                                             <Trash2Icon size={iconSize.smallest} className={"text-text-secondary hover:text-red-500 transition-colors"} />
                                         </IconButton>
                                     </TableCell>
@@ -392,6 +399,18 @@ export function StoragePoliciesPanel() {
                     </Button>
                 </DialogActions>
             </Dialog>
+
+            {pendingDelete && (
+                <ConfirmationDialog
+                    open
+                    loading={deleting}
+                    title={`${t("studio_storage_policies_delete_aria")}: ${pendingDelete.name}`}
+                    body={<Typography variant="body2">{t("studio_rls_confirm_delete_body")}</Typography>}
+                    acceptLabel={t("delete")}
+                    onAccept={() => void handleDelete(pendingDelete)}
+                    onCancel={() => setPendingDelete(null)}
+                />
+            )}
         </div>
     );
 }
