@@ -31,6 +31,7 @@ import {
 } from "@corabase/ui";
 import { ConfirmationDialog, ErrorView, useSnackbarController, useTranslation } from "@corabase/app";
 import { ADMIN_SCOPES } from "@corabase/types";
+import { useNarrowView } from "../SidebarPanels";
 import {
     asBoolean,
     asNullableString,
@@ -91,6 +92,7 @@ export function RolesView() {
     const [roleIsDefault, setRoleIsDefault] = useState(false);
     const [roleAssignable, setRoleAssignable] = useState(true);
     const [savingRole, setSavingRole] = useState(false);
+    const [rootRef, narrow] = useNarrowView();
 
     const loadRoles = useCallback(async () => {
         setRolesLoading(true);
@@ -201,7 +203,7 @@ export function RolesView() {
     const customScopes = roleScopes.filter((s) => !builtinScopeSet.has(s));
 
     return (
-        <div className="flex flex-col h-full w-full bg-surface-sheet overflow-hidden">
+        <div ref={rootRef} className="flex flex-col h-full w-full bg-surface-sheet overflow-hidden">
             <div className={cls("h-[44px] px-4 border-b bg-surface-sheet flex items-center justify-between gap-4 shrink-0", defaultBorderMixin)}>
                 <div className="flex items-center gap-2 min-w-0">
                     <ShieldIcon size={iconSize.smallest} className={"text-text-secondary dark:text-text-secondary-dark shrink-0"} />
@@ -249,31 +251,39 @@ export function RolesView() {
                                 <Table className="w-full">
                                     <TableHeader>
                                             <TableCell header>{t("role")}</TableCell>
-                                            <TableCell header>{t("description")}</TableCell>
-                                            <TableCell header>{t("studio_api_keys_scopes")}</TableCell>
+                                            {!narrow && <TableCell header>{t("description")}</TableCell>}
+                                            {!narrow && <TableCell header>{t("studio_api_keys_scopes")}</TableCell>}
                                             <TableCell header className="text-right">{t("actions")}</TableCell>
                                         </TableHeader>
                                     <TableBody>
-                                        {roles.map((r) => (
-                                            <TableRow key={r.name}>
-                                                <TableCell className="font-mono text-sm font-medium whitespace-nowrap">
-                                                    <div className="flex items-center gap-1.5">
+                                        {roles.map((r) => {
+                                            const scopes = (
+                                                <div className="flex items-center gap-1 flex-wrap">
+                                                    {r.scopes.length === 0 ? (
+                                                        <Typography variant="caption" color="secondary">{t("studio_users_no_scopes")}</Typography>
+                                                    ) : r.scopes.map((s) => (
+                                                        <Chip key={s} size="small" colorScheme="grayLight">{s}</Chip>
+                                                    ))}
+                                                </div>
+                                            );
+                                            return <TableRow key={r.name}>
+                                                <TableCell className={cls("font-mono text-sm font-medium", !narrow && "whitespace-nowrap")}>
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
                                                         <span>{r.name}</span>
                                                         {r.source === "built-in" && <Chip size="small" colorScheme="grayLight">{t("studio_roles_source_builtin")}</Chip>}
                                                         {r.source === "code" && <Chip size="small" colorScheme="grayLight">{t("studio_roles_source_code")}</Chip>}
                                                         {r.isDefault && <Chip size="small" colorScheme="greenLight">{t("studio_users_default_role_chip")}</Chip>}
                                                     </div>
+                                                    {/* One column on a phone: beside the name, the scopes were cut off. */}
+                                                    {narrow && (
+                                                        <div className="flex flex-col gap-1.5 mt-1.5 font-sans">
+                                                            {r.description && <Typography variant="caption" color="secondary">{r.description}</Typography>}
+                                                            {scopes}
+                                                        </div>
+                                                    )}
                                                 </TableCell>
-                                                <TableCell className="text-sm text-text-secondary">{r.description ?? "—"}</TableCell>
-                                                <TableCell>
-                                                    <div className="flex items-center gap-1 flex-wrap">
-                                                        {r.scopes.length === 0 ? (
-                                                            <Typography variant="caption" color="secondary">{t("studio_users_no_scopes")}</Typography>
-                                                        ) : r.scopes.map((s) => (
-                                                            <Chip key={s} size="small" colorScheme="grayLight">{s}</Chip>
-                                                        ))}
-                                                    </div>
-                                                </TableCell>
+                                                {!narrow && <TableCell className="text-sm text-text-secondary">{r.description ?? "—"}</TableCell>}
+                                                {!narrow && <TableCell>{scopes}</TableCell>}
                                                 <TableCell className="text-right whitespace-nowrap">
                                                     {/* A role declared in code is read-only: it changes in backend/schema. */}
                                                     {r.source === "database" && (
@@ -292,8 +302,8 @@ export function RolesView() {
                                                         </IconButton>
                                                     )}
                                                 </TableCell>
-                                            </TableRow>
-                                        ))}
+                                            </TableRow>;
+                                        })}
                                     </TableBody>
                                 </Table>
                             </div>
