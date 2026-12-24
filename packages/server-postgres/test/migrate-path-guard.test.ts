@@ -81,6 +81,33 @@ describe("provisionedWithoutHistoryProblem", () => {
         expect(problemOf(migrations.slice(2))).toContain("--baseline 4\n");
     });
 
+    // Each was recorded as applied without ever running, and nothing said so.
+    it.each([
+        ["a backfill", "-- fill it\nUPDATE posts SET title = 'x';"],
+        ["rows written after another statement", "ALTER TABLE posts ADD COLUMN n int; insert into posts values (1);"],
+        ["rows deleted", "DELETE FROM posts WHERE title IS NULL;"],
+        ["a rename without COLUMN", "ALTER TABLE posts RENAME title TO headline;"],
+        ["a renamed enum label", "ALTER TYPE posts_status RENAME VALUE 'draft' TO 'new';"]
+    ])("stops before %s", (_, sql) => {
+        expect(bootStoppedBefore([{ version: "1", sql: INIT }, { version: "2", sql }])).toEqual({ version: "1", next: "2" });
+    });
+
+    it("does not stop at what boot does too, or at words in a body or a string", () => {
+        for (const sql of [
+            "ALTER TABLE posts ADD COLUMN title text DEFAULT '; UPDATE posts';",
+            "CREATE TRIGGER t BEFORE UPDATE ON posts FOR EACH ROW EXECUTE FUNCTION f();",
+            "DO $cora$ BEGIN PERFORM 1; UPDATE posts SET n = 1; END $cora$;",
+            "ALTER TABLE posts ADD FOREIGN KEY (a) REFERENCES b (id) ON UPDATE CASCADE;",
+            "ALTER TABLE posts RENAME CONSTRAINT a TO b;"
+        ]) expect(bootStoppedBefore([{ version: "1", sql: INIT }, { version: "2", sql }])).toBeNull();
+    });
+
+    it("stops at a drop when the first migration holds one too", () => {
+        const drop = "DROP TABLE old;";
+        expect(bootStoppedBefore([{ version: "1", sql: drop + INIT }, { version: "2", sql: "SELECT 1;" }, { version: "3", sql: drop }]))
+            .toEqual({ version: "2", next: "3" });
+    });
+
     it("names three tables and counts the rest", () => {
         const many = ["a", "b", "c", "d", "e"].map(table => ({ schema: "public", table }));
         const problem = provisionedWithoutHistoryProblem({ latestRecorded: null, existing: many, newestVersion: "1" });

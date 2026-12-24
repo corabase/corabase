@@ -81,15 +81,23 @@ export async function existingTables(client: TableQueryable, tables: readonly Cr
 }
 
 /**
- * The first migration that does what a boot never does — drop, rename, or
- * change a column's type — and the version before it, or `null` when there is
- * no such migration or none before it. A boot that set the database up got as
+ * What a boot never runs besides the destructive: a rename, `COLUMN` said or
+ * not, and a statement on rows. A constraint's rename changes nothing a boot
+ * or a query reads.
+ */
+const NOT_DONE_BY_BOOT = /\bRENAME\b(?!\s+CONSTRAINT\b)|(?:^|;)\s*(?:UPDATE|INSERT\s+INTO|DELETE\s+FROM)\b/i;
+
+/**
+ * The first migration after the initial one that does what a boot never does —
+ * drop, rename, change a column's type, write rows — and the version before
+ * it, or `null` when there is no such migration. A boot that set the database up got as
  * far as that version, so it is the one to record: recording the newest marks
  * a drop or a rename as done that never ran, and nothing says so.
  */
 export function bootStoppedBefore(migrations: readonly { version: string; sql: string }[]): { version: string; next: string } | null {
-    const index = migrations.findIndex(({ sql }) =>
-        detectDestructiveStatements(sql).length > 0 || /\bRENAME\s+(?:COLUMN|TO)\b/i.test(withoutSpans(sql, ["string", "quoted-identifier", "line-comment", "block-comment"])));
+    const index = migrations.findIndex(({ sql }, i) => i > 0 && (
+        detectDestructiveStatements(sql).length > 0 ||
+        NOT_DONE_BY_BOOT.test(withoutSpans(sql, ["string", "dollar-quoted", "quoted-identifier", "line-comment", "block-comment"]))));
     return index > 0 ? { version: migrations[index - 1].version, next: migrations[index].version } : null;
 }
 
@@ -130,8 +138,8 @@ export function provisionedWithoutHistoryProblem(state: {
         "",
         `That marks ${version} and every migration before it as applied; every later \`cora db migrate\` is an ordinary one.`,
         state.bootStopped
-            ? `${state.bootStopped.next} drops, renames or changes a type, which boot never does, so migrating runs it next. If \`cora db push\` has already made that change here, baseline at ${state.newestVersion} instead.`
-            : "Boot never drops or renames: if one of those migrations does, baseline at the version before it instead."
+            ? `${state.bootStopped.next} drops, renames, changes a type or writes rows, which boot never does, so migrating runs it next. If this database already has that change, from \`cora db push\` or because it was first set up after it, baseline at ${state.newestVersion} instead.`
+            : "Boot never drops, renames or writes rows: if one of those migrations does, baseline at the version before it instead."
     ].join("\n");
 }
 
