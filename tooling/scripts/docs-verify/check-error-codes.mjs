@@ -345,6 +345,11 @@ export function collectFromSource(source, rel, record, forwarded = []) {
         const found = codeFromArgument(m[1], constants);
         if (found) record(found, undefined, rel);
     }
+
+    // `const code = "…"`, put in the envelope by the shorthand: `{ code, message }`.
+    if (/[{,]\s*code\s*[,}]/.test(stripped)) {
+        for (const m of stripped.matchAll(new RegExp(`\\bconst\\s+code\\s*=\\s*["'](${CODE})["']`, "g"))) record({ code: m[1] }, undefined, rel);
+    }
 }
 
 /** Every code the source can put in a response, with where it was found. */

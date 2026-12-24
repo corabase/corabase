@@ -1,5 +1,5 @@
 ---
-sourceHash: 10d780de4a443263
+sourceHash: 08a9ad258a3a277c
 title: Offline- & Local-First-Synchronisation
 sidebar_label: Offline
 description: Aktivieren Sie die Local-First-Sync-Engine des typisierten Corabase SDKs – eine lokale Zeilen-Datenbank, sofortige Offline-Schreibvorgänge mit Rollback und reaktive Live-Queries.
@@ -255,10 +255,12 @@ Beim Abmelden wird nichts gelöscht. Die Zeilen, die eine Person gelesen hat, un
 Löschen Sie sie auf einem gemeinsam genutzten Computer **vor** `signOut()`: `clear()` wirkt auf die Person, die in diesem Moment angemeldet ist. Es verwirft auch nicht gesendete Schreibvorgänge. Senden Sie diese also zuerst, und fragen Sie nach, wenn einige nicht gesendet werden konnten:
 
 ```typescript
-const { remaining } = await client.offline!.sync();
-if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
-await client.offline!.clear();
-await client.auth.signOut();
+async function signOutOfSharedComputer() {
+    const { remaining } = await client.offline!.sync();
+    if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
+    await client.offline!.clear();
+    await client.auth.signOut();
+}
 ```
 
 Schließen Sie zuerst die anderen Tabs der App: Ein Tab, der noch offen ist, speichert weiter, was er liest.

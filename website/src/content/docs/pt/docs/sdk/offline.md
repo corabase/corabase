@@ -1,5 +1,5 @@
 ---
-sourceHash: 10d780de4a443263
+sourceHash: 08a9ad258a3a277c
 title: Sincronização Offline e Local-First
 sidebar_label: Offline
 description: Ative o motor de sincronização local-first do SDK tipado do Corabase — um banco de dados local de linhas, gravações offline instantâneas com reversão e consultas reativas em tempo real.
@@ -255,10 +255,12 @@ Fazer logout não apaga nada. As linhas que uma pessoa leu e as gravações dela
 Em um computador compartilhado, apague-as **antes** de `signOut()`: `clear()` age sobre quem estiver autenticado naquele momento. Ele também descarta as gravações não enviadas, então envie-as primeiro e pergunte quando alguma não puder ser enviada:
 
 ```typescript
-const { remaining } = await client.offline!.sync();
-if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
-await client.offline!.clear();
-await client.auth.signOut();
+async function signOutOfSharedComputer() {
+    const { remaining } = await client.offline!.sync();
+    if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
+    await client.offline!.clear();
+    await client.auth.signOut();
+}
 ```
 
 Feche antes as outras abas do app: uma que continue aberta segue salvando o que lê.

@@ -1,5 +1,5 @@
 ---
-sourceHash: 10d780de4a443263
+sourceHash: 08a9ad258a3a277c
 title: Sincronizzazione offline e local-first
 sidebar_label: Offline
 description: "Abilita il motore di sincronizzazione local-first dell'SDK tipizzato di Corabase: un database locale di righe, scritture offline istantanee con rollback e live query reattive."
@@ -255,10 +255,12 @@ La disconnessione non cancella nulla. Le righe che una persona ha letto e le sue
 Su un computer condiviso, cancellale **prima** di `signOut()`: `clear()` agisce su chi è autenticato in quel momento. Scarta anche le scritture non inviate, quindi inviale prima e chiedi conferma quando alcune non è stato possibile inviarle:
 
 ```typescript
-const { remaining } = await client.offline!.sync();
-if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
-await client.offline!.clear();
-await client.auth.signOut();
+async function signOutOfSharedComputer() {
+    const { remaining } = await client.offline!.sync();
+    if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
+    await client.offline!.clear();
+    await client.auth.signOut();
+}
 ```
 
 Chiudi prima le altre schede dell'app: una ancora aperta continua a salvare ciò che legge.

@@ -52,7 +52,7 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 - **`cora upgrade --json` lists what it changed and what it left.** `removedNames` holds the files where it renamed something 0.43 removed, and `nameLeftovers` the places left to you, each with `file`, `line` and `message`.
 - **`callerClaims` is exported from `@corabase/server`:** the custom claims of the person calling an MCP tool, for a tool of yours that reads data as them.
 - **The schema edits `replaceRule` and `removeRule` take an optional `expected` rule.** When the rule at that position is another one, the server answers 409 `SCHEMA_EDIT_STALE_FILE` and writes nothing. Without `expected` they behave as before.
-- **`ConfirmationDialog` takes an optional `acceptLabel`,** the word on the button that accepts ("Delete"). It says "Ok" without one.
+- **A confirmation dialog can name what accepting does:** `ConfirmationDialog` takes an optional `acceptLabel`, the word on the button that accepts ("Delete"). It says "Ok" without one.
 - **An error of SQL run over the socket says where the statement stopped.** The `details` of `SQL_ERROR` hold Postgres's `sqlState`, `position`, `detail` and `hint`, where it gave them.
 
 ### Changed
@@ -109,13 +109,13 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 - **Live lists cost the database fewer round trips.** A list's read sends the caller's identity with each query and opens no transaction of its own, and sockets of one user that open the same list at the same moment share its first read. The server needs far fewer queries when every page reconnects after a deploy.
 - **Deep pages with a cursor start reading at the cursor,** instead of walking over every page before it. Ascending order over a column that may be null reads as before.
 - **A list page that reaches the end of its listing runs no separate count.**
-- **`PATCH` and `DELETE` of one row without `If-Match` no longer read the row first,** on a table where nothing needs it: no history, hooks, soft delete, tenant or per-column access.
-- **`include` with `fields` reads only those columns from the database,** and `GET /:id` with either reads the row once, except on a table with read hooks. `GET /api/auth/me` makes one read fewer.
+- **An update or delete of one row over REST no longer reads the row first,** without `If-Match` and on a table where nothing needs it: no history, hooks, soft delete, tenant or per-column access.
+- **Related rows with chosen fields read only those columns from the database** (`include` with `fields`), and `GET /:id` with either reads the row once, except on a table with read hooks. `GET /api/auth/me` makes one read fewer.
 - **Wide tables scroll smoothly.** A row draws the cells in view first, and the others when scrolling stops.
 - **The panel does less to show a page.** Opening a record subscribes to it once, its form is not drawn again when the same values arrive, Studio's policies load together, and on a slow connection the first table shows sooner when you are already signed in.
 - **Studio's confirmation dialogs open on Cancel and show the SQL they run.**
 - **Leaving a form with unsaved changes offers "Keep editing" and "Leave without saving",** where the buttons said Cancel and Ok.
-- **Atlas's own offers no longer appear in `cora db`, and its usage reporting is off.** A value you set yourself for `ATLAS_NO_ANON_TELEMETRY` is kept.
+- **Atlas's own offers no longer appear under Corabase's commands, and its usage reporting is off.** A value you set yourself for `ATLAS_NO_ANON_TELEMETRY` is kept.
 
 ### Deprecated
 
@@ -144,7 +144,7 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 - **`cora db push` removes a generated column together with the column it reads,** where it refused and asked you to drop the generated column first.
 - **A default, comment or name that says "drop table" no longer asks for `--allow-destructive`,** and `cora db migrate --refuse-destructive` no longer stops on it.
 - **`cora db migrate` names the migrations it did not run** because they are older than the first one the database ran. It said that it had completed.
-- **`cora db migrate` no longer suggests recording a rename or a drop that never ran.** On a database that a start or a push set up, the `--baseline` it prints is the version before the first migration that drops, renames or changes a type.
+- **`cora db migrate` no longer suggests recording a rename or a drop that never ran.** On a database that a start or a push set up, the `--baseline` it prints is the version before the first migration that drops, renames, changes a type or writes rows.
 - **The hint for a renamed column gives a statement that keeps its values.** It copied them into a column that did not exist yet. It now renames the column, in the database or in the migration file.
 - **A `cora db push` stopped with Ctrl-C no longer makes every later push fail,** and two `cora db` commands at once no longer disturb each other. For a scratch database left by an older release, the push says how to remove it.
 - **`cora db push` works on a database whose name has a space or an accent, or is 63 letters long.**
@@ -310,7 +310,7 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 - **Subscribing to a row by an upper-case or unhyphenated UUID receives its updates.**
 - **A live row with an `include` follows links made or removed by SQL or through another server.** `listenById` of a post with its tags kept the old tags.
 - **An `unsubscribe` sent right after its `subscribe` always ends it.**
-- **Joining a channel whose name Postgres cannot store is refused with `INVALID_CHANNEL`:** a name with a NUL character, or longer than 2,600 bytes on a channel that keeps its messages. The join was accepted, and every broadcast to it failed.
+- **Joining a channel whose name Postgres cannot store is refused,** with `INVALID_CHANNEL`: a name with a NUL character, or longer than 2,600 bytes on a channel that keeps its messages. The join was accepted, and every broadcast to it failed.
 - **While the server is away, a request over the socket fails at once with `CONNECTION_LOST`,** once the outage has been reported. It waited 30 seconds. The panel's "Live updates paused" notice goes away when the server is back, also when nothing on the page is live.
 - **Stopping the server while a realtime listener is reconnecting leaves no database connection or replication slot open.**
 - **An offline client recovers by itself when the server is back.** A page loaded with `keepLastUser` while the API was down confirms its session and sends what was queued, and a list whose read failed is read again.

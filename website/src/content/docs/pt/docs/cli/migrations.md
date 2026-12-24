@@ -1,5 +1,5 @@
 ---
-sourceHash: f458b7cc541e6e33
+sourceHash: a16e97961a03359f
 slug: pt/docs/cli/migrations
 title: "Migrações"
 sidebar_label: "Migrações"
@@ -97,7 +97,7 @@ sem a flag para aplicar a alteração se estiver de acordo.
 
 ### Criando uma baseline de um banco de dados que o Corabase já inicializou
 
-A cada inicialização, o Corabase assegura o schema necessário, e o comando `cora db push` o aplica de forma direta. Portanto, qualquer banco de dados que já tenha executado um deles conterá de antemão as tabelas e tipos que a primeira migração criaria. Em bancos sob essa condição e sem histórico prévio de migrações, o `cora db migrate` não aplica nada: ele lista as tabelas existentes e exibe o comando a ser executado com uma versão já preenchida. É a anterior à primeira migração que remove, renomeia ou muda um tipo, porque um boot nunca faz isso, ou a mais recente, se nenhuma migração o fizer. Ele não grava a baseline por conta própria.
+A cada inicialização, o Corabase assegura o schema necessário, e o comando `cora db push` o aplica de forma direta. Portanto, qualquer banco de dados que já tenha executado um deles conterá de antemão as tabelas e tipos que a primeira migração criaria. Em bancos sob essa condição e sem histórico prévio de migrações, o `cora db migrate` não aplica nada: ele lista as tabelas existentes e exibe o comando a ser executado com uma versão já preenchida. É a anterior à primeira migração, depois da inicial, que remove, renomeia, muda um tipo ou grava linhas, porque um boot nunca faz isso, ou a mais recente, se nenhuma migração o fizer. Ele não grava a baseline por conta própria.
 
 Não há problema algum com a migração — o banco apenas foi provisionado por outro mecanismo. Defina a baseline no ponto em que o banco já se encontra uma única vez; o mesmo comando aplicará as migrações seguintes, e execuções futuras do `cora db migrate` ocorrerão de forma padrão:
 
@@ -105,7 +105,7 @@ Não há problema algum com a migração — o banco apenas foi provisionado por
 cora db migrate --baseline 20260906101530
 ```
 
-A versão corresponde ao prefixo numérico do arquivo de migração representativo do estado atual do banco *neste momento*. Essa migração e todas as anteriores a ela serão registradas como aplicadas; apenas as posteriores serão executadas. O boot nunca remove nem renomeia nada, então uma migração que faça isso precisa ser executada: estabeleça a baseline na versão anterior a ela, a menos que o `cora db push` já tenha feito essa mudança neste banco. Em bancos nos quais nenhuma aplicação Corabase jamais foi inicializada, não é necessária baseline — basta executar o migrate diretamente.
+A versão corresponde ao prefixo numérico do arquivo de migração representativo do estado atual do banco *neste momento*. Essa migração e todas as anteriores a ela serão registradas como aplicadas; apenas as posteriores serão executadas. O boot nunca remove, renomeia nem grava linhas, então uma migração que faça isso precisa ser executada: estabeleça a baseline na versão anterior a ela, a menos que este banco já tenha essa mudança, pelo `cora db push` ou porque foi configurado pela primeira vez depois dela. Em bancos nos quais nenhuma aplicação Corabase jamais foi inicializada, não é necessária baseline — basta executar o migrate diretamente.
 
 A mesma situação pode surgir durante o fluxo rotineiro: ao editar uma tabela com o `cora dev` em execução, o boot adiciona a coluna antes que o `cora db generate` crie a migração correspondente; assim, o `cora db migrate` falhará informando `column … already exists (42701)`. Defina a baseline dessa migração da mesma maneira. A flag `--baseline` opera mesmo em bancos que já possuem histórico de migrações: ela marca todas as migrações até a versão especificada como aplicadas usando `atlas migrate set` e avisa isso, ou informa que não há nada a marcar caso o histórico já tenha alcançado tal versão. Versões inexistentes em `drizzle/migrations` provocam a recusa antes de qualquer execução, exibindo as opções válidas.
 

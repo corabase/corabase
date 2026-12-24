@@ -1,5 +1,5 @@
 ---
-sourceHash: 10d780de4a443263
+sourceHash: 08a9ad258a3a277c
 title: Synchronisation hors ligne et « Local-First »
 sidebar_label: Hors ligne
 description: Activez le moteur de synchronisation local-first du SDK typé Corabase — une base de données locale de lignes, des écritures hors ligne instantanées avec rollback et des requêtes réactives en direct.
@@ -255,10 +255,12 @@ La déconnexion n'efface rien. Les lignes qu'une personne a lues et ses écritur
 Sur un ordinateur partagé, effacez-les **avant** `signOut()` : `clear()` agit sur la personne connectée à ce moment-là. Il supprime aussi les écritures non envoyées ; envoyez-les donc d'abord, et demandez confirmation quand certaines n'ont pas pu l'être :
 
 ```typescript
-const { remaining } = await client.offline!.sync();
-if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
-await client.offline!.clear();
-await client.auth.signOut();
+async function signOutOfSharedComputer() {
+    const { remaining } = await client.offline!.sync();
+    if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
+    await client.offline!.clear();
+    await client.auth.signOut();
+}
 ```
 
 Fermez d'abord les autres onglets de l'application : un onglet encore ouvert continue d'enregistrer ce qu'il lit.

@@ -1,5 +1,5 @@
 ---
-sourceHash: 10d780de4a443263
+sourceHash: 08a9ad258a3a277c
 title: Sincronización offline y local-first
 sidebar_label: Offline
 description: Habilite el motor de sincronización local-first del SDK tipado de Corabase — una base de datos local de filas, escrituras offline instantáneas con rollback y consultas en vivo reactivas.
@@ -255,10 +255,12 @@ Cerrar sesión no borra nada. Las filas que una persona ha leído y sus escritur
 En un ordenador compartido, bórralas **antes** de `signOut()`: `clear()` actúa sobre quien tenga la sesión iniciada en ese momento. También descarta las escrituras sin enviar, así que envíalas primero y pregunta cuando alguna no se haya podido enviar:
 
 ```typescript
-const { remaining } = await client.offline!.sync();
-if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
-await client.offline!.clear();
-await client.auth.signOut();
+async function signOutOfSharedComputer() {
+    const { remaining } = await client.offline!.sync();
+    if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
+    await client.offline!.clear();
+    await client.auth.signOut();
+}
 ```
 
 Cierra antes las demás pestañas de la aplicación: una que siga abierta continúa guardando lo que lee.

@@ -95,7 +95,7 @@ without the flag to apply it.
 
 ### Baselining a database Corabase has already booted
 
-Every Corabase boot ensures the schema, and `cora db push` applies it directly. So a database that has ever run either one already has the tables and types the first migration would create. On such a database with no migration history, `cora db migrate` runs nothing: it names the tables already there and the command to run, with a version filled in. That is the version before the first migration that drops, renames or changes a type, because a boot never does those, or the newest version when no migration does. It does not record the baseline itself.
+Every Corabase boot ensures the schema, and `cora db push` applies it directly. So a database that has ever run either one already has the tables and types the first migration would create. On such a database with no migration history, `cora db migrate` runs nothing: it names the tables already there and the command to run, with a version filled in. That is the version before the first migration after the initial one that drops, renames, changes a type or writes rows, because a boot never does those, or the newest version when no migration does. It does not record the baseline itself.
 
 Nothing is wrong with the migration — the database was provisioned another way. Record where it already is, once; the same command runs the migrations after it, and every later `cora db migrate` is an ordinary one:
 
@@ -103,7 +103,7 @@ Nothing is wrong with the migration — the database was provisioned another way
 cora db migrate --baseline 20260906101530
 ```
 
-The version is the numeric prefix of the migration file that describes what is in the database *now*. That migration and everything before it are recorded as applied; everything after it runs. Boot never drops or renames, so a migration that does has to run: baseline at the version before it, unless `cora db push` has already made that change in this database. On a database nothing has ever booted against, no baseline is needed — migrate straight away.
+The version is the numeric prefix of the migration file that describes what is in the database *now*. That migration and everything before it are recorded as applied; everything after it runs. Boot never drops, renames or writes rows, so a migration that does has to run: baseline at the version before it, unless this database already has that change, from `cora db push` or because it was first set up after it. On a database nothing has ever booted against, no baseline is needed — migrate straight away.
 
 The same happens later in the ordinary loop: edit a table while `cora dev` runs, and boot adds the column before `cora db generate` writes the migration that adds it, so `cora db migrate` stops on `column … already exists (42701)`. Baseline that migration the same way. `--baseline` works on a database that already records migrations: it marks everything up to the version as applied with `atlas migrate set`, and says so, or says there is nothing to record when the history already reaches it. A version no file in `drizzle/migrations` has is refused before anything runs, naming the versions there are.
 

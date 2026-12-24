@@ -260,10 +260,12 @@ Signing out deletes nothing. The rows a person has read, and their unsent writes
 On a shared computer, clear them **before** `signOut()`: `clear()` works on whoever is signed in at that moment. It discards unsent writes too, so send those first, and ask when some could not be sent:
 
 ```typescript
-const { remaining } = await client.offline!.sync();
-if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
-await client.offline!.clear();
-await client.auth.signOut();
+async function signOutOfSharedComputer() {
+    const { remaining } = await client.offline!.sync();
+    if (remaining > 0 && !confirm(`${remaining} changes were not sent. Discard them?`)) return;
+    await client.offline!.clear();
+    await client.auth.signOut();
+}
 ```
 
 Close the app's other tabs first: one that is still open goes on storing what it reads.
