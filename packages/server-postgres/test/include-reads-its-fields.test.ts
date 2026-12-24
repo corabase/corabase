@@ -27,12 +27,12 @@ const authors: AnyTableDef = defineTable("authors", {
 });
 const profiles: AnyTableDef = defineTable("profiles", {
     columns: { id: col.integer().primaryKey(), ownerId: col.text(), author_id: col.integer(), name: col.text(), body: body() },
-    relations: { author: rel.belongsTo(() => authors, { column: "author_id" }) },
+    relations: { author: rel.belongsTo(() => authors) },
     rls: [...OWN]
 });
 const posts: AnyTableDef = defineTable("posts", {
     columns: { id: col.integer().primaryKey(), ownerId: col.text(), author_id: col.integer(), name: col.text(), body: body() },
-    relations: { author: rel.belongsTo(() => authors, { column: "author_id" }), tags: rel.manyToMany(() => tags) },
+    relations: { author: rel.belongsTo(() => authors), tags: rel.manyToMany(() => tags) },
     rls: [...OWN]
 });
 

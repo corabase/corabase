@@ -294,6 +294,12 @@ export class FetchService {
      */
     private ended?: { path: string; read: CountedRead; total: number };
     private oneSnapshot = false;
+    /**
+     * The last row read whole by its key, where every read sees one snapshot:
+     * `GET /:id?fields=` and `?include=` read the row whole for its `ETag` and
+     * then again as it was asked for.
+     */
+    private wholeRow?: { path: string; id: string | number; withDeleted: WithDeleted | undefined; row: Record<string, unknown> | undefined };
 
     /**
      * Every read from here on is in one REPEATABLE READ transaction, so a page
@@ -2454,15 +2460,25 @@ target });
             ? and(addressed, narrowing) as SQL
             : addressed;
         // No projection is every column: without a join, the same query `select()` builds.
-        const result = await this.db
-            .select(projection ?? getTableColumns(table))
+        const columns = projection ?? getTableColumns(table);
+        const whole = this.wholeRow;
+        const held = whole !== undefined && !narrowing && whole.path === collectionPath && whole.id === id && whole.withDeleted === withDeleted;
+        const [stored] = held ? [whole.row] : await this.db
+            .select(columns)
             .from(table)
             .where(andSoftDelete(identity, runtime, table, withDeleted))
-            .limit(1);
+            .limit(1) as Record<string, unknown>[];
+        // Not where a hook runs: a `beforeQuery` is shown what each read asks
+        // for, and an `afterRead` may edit in place a value both rows hold.
+        if (this.oneSnapshot && !held && !options?.fields && !narrowing
+            && !hasBeforeQuery(this.registry, runtime) && !hasAfterRead(resolveTableHooks(this.registry, collectionPath))) {
+            this.wholeRow = { path: collectionPath, id, withDeleted, row: stored };
+        }
 
-        if (result.length === 0) return null;
+        if (!stored) return null;
 
-        const row = toRestRow(result[0] as Record<string, unknown>, runtime, this.registry, true);
+        const read = held ? Object.fromEntries(Object.keys(columns).map(key => [key, stored[key]])) : stored;
+        const row = toRestRow(read, runtime, this.registry, true);
 
         if (normalizedInclude) {
             await this.loadIncludes([row], runtime, collectionPath, normalizedInclude);
