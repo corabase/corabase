@@ -81,14 +81,14 @@ function controlPlane(opts: {
         if (name === "verify-domain" && o?.method === "GET") return column;
         throw new Error(`unexpected call ${name} ${o?.method ?? "POST"} ${o?.path ?? ""}`);
     });
-    update = vi.fn(async (_id: string, values: Record<string, unknown>) => {
+    update = vi.fn(async (id: string, values: Record<string, unknown>) => {
         const customDomain = values.customDomain;
         if (customDomain !== undefined) {
             column = typeof customDomain === "string" && customDomain
                 ? { domain: customDomain, status: "pending" }
                 : { domain: null, status: "none" };
         }
-        return {};
+        return { id, ...values };
     });
     vi.mocked(context.requireClient).mockResolvedValue({
         client: fakeCloudClient({
