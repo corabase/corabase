@@ -20,6 +20,7 @@ import {
     type StoredObjectStream
 } from "./types";
 import { meteredChunks, openFileWebStream } from "./streams";
+import { isPartialWrite, PARTIAL_SUFFIX, sweepAbandonedWrites } from "./abandoned-writes";
 import { changeLocalObject, contentTypeOf, listedLocalObject, METADATA_SUFFIX, openLocalObject, statLocalObject, type LocalObjectVersion } from "./local-object";
 import {
     UploadFileProps,
@@ -47,9 +48,6 @@ const access = promisify(fs.access);
  */
 export const DEFAULT_BUCKET = "default";
 
-/** What a write in progress is named: `.upload.<uuid>.partial`, beside its target. */
-const PARTIAL_SUFFIX = ".partial";
-
 /**
  * How long a folder's entries, read for a paged listing, serve its
  * continuation pages. See {@link LocalStorageController.listingEntries}.
@@ -72,7 +70,6 @@ interface ListingSnapshot {
     /** When it was read, by `Date.now()`. */
     readAt: number;
 }
-const isPartialWrite = (name: string) => /^\..+\.[0-9a-f-]{36}\.partial$/.test(name);
 
 /** The fields local storage itself writes into an object's metadata file. */
 const SIDECAR_OWN_FIELDS = new Set(["contentType", "size", "uploadedAt"]);
@@ -472,6 +469,8 @@ export class LocalStorageController implements StorageController {
             await fs.promises.rm(pendingMetadata, { force: true });
             throw unstorableKeyOr(error, key);
         }
+
+        sweepAbandonedWrites(this.basePath);
 
         return {
             key: fullStoragePath,
