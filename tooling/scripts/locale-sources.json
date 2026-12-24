@@ -579,6 +579,7 @@
     "import_failed_row": ["2f66f257","176a6a7a","9d48eb85","a6b1902a","ce824756","6e78e24c","7a4b7902"],
     "import_file_unreadable": ["f2ae0f18","e538d83d","ae5b0c2f","c48f0241","c06cb727","9da4e4a9","48d52759"],
     "import_json_not_a_list": ["8477d8a7","cc81ef1f","c719eee9","67bdd5f2","03c6b406","846a682d","adb450f9"],
+    "import_download_rows_left": ["3c3a2ce7","aa27ba44","6a460d09","e05637fe","9aa3d62e","a4ff10cb","6762e522"],
     "import_no_worksheets": ["630ce188","8ea48f9f","a4e9b00f","9de96d56","c048c648","1be1587c","f84dee51"],
     "import_no_worksheets_readable": ["0ad23895","2e4da1f4","8d059cf6","b79a743e","4c04bfe9","f19be7fd","cfd6fe16"],
     "import_not_a_workbook": ["ff3dac58","825e72db","fb1ec7fd","682d1bd4","562f69a4","a552441f","f428d127"],

@@ -2678,6 +2678,7 @@ export const en: CorabaseTranslations = {
     editor_table: "Table",
     editor_table_description: "Insert a custom grid table.",
     editor_table_size: "{{columns}} × {{rows}} Table",
+    import_download_rows_left: "Download the rows not imported",
     editor_placeholder: "Press '/' for commands",
     editor_switch_to_visual: "Switch to Visual Editor",
     editor_switch_to_markdown: "Switch to Markdown",

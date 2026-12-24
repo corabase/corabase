@@ -301,7 +301,8 @@ export async function saveImportedRows(dataClient: { table(slug: string): Import
         onBatchCommitted = () => undefined,
         bulkUnsupported = { current: false },
         collection,
-        splitColumns = []
+        splitColumns = [],
+        shouldStop = () => false
     }: {
         offset?: number;
         batchSize?: number;
@@ -345,6 +346,8 @@ export async function saveImportedRows(dataClient: { table(slug: string): Import
                 committed: start + written.count,
                 failedFrom: start + written.count,
                 failedTo: start + batch.length,
+        /** Asked before each batch: the import was cancelled, and sends no more. */
+        shouldStop?: () => boolean;
                 ...(located ? { failedRow: located.row, message: located.message } : {})
             }) as ImportSaveError;
         }
@@ -354,3 +357,4 @@ export async function saveImportedRows(dataClient: { table(slug: string): Import
 
     onBatchCommitted(data.length);
 }
+        if (shouldStop()) return;

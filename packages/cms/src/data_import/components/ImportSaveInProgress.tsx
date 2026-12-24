@@ -1,8 +1,9 @@
-import { useData, useTranslation } from "@corabase/app";
+import { useData, useSnackbarController, useTranslation } from "@corabase/app";
 import { Button, CenteredView, CircularProgress, Typography } from "@corabase/ui";
 import { useEffect, useRef, useState } from "react";
 import { ImportConfig } from "../types";
 import type { AdminCollection } from "@corabase/cms-types";
+import { downloadDataAsCsv } from "../../data_export/export/export";
 import { IMPORT_BATCH_SIZE, ImportSaveError, saveImportedRows } from "../utils/save_entities";
 
 export function ImportSaveInProgress<C extends AdminCollection<any>>
@@ -32,6 +33,18 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
 
     const [processedEntities, setProcessedEntities] = useState<number>(0);
 
+    // Cancel closes the dialog under the batch being written. Nothing is left
+    // here to show how that ended, so a snackbar says it.
+    const snackbarController = useSnackbarController();
+    const goneRef = useRef<boolean>(false);
+    useEffect(() => {
+        goneRef.current = false;
+        return () => {
+            goneRef.current = true;
+        };
+    }, []);
+    const rowsDone = () => t("import_rows_done", { done: committedRef.current, total: importConfig.entities.length });
+
     function save() {
 
         if (savingRef.current)
@@ -53,9 +66,15 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
                 },
                 bulkUnsupported: bulkUnsupportedRef.current,
                 collection,
-                splitColumns: Object.values(importConfig.headersMapping).filter((path): path is string => !!path?.includes("."))
+                splitColumns: Object.values(importConfig.headersMapping).filter((path): path is string => !!path?.includes(".")),
+                shouldStop: () => goneRef.current
             }
         ).then(() => {
+            if (goneRef.current) {
+                savingRef.current = false;
+                snackbarController.open({ type: "info", message: rowsDone() });
+                return;
+            }
             onImportSuccess(collection);
             savingRef.current = false;
         }).catch((e) => {
@@ -64,6 +83,13 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
             setProcessedEntities(committedRef.current);
             setErrorSaving(error);
             savingRef.current = false;
+            if (goneRef.current) {
+                snackbarController.open({
+                    type: "error",
+                    title: t("error_saving_data"),
+                    message: `${error.message} ${rowsDone()}`
+                });
+            }
         });
     }
 
@@ -101,6 +127,14 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
                     {errorSaving.committed > 0
                         ? t("import_retry_from_row", { row: errorSaving.committed + 1 })
                         : t("retry")}
+                </Button>
+
+                {/* The rows are fixed in the file, and the ones already written must not be sent again. */}
+                <Button
+                    variant={"text"}
+                    onClick={() => downloadDataAsCsv(importConfig.importData.slice(errorSaving.committed), `${collection.slug}_not_imported`)}
+                >
+                    {t("import_download_rows_left")}
                 </Button>
             </CenteredView>
         );

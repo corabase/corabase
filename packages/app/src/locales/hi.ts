@@ -2670,6 +2670,7 @@ export const hi: CorabaseTranslations = {
     editor_table: "तालिका",
     editor_table_description: "मनचाहे आकार की तालिका डालें।",
     editor_table_size: "{{columns}} × {{rows}} तालिका",
+    import_download_rows_left: "आयात न हुई पंक्तियाँ डाउनलोड करें",
     editor_placeholder: "कमांड के लिए '/' दबाएँ",
     editor_switch_to_visual: "विज़ुअल एडिटर पर जाएँ",
     editor_switch_to_markdown: "Markdown पर जाएँ",

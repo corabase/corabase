@@ -2670,6 +2670,7 @@ export const it: CorabaseTranslations = {
     editor_table: "Tabella",
     editor_table_description: "Inserisci una tabella della dimensione che vuoi.",
     editor_table_size: "Tabella {{columns}} × {{rows}}",
+    import_download_rows_left: "Scarica le righe non importate",
     editor_placeholder: "Premi \"/\" per i comandi",
     editor_switch_to_visual: "Passa all'editor visuale",
     editor_switch_to_markdown: "Passa a Markdown",
