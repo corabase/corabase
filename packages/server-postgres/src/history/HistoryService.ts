@@ -33,6 +33,8 @@ interface RowLife {
     inTrash: boolean;
 }
 
+const logPruneFailure = (error: unknown) => logger.error("History prune failed", { error });
+
 /** Entries one statement of {@link HistoryService.pruneExpired} deletes at most. */
 export const PRUNE_BATCH_SIZE = 5_000;
 
@@ -231,17 +233,35 @@ export class HistoryService {
         // never races the commit or runs on a single-connection DB (e.g. PGlite)
         // while `SET LOCAL ROLE cora_user` is still active.
         if (!this.pruneOnRecord) return;
-        const runPrune = () => {
-            this.pruneEntity(tableName, id).catch(err =>
-                logger.error("History prune failed", { error: err })
-            );
-        };
         const scope = currentWriteScope();
         if (scope) {
-            scope.afterCommit(runPrune);
+            scope.afterCommit(() => this.pruneSoon(tableName, String(id)));
         } else {
-            runPrune();
+            this.pruneEntity(tableName, id).catch(logPruneFailure);
         }
+    }
+
+    /** The rows whose history waits to be pruned, by table. Empty but for the moment after a commit. */
+    private readonly pruneDue = new Map<string, Set<string>>();
+
+    /**
+     * Prune a row's history together with that of the other rows of its write:
+     * one statement for each table. The hooks of a commit run one after the
+     * other in one go, so what they collect is complete by the next microtask.
+     */
+    private pruneSoon(tableName: string, id: string): void {
+        const ids = this.pruneDue.get(tableName);
+        if (ids) {
+            ids.add(id);
+            return;
+        }
+        this.pruneDue.set(tableName, new Set([id]));
+        queueMicrotask(() => {
+            const due = [...this.pruneDue.get(tableName) ?? []];
+            this.pruneDue.delete(tableName);
+            (due.length === 1 ? this.pruneEntity(tableName, due[0]) : this.pruneEntities(tableName, due))
+                .catch(logPruneFailure);
+        });
     }
 
     /**
@@ -386,6 +406,35 @@ export class HistoryService {
               )
         `);
         return result.rowCount ?? 0;
+    }
+
+    /**
+     * {@link pruneEntity} for several rows of one table, in one statement.
+     *
+     * `SKIP LOCKED`, which one row's prune does not need: two bulk writes over
+     * the same rows prune them in no common order and could deadlock. What
+     * another prune has locked, it is deleting.
+     */
+    private async pruneEntities(tableName: string, ids: string[]): Promise<void> {
+        await this.db.execute(sql`
+            DELETE FROM cora.entity_history
+            WHERE id IN (
+                SELECT id FROM cora.entity_history
+                WHERE id IN (
+                    SELECT entry.id
+                    FROM unnest(${sql.param(ids)}::text[]) AS written(entity_id)
+                    CROSS JOIN LATERAL (
+                        SELECT id, updated_at, row_number() OVER (ORDER BY updated_at DESC, id DESC) AS place
+                        FROM cora.entity_history
+                        WHERE table_name = ${tableName}
+                          AND entity_id = written.entity_id
+                    ) AS entry
+                    WHERE entry.place > ${this.retention.maxEntries}
+                       OR entry.updated_at < NOW() - MAKE_INTERVAL(days => ${this.retention.ttlDays})
+                )
+                FOR UPDATE SKIP LOCKED
+            )
+        `);
     }
 
     /**
