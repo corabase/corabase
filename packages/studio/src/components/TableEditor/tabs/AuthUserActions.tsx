@@ -53,7 +53,7 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
     const { t } = useTranslation();
     const request = useAdminUserRequest();
     const snackbar = useSnackbarController();
-    const [dialog, setDialog] = useState<"password" | "mfa" | null>(null);
+    const [dialog, setDialog] = useState<"password" | "mfa" | "disable" | null>(null);
     const [busy, setBusy] = useState(false);
     const [result, setResult] = useState<{ temporaryPassword?: string; invitationSent?: boolean } | null>(null);
     const disabled = isDisabled(row);
@@ -90,14 +90,24 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
     };
 
     const toggleAccess = async () => {
+        setBusy(true);
         try {
             await request(encodeURIComponent(uid), { method: "PUT", body: { disabled: !disabled } });
             snackbar.open({ type: "success", message: t(disabled ? "account_enabled_success" : "account_disabled_success") });
+            setDialog(null);
             onChanged();
         } catch (err) {
             fail(err);
+        } finally {
+            setBusy(false);
         }
     };
+
+    const question = dialog === "mfa"
+        ? { title: "reset_mfa_title", body: "reset_mfa_description", action: "reset_mfa_confirm", run: resetMfa } as const
+        : dialog === "disable"
+            ? { title: "account_disable", body: "account_disabled_description", action: "account_disable", run: toggleAccess } as const
+            : { title: "reset_password", body: "reset_password_confirmation", action: "reset_password", run: resetPassword } as const;
 
     const close = () => {
         setDialog(null);
@@ -116,14 +126,17 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
                     <ShieldIcon size={iconSize.smallest}/>
                 </IconButton>
             </Tooltip>
-            <Tooltip title={t(disabled ? "account_enabled_success" : "account_disabled_label")}>
-                <IconButton size="small" aria-label={t("account_access_action")} className={iconClassName} onClick={() => void toggleAccess()}>
+            {/* Named by what it does. Disabling ends every session the account
+                has, so it is asked about; enabling takes nothing away. */}
+            <Tooltip title={t(disabled ? "account_enable" : "account_disable")}>
+                <IconButton size="small" aria-label={t(disabled ? "account_enable" : "account_disable")} className={iconClassName}
+                    disabled={busy} onClick={() => { if (disabled) void toggleAccess(); else setDialog("disable"); }}>
                     {disabled ? <UserCheckIcon size={iconSize.smallest}/> : <LockIcon size={iconSize.smallest}/>}
                 </IconButton>
             </Tooltip>
 
             <Dialog open={dialog !== null} onOpenChange={(open) => { if (!open) close(); }} maxWidth="sm" fullWidth>
-                <DialogTitle>{dialog === "mfa" ? t("reset_mfa_title") : t("reset_password")}</DialogTitle>
+                <DialogTitle>{t(question.title)}</DialogTitle>
                 <DialogContent className="flex flex-col gap-3">
                     {result?.temporaryPassword ? (
                         <>
@@ -142,7 +155,7 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
                         <Typography variant="body2">{t("invitation_sent", { email })}</Typography>
                     ) : (
                         <Typography variant="body2">
-                            {dialog === "mfa" ? t("reset_mfa_description") : t("reset_password_confirmation")}
+                            {t(question.body)}
                         </Typography>
                     )}
                 </DialogContent>
@@ -150,8 +163,8 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
                     <Button variant="text" onClick={close} disabled={busy}>{t(result ? "close" : "cancel")}</Button>
                     {!result && (
                         <Button variant="filled" color="primary" disabled={busy}
-                            onClick={() => void (dialog === "mfa" ? resetMfa() : resetPassword())}>
-                            {dialog === "mfa" ? t("reset_mfa_confirm") : t("reset_password")}
+                            onClick={() => void question.run()}>
+                            {t(question.action)}
                         </Button>
                     )}
                 </DialogActions>

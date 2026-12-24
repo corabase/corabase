@@ -990,6 +990,8 @@ export interface CorabaseTranslations {
     account_access_title?: string;
     /** The name of the "Disable or enable account" action on a user. */
     account_access_action?: string;
+    account_disable?: string;
+    account_enable?: string;
     account_disabled_label?: string;
     account_disabled_description?: string;
     account_disabled_success?: string;
