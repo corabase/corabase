@@ -149,8 +149,8 @@ describe("live schema editing, as mounted", () => {
             });
 
             // Whether it can is a question, and "no" is its answer: the panel
-            // asks on every load, and a deployment, which has no source to
-            // edit, logged a failed request each time.
+            // asks on every load, and a server given its tables in code, with
+            // no folder of them, logged a failed request each time.
             const status = await app.fetch(new Request("http://localhost/api/admin/schema/status", { headers }));
             expect(status.status).toBe(200);
             expect(await status.json()).toEqual({

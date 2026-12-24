@@ -2612,7 +2612,7 @@ async function buildCorabaseBackend(
                 "repository to fetch them from. This server was started with neither, so " +
                 "there is nothing for it to edit.";
             // Answered, not refused, as every surface's `/status` is: the panel
-            // asks on each load, and a built deployment has no `schemaDir`.
+            // asks on each load, also of a server given its tables in code.
             unconfigured.get("/status", (c) => c.json({
                 enabled: false,
                 canPlan: false,
