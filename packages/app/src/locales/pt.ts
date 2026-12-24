@@ -636,6 +636,8 @@ export const pt: CorabaseTranslations = {
     no_active_sessions: "Não foram encontradas sessões ativas.",
     revoking: "A revogar…",
     revoke_all_sessions: "Revogar todas as sessões",
+    revoke_all_sessions_title: "Revogar todas as sessões?",
+    revoke_all_sessions_body: "A sessão termina em todos os dispositivos desta conta, incluindo este. Terá de iniciar sessão novamente.",
     unknown_device: "Dispositivo desconhecido",
     unknown_address: "Desconhecido",
     session_details: "IP: {{ip}} • Criada: {{created}}",

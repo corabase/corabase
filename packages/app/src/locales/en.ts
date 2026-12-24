@@ -639,6 +639,8 @@ export const en: CorabaseTranslations = {
     no_active_sessions: "No active sessions found.",
     revoking: "Revoking...",
     revoke_all_sessions: "Revoke All Sessions",
+    revoke_all_sessions_title: "Revoke all sessions?",
+    revoke_all_sessions_body: "Every device signed in to this account is signed out, this one included. You will have to sign in again.",
     unknown_device: "Unknown Device",
     unknown_address: "Unknown",
     session_details: "IP: {{ip}} • Created: {{created}}",

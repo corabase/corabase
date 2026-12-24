@@ -631,6 +631,8 @@ export const hi: CorabaseTranslations = {
     no_active_sessions: "कोई सक्रिय सत्र नहीं मिला।",
     revoking: "रद्द किया जा रहा है…",
     revoke_all_sessions: "सभी सत्र रद्द करें",
+    revoke_all_sessions_title: "सभी सत्र रद्द करें?",
+    revoke_all_sessions_body: "इस खाते में साइन इन किए हुए सभी डिवाइस साइन आउट हो जाएँगे, यह वाला भी। आपको फिर से साइन इन करना होगा।",
     unknown_device: "अज्ञात डिवाइस",
     unknown_address: "अज्ञात",
     session_details: "IP: {{ip}} • बनाया गया: {{created}}",

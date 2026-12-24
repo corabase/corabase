@@ -866,6 +866,8 @@
     "resize_sidebar": ["da2a3459","28bd6cc3","edb67347","894b5ce4","2e91a10b","24f3cbca","3a43ea4d"],
     "retry": ["942087cc","e0ef009b","a9254c5f","af273d95","798d8e45","20b5f4b8","b9e10688"],
     "revoke_all_sessions": ["4e6eb326","a66150bf","41fbe3ce","6890ad75","9bfb15a4","ef6b1d23","6a04e2e4"],
+    "revoke_all_sessions_body": ["532cf48f","9e487598","f39b4cd4","a554cbf0","e11ec1c7","7ea67e81","795895c0"],
+    "revoke_all_sessions_title": ["12a1c346","07ba9ba4","eefeef54","03af5fca","2e066ff1","9fbd44cc","c1614365"],
     "revoke_session": ["8130308b","9e72619f","6500e481","3f0c531a","d0f89caf","1c2066ed","06a2487e"],
     "revoking": ["cab1ba57","e1417f84","60973b18","7fa88553","3646ca9b","c01180ac","9c0bb2c3"],
     "rls_simulate_access": ["d2e7b0e6","d6a85525","5276f018","1a5c7724","30527611","5f9f7af9","7cd64557"],

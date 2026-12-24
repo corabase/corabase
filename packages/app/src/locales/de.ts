@@ -631,6 +631,8 @@ export const de: CorabaseTranslations = {
     no_active_sessions: "Keine aktiven Sitzungen gefunden.",
     revoking: "Wird widerrufen…",
     revoke_all_sessions: "Alle Sitzungen widerrufen",
+    revoke_all_sessions_title: "Alle Sitzungen widerrufen?",
+    revoke_all_sessions_body: "Alle Geräte, die bei diesem Konto angemeldet sind, werden abgemeldet, auch dieses. Sie müssen sich danach neu anmelden.",
     unknown_device: "Unbekanntes Gerät",
     unknown_address: "Unbekannt",
     session_details: "IP: {{ip}} • Erstellt: {{created}}",

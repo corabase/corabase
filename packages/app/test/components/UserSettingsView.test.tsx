@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { AuthControllerContext } from "../../src/contexts/AuthControllerContext";
 import { UserSettingsView } from "../../src/components/UserSettingsView";
 import "@testing-library/jest-dom";
@@ -297,5 +297,56 @@ describe("UserSettingsView profile", () => {
 
     it("sends an empty photo when the user removes theirs", async () => {
         expect(await save("https://corp.com/me.png", "")).toHaveBeenCalledWith("Ann", "");
+    });
+
+    it("says that it saved, until the next change", async () => {
+        await save(null);
+        expect(screen.getByText("saved_correctly")).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText("display_name"), { target: { value: "Anna" } });
+        expect(screen.queryByText("saved_correctly")).toBeNull();
+    });
+
+    it("keeps what was typed when another tab is looked at, or the session is renewed", async () => {
+        const host = (displayName: string) => (
+            <AuthControllerContext.Provider value={{
+                ...fakeAuthController({ user: fakeUser({ uid: "u1", email: "me@corp.com", displayName }) }),
+                fetchSessions: async () => []
+            }}>
+                <UserSettingsView/>
+            </AuthControllerContext.Provider>
+        );
+        const { rerender } = render(host("Me"));
+        fireEvent.change(screen.getByLabelText("display_name"), { target: { value: "Ann" } });
+        await act(async () => { fireEvent.mouseDown(screen.getByRole("tab", { name: "sessions" })); });
+        await act(async () => { fireEvent.mouseDown(screen.getByRole("tab", { name: "profile" })); });
+        expect(screen.getByLabelText<HTMLInputElement>("display_name").value).toBe("Ann");
+        // A user object of its own, with nothing changed in it.
+        rerender(host("Me"));
+        expect(screen.getByLabelText<HTMLInputElement>("display_name").value).toBe("Ann");
+        rerender(host("Anna"));
+        expect(screen.getByLabelText<HTMLInputElement>("display_name").value).toBe("Anna");
+    });
+});
+
+/** It ends this session too, and did so on the click. */
+describe("UserSettingsView revoke all sessions", () => {
+    it("asks first, and says that this device is signed out too", async () => {
+        const revokeAllSessions = jest.fn(async () => undefined);
+        render(
+            <AuthControllerContext.Provider value={{
+                ...fakeAuthController({ user: fakeUser({ uid: "u1", email: "me@corp.com" }) }),
+                fetchSessions: async () => [{ id: "s1", userAgent: "Laptop", createdAt: "2026-01-03T00:00:00Z" }],
+                revokeAllSessions
+            }}>
+                <UserSettingsView/>
+            </AuthControllerContext.Provider>
+        );
+        await act(async () => { fireEvent.mouseDown(screen.getByRole("tab", { name: "sessions" })); });
+        fireEvent.click(await screen.findByRole("button", { name: "revoke_all_sessions" }));
+        expect(revokeAllSessions).not.toHaveBeenCalled();
+        const dialog = screen.getByRole("dialog");
+        expect(within(dialog).getByText("revoke_all_sessions_body")).toBeInTheDocument();
+        await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "revoke_all_sessions" })); });
+        expect(revokeAllSessions).toHaveBeenCalledTimes(1);
     });
 });

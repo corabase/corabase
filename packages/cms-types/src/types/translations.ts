@@ -797,6 +797,8 @@ export interface CorabaseTranslations {
     no_active_sessions?: string;
     revoking?: string;
     revoke_all_sessions?: string;
+    revoke_all_sessions_title?: string;
+    revoke_all_sessions_body?: string;
     unknown_device?: string;
     unknown_address?: string;
     session_details?: string;

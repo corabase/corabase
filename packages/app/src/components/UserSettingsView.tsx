@@ -18,6 +18,7 @@ import {
     Typography
 } from "@corabase/ui";
 import { useAuthController, useTranslation } from "../hooks";
+import { ConfirmationDialog } from "./ConfirmationDialog";
 import { emailChangeErrorMessage, reauthenticationNeeded } from "./email-change-message";
 
 interface SessionInfo {
@@ -54,6 +55,7 @@ export function UserSettingsView() {
     const [photoURL, setPhotoURL] = useState(user?.photoURL || "");
     const [savingProfile, setSavingProfile] = useState(false);
     const [profileError, setProfileError] = useState<string | null>(null);
+    const [profileSaved, setProfileSaved] = useState(false);
 
     // Email change state. The address waiting for its link, as the server last
     // said — on load from the user, then from the request just made.
@@ -83,12 +85,16 @@ export function UserSettingsView() {
     // so a second revoke can start before the first has finished.
     const [revokingSessionIds, setRevokingSessionIds] = useState<ReadonlySet<string>>(new Set());
     const [revokingAll, setRevokingAll] = useState(false);
+    const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
+
+    // Each field follows its own value on the account, and nothing else: a tab
+    // opened and left again, or a renewed session, must not take what is typed.
+    useEffect(() => setDisplayName(user?.displayName || ""), [user?.displayName]);
+    useEffect(() => setPhotoURL(user?.photoURL || ""), [user?.photoURL]);
+    useEffect(() => setNewEmail(user?.email || ""), [user?.email]);
+    useEffect(() => setPendingEmail(user?.pendingEmail ?? null), [user?.pendingEmail]);
 
     useEffect(() => {
-        setDisplayName(user?.displayName || "");
-        setPhotoURL(user?.photoURL || "");
-        setNewEmail(user?.email || "");
-        setPendingEmail(user?.pendingEmail ?? null);
         if (activeTab === "sessions") {
             loadSessions();
         }
@@ -97,11 +103,13 @@ export function UserSettingsView() {
     const handleSaveProfile = async () => {
         setSavingProfile(true);
         setProfileError(null);
+        setProfileSaved(false);
         try {
             if (authController.updateProfile) {
                 // Omitted when there is none and there was none, which every
                 // server accepts; empty removes the photo there was.
                 await authController.updateProfile(displayName, photoURL || (user?.photoURL ? "" : undefined));
+                setProfileSaved(true);
             } else {
                 throw new Error("updateProfile not implemented in this auth controller.");
             }
@@ -250,14 +258,21 @@ export function UserSettingsView() {
                     <TextField
                         label={t("display_name")}
                         value={displayName}
-                        onChange={(e) => setDisplayName(e.target.value)}
+                        onChange={(e) => {
+                            setDisplayName(e.target.value);
+                            setProfileSaved(false);
+                        }}
                     />
                     <TextField
                         label={t("photo_url")}
                         value={photoURL}
-                        onChange={(e) => setPhotoURL(e.target.value)}
+                        onChange={(e) => {
+                            setPhotoURL(e.target.value);
+                            setProfileSaved(false);
+                        }}
                     />
                     {profileError && <Typography color="error">{profileError}</Typography>}
+                    {profileSaved && <Alert color="success">{t("saved_correctly")}</Alert>}
                     <div className="mt-2">
                         <Button variant="filled" color="primary" onClick={handleSaveProfile} disabled={savingProfile}>
                             {savingProfile ? t("saving") : t("save_profile")}
@@ -378,7 +393,7 @@ export function UserSettingsView() {
                                 <Button
                                     variant="text"
                                     color="error"
-                                    onClick={handleRevokeAll}
+                                    onClick={() => setConfirmRevokeAll(true)}
                                     disabled={revokingAll}
                                 >
                                     {revokingAll ? t("revoking") : t("revoke_all_sessions")}
@@ -419,6 +434,17 @@ export function UserSettingsView() {
                     )}
                 </div>
             )}
+            <ConfirmationDialog
+                open={confirmRevokeAll}
+                onAccept={() => {
+                    setConfirmRevokeAll(false);
+                    void handleRevokeAll();
+                }}
+                acceptLabel={t("revoke_all_sessions")}
+                onCancel={() => setConfirmRevokeAll(false)}
+                title={t("revoke_all_sessions_title")}
+                body={t("revoke_all_sessions_body")}
+            />
         </Container>
     );
 }
