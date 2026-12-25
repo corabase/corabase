@@ -362,8 +362,12 @@ const DEPRECATED_ALIAS = /\.route\(\s*`\$\{basePath\}([^`]+)`\s*,\s*deprecatedAl
  * Only what is here may be missing from the page, and an entry whose route has
  * its row, or is gone, is a finding: the list can only shrink.
  */
+const PLATFORM = "called by the hosting platform with its own token, never by an application";
 const MCP_PLUMBING = "the protocol's other two methods: GET answers 405, DELETE has nothing to end";
 const UNDOCUMENTED = new Map([
+    ["POST /api/auth/platform-signin", PLATFORM],
+    ["POST /api/auth/platform-revoke", PLATFORM],
+    ["POST /api/admin/mcp", PLATFORM],
     ["GET /api/admin/mcp", MCP_PLUMBING],
     ["DELETE /api/admin/mcp", MCP_PLUMBING],
     ["GET /api/admin/apps/mcp", MCP_PLUMBING],

@@ -1,5 +1,5 @@
 ---
-sourceHash: bcf503db4ac1e480
+sourceHash: 5d59ed00e84f043a
 title: Indice degli endpoint
 sidebar_label: Indice degli endpoint
 description: Tutte le route HTTP montate da un backend Corabase — data, auth, storage, admin, meta — con il gate di ciascuna e la pagina di spiegazione.
@@ -111,8 +111,6 @@ Un progetto che non dichiara tabelle e non ne esegue l'introspezione gestisce qu
 | `GET` | `/api/auth/keys` | session (un account) | Le [chiavi personali](/docs/backend/api-keys/#personal-keys) del chiamante |
 | `POST` | `/api/auth/keys` | session (un account) | Richiede un accesso negli ultimi 10 minuti, o la `password` attuale. La chiave in chiaro viene restituita una sola volta. `403 PERSONAL_KEYS_DISABLED` a meno che la tabella di autenticazione non imposti `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | session (un account) | Revoca una delle chiavi personali del chiamante |
-| `POST` | `/api/auth/platform-signin` | none (un token firmato dalla piattaforma di hosting) | Così Corabase Cloud fa accedere il proprietario di un progetto al suo pannello. Montato solo quando la chiave della piattaforma è configurata |
-| `POST` | `/api/auth/platform-revoke` | none (un token firmato dalla piattaforma di hosting) | Ritira il ruolo dato da quell'accesso |
 | `GET` | `/.well-known/jwks.json` | none | Il JWKS pubblico, quando è configurata la [firma asimmetrica](/docs/backend/auth-endpoints/#asymmetric-tokens-and-jwks) |
 
 ## Admin
@@ -363,7 +361,6 @@ L'endpoint MCP del pannello di amministrazione non fa parte di questa superficie
 | Metodo | Percorso | Gate | Dettagli |
 |---|---|---|---|
 | `POST` | `/api/admin/apps/mcp` | session, mai anonimo | **Sperimentale.** Gli stessi strumenti di `/mcp`, per l'utente autenticato, con `data:read`, `data:write` e `data:delete`, soggetti alla sua RLS. La vista `savedAppsView` del pannello di amministrazione apre le [app salvate](/docs/ai/remote-mcp/) tramite di esso. `GET` risponde `405` e `DELETE` `204`, come su `/mcp` |
-| `POST` | `/api/admin/mcp` | un token firmato dalla piattaforma di hosting | Gli strumenti per i dati del connettore Corabase ospitato. Montato solo quando la chiave della piattaforma è configurata. `GET` e `DELETE` rispondono come su `/mcp` |
 
 ## Correlati
 

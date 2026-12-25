@@ -1,5 +1,5 @@
 ---
-sourceHash: bcf503db4ac1e480
+sourceHash: 5d59ed00e84f043a
 title: Índice de endpoints
 sidebar_label: Índice de endpoints
 description: Cada ruta HTTP que monta un backend de Corabase — datos, autenticación, almacenamiento, administración, meta — con el control de acceso en cada una y la página que la explica.
@@ -124,8 +124,6 @@ prefijo como un único error `404 NO_TABLES`. Consulta [Solo backend](/docs/gett
 | `GET` | `/api/auth/keys` | session (una cuenta) | Las [claves personales](/docs/backend/api-keys/#personal-keys) propias del emisor |
 | `POST` | `/api/auth/keys` | session (una cuenta) | Requiere un inicio de sesión en los últimos 10 minutos, o la `password` actual. La clave en texto plano se devuelve una sola vez. `403 PERSONAL_KEYS_DISABLED` a menos que la tabla de auth configure `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | session (una cuenta) | Revoca una de las claves propias del emisor |
-| `POST` | `/api/auth/platform-signin` | none (un token firmado por la plataforma de alojamiento) | Así inicia Corabase Cloud la sesión del propietario de un proyecto en su panel. Se monta solo cuando la clave de la plataforma está configurada |
-| `POST` | `/api/auth/platform-revoke` | none (un token firmado por la plataforma de alojamiento) | Retira el rol que dio ese inicio de sesión |
 | `GET` | `/.well-known/jwks.json` | none | El JWKS público, cuando la [firma asimétrica](/docs/backend/auth-endpoints/#asymmetric-tokens-and-jwks) está configurada |
 
 ## Administración
@@ -421,7 +419,6 @@ configurado o no, sobre un controlador que aplica el alcance de RLS a cada llama
 | Método | Ruta | Gate | Más información |
 |---|---|---|---|
 | `POST` | `/api/admin/apps/mcp` | session, nunca anónimo | **Experimental.** Las mismas herramientas que `/mcp`, para la persona que inició sesión, con `data:read`, `data:write` y `data:delete`, bajo su RLS. La vista `savedAppsView` del panel de administración abre las [aplicaciones guardadas](/docs/ai/remote-mcp/) a través de él. `GET` responde `405` y `DELETE` `204`, como en `/mcp` |
-| `POST` | `/api/admin/mcp` | un token firmado por la plataforma de alojamiento | Las herramientas de datos para el conector alojado de Corabase. Se monta solo cuando la clave de la plataforma está configurada. `GET` y `DELETE` responden como en `/mcp` |
 
 ## Relacionado
 

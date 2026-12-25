@@ -1,5 +1,5 @@
 ---
-sourceHash: bcf503db4ac1e480
+sourceHash: 5d59ed00e84f043a
 title: Index des points de terminaison
 sidebar_label: Index des points de terminaison
 description: Toutes les routes HTTP montées par un backend Corabase — données, authentification, stockage, administration, méta — avec les conditions d'accès (gates) de chacune et la page associée.
@@ -111,8 +111,6 @@ Un projet qui ne déclare aucune table et n'en inspecte aucune sert ce préfixe 
 | `GET` | `/api/auth/keys` | session (un compte) | Les [clés personnelles](/docs/backend/api-keys/#personal-keys) de l'appelant |
 | `POST` | `/api/auth/keys` | session (un compte) | Demande une connexion datant de moins de 10 minutes, ou le `password` actuel. La clé en clair n'est retournée qu'une seule fois. `403 PERSONAL_KEYS_DISABLED` sauf si la table d'authentification définit `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | session (un compte) | Révoque l'une des clés personnelles de l'appelant |
-| `POST` | `/api/auth/platform-signin` | none (un jeton signé par la plateforme d'hébergement) | C'est ainsi que Corabase Cloud connecte le propriétaire d'un projet à son panneau. Monté uniquement quand la clé de la plateforme est configurée |
-| `POST` | `/api/auth/platform-revoke` | none (un jeton signé par la plateforme d'hébergement) | Reprend le rôle que cette connexion a donné |
 | `GET` | `/.well-known/jwks.json` | none | Le JWKS public, lorsque la [signature asymétrique](/docs/backend/auth-endpoints/#asymmetric-tokens-and-jwks) est configurée |
 
 ## Administration
@@ -363,7 +361,6 @@ Le propre point de terminaison MCP du panneau d'administration ne fait pas parti
 | Méthode | Chemin | Gate | En savoir plus |
 |---|---|---|---|
 | `POST` | `/api/admin/apps/mcp` | session, jamais anonyme | **Expérimental.** Les mêmes outils que `/mcp`, pour la personne connectée, avec `data:read`, `data:write` et `data:delete`, selon son RLS. La vue `savedAppsView` du panneau d'administration ouvre les [applications enregistrées](/docs/ai/remote-mcp/) par son intermédiaire. `GET` répond `405` et `DELETE` `204`, comme sur `/mcp` |
-| `POST` | `/api/admin/mcp` | un jeton signé par la plateforme d'hébergement | Les outils de données pour le connecteur Corabase hébergé. Monté uniquement quand la clé de la plateforme est configurée. `GET` et `DELETE` répondent comme sur `/mcp` |
 
 ## Voir aussi
 

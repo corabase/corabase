@@ -130,8 +130,6 @@ as a single `404 NO_TABLES`. See [Backend only](/docs/getting-started/headless/)
 | `GET` | `/api/auth/keys` | session (an account) | The caller's own [personal keys](/docs/backend/api-keys/#personal-keys) |
 | `POST` | `/api/auth/keys` | session (an account) | Needs a sign-in within the last 10 minutes, or the current `password`. The plaintext key is returned once. `403 PERSONAL_KEYS_DISABLED` unless the auth table sets `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | session (an account) | Revokes one of the caller's own keys |
-| `POST` | `/api/auth/platform-signin` | none (a token signed by the hosting platform) | How Corabase Cloud signs a project's owner in to its panel. Mounted only when the platform's key is configured |
-| `POST` | `/api/auth/platform-revoke` | none (a token signed by the hosting platform) | Takes back the role that sign-in gave |
 | `GET` | `/.well-known/jwks.json` | none | The public JWKS, when [asymmetric signing](/docs/backend/auth-endpoints/#asymmetric-tokens-and-jwks) is configured |
 
 ## Admin
@@ -426,7 +424,6 @@ call to RLS.
 | Method | Path | Gate | More |
 |---|---|---|---|
 | `POST` | `/api/admin/apps/mcp` | session, never anonymous | **Experimental.** The same tools as `/mcp`, for the person signed in, with `data:read`, `data:write` and `data:delete`, under their RLS. The admin panel's `savedAppsView` opens [saved apps](/docs/ai/remote-mcp/) through it. `GET` answers `405` and `DELETE` `204`, as on `/mcp` |
-| `POST` | `/api/admin/mcp` | a token signed by the hosting platform | The data tools for the hosted Corabase connector. Mounted only when the platform's key is configured. `GET` and `DELETE` answer as on `/mcp` |
 
 ## Related
 

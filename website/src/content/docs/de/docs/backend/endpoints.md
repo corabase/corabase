@@ -1,5 +1,5 @@
 ---
-sourceHash: bcf503db4ac1e480
+sourceHash: 5d59ed00e84f043a
 title: Endpunkt-Index
 sidebar_label: Endpunkt-Index
 description: Jede HTTP-Route, die ein Corabase-Backend bereitstellt – Daten, Auth, Speicher, Admin, Meta – mit dem jeweiligen Gate und der Seite, die sie erklärt.
@@ -124,8 +124,6 @@ Präfix ein einziges `404 NO_TABLES` aus. Siehe [Nur Backend](/docs/getting-star
 | `GET` | `/api/auth/keys` | session (ein Konto) | Die eigenen [persönlichen Schlüssel](/docs/backend/api-keys/#personal-keys) des Aufrufers |
 | `POST` | `/api/auth/keys` | session (ein Konto) | Erfordert eine Anmeldung innerhalb der letzten 10 Minuten oder das aktuelle `password`. Der Klartextschlüssel wird nur einmal zurückgegeben. `403 PERSONAL_KEYS_DISABLED`, es sei denn, die Auth-Tabelle setzt `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | session (ein Konto) | Widerruft einen der eigenen Schlüssel des Aufrufers |
-| `POST` | `/api/auth/platform-signin` | none (ein von der Hosting-Plattform signiertes Token) | So meldet Corabase Cloud den Eigentümer eines Projekts in dessen Panel an. Nur eingebunden, wenn der Schlüssel der Plattform konfiguriert ist |
-| `POST` | `/api/auth/platform-revoke` | none (ein von der Hosting-Plattform signiertes Token) | Nimmt die Rolle zurück, die diese Anmeldung vergeben hat |
 | `GET` | `/.well-known/jwks.json` | none | Das öffentliche JWKS, wenn [asymmetrisches Signieren](/docs/backend/auth-endpoints/#asymmetric-tokens-and-jwks) konfiguriert ist |
 
 ## Admin
@@ -420,7 +418,6 @@ jeden Aufruf auf RLS beschränkt.
 | Methode | Pfad | Gate | Mehr |
 |---|---|---|---|
 | `POST` | `/api/admin/apps/mcp` | session, niemals anonym | **Experimentell.** Dieselben Tools wie `/mcp` für die angemeldete Person, mit `data:read`, `data:write` und `data:delete` unter deren RLS. Die `savedAppsView` des Admin-Panels öffnet [gespeicherte Apps](/docs/ai/remote-mcp/) darüber. `GET` antwortet mit `405` und `DELETE` mit `204`, wie bei `/mcp` |
-| `POST` | `/api/admin/mcp` | ein von der Hosting-Plattform signiertes Token | Die Datentools für den gehosteten Corabase-Connector. Nur eingebunden, wenn der Schlüssel der Plattform konfiguriert ist. `GET` und `DELETE` antworten wie bei `/mcp` |
 
 ## Verwandte Themen
 

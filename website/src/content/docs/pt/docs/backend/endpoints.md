@@ -1,5 +1,5 @@
 ---
-sourceHash: bcf503db4ac1e480
+sourceHash: 5d59ed00e84f043a
 title: Índice de endpoints
 sidebar_label: Índice de endpoints
 description: Cada rota HTTP que um backend Corabase monta — dados, autenticação, armazenamento, administração, meta — com o controle de acesso de cada uma e a página que a explica.
@@ -124,8 +124,6 @@ como um único `404 NO_TABLES`. Consulte [Apenas backend](/docs/getting-started/
 | `GET` | `/api/auth/keys` | session (uma conta) | As próprias [chaves pessoais](/docs/backend/api-keys/#personal-keys) do chamador |
 | `POST` | `/api/auth/keys` | session (uma conta) | Exige um login nos últimos 10 minutos, ou a `password` atual. A chave em texto simples é retornada uma única vez. `403 PERSONAL_KEYS_DISABLED` a menos que a tabela de autenticação defina `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | session (uma conta) | Revoga uma das chaves próprias do chamador |
-| `POST` | `/api/auth/platform-signin` | none (um token assinado pela plataforma de hospedagem) | É assim que o Corabase Cloud autentica o proprietário de um projeto no painel dele. Montado somente quando a chave da plataforma está configurada |
-| `POST` | `/api/auth/platform-revoke` | none (um token assinado pela plataforma de hospedagem) | Retira o papel que esse login concedeu |
 | `GET` | `/.well-known/jwks.json` | none | O JWKS público, quando a [assinatura assimétrica](/docs/backend/auth-endpoints/#asymmetric-tokens-and-jwks) estiver configurada |
 
 ## Administração
@@ -420,7 +418,6 @@ restringe cada chamada ao RLS.
 | Método | Caminho | Gate | Mais informações |
 |---|---|---|---|
 | `POST` | `/api/admin/apps/mcp` | session, nunca anônimo | **Experimental.** As mesmas ferramentas de `/mcp`, para a pessoa autenticada, com `data:read`, `data:write` e `data:delete`, sob seu RLS. A `savedAppsView` do painel administrativo abre [aplicativos salvos](/docs/ai/remote-mcp/) por meio dele. `GET` responde `405` e `DELETE` `204`, como em `/mcp` |
-| `POST` | `/api/admin/mcp` | um token assinado pela plataforma de hospedagem | As ferramentas de dados para o conector hospedado do Corabase. Montado somente quando a chave da plataforma está configurada. `GET` e `DELETE` respondem como em `/mcp` |
 
 ## Conteúdo relacionado
 
