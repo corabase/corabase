@@ -35,16 +35,17 @@ import { EditFormActions } from "../../src/components/EditFormActions";
 import { fakeCollection, fakeFormContext, fakeFormex } from "../helpers/fakes";
 
 function show(savingError: Error | undefined, showDefaultActions: boolean) {
-    const values = { title: "a" };
+    const values: Record<string, unknown> = { title: "a" };
     render(<EditFormActions
         collection={fakeCollection("posts")}
         path="posts"
         savingError={savingError}
-        formex={fakeFormex<Record<string, unknown>>(values)}
+        formex={fakeFormex(values)}
         disabled={false}
         status="new"
         openRowMode="dialog"
         showDefaultActions={showDefaultActions}
+        pluginActions={[]}
         navigateBack={() => undefined}
         formContext={fakeFormContext(values)}/>);
 }
