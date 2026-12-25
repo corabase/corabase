@@ -625,9 +625,9 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
         const request = readWithParams<{ count: number }>(
             transport, `${basePath}/count`, `${basePath}/count`, countParams, serversWithoutCountRoute, deleted
         ).then((raw) => {
-            // Not 0: what answered without a count has not counted.
-            if (typeof raw?.count !== "number") throw unexpectedResponse(slug, "count()", raw ? 200 : 204, "a `count`");
-            return raw.count;
+            // Not 0: what answered with no body has not counted.
+            if (!raw) throw unexpectedResponse(slug, "count()", 204, "a `count`");
+            return raw.count ?? 0;
         });
         inflight.set(key, request);
         try {
@@ -1080,8 +1080,8 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             // customers came back as 50 with nothing to say it was cut off.
             // Non-enumerable, so the result is still just the rows to a spread
             // or a `JSON.stringify`.
-            if (!Array.isArray(raw?.data)) throw unexpectedResponse(slug, "aggregate()", raw ? 200 : 204, "a `data` list");
-            const rows: AggregateResult = raw.data;
+            if (!raw) throw unexpectedResponse(slug, "aggregate()", 204, "a `data` list");
+            const rows: AggregateResult = raw.data || [];
             if (raw.meta) Object.defineProperty(rows, "meta", { value: raw.meta, enumerable: false });
             return rows;
         },

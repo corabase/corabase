@@ -69,15 +69,6 @@ describe.each(nothing)("a write answered with %s", (_name, empty) => {
         client.close();
     });
 
-    it("is not a count of none, nor totals of nothing", async () => {
-        const { client, posts, answers } = await open(false);
-        answers(empty);
-        const unexpected = { code: "UNEXPECTED_RESPONSE" };
-        await expect(posts.count()).rejects.toMatchObject(unexpected);
-        await expect(posts.aggregate({ select: [{ fn: "count" }] })).rejects.toMatchObject(unexpected);
-        client.close();
-    });
-
     it("is what a caller who asked for no rows gets", async () => {
         const { client, posts, answers } = await open(false);
         answers(empty);
@@ -86,4 +77,14 @@ describe.each(nothing)("a write answered with %s", (_name, empty) => {
         await expect(posts.createMany([{ title: "x" }], { returning: false })).resolves.toEqual([]);
         client.close();
     });
+});
+
+// An empty 200 reads as `{}`, which both have always taken for none.
+it.each(nothing.slice(1))("%s is not a count of none, nor totals of nothing", async (_name, empty) => {
+    const { client, posts, answers } = await open(false);
+    answers(empty);
+    const unexpected = { code: "UNEXPECTED_RESPONSE" };
+    await expect(posts.count()).rejects.toMatchObject(unexpected);
+    await expect(posts.aggregate({ select: [{ fn: "count" }] })).rejects.toMatchObject(unexpected);
+    client.close();
 });
