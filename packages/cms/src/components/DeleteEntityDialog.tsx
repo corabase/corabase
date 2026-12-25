@@ -320,12 +320,13 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
                 {loading && <CircularProgress size={"smallest"}/>}
                 {progress && <Typography variant={"caption"} color={"secondary"}>{progress}</Typography>}
 
+                {/* The focus opens on Cancel: Enter, pressed by habit, must not delete. */}
                 <Button onClick={handleCancel}
+                    autoFocus
                     variant="text">
                     {t("cancel")}
                 </Button>
                 <Button
-                    autoFocus
                     disabled={loading}
                     onClick={handleOk}
                     variant="filled">
