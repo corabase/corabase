@@ -282,7 +282,8 @@ export function createDriverTableRows<M extends Record<string, unknown> = Record
         // Without a count, the rows up to the end of this page: all a
         // driver that cannot count has ever been able to report.
         const total = counted ?? rows.length + offset;
-        const hasMore = probing ? fetched.length > limit : offset + rows.length < total;
+        // An empty page ends the list whatever the count says, as over HTTP.
+        const hasMore = probing ? fetched.length > limit : rows.length > 0 && offset + rows.length < total;
 
         // The cursor for the *next* page, from the last row served. Issued
         // by the driver, which is the only layer that knows which columns

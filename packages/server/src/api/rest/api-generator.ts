@@ -2544,10 +2544,12 @@ export class RestApiGenerator {
         const offset = queryOptions.offset ?? 0;
         // From the probe row wherever one was asked for; from the count
         // otherwise. A read with neither — no count and no limit — returned
-        // every row there is.
+        // every row there is. An empty page ends the list whatever the count
+        // says: a vector index holds no row without a vector, and a caller
+        // that pages on by the rows it got would read this page for ever.
         const hasMore = probing
             ? fetched.length > (limit ?? 0)
-            : total !== undefined && offset + entities.length < total;
+            : total !== undefined && entities.length > 0 && offset + entities.length < total;
 
         // The cursor for the *next* page, from the last row served. Issued by
         // the driver, which is the only layer that knows which columns address
