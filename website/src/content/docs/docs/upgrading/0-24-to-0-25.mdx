@@ -347,7 +347,8 @@ answers `400 VALIDATION_CONSTRAINT`, with a `details.violations` entry
 to creates and updates on every door (REST, bulk, batch, upsert, the realtime
 socket, MCP), and even when the property has a `defaultValue`, since a default
 fills an absent key, not an empty one. The admin panel already writes `null`
-for a cleared field, so it is unaffected.
+for a cleared field, so it is unaffected. From 1.0 on, `""` is accepted in a column
+whose own default is `""`: there it is a value.
 
 **Who is affected:** code that writes `""` to a required string field, for
 example a form or an import that sends every column whether filled or not.

@@ -1,5 +1,5 @@
 ---
-sourceHash: 3866e26dbb3cbaf8
+sourceHash: bf8a260ee66b3f15
 slug: fr/docs/upgrading/0-24-to-0-25
 title: Mise à niveau de 0.24 à 0.25
 sidebar_label: 0.24 → 0.25
@@ -212,7 +212,7 @@ Pour tout autre appelant, cet indicateur n'exempte de rien. Il n'est jamais stoc
 
 ## 82. Une chaîne vide sur un champ texte obligatoire est refusée
 
-Une écriture envoyant `""` pour une propriété `string` dotée de `validation.required` renvoie désormais `400 VALIDATION_CONSTRAINT`, avec une entrée dans `details.violations` valant `{ field, code: "required" }` : la même réponse qu'en cas de valeur manquante. Cela s'applique aux créations et aux mises à jour sur tous les points d'entrée (REST, bulk, batch, upsert, socket temps réel, MCP), et même lorsque la propriété dispose d'une `defaultValue`, dans la mesure où une valeur par défaut complète une clé absente, et non une clé vide. Le panneau d'administration écrit déjà `null` pour un champ effacé, il n'est donc pas affecté.
+Une écriture envoyant `""` pour une propriété `string` dotée de `validation.required` renvoie désormais `400 VALIDATION_CONSTRAINT`, avec une entrée dans `details.violations` valant `{ field, code: "required" }` : la même réponse qu'en cas de valeur manquante. Cela s'applique aux créations et aux mises à jour sur tous les points d'entrée (REST, bulk, batch, upsert, socket temps réel, MCP), et même lorsque la propriété dispose d'une `defaultValue`, dans la mesure où une valeur par défaut complète une clé absente, et non une clé vide. Le panneau d'administration écrit déjà `null` pour un champ effacé, il n'est donc pas affecté. À partir de la 1.0, `""` est accepté dans une colonne dont la valeur par défaut est elle-même `""` : c'est alors une valeur.
 
 **Qui est concerné :** le code qui écrit `""` dans un champ texte obligatoire, par exemple un formulaire ou un import qui transmet chaque colonne, qu'elle soit remplie ou non.
 

@@ -198,6 +198,10 @@ revert is itself recorded as an `update`. It writes only the fields that differ 
 and `meta.reverted_from`, the entry's id. A revert never writes a column the caller
 cannot read: those keep their current value.
 
+An entry holds a `numeric` as the API serves it, a number exact to about 15 significant
+digits. Reverting a longer one stores the rounded value: to restore it exactly, write
+its digits to the row as a string.
+
 Entries written by older versions can hold keys the row has no column for: a
 field an `afterRead` computed (before 0.24, a save recorded the row as
 `afterRead` showed it), or a relation stored as the admin panel's view of it.

@@ -1,5 +1,5 @@
 ---
-sourceHash: f3bebd76507c2ae8
+sourceHash: ddd893f0a0b319c7
 title: API REST
 sidebar_label: API REST
 description: Points de terminaison d'API REST générés automatiquement pour chaque table, avec filtrage, tri, pagination et inclusion des relations.
@@ -287,7 +287,7 @@ GET /api/data/articles?include=*
 GET /api/data/articles?include=comments.author
 ```
 
-Un nom qui n'est pas une relation de la table renvoie une erreur **400 `UNKNOWN_RELATION`**, à chaque niveau. Il était auparavant ignoré, ce qui renvoyait un code 200 avec le champ simplement manquant — indiscernable d'une ligne n'ayant véritablement aucune ligne associée, de sorte qu'une faute de frappe ressemblait exactement à des données vides. Un chemin de plus de trois sauts déclenche `INCLUDE_TOO_DEEP`. Un nom correspond à la clé exacte de la relation dans les `relations` de la table ; les syntaxes en slug et en snake_case tentées par les anciennes versions ne le sont pas. Les lignes associées sont renvoyées selon le [`orderBy`](/docs/collections/relations/) déclaré de la relation lorsque la requête n'en spécifie aucun, et une clé étrangère générée par une relation sur une colonne `bigint` ou `numeric` est renvoyée sous forme de nombre. Un `bigint` au-delà de 2⁵³ − 1 est servi comme une chaîne de ses chiffres, ici et partout ailleurs, et accepté en retour sous cette forme.
+Un nom qui n'est pas une relation de la table renvoie une erreur **400 `UNKNOWN_RELATION`**, à chaque niveau. Il était auparavant ignoré, ce qui renvoyait un code 200 avec le champ simplement manquant — indiscernable d'une ligne n'ayant véritablement aucune ligne associée, de sorte qu'une faute de frappe ressemblait exactement à des données vides. Un chemin de plus de trois sauts déclenche `INCLUDE_TOO_DEEP`. Un nom correspond à la clé exacte de la relation dans les `relations` de la table ; les syntaxes en slug et en snake_case tentées par les anciennes versions ne le sont pas. Les lignes associées sont renvoyées selon le [`orderBy`](/docs/collections/relations/) déclaré de la relation lorsque la requête n'en spécifie aucun, et une clé étrangère générée par une relation sur une colonne `bigint` ou `numeric` est renvoyée sous forme de nombre. Un `bigint` au-delà de 2⁵³ − 1 est servi comme une chaîne de ses chiffres, ici et partout ailleurs, et accepté en retour sous cette forme. Un `numeric` est un nombre, exact jusqu'à environ 15 chiffres significatifs. Au-delà, il est arrondi, et renvoyer la ligne entière enregistre la valeur arrondie : omettez ce champ de l'écriture, ou envoyez ses chiffres sous forme de chaîne.
 
 ### Restreindre une relation
 

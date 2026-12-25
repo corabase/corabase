@@ -1,5 +1,5 @@
 ---
-sourceHash: cdc6a014a4065ae2
+sourceHash: 32a1be549f7d535e
 title: Cronologia entità
 sidebar_label: Cronologia entità
 description: "Traccia ogni modifica apportata alle tue entità con un audit trail completo: chi ha modificato cosa, quando e l'entità completa prima e dopo."
@@ -198,6 +198,10 @@ Riscrive i `values` della voce nella riga attraverso il normale percorso di salv
 revert stesso viene registrato come `update`. Scrive solo i campi che differiscono dalla riga attuale. Restituisce la riga salvata sotto `data`
 e `meta.reverted_from`, l'id della voce. Un'operazione di revert non scrive mai una colonna che il
 chiamante non è autorizzato a leggere: queste mantengono il loro valore attuale.
+
+Una voce contiene un `numeric` così come lo serve l'API: un numero esatto fino a circa 15 cifre
+significative. Il revert di un valore più lungo salva il valore arrotondato: per ripristinarlo esattamente,
+scrivi le sue cifre nella riga come stringa.
 
 Le voci scritte da versioni precedenti possono contenere chiavi per cui la riga non ha una colonna: un campo calcolato da un `afterRead` (prima della versione 0.24, un salvataggio registrava la riga così come la mostrava `afterRead`) o una relazione memorizzata come vista del pannello di amministrazione. Un revert scrive le colonne della riga ed esclude tali chiavi, ripristinando una relazione di appartenenza come relativa chiave esterna, ed elenca ciò che è stato escluso in `meta.dropped_fields`. Una colonna di sola lettura mantiene il suo valore attuale e viene nominata lì quando la voce ne contiene un altro. Anche le colonne generate, di rollup e con timbro mantengono il loro. Un valore mascherato da un vecchio `afterRead` (`********`) dispone di una colonna, pertanto viene riscritto esattamente come era stato registrato. Lo stesso vale per una voce della versione 0.42 o precedente il cui autore riceve una colonna mascherata (`.access({ mask })`): contiene la maschera. Controlla il valore prima di ripristinarne una.
 

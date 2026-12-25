@@ -1,5 +1,5 @@
 ---
-sourceHash: cdc6a014a4065ae2
+sourceHash: 32a1be549f7d535e
 title: Historique des entités
 sidebar_label: Historique des entités
 description: Suivez chaque modification apportée à vos entités avec une piste d'audit complète — qui a modifié quoi, quand, ainsi que l'entité complète avant/après.
@@ -197,6 +197,10 @@ Réécrit les `values` de l'entrée dans la ligne via le chemin d'enregistrement
 rétablissement soit lui-même enregistré en tant qu'`update`. Il n'écrit que les champs qui diffèrent de la ligne actuelle. Il renvoie la ligne enregistrée sous `data`
 et `meta.reverted_from`, l'id de l'entrée. Un rétablissement n'écrit jamais une colonne que l'appelant
 ne peut pas lire : celles-ci conservent leur valeur actuelle.
+
+Une entrée contient un `numeric` tel que l'API le sert : un nombre exact jusqu'à environ 15 chiffres
+significatifs. Rétablir une valeur plus longue enregistre la valeur arrondie : pour la restaurer exactement,
+écrivez ses chiffres dans la ligne sous forme de chaîne.
 
 Les entrées écrites par des versions antérieures peuvent contenir des clés pour lesquelles la ligne n'a aucune colonne : un champ calculé par un `afterRead` (avant la version 0.24, un enregistrement stockait la ligne telle qu'`afterRead` la présentait), ou une relation stockée selon sa vue dans le panneau d'administration. Un rétablissement écrit les colonnes de la ligne et omet ces clés, une relation propriétaire étant réinjectée sous forme de sa clé étrangère, et liste les éléments omis dans `meta.dropped_fields`. Une colonne en lecture seule garde sa valeur actuelle et y est nommée quand l'entrée en contient une autre. Les colonnes générées, de rollup et horodatées gardent aussi la leur. Une valeur masquée par un ancien `afterRead` (`********`) possédant une colonne, elle est réécrite telle qu'elle avait été enregistrée. Il en va de même pour une entrée de la version 0.42 ou antérieure dont l'auteur reçoit une colonne masquée (`.access({ mask })`) : elle contient le masque. Vérifiez la valeur avant de rétablir une telle entrée.
 

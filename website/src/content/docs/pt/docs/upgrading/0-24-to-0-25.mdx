@@ -1,5 +1,5 @@
 ---
-sourceHash: 3866e26dbb3cbaf8
+sourceHash: bf8a260ee66b3f15
 slug: pt/docs/upgrading/0-24-to-0-25
 title: Atualizando da versão 0.24 para a 0.25
 sidebar_label: 0.24 → 0.25
@@ -341,7 +341,8 @@ agora retornam `400 VALIDATION_CONSTRAINT`, acompanhado de um item em `details.v
 a criações e atualizações em todas as portas de entrada (REST, bulk, batch, upsert, socket em tempo real,
 MCP), inclusive quando a propriedade possui um `defaultValue`, visto que defaults preenchem
 chaves ausentes, e não valores vazios. O painel administrativo já enviava `null`
-para campos limpos, não sendo impactado.
+para campos limpos, não sendo impactado. A partir da 1.0, `""` é aceito em uma coluna cujo
+próprio valor padrão é `""`: ali ele é um valor.
 
 **Quem é afetado:** código que grava `""` em campos de string obrigatórios, por
 exemplo, formulários ou importações que enviam todas as colunas independentemente de estarem preenchidas.

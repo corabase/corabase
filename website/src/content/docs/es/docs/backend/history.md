@@ -1,5 +1,5 @@
 ---
-sourceHash: cdc6a014a4065ae2
+sourceHash: 32a1be549f7d535e
 title: Historial de entidades
 sidebar_label: Historial de entidades
 description: Rastrea cada cambio en tus entidades con un registro de auditoría completo — quién cambió qué, cuándo y la entidad completa antes y después.
@@ -198,6 +198,10 @@ Escribe los `values` de la entrada de vuelta en la fila a través de la ruta nor
 reversión en sí misma se registra como un `update`. Solo escribe los campos que difieren de la fila actual. Responde con la fila guardada bajo `data`
 y `meta.reverted_from`, el id de la entrada. Una reversión nunca escribe una columna que el solicitante
 no pueda leer: esas mantienen su valor actual.
+
+Una entrada contiene un `numeric` tal como lo sirve la API: un número exacto hasta unos 15 dígitos
+significativos. Revertir uno más largo guarda el valor redondeado: para restaurarlo con exactitud, escribe
+sus dígitos en la fila como una cadena.
 
 Las entradas escritas por versiones anteriores pueden contener claves para las cuales la fila no tiene columna: un campo que un `afterRead` calculaba (antes de 0.24, un guardado registraba la fila tal como `afterRead` la mostraba), o una relación almacenada según la vista del panel de administración. Una reversión escribe las columnas de la fila y omite esas claves, volviendo una relación propietaria como su clave foránea, y lista lo omitido en `meta.dropped_fields`. Una columna de solo lectura conserva su valor actual y se nombra ahí cuando la entrada contiene otro. Las columnas generadas, de rollup y con sello también conservan el suyo. Un valor que un `afterRead` antiguo enmascaró (`********`) tiene una columna, por lo que se vuelve a escribir tal como fue registrado. Lo mismo ocurre con una entrada de la versión 0.42 o anterior cuyo autor recibe una columna enmascarada (`.access({ mask })`): contiene la máscara. Mira el valor antes de revertir a una de ellas.
 

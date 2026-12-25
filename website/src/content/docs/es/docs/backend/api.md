@@ -1,5 +1,5 @@
 ---
-sourceHash: f3bebd76507c2ae8
+sourceHash: ddd893f0a0b319c7
 title: API REST
 sidebar_label: API REST
 description: Endpoints de API REST autogenerados para cada tabla, con filtrado, ordenación, paginación e inclusión de relaciones.
@@ -286,7 +286,7 @@ GET /api/data/articles?include=*
 GET /api/data/articles?include=comments.author
 ```
 
-Un nombre que no sea una relación de la tabla devuelve un **400 `UNKNOWN_RELATION`**, en cualquier nivel. Anteriormente se ignoraba, respondiendo 200 omitiendo simplemente el campo, lo que era indistinguible de una fila que genuinamente no tiene fila relacionada, haciendo que un error tipográfico pareciera datos vacíos. Una ruta con una profundidad superior a tres saltos devuelve `INCLUDE_TOO_DEEP`. Un nombre debe ser la clave exacta de la relación en el objeto `relations` de la tabla; las variantes en slug y snake_case que versiones anteriores intentaban no son válidas. Las filas relacionadas se devuelven en el [`orderBy`](/docs/collections/relations/) declarado por la relación cuando la solicitud no especifica ninguno, y una clave foránea generada por una relación en una columna `bigint` o `numeric` se devuelve como un número. Un `bigint` por encima de 2⁵³ − 1 se sirve como una cadena con sus dígitos, aquí y en todas partes, y se acepta de vuelta así.
+Un nombre que no sea una relación de la tabla devuelve un **400 `UNKNOWN_RELATION`**, en cualquier nivel. Anteriormente se ignoraba, respondiendo 200 omitiendo simplemente el campo, lo que era indistinguible de una fila que genuinamente no tiene fila relacionada, haciendo que un error tipográfico pareciera datos vacíos. Una ruta con una profundidad superior a tres saltos devuelve `INCLUDE_TOO_DEEP`. Un nombre debe ser la clave exacta de la relación en el objeto `relations` de la tabla; las variantes en slug y snake_case que versiones anteriores intentaban no son válidas. Las filas relacionadas se devuelven en el [`orderBy`](/docs/collections/relations/) declarado por la relación cuando la solicitud no especifica ninguno, y una clave foránea generada por una relación en una columna `bigint` o `numeric` se devuelve como un número. Un `bigint` por encima de 2⁵³ − 1 se sirve como una cadena con sus dígitos, aquí y en todas partes, y se acepta de vuelta así. Un `numeric` es un número, exacto hasta unos 15 dígitos significativos. Si tiene más, se redondea, y al enviar de vuelta la fila entera se guarda el valor redondeado: omite ese campo en la escritura o envía sus dígitos como una cadena.
 
 ### Filtrar y limitar una relación
 

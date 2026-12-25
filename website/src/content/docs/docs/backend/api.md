@@ -358,7 +358,9 @@ tried are not. Related rows come back in the relation's declared
 [`orderBy`](/docs/collections/relations/) when the request names none, and a
 foreign key a relation generates on a `bigint` or `numeric` column is served
 as a number. A `bigint` past 2⁵³ − 1 is served as a string of its digits, here and
-everywhere else, and is accepted back as one.
+everywhere else, and is accepted back as one. A `numeric` is a number, exact to about
+15 significant digits. One with more is rounded, so sending a row back whole stores the
+rounded value: leave that field out of the write, or send its digits as a string.
 
 ### Narrowing one relation
 
