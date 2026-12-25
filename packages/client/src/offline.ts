@@ -552,6 +552,12 @@ function runKey(run: readonly PendingMutation[]): string {
     return `${run[0].mutationId}..${run[run.length - 1].mutationId}:${run.length}`;
 }
 
+/** That a queued write was sent, and with what. */
+interface SentMark {
+    mutationId: string;
+    sent: NonNullable<PendingMutation["sent"]>;
+}
+
 /** A row created here that the server filed under an id of its own. */
 interface RenumberedRow {
     collection: string;
@@ -1384,6 +1390,11 @@ export class OfflineManager {
      * from it, reading the queue again does not put them back in this tab's.
      */
     private readonly sent = new Map<string, { op: PendingMutation; ticket: ScopeTicket }>();
+    /**
+     * What was sent of writes the store had no room to mark `sent`, by mutation
+     * id: this tab's and, as they tell it ({@link claim}), the others'.
+     */
+    private readonly unmarked = new Map<string, NonNullable<PendingMutation["sent"]>>();
     /** Refusals reported here whose record the store fails to remove. */
     private readonly told = new Set<string>();
     private sentTimer?: ReturnType<typeof setTimeout>;
@@ -4066,7 +4077,8 @@ data: u.data as AnyRow })),
         const prefix = `${ticket.scope}|`;
         let entries: PendingMutation[] = [];
         let step: QueueStep<T> | undefined;
-        const take = (read: PendingMutation[]): QueueStep<T> => {
+        const take = (stored: PendingMutation[]): QueueStep<T> => {
+            const read = stored.map((op) => this.withMark(op));
             entries = this.notSent(read);
             return step = decide(entries, read);
         };
@@ -4106,9 +4118,11 @@ data: u.data as AnyRow })),
     private changeQueueAnyway<T>(
         ticket: ScopeTicket,
         ids: readonly string[] | undefined,
-        decide: (entries: PendingMutation[]) => QueueStep<T>
+        decide: (entries: PendingMutation[]) => QueueStep<T>,
+        onFailure?: () => void
     ): Promise<T> {
         return this.inTurn(() => this.changeQueue(ticket, ids, decide).catch(() => {
+            onFailure?.();
             const all = this.isCurrent(ticket) ? this.queue : [];
             const entries = all.filter((op) => !ids || ids.includes(op.mutationId));
             const step = decide(entries);
@@ -4117,6 +4131,12 @@ data: u.data as AnyRow })),
             if (step.remove?.length) this.dropSentLater();
             return step.result;
         }));
+    }
+
+    /** A queued write, marked `sent` if it was and the store does not say so. */
+    private withMark(op: PendingMutation): PendingMutation {
+        const sent = op.sent ? undefined : this.unmarked.get(op.mutationId);
+        return sent ? { ...op, sent } : op;
     }
 
     private notSent(queue: PendingMutation[]): PendingMutation[] {
@@ -5332,6 +5352,11 @@ data: u.data as AnyRow })),
      * into its body — whose replay answered 409 and adopted the old row,
      * dropping the edit — and a delete cancelled it out and was never sent.
      *
+     * A browser with no room for that sends them all the same, and tells the
+     * other tabs: one that did not know cancelled the create of a row deleted
+     * there, which the server had stored, or merged an edit into a write whose
+     * key was then refused, and the edit was gone.
+     *
      * Nothing when one of them is no longer queued.
      */
     private async claim(ops: PendingMutation[], ticket: ScopeTicket, run?: string): Promise<PendingMutation[] | undefined> {
@@ -5347,12 +5372,19 @@ data: u.data as AnyRow })),
                 }
             };
         };
+        let stored = true;
         const taken = await this.changeQueueAnyway<PendingMutation[] | undefined>(ticket, ids, (entries) => {
             if (entries.length < ids.length) return { result: undefined };
             const current = entries.map((op) => this.withServerIds(op));
             const taken = current.map(claimed);
-            return { put: taken.filter((op, i) => current[i] !== entries[i] || op.sent !== entries[i].sent), result: taken };
-        });
+            return { put: taken.filter((op, i) => current[i] !== entries[i] || op.sent !== entries[i].sent || this.unmarked.has(op.mutationId)), result: taken };
+        }, () => { stored = false; });
+        const marks = (taken ?? []).flatMap(({ mutationId, sent }) => sent ? [{ mutationId, sent }] : []);
+        for (const { mutationId, sent } of marks) {
+            if (stored) this.unmarked.delete(mutationId);
+            else this.unmarked.set(mutationId, sent);
+        }
+        if (!stored && marks.length > 0) this.broadcast({ type: "sent", marks }, ticket.scope);
         // A write queued under a temporary id after the server replaced it put
         // that row back in the local database as well.
         taken?.forEach((op, i) => {
@@ -6030,7 +6062,10 @@ data: u.data as AnyRow })),
                 this.dropSentLater();
                 return;
             }
-            for (const id of ids) this.sent.delete(id);
+            for (const id of ids) {
+                this.sent.delete(id);
+                this.unmarked.delete(id);
+            }
             this.sentWait = SENT_RETRY_MS;
             if (added.length === 0 || !this.isCurrent(ticket)) return;
             this.afterQueueChange();
@@ -6124,7 +6159,7 @@ data: u.data as AnyRow })),
 
     // ─── Cross-tab ───────────────────────────────────────────────────────────
 
-    private broadcast(message: { type: "rows"; slugs: string[]; undone?: true } | { type: "queue" }, scope = this.scope): void {
+    private broadcast(message: { type: "rows"; slugs: string[]; undone?: true } | { type: "queue" } | { type: "sent"; marks: SentMark[] }, scope = this.scope): void {
         if (!this.channel) return;
         try {
             // A write made after `close()` is still queued, for whoever is left to send.
@@ -6138,7 +6173,7 @@ data: u.data as AnyRow })),
 
     private onBroadcast(message: unknown): void {
         if (this.disposed || !message || typeof message !== "object") return;
-        const msg = message as { type?: string; scope?: string; sender?: string; slugs?: string[]; undone?: boolean; at?: number };
+        const msg = message as { type?: string; scope?: string; sender?: string; slugs?: string[]; undone?: boolean; at?: number; marks?: SentMark[] };
         // Held, this tab is nobody's yet: there is nothing in memory to keep fresh.
         if (this.scopeHold || msg.sender === this.tabId || msg.scope !== this.scope) return;
         if (msg.type === "rows") {
@@ -6147,6 +6182,9 @@ data: u.data as AnyRow })),
             }
         } else if (msg.type === "queue") {
             void this.reloadQueue().then((read) => { if (!read) this.reloadLater(EVERY_TABLE); });
+        } else if (msg.type === "sent") {
+            for (const { mutationId, sent } of msg.marks ?? []) this.unmarked.set(mutationId, sent);
+            this.queue = this.queue.map((op) => this.withMark(op));
         }
     }
 
@@ -6359,7 +6397,7 @@ data: u.data as AnyRow })),
 
     /** The store's queue under `prefix`, its rows revived, in the order it replays in. */
     private async readQueue(prefix: string): Promise<PendingMutation[]> {
-        return (await this.store.listQueue(prefix)).map(hydrateMutation).sort(byMutationId);
+        return (await this.store.listQueue(prefix)).map((op) => this.withMark(hydrateMutation(op))).sort(byMutationId);
     }
 
     private async readCache<T>(key: string): Promise<T | undefined> {

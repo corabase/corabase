@@ -97,3 +97,61 @@ it("an edit made on top of a refused one goes with it, and the app is told of bo
     expect(told).toEqual([expect.objectContaining({ title: "Bad" }), { note: "Typed meanwhile" }]);
     for (const { offline } of [mine, other]) offline.dispose();
 });
+
+it("a row another tab deletes while its create is being sent stays deleted", async () => {
+    const world = offlineWorld();
+    const store = new Disk();
+    const [mine, other] = [0, 1].map(() => world.tab({ store, crossTab: true, syncIntervalMs: 0 }));
+    await Promise.all([mine, other].map(({ table }) => table("posts").find()));
+    world.state.gate = () => new Promise((resolve) => setTimeout(resolve, 1_000));
+    setNavigatorOnLine(false);
+    const row = await mine.table("posts").create({ title: "Mine" });
+    await seconds(1);
+    setNavigatorOnLine(true);
+    store.full = true;
+    void mine.offline.sync();
+    await jest.advanceTimersByTimeAsync(500);
+    store.full = false;
+    await other.table("posts").delete(row!.id as string);
+    await seconds(60);
+    world.state.gate = undefined;
+    expect([...world.rows("posts").values()]).toEqual([]);
+    for (const { offline, table } of [mine, other]) {
+        expect((await table("posts").find()).data).toEqual([]);
+        expect(await offline.api.pending()).toEqual([]);
+        offline.dispose();
+    }
+});
+
+it.each([
+    { what: "create", again: 0 }, { what: "create", again: 1 }, { what: "edit", again: 0 }, { what: "edit", again: 1 }
+])("the next edit is not refused when the answer to the $what being sent is lost, and tab $again sends it again", async ({ what, again }) => {
+    const world = offlineWorld();
+    if (what === "edit") world.rows("posts").set("p1", { id: "p1", title: "One" });
+    const store = new Disk();
+    const told: unknown[] = [];
+    const [mine, other] = [0, 1].map(() => world.tab({ store, crossTab: true, syncIntervalMs: 0, onSyncError: (_error, write) => { told.push(write.data); } }));
+    await Promise.all([mine, other].map(({ table }) => table("posts").find()));
+    world.state.gate = () => new Promise((resolve) => setTimeout(resolve, 1_000));
+    let writes = 0;
+    world.state.fault = ({ op }) => (op === "create" || op === "update") && ++writes === 1 ? "lost" : undefined;
+    setNavigatorOnLine(false);
+    const id = what === "edit" ? "p1" : (await mine.table("posts").create({ title: "Mine" }))!.id as string;
+    if (what === "edit") await mine.table("posts").update(id, { title: "Mine" });
+    await seconds(1);
+    setNavigatorOnLine(true);
+    store.full = true;
+    void mine.offline.sync();
+    await jest.advanceTimersByTimeAsync(500);
+    store.full = false;
+    await other.table("posts").update(id, { note: "Typed meanwhile" });
+    await seconds(5);
+    void [mine, other][again].offline.sync();
+    await seconds(60);
+    expect(told).toEqual([]);
+    expect(world.rows("posts").get(id)).toEqual({ id, title: "Mine", note: "Typed meanwhile" });
+    for (const { offline } of [mine, other]) {
+        expect(await offline.api.pending()).toEqual([]);
+        offline.dispose();
+    }
+});
