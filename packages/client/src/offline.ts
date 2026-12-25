@@ -2147,7 +2147,7 @@ export class OfflineManager {
                     data: row,
                     generatedId: providedId === undefined,
                     ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey, data: { ...(data as AnyRow) }, id } } : {})
-                }, ticket);
+                }, ticket, sent);
                 this.notifyCollection(slug);
                 return row;
             }),
@@ -2214,7 +2214,7 @@ export class OfflineManager {
                             }
                         }
                         : {})
-                }, ticket);
+                }, ticket, sent);
                 this.notifyCollection(slug);
                 return rows;
             }),
@@ -2297,7 +2297,7 @@ export class OfflineManager {
                             }
                         }
                         : {})
-                }, ticket);
+                }, ticket, sent);
                 this.notifyCollection(slug);
                 return row;
             }),
@@ -2344,7 +2344,7 @@ export class OfflineManager {
                     updates: updates.map((u) => ({ id: u.id,
 data: u.data as AnyRow })),
                     ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey } } : {})
-                }, ticket);
+                }, ticket, sent);
                 this.notifyCollection(slug);
                 return updates.map(({ id }, i) => optimisticRow<M>(rows[i] ?? {}, id));
             }),
@@ -2406,7 +2406,7 @@ data: u.data as AnyRow })),
                     type: "deleteMany",
                     ids,
                     ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey } } : {})
-                }, ticket);
+                }, ticket, sent);
                 this.notifyCollection(slug);
             }),
 
@@ -2463,7 +2463,7 @@ data: u.data as AnyRow })),
                     ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey } } : {}),
                     // Kept with `onConflict` or without: the caller asked for it.
                     ...(options?.ifMatch ? { ifMatch: options.ifMatch } : {})
-                }, ticket);
+                }, ticket, sent);
                 this.notifyCollection(slug);
                 return optimisticRow<M>(row ?? {}, id);
             }),
@@ -2500,7 +2500,7 @@ data: u.data as AnyRow })),
                     id,
                     ...(sent || options?.idempotencyKey ? { sent: { idempotencyKey } } : {}),
                     ...(options?.ifMatch ? { ifMatch: options.ifMatch } : {})
-                }, ticket);
+                }, ticket, sent);
                 this.notifyCollection(slug);
             }),
 
@@ -4196,10 +4196,14 @@ data: u.data as AnyRow })),
      * row without the first.
      *
      * Answers with the rows as the write leaves them, in the order it names them.
+     * One that `wentOut`, with no answer, and that the store does not take, may
+     * have been applied all the same: told only that the disk is full, an app
+     * that tried it again had the row twice.
      */
     private enqueue(
         mutation: Omit<PendingMutation, "mutationId" | "queuedAt" | "rollback">,
-        ticket: ScopeTicket
+        ticket: ScopeTicket,
+        wentOut: boolean
     ): Promise<(AnyRow | undefined)[]> {
         return this.inTurn(async () => {
             if (this.isCurrent(ticket)) await this.ensureQueueLoaded();
@@ -4223,7 +4227,10 @@ data: u.data as AnyRow })),
                         : {})
                 }));
                 return { ...step, result: targets.map((id) => after.get(String(id))) };
-            }, !this.mayCancel(mutation));
+            }, !this.mayCancel(mutation)).catch((cause: unknown) => {
+                if (!wentOut || !mutation.sent) throw cause;
+                throw outcomeUnknown(`a write to "${mutation.collection}"`, { idempotencyKey: mutation.sent.idempotencyKey, cause });
+            });
             if (!this.isCurrent(ticket)) {
                 // Signed in again since, or their data was cleared: the queue
                 // in memory is theirs, and was read before this joined it.
