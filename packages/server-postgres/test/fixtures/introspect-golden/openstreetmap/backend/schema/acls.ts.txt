@@ -1,10 +1,5 @@
 import { defineTable, col } from "@corabase/server/schema";
 
-// ⚠ Not reproduced exactly by `cora db push` — read before pushing:
-//   - "k" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "v" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "domain" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "mx" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
 export const acls = defineTable("acls", {
     columns: {
         id: col.bigserial({ mode: "number" }).primaryKey(),

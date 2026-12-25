@@ -3,11 +3,6 @@ import { users } from "./users";
 import { oauthApplications } from "./oauth_applications";
 import { oauthOpenidRequests } from "./oauth_openid_requests";
 
-// ⚠ Not reproduced exactly by `cora db push` — read before pushing:
-//   - "token" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "scopes" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "code_challenge" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "code_challenge_method" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
 export const oauthAccessGrants = defineTable("oauth_access_grants", {
     columns: {
         id: col.bigserial({ mode: "number" }).primaryKey(),

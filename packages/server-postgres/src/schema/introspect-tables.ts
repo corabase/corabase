@@ -39,7 +39,14 @@ import type {
     TableDescriptor,
     UnmappedTable
 } from "@corabase/types";
-import { isCorabaseInternalTable, policyToSecurityRule, tableGeneratedPolicyNames } from "@corabase/common";
+import {
+    CORABASE_ADMIN_REQUEST_ROLE,
+    CORABASE_ADMIN_ROLE,
+    LEGACY_CORABASE_ADMIN_REQUEST_ROLE,
+    LEGACY_CORABASE_ADMIN_ROLE,
+    LEGACY_CORABASE_USER_ROLE
+} from "@corabase/types";
+import { CORABASE_USER_ROLE, isCorabaseInternalTable, policyToSecurityRule, tableGeneratedPolicyNames } from "@corabase/common";
 import { detailsLeftBehind, isAuthUsersReference, isCallerIdDefault, objectsLeftBehind, plainIndexes, translateSupabaseRoles, type LeftBehind } from "./introspect-foreign";
 import { firstFreeKey, toWireKey } from "@corabase/utils";
 
@@ -410,8 +417,25 @@ export function describeTables(metadata: SchemaMetadata, options: DescribeTables
                 sql: `ALTER TABLE ${quoteIdent(schema)}.${quoteIdent(check.table_name)} ADD CONSTRAINT ${quoteIdent(check.constraint_name)} ${check.definition};`
             });
         }
+        // Its schema is not this run's, so there is no table to relate to.
+        const outward = new Map<string, ForeignKeyRow[]>();
+        for (const fk of metadata.externalFks ?? []) {
+            if (!fk.constraint_name || !servedNames.has(fk.table_name) || isAuthUsersReference(fk)) continue;
+            const id = JSON.stringify([fk.table_name, fk.constraint_name]);
+            outward.set(id, [...(outward.get(id) ?? []), fk]);
+        }
+        for (const keys of outward.values()) {
+            const [fk] = keys;
+            const target = `${quoteIdent(fk.foreign_schema ?? "")}.${quoteIdent(fk.foreign_table_name)}`;
+            leftBehind.push({
+                kind: "foreign key", name: fk.constraint_name ?? "", table: fk.table_name,
+                why: `it points at ${fk.foreign_schema}.${fk.foreign_table_name}, in a schema this run did not read, so no relation holds it; \`db push\` leaves it where it is, and a new database needs its SQL`,
+                sql: foreignKeyStatement(schema, fk.constraint_name ?? "", keys, target)
+            });
+        }
         const served = <T extends { table_name: string }>(rows: readonly T[] | undefined) => (rows ?? []).filter(row => servedNames.has(row.table_name));
-        if (metadata.details) leftBehind.push(...detailsLeftBehind(schema, served(metadata.details), served(metadata.comments)));
+        if (metadata.details) leftBehind.push(...detailsLeftBehind(schema, metadata.details.filter(detail =>
+            servedNames.has(detail.table_name) || detail.kind === "foreign table" || detail.kind === "not ours"), served(metadata.comments)));
     }
     // Keys first, for every table: a relation names its target's key column.
     const shapes = new Map<string, TableShape>();
@@ -464,6 +488,15 @@ interface TableShape {
 
 const quoteIdent = (name: string): string => `"${name.replace(/"/g, "\"\"")}"`;
 
+/** What adds the foreign key `rows` are the columns of. */
+function foreignKeyStatement(schema: string, constraint: string, rows: readonly ForeignKeyRow[], target: string): string {
+    const ordered = [...rows].sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
+    const { table_name: table, delete_rule: onDelete, update_rule: onUpdate } = rows[0];
+    return `ALTER TABLE ${quoteIdent(schema)}.${quoteIdent(table)} ADD CONSTRAINT ${quoteIdent(constraint)} ` +
+        `FOREIGN KEY (${ordered.map(r => quoteIdent(r.column_name)).join(", ")}) REFERENCES ${target} (${ordered.map(r => quoteIdent(r.foreign_column_name)).join(", ")})` +
+        `${onDelete && onDelete !== "NO ACTION" ? ` ON DELETE ${onDelete}` : ""}${onUpdate && onUpdate !== "NO ACTION" ? ` ON UPDATE ${onUpdate}` : ""};`;
+}
+
 /** `NOT NULL` facts, as the catalogue says them. */
 const isNotNull = (col: TableColumn): boolean => col.is_nullable === "NO";
 
@@ -480,16 +513,12 @@ function linkableForeignKeys(meta: TableMeta, context: TableContext): ForeignKey
         if (rows.length > 1) {
             context.note(meta.name, `the foreign key ${constraint} spans (${rows.map(r => r.column_name).join(", ")}); a relation holds one column, so its columns are plain columns.`);
             if (context.generate) {
-                const ordered = [...rows].sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
                 context.leftBehind.push({
                     kind: "foreign key",
                     name: constraint,
                     table: meta.name,
                     why: "a foreign key over several columns has no relation to hold it; `db push` leaves it where it is, and a new database needs its SQL",
-                    sql: `ALTER TABLE ${quoteIdent(context.schema)}.${quoteIdent(meta.name)} ADD CONSTRAINT ${quoteIdent(constraint)} ` +
-                        `FOREIGN KEY (${ordered.map(r => quoteIdent(r.column_name)).join(", ")}) REFERENCES ` +
-                        `${quoteIdent(context.schema)}.${quoteIdent(fk.foreign_table_name)} (${ordered.map(r => quoteIdent(r.foreign_column_name)).join(", ")})` +
-                        `${fk.delete_rule && fk.delete_rule !== "NO ACTION" ? ` ON DELETE ${fk.delete_rule}` : ""};`
+                    sql: foreignKeyStatement(context.schema, constraint, rows, `${quoteIdent(context.schema)}.${quoteIdent(fk.foreign_table_name)}`)
                 });
             }
             continue;
@@ -645,6 +674,12 @@ function describeColumn(col: TableColumn, key: string, meta: TableMeta, context:
     } else if (!sequenceKey) {
         const fallback = defaultOf(col, type);
         if (fallback) out.default = fallback;
+        if (context.generate && fallback?.kind === "database") {
+            context.leftBehind.push({
+                kind: "setting", name: col.column_name, table: meta.name,
+                why: `the DEFAULT is ${col.column_default ?? ""}, declared \`.dbDefault()\`; \`db push\` leaves it so, and a new database gets none`
+            });
+        }
     }
     if (facts.description !== undefined) out.description = facts.description;
     if (facts.foreignKeyOf !== undefined) out.foreignKeyOf = facts.foreignKeyOf;
@@ -786,7 +821,7 @@ function columnTypeOf(col: TableColumn, context: TableContext, table: string): C
             if (typeof col.character_maximum_length === "number" && col.character_maximum_length > 0) {
                 return { kind: "varchar", length: col.character_maximum_length };
             }
-            context.note(table, `"${col.column_name}" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.`);
+            // The two hold the same values, and a push leaves the column as it is.
             return { kind: "text" };
         case "character": return { kind: "char", length: typeof col.character_maximum_length === "number" && col.character_maximum_length > 0 ? col.character_maximum_length : 1 };
         case "uuid": return { kind: "uuid" };
@@ -1180,6 +1215,10 @@ const adminBaselineNames = (table: string): Set<string> =>
     tableGeneratedPolicyNames({ slug: table, table, columns: {}, links: {}, idKey: "id", rules: [], auth: false });
 
 /** A `pg_policies` row as the rule `db push` compiles back into it. */
+/** The roles a request can run as, whose policies apply without a grant. */
+const REQUEST_ROLES: ReadonlySet<string> = new Set(["public", CORABASE_USER_ROLE, CORABASE_ADMIN_ROLE, CORABASE_ADMIN_REQUEST_ROLE,
+    LEGACY_CORABASE_USER_ROLE, LEGACY_CORABASE_ADMIN_ROLE, LEGACY_CORABASE_ADMIN_REQUEST_ROLE]);
+
 function readRule(policy: PolicyRow): SecurityRule {
     const cmd = policy.cmd.toUpperCase();
     return policyToSecurityRule({
@@ -1220,22 +1259,41 @@ function rlsOf(row: TableRow, table: string, context: TableContext): RlsDescript
     // Supabase's `TO anon` / `TO authenticated`, translated (see
     // `translateSupabaseRoles`); a policy only for `service_role` is dropped.
     const ruleOf = (policy: PolicyRow): SecurityRule | null => {
-        if (!context.supabase) return readRule(policy);
+        if (!context.supabase) {
+            const rule = readRule(policy);
+            const roles = (rule.pgRoles ?? []).filter(role => !REQUEST_ROLES.has(role));
+            if (roles.length > 0) {
+                context.note(table, `policy "${policy.policy_name}" is TO ${roles.join(", ")}; a request runs as ${CORABASE_USER_ROLE}, and the server does not start until that role is given ` +
+                    `${roles.length === 1 ? "it" : "them"} (${roles.map(role => `GRANT ${role} TO ${CORABASE_USER_ROLE} WITH INHERIT TRUE`).join("; ")}) or the rule's \`pgRoles\` is taken out.`);
+            }
+            return rule;
+        }
         const translated = translateSupabaseRoles(readRule(policy));
         if (translated.note) context.note(table, translated.note, "remark");
         return translated.rule;
     };
     const rules = (list: PolicyRow[]): SecurityRule[] => list.map(ruleOf).filter((rule): rule is SecurityRule => rule !== null);
+    // A rule names its policy as the statement does, and one with a quote in it breaks the statement.
+    const sayable = policies.filter(policy => !policy.policy_name.includes("\""));
+    for (const policy of policies.filter(each => !sayable.includes(each))) {
+        context.leftBehind.push({
+            kind: "policy", name: policy.policy_name, table,
+            why: "a rule's name cannot hold a double quote; `db push` leaves the policy in force, and a new database needs its SQL",
+            sql: `CREATE POLICY ${quoteIdent(policy.policy_name)} ON ${quoteIdent(context.schema)}.${quoteIdent(table)} AS ${policy.permissive} FOR ${policy.cmd} ` +
+                `TO ${policy.roles.map(role => role === "public" ? role : quoteIdent(role)).join(", ")}` +
+                `${policy.qual === null ? "" : ` USING (${policy.qual})`}${policy.with_check === null ? "" : ` WITH CHECK (${policy.with_check})`};`
+        });
+    }
     if (row.rls_enabled === false) {
         // The push switches RLS on whatever the file says; the table keeps the
         // baseline (nothing narrowed anyone before) and its own policies.
-        const own = rules(policies.filter(policy => !baseline.has(policy.policy_name)));
+        const own = rules(sayable.filter(policy => !baseline.has(policy.policy_name)));
         return own.length > 0 ? { posture: "rules", rules: own, defaultPolicies: true } : { posture: "admin-only", rules: [], defaultPolicies: true };
     }
     const present = new Set(policies.map(policy => policy.policy_name));
     if (row.rls_enabled !== true && present.size === 0) return { posture: "admin-only", rules: [], defaultPolicies: true };
     const keepsBaseline = [...baseline].every(name => present.has(name));
-    const own = rules(policies.filter(policy => !(keepsBaseline && baseline.has(policy.policy_name))));
+    const own = rules(sayable.filter(policy => !(keepsBaseline && baseline.has(policy.policy_name))));
     if (keepsBaseline) return own.length > 0 ? { posture: "rules", rules: own, defaultPolicies: true } : { posture: "admin-only", rules: [], defaultPolicies: true };
     if (own.length > 0) return { posture: "rules", rules: own, defaultPolicies: false };
     // RLS on and no policy: only the owner connection reaches the rows. Its

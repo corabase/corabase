@@ -11,6 +11,8 @@ import { parseEnvBoolean } from "@corabase/types";
 
 import {
     buildTablesMap,
+    describeOtherSchemas,
+    describeOwnPolicyTables,
     describeRlsOffTables,
     DEFAULT_AUTH_TABLE,
     generateAuthTableModule,
@@ -20,7 +22,7 @@ import {
     safeHostFromUrl
 } from "./introspect-db-logic";
 import { detectCmsDir, projectEnvNames } from "./introspect-db-project";
-import { countRowsUpTo, isUsableFileName, quoteRelation, readSchemaMetadata } from "./introspect-db-queries";
+import { countRowsUpTo, isUsableFileName, otherSchemas, quoteRelation, readSchemaMetadata } from "./introspect-db-queries";
 import { classifyTables, lookupCandidates, LOOKUP_MAX_ROWS } from "./introspect-db-structure";
 import { parseCheckConstraints } from "./introspect-db-constraints";
 import { looksLikeSupabase, renderLeftBehindSql } from "./introspect-foreign";
@@ -309,6 +311,17 @@ async function main() {
             outWarn(chalk.yellow(`⚠ ${headline}`));
             for (const line of rest) outWarn(chalk.gray(`  ${line}`));
             outWarn(chalk.gray("  `cora db push --dry-run` lists every policy it would create."));
+        }
+
+        for (const said of [
+            describeOwnPolicyTables(generation.ownPolicies.filter((table) => written.has(table))),
+            describeOtherSchemas(pgSchema, await otherSchemas(client, pgSchema))
+        ]) {
+            if (!said) continue;
+            const [headline, ...rest] = said.split("\n");
+            outWarn("");
+            outWarn(chalk.yellow(`⚠ ${headline}`));
+            for (const line of rest) outWarn(chalk.gray(`  ${line}`));
         }
 
         // backend/schema/index.ts: its exports are the tables the backend

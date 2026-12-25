@@ -154,7 +154,8 @@ export interface DatabaseObjectRow {
  * the files.
  */
 export interface TableDetailRow {
-    kind: "unique" | "unique index" | "exclude" | "foreign key" | "identity" | "collation" | "domain" | "partitioned";
+    kind: "unique" | "unique index" | "exclude" | "foreign key" | "identity" | "collation" | "domain" | "partitioned" | "inheritance"
+        | "unlogged" | "virtual" | "not valid" | "foreign table" | "not ours";
     table_name: string;
     /** The constraint, the index, or the column. */
     name: string;
@@ -682,6 +683,8 @@ export interface SchemaGeneration {
     failed: { table: string; reason: string }[];
     /** The generated tables whose row-level security is off: the first push switches it on. */
     rlsOff: string[];
+    /** Tables with row-level security on that keep their own policies and get no others (`defaultPolicies: false`). */
+    ownPolicies: string[];
     /** What the files do not carry, each with why and the SQL that recreates it (`describeTables`). */
     leftBehind: LeftBehind[];
 }
@@ -917,6 +920,7 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
             ...[...unkeyable].map(([table, reason]) => ({ table, reason }))
         ],
         rlsOff: [],
+        ownPolicies: [],
         leftBehind: described.leftBehind
     };
     for (const descriptor of described.tables) {
@@ -953,6 +957,7 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
         }
         const row = metadata.tables.find(candidate => candidate.table_name === descriptor.table);
         if (row?.rls_enabled === false) out.rlsOff.push(descriptor.table);
+        else if (!descriptor.rls.defaultPolicies) out.ownPolicies.push(descriptor.table);
         const classification = input.classifications?.get(descriptor.table);
         const header = [
             ...(classification && classification.role !== "entity"
@@ -1010,6 +1015,26 @@ export function describeRlsOffTables(tableNames: readonly string[]): string | un
         `${[...tableNames].sort().join(", ")}.\n` +
         "The first `cora dev` switches it on (so does `cora db push`): from then on the server and admins reach " +
         "their rows, and anyone else what each table's `rls` grants.";
+}
+
+/**
+ * What a table that keeps only its own policies shows the admin panel, for the
+ * introspection to say once, or `undefined` when there is none. A policy that
+ * reads a setting of the old application's (`app.tenant_id`) lets nobody in
+ * here, and the panel then shows an empty table where the database has rows.
+ */
+export function describeOwnPolicyTables(tableNames: readonly string[]): string | undefined {
+    if (tableNames.length === 0) return undefined;
+    return `${tableNames.length} table(s) keep their own policies and get no others: ${[...tableNames].sort().join(", ")}.\n` +
+        "Admins, the service key and `corabase.dataAsAdmin` read and write the rows those policies let them, which can be none.\n" +
+        "Take `defaultPolicies: false` out of a table's file to let them reach every row of it.";
+}
+
+/** Says the other schemas that hold tables, or `undefined` when there is none: a run reads one. */
+export function describeOtherSchemas(read: string, others: readonly { schema: string; tables: number }[]): string | undefined {
+    if (others.length === 0) return undefined;
+    return `Only the schema "${read}" was read. ${others.map(({ schema, tables }) => `"${schema}" has ${tables} table(s)`).join(", ")}: ` +
+        "run again with --schema <name> for each to be served.";
 }
 
 /**

@@ -462,7 +462,7 @@ export const TABLE_DETAILS_QUERY = `
     WHERE n.nspname = $1 AND NOT c.relispartition
       AND (con.contype = 'x'
            OR (con.contype = 'u' AND pg_get_constraintdef(con.oid) <> 'UNIQUE (' || quote_ident(a.attname) || ')')
-           OR (con.contype = 'f' AND array_length(con.conkey, 1) = 1 AND (con.confupdtype <> 'a' OR con.condeferrable)))
+           OR (con.contype = 'f' AND array_length(con.conkey, 1) = 1 AND con.condeferrable))
     UNION ALL
     SELECT 'unique index', t.relname, ic.relname, pg_get_indexdef(i.indexrelid)
     FROM pg_index i
@@ -495,8 +495,45 @@ export const TABLE_DETAILS_QUERY = `
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = $1 AND c.relkind = 'p' AND NOT c.relispartition
+    UNION ALL
+    SELECT 'inheritance', c.relname, p.relname, CASE WHEN i.inhrelid = c.oid THEN 'child' ELSE 'parent' END
+    FROM pg_inherits i
+    JOIN pg_class c ON c.oid IN (i.inhrelid, i.inhparent)
+    JOIN pg_class p ON p.oid IN (i.inhrelid, i.inhparent) AND p.oid <> c.oid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $1 AND c.relkind = 'r' AND p.relkind = 'r'
+    UNION ALL
+    SELECT CASE WHEN c.relkind = 'f' THEN 'foreign table' WHEN c.relpersistence = 'u' THEN 'unlogged' ELSE 'not ours' END, c.relname, c.relname, NULL
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $1 AND NOT c.relispartition
+      AND (c.relkind = 'f' OR (c.relkind = 'r' AND (c.relpersistence = 'u' OR c.relname LIKE 'drizzle\\_%' OR c.relname LIKE 'rebase\\_%')))
+    UNION ALL
+    SELECT 'virtual', c.relname, a.attname, NULL
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $1 AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = 'v'
+    UNION ALL
+    SELECT 'not valid', c.relname, con.conname, pg_get_constraintdef(con.oid)
+    FROM pg_constraint con
+    JOIN pg_class c ON c.oid = con.conrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $1 AND NOT c.relispartition AND con.contype IN ('f', 'c') AND NOT con.convalidated
     ORDER BY 2, 1, 3
 `;
+
+/** The other schemas with tables in them, and how many. `pg_%` and Corabase's own are nobody's to read. */
+export async function otherSchemas(client: QueryableClient, schema: string): Promise<{ schema: string; tables: number }[]> {
+    const { rows } = await client.query(`
+        SELECT n.nspname AS "schema", count(*)::int AS "tables"
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND n.nspname NOT IN ($1, '${CORABASE_SCHEMA}', 'rebase', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%'
+          AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
+        GROUP BY 1 ORDER BY 1`, [schema]);
+    return rows.map(row => ({ schema: String(row.schema), tables: Number(row.tables) }));
+}
 
 /**
  * CHECK constraints, as the source text Postgres reproduces them from.
@@ -661,7 +698,8 @@ export async function readSchemaMetadata(
             ? { objects: objects.rows.filter((o) => o.kind !== "trigger" || (o.table_name !== null && o.table_name !== undefined && known.has(o.table_name))) }
             : {}),
         ...(stamped ? { stampedOnUpdate: scoped(stamped.rows) } : {}),
-        ...(details ? { details: scoped(details.rows) } : {}),
+        // Whole: some are of a table left out, which is what they say.
+        ...(details ? { details: details.rows } : {}),
         ...(rollups.length > 0 ? { rollups } : {}),
         uniques: scoped(uniques.rows),
         indexes: scoped(indexes.rows),

@@ -1,8 +1,5 @@
 import { defineTable, col } from "@corabase/server/schema";
 
-// ⚠ Not reproduced exactly by `cora db push` — read before pushing:
-//   - "locked_by" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
-//   - "queue" is a varchar with no length, declared as text: a push would convert it to text, which keeps every value.
 export const delayedJobs = defineTable("delayed_jobs", {
     columns: {
         id: col.bigserial({ mode: "number" }).primaryKey(),
