@@ -10,7 +10,7 @@ export const territories = defineTable("territories", {
     },
     relations: {
         region: rel.belongsTo(() => region, { onDelete: "no action" }),
-        employees: rel.manyToMany(() => employees, { through: "employee_territories" })
+        employees: rel.manyToMany(() => employees, { through: "employee_territories", onDelete: "no action" })
     },
     rls: "admin-only"
 });

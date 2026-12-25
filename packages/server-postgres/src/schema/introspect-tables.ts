@@ -1119,6 +1119,9 @@ function inverseRelations(table: string, shape: TableShape, shapes: ReadonlyMap<
     for (const junction of context.joinTables) {
         const jt = context.tablesMap.get(junction);
         if (!jt || jt.fks.length < 2) continue;
+        // A `manyToMany` deletes its links with either end unless it says otherwise.
+        const rule = actionOf(jt.fks[0].delete_rule?.toLowerCase());
+        const onDelete = rule !== undefined && rule !== "cascade" ? { onDelete: rule } : {};
         const keyPosition = (fk: ForeignKeyRow): number => {
             const position = jt.pks.indexOf(fk.column_name);
             return position === -1 ? Number.MAX_SAFE_INTEGER : position;
@@ -1140,7 +1143,8 @@ function inverseRelations(table: string, shape: TableShape, shapes: ReadonlyMap<
                 kind: "manyToMany",
                 target: table,
                 cardinality: "many",
-                through: { table: junction, sourceKey: own.column_name, targetKey: otherEnd.column_name, pivot: pivot() }
+                through: { table: junction, sourceKey: own.column_name, targetKey: otherEnd.column_name, pivot: pivot() },
+                ...onDelete
             });
             continue;
         }
@@ -1162,7 +1166,8 @@ function inverseRelations(table: string, shape: TableShape, shapes: ReadonlyMap<
             kind: "manyToMany",
             target: otherEnd.foreign_table_name,
             cardinality: "many",
-            through: { table: junction, sourceKey: own.column_name, targetKey: otherEnd.column_name, pivot: pivot() }
+            through: { table: junction, sourceKey: own.column_name, targetKey: otherEnd.column_name, pivot: pivot() },
+            ...onDelete
         });
     }
     return out;

@@ -323,7 +323,11 @@ function buildContext(metadata: SchemaMetadata, tables: Map<string, TableMeta>):
  * - exactly two single-column foreign keys, to two distinct columns;
  * - that pair is unique — it is the primary key, or a unique index covers it.
  *   Without this the table can hold the same pair twice, which is a list of
- *   events between two things, not a set membership;
+ *   events between two things, not a set membership. Neither column may be
+ *   NULL, for the same reason: a unique index lets any number of those in;
+ * - both keys do the same when their row is deleted: a `manyToMany` states one
+ *   rule for the two, so `blocks` (cascade on the one side, restrict on the
+ *   other) would have one of them rewritten;
  * - no payload columns. A join row that carries a quantity is an association
  *   with attributes, and collapsing it into a many-to-many silently drops those
  *   attributes from the UI entirely;
@@ -354,6 +358,8 @@ function classifyJunction(table: string, context: AnalysisContext): TableClassif
     const pair = [first.columns[0], second.columns[0]];
     const uniqueSets = uniqueColumnSets(table, meta.pks, context.uniques);
     if (!uniqueSets.some((set) => sameColumnSet(set, pair))) return null;
+    if (meta.columns.some((column) => pair.includes(column.column_name) && column.is_nullable === "YES")) return null;
+    if (first.deleteRule !== second.deleteRule) return null;
 
     const fkColumns = new Set(pair);
     const payload = meta.columns.filter((column) => isPayloadColumn(column, meta.pks, fkColumns));

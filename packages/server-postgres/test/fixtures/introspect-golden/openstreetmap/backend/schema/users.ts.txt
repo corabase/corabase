@@ -106,15 +106,18 @@ export const users = defineTable("users", {
         changesets_via_changesets_subscribers: rel.manyToMany(() => changesets, {
             through: "changesets_subscribers",
             sourceKey: "subscriber_id",
-            targetKey: "changeset_id"
+            targetKey: "changeset_id",
+            onDelete: "no action"
         }),
         diary_entries_via_diary_entry_subscriptions: rel.manyToMany(() => diaryEntries, {
             through: "diary_entry_subscriptions",
-            targetKey: "diary_entry_id"
+            targetKey: "diary_entry_id",
+            onDelete: "no action"
         }),
         notes_via_note_subscriptions: rel.manyToMany(() => notes, {
             through: "note_subscriptions",
-            targetKey: "note_id"
+            targetKey: "note_id",
+            onDelete: "no action"
         })
     },
     rls: "admin-only"

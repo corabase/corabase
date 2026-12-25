@@ -22,7 +22,7 @@ export const track = defineTable("track", {
         genre: rel.belongsTo(() => genre, { onDelete: "no action" }),
         mediaType: rel.belongsTo(() => mediaType, { onDelete: "no action" }),
         invoice_line: rel.hasMany(() => invoiceLine),
-        playlist: rel.manyToMany(() => playlist)
+        playlist: rel.manyToMany(() => playlist, { onDelete: "no action" })
     },
     rls: "admin-only"
 });

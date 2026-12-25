@@ -34,13 +34,15 @@ export const film = defineTable("film", {
             through: "film_actor",
             pivot: {
                 lastUpdate: col.timestamp({ withTimezone: true }).notNull().onCreateNow()
-            }
+            },
+            onDelete: "restrict"
         }),
         category: rel.manyToMany(() => category, {
             through: "film_category",
             pivot: {
                 lastUpdate: col.timestamp({ withTimezone: true }).notNull().onCreateNow()
-            }
+            },
+            onDelete: "restrict"
         })
     },
     rls: "admin-only"
