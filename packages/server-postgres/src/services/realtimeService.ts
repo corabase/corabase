@@ -5236,28 +5236,37 @@ lastSeen: Date.now() });
     /**
      * Record that this instance just delivered `key` via the app path.
      *
-     * Expired entries are purged so the map cannot grow unbounded under write
-     * load — once it holds over 1,000, and at most once per dedup window. The
-     * purge walks the whole map, and it used to run on every write past 1,000:
-     * inside one window nothing has expired yet, so a burst of writes walked
-     * all of it each time (703 ms of event loop for 20,000 marks). Once a
-     * window, the map holds at most two windows' writes.
+     * Each carries the row it left, so one whose echo never comes is let go of
+     * once it has expired, not only when many more follow it: the last
+     * thousand rows written used to stay for good. One timer does it for all,
+     * once a dedup window while there are any, so the map holds at most two
+     * windows' writes, and a burst does not walk it on every one of them.
      */
     private markAppEmit(key: string, image?: RowChangeImage): void {
-        const now = Date.now();
-        const expiry = now + RealtimeService.CDC_DEDUP_WINDOW_MS;
+        const expiry = Date.now() + RealtimeService.CDC_DEDUP_WINDOW_MS;
+        // Taken out first, so that the oldest are at the front.
+        this.recentAppEmits.delete(key);
         this.recentAppEmits.set(key, image?.before === undefined || image.after === undefined
             ? { expiry, judged: false }
             : { expiry, judged: true, after: image.after });
-        if (this.recentAppEmits.size > 1000 && now >= this.nextAppEmitPurgeAt) {
-            this.nextAppEmitPurgeAt = now + RealtimeService.CDC_DEDUP_WINDOW_MS;
-            for (const [k, { expiry }] of this.recentAppEmits) {
-                if (expiry <= now) this.recentAppEmits.delete(k);
-            }
-        }
+        this.appEmitPurge ??= this.purgeAppEmitsLater();
     }
-    /** When {@link markAppEmit} may next purge expired entries. */
-    private nextAppEmitPurgeAt = 0;
+
+    /** Set while {@link recentAppEmits} holds any. */
+    private appEmitPurge: ReturnType<typeof setTimeout> | undefined;
+
+    private purgeAppEmitsLater(): ReturnType<typeof setTimeout> {
+        const timer = setTimeout(() => {
+            const now = Date.now();
+            for (const [key, { expiry }] of this.recentAppEmits) {
+                if (expiry > now) break;
+                this.recentAppEmits.delete(key);
+            }
+            this.appEmitPurge = this.recentAppEmits.size > 0 ? this.purgeAppEmitsLater() : undefined;
+        }, RealtimeService.CDC_DEDUP_WINDOW_MS);
+        timer.unref?.();
+        return timer;
+    }
 
     /** Take the unexpired record of an app write announced under `key`, if there is one. */
     private consumeAppEmit(key: string): AppEmit | undefined {

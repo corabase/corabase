@@ -323,6 +323,24 @@ describe("RealtimeService — the record of its own writes", () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
 
+    it("keeps no row whose echo never came once its window is over, and no timer", () => {
+        const service = new RealtimeService(spiedDrizzle().db, new FixtureTableRegistry());
+        const kept = (): Map<string, unknown> => Reflect.get(service, "recentAppEmits");
+        const mark = (key: string) => {
+            Reflect.apply(Reflect.get(service, "markAppEmit"), service, [key, { before: { id: 1 }, after: { id: 1, body: "x".repeat(1000) } }]);
+        };
+        for (let i = 0; i < 900; i++) mark(`::posts::${i}`);
+        jest.advanceTimersByTime(200);
+        mark("::posts::0");
+        mark("::posts::late");
+        jest.advanceTimersByTime(100);
+        // Marked again since, or later: inside its own window.
+        expect([...kept().keys()]).toEqual(["::posts::0", "::posts::late"]);
+        jest.advanceTimersByTime(600);
+        expect(kept().size).toBe(0);
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
     it("costs a burst of writes work in proportion to the burst, not its square", () => {
         const small = visitedFor(2_000);
         const large = visitedFor(8_000);
