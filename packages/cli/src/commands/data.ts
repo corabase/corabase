@@ -22,7 +22,7 @@ import chalk from "chalk";
 
 import { parseCommandArgs, UsageError, wantsHelp } from "../utils/args";
 import { unknownCommand } from "../utils/unknown-command";
-import { PROJECT_TARGET_FLAGS, readJson, type ProjectTarget } from "../utils/project-target";
+import { PROJECT_TARGET_FLAGS, readJson, TargetError, type ProjectTarget } from "../utils/project-target";
 import {
     cellText,
     emit,
@@ -672,6 +672,19 @@ export function readImportRows(contents: string, format: string): Record<string,
     return rows;
 }
 
+/**
+ * Why the request that began after `start` rows of the file ended the import.
+ * The server counts a refused row from 0 within its request; the file, from 1.
+ */
+function importStopped(e: unknown, table: string, start: number, end: number): unknown {
+    if (!(e instanceof TargetError)) return e;
+    if (e.code === "timeout" || e.code === "network_error") {
+        const sure = start > 0 ? `Rows 1–${start} of ${table} are written. ` : "";
+        return new TargetError(`${e.message.replace(/\.$/, "")}. ${sure}Rows ${start + 1}–${end} of ${table} may be written or not.`, e.hint, e.code);
+    }
+    return new TargetError(e.message.replace(/(\(\d{3}\): Row )(\d+)(?: of \d+)?/, (_whole, before: string, row: string) => `${before}${start + Number(row) + 1}`), e.hint, e.code);
+}
+
 async function importRows(rawArgs: string[]): Promise<void> {
     const { flags, positionals } = parsedLine(() => parseCommandArgs({
         spec: IMPORT_FLAGS,
@@ -705,24 +718,30 @@ async function importRows(rawArgs: string[]): Promise<void> {
     let written = 0;
     for (let start = 0; start < rows.length; start += batch) {
         const slice = rows.slice(start, start + batch);
+        const end = start + slice.length;
         try {
             const res = await target.request(tablePath(table, "bulk"), {
                 method: "POST",
                 timeoutMs: 120_000,
+                // The rows are not used here, and a caller who may add rows
+                // without reading them is refused one that is asked for.
+                headers: { Prefer: "return=minimal" },
                 json: {
                     rows: slice,
                     ...(flags["--upsert"] ? { upsert: true, onConflict: flags["--upsert"] } : {}),
                     ...(flags["--ignore-duplicates"] ? { ignoreDuplicates: true } : {})
                 }
             });
-            await readJson(res, target, `Rows ${start + 1}–${start + slice.length} of ${table} were refused (${written} written before them)`);
+            const body = await readJson(res, target, `Rows ${start + 1}–${end} of ${table} were refused (${written} written before them)`);
+            const meta = isRecord(body) ? body.meta : undefined;
+            written += isRecord(meta) && typeof meta.written === "number" ? meta.written : slice.length;
         } catch (e) {
-            reportTargetError(e, target);
+            reportTargetError(importStopped(e, table, start, end), target);
         }
-        written += slice.length;
-        if (!isJsonMode() && rows.length > batch) note(chalk.gray(`${written}/${rows.length}`));
+        if (!isJsonMode() && rows.length > batch) note(chalk.gray(`${end}/${rows.length}`));
     }
-    emit(() => success(`Imported ${written} row(s) into ${table} on ${target.label}.`), { table, written });
+    const left = flags["--ignore-duplicates"] && written < rows.length ? `; ${rows.length - written} already there, left as they are` : "";
+    emit(() => success(`Imported ${written} row(s) into ${table} on ${target.label}${left}.`), { table, written });
 }
 
 /* ═══════════════════════════════════════════════════════════════
