@@ -589,56 +589,73 @@ export const IMPORT_FLAGS = {
     "--batch": Number
 } satisfies arg.Spec;
 
-/** Parse one CSV document into rows of strings. Quotes, doubled quotes and newlines in quotes. Exported for tests. */
+/**
+ * Parse one CSV document into rows of strings. Quotes, doubled quotes and
+ * newlines in quotes. A line that cannot be read whole is refused by its number
+ * in the file; the columns a short line does not reach are left out of its row,
+ * so an upsert does not empty them. Exported for tests.
+ */
 export function parseCsv(text: string): Record<string, string>[] {
-    const records: string[][] = [];
+    const records: { cells: string[]; line: number }[] = [];
     let field = "";
-    let record: string[] = [];
-    let quoted = false;
+    let cells: string[] = [];
+    let line = 1;
+    let startedAt = 1;
+    /** The line the open quote is on; 0 outside quotes. */
+    let quotedAt = 0;
+    const endRecord = (): void => {
+        cells.push(field);
+        if (cells.length > 1 || field !== "") records.push({ cells, line: startedAt });
+        cells = [];
+        field = "";
+    };
     for (let i = 0; i < text.length; i++) {
         const ch = text[i];
-        if (quoted) {
+        const newline = ch === "\n" || (ch === "\r" && text[i + 1] !== "\n");
+        if (newline) line++;
+        if (quotedAt > 0) {
             if (ch === "\"" && text[i + 1] === "\"") {
                 field += "\"";
                 i++;
             } else if (ch === "\"") {
-                quoted = false;
+                quotedAt = 0;
             } else {
                 field += ch;
             }
-            continue;
-        }
-        if (ch === "\"") quoted = true;
-        else if (ch === ",") {
-            record.push(field);
+        } else if (ch === "\"" && field === "") {
+            quotedAt = line;
+        } else if (ch === ",") {
+            cells.push(field);
             field = "";
-        } else if (ch === "\n" || ch === "\r") {
-            if (ch === "\r" && text[i + 1] === "\n") i++;
-            record.push(field);
-            records.push(record);
-            record = [];
-            field = "";
-        } else field += ch;
+        } else if (newline) {
+            endRecord();
+            startedAt = line;
+        } else if (ch !== "\r") field += ch;
     }
-    if (field !== "" || record.length > 0) {
-        record.push(field);
-        records.push(record);
-    }
-    const nonEmpty = records.filter(r => !(r.length === 1 && r[0] === ""));
-    const [header, ...rows] = nonEmpty;
+    if (quotedAt > 0) throw new UsageError(`Line ${quotedAt} opens a quote that is never closed. Nothing was read from the file.`);
+    if (field !== "" || cells.length > 0) endRecord();
+    const [header, ...rows] = records;
     if (!header) return [];
-    return rows.map(r => Object.fromEntries(header.map((column, i) => [column, r[i] ?? ""])));
+    return rows.map(row => {
+        if (row.cells.slice(header.cells.length).some(cell => cell !== "")) {
+            throw new UsageError(`Line ${row.line} has ${row.cells.length} cells and the header ${header.cells.length}. A value holding a comma goes in quotes.`);
+        }
+        return Object.fromEntries(header.cells.slice(0, row.cells.length).map((column, i) => [column, row.cells[i]]));
+    });
 }
 
 /** Rows out of a file, by its `--format` or its extension. Exported for tests. */
-export function readImportRows(text: string, format: string): Record<string, unknown>[] {
+export function readImportRows(contents: string, format: string): Record<string, unknown>[] {
+    // Excel saves a byte-order mark, which would be part of the first column's name.
+    const text = contents.replace(/^\uFEFF/, "");
     if (format === "csv") return parseCsv(text);
     if (format === "ndjson") {
-        return text.split(/\r?\n/).filter(line => line.trim()).map((line, i) => {
+        return text.split(/\r?\n/).flatMap((line, i) => {
+            if (!line.trim()) return [];
             try {
                 const row: unknown = JSON.parse(line);
                 if (!isRecord(row)) throw new Error("not an object");
-                return row;
+                return [row];
             } catch (e) {
                 throw new UsageError(`Line ${i + 1} is not a JSON object: ${e instanceof Error ? e.message : String(e)}`);
             }
