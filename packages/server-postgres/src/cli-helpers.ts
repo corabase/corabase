@@ -1365,6 +1365,8 @@ export interface ExistingTable {
     types?: readonly ExistingType[];
     /** Split into partitions, which Atlas has no model of. */
     partitioned?: boolean;
+    /** Another table `INHERITS` it, or it another, which Atlas has no model of either. */
+    inherits?: boolean;
 }
 
 /** Throws when the project declares a view this server cannot create. See `schema/server-version.ts`. */
@@ -1376,12 +1378,18 @@ export async function refuseUnsupportedViews(databaseUrl: string, schemaDir: str
     await withAppClient(databaseUrl, client => assertViewsSupported({ query: async (text) => ({ rows: (await client.query(text)).rows }) }, views));
 }
 
-/** The partitioned tables of the database a push manages, as `schema.table`. */
-export async function readPartitionedTables(databaseUrl: string, schemaDir: string): Promise<string[]> {
+/** A table a push manages and Atlas cannot: its name as `schema.table`, and what it is. */
+export interface TableAtlasLeaves {
+    name: string;
+    is: "partitioned" | "part of an inheritance";
+}
+
+/** The partitioned tables a push manages, and those that inherit or are inherited from. */
+export async function readTablesAtlasLeaves(databaseUrl: string, schemaDir: string): Promise<TableAtlasLeaves[]> {
     const declared = await getTableIncludes(schemaDir);
     return (await queryExistingTables(databaseUrl))
-        .filter(t => t.partitioned && declared.includes(`${t.schema}.${t.table}`))
-        .map(t => `${t.schema}.${t.table}`);
+        .filter(t => (t.partitioned || t.inherits) && declared.includes(`${t.schema}.${t.table}`))
+        .map(t => ({ name: `${t.schema}.${t.table}`, is: t.partitioned ? "partitioned" : "part of an inheritance" }));
 }
 
 /**
@@ -1397,7 +1405,9 @@ export async function queryExistingTables(databaseUrl: string): Promise<Existing
     return withAppClient(databaseUrl, async client => {
         const res = await client.query<ExistingTable>(`
             SELECT n.nspname AS "schema", c.relname AS "table", COALESCE(used.types, '[]'::json) AS "types",
-                   c.relkind = 'p' AS "partitioned"
+                   c.relkind = 'p' AS "partitioned",
+                   c.relkind = 'r' AND NOT c.relispartition
+                       AND EXISTS (SELECT 1 FROM pg_inherits i WHERE c.oid IN (i.inhrelid, i.inhparent)) AS "inherits"
             FROM pg_class c
             JOIN pg_namespace n ON n.oid = c.relnamespace
             LEFT JOIN LATERAL (
@@ -1568,8 +1578,9 @@ export async function getTableExcludes(
 
     // A declared table that is partitioned too: Atlas's free tier reads it as a
     // plain one and stops the whole push on it ("cannot make a partitioned
-    // table non-partitioned"). The push says it is left alone.
-    const excluded = (t: ExistingTable): boolean => wholeSchemas.has(t.schema) || t.partitioned === true || !includes.includes(`${t.schema}.${t.table}`);
+    // table non-partitioned"). One that inherits reads as two tables with a
+    // column each, one sequence between them. The push says it is left alone.
+    const excluded = (t: ExistingTable): boolean => wholeSchemas.has(t.schema) || t.partitioned === true || t.inherits === true || !includes.includes(`${t.schema}.${t.table}`);
     for (const t of existingTables) {
         if (!wholeSchemas.has(t.schema) && elsewhere(t.schema) && excluded(t)) excludes.push(atlasExcludePattern(t.schema, t.table));
     }

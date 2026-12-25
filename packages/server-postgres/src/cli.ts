@@ -53,7 +53,7 @@ import {
     readScratchTypes,
     giveScratchTypes,
     querySchemaObjects,
-    readPartitionedTables,
+    readTablesAtlasLeaves,
     refuseUnsupportedViews,
     takeScratchTypesBack,
     releaseProvisioningLock,
@@ -1447,8 +1447,8 @@ async function dbSchemaCommand(
             // accepting the value. Not a refusal — boot does the same — but said.
             if (databaseUrl) await reportKeptEnumLabels(databaseUrl, schemaDir);
 
-            for (const table of databaseUrl ? await readPartitionedTables(databaseUrl, schemaDir) : []) {
-                outWarn(chalk.yellow(`  ⚠️  ${table} is partitioned: this push leaves its columns, indexes and constraints as they are, and applies its policies.`));
+            for (const table of databaseUrl ? await readTablesAtlasLeaves(databaseUrl, schemaDir) : []) {
+                outWarn(chalk.yellow(`  ⚠️  ${table.name} is ${table.is}: this push leaves its columns, indexes and constraints as they are, and applies its policies.`));
                 outWarn(chalk.gray("     Change them with SQL of your own, in backend/sql or by hand."));
             }
 
@@ -2054,8 +2054,8 @@ async function adoptIdenticalIndexes(databaseUrl: string, schemaDir: string, dry
         return;
     }
     // A partitioned table's indexes are left alone with the rest of it.
-    const partitioned = adoptions.length > 0 ? await readPartitionedTables(databaseUrl, schemaDir) : [];
-    adoptions = adoptions.filter(adoption => !partitioned.includes(`${adoption.schema}.${adoption.table}`));
+    const left = adoptions.length > 0 ? await readTablesAtlasLeaves(databaseUrl, schemaDir) : [];
+    adoptions = adoptions.filter(adoption => !left.some(table => table.name === `${adoption.schema}.${adoption.table}`));
     if (adoptions.length === 0) return;
     out(chalk.gray(dryRun
         ? `  ${adoptions.length} existing index(es) match a declared index; a push renames each to the declared name instead of`
@@ -2105,8 +2105,8 @@ async function prebuildForeignKeyIndexes(databaseUrl: string, schemaDir: string,
         // Not knowing changes nothing that matters: Atlas plans whatever is missing.
         return [];
     }
-    const partitioned = missing.length > 0 ? await readPartitionedTables(databaseUrl, schemaDir) : [];
-    missing = missing.filter(index => !partitioned.includes(`${index.schema}.${index.table}`));
+    const left = missing.length > 0 ? await readTablesAtlasLeaves(databaseUrl, schemaDir) : [];
+    missing = missing.filter(index => !left.some(table => table.name === `${index.schema}.${index.table}`));
     const names = missing.map(index => `${index.schema}.${index.indexName}`);
     if (missing.length === 0 || dryRun) return names;
 
