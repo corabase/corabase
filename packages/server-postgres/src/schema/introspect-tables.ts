@@ -674,6 +674,10 @@ function describeColumn(col: TableColumn, key: string, meta: TableMeta, context:
     } else if (!sequenceKey) {
         const fallback = defaultOf(col, type);
         if (fallback) out.default = fallback;
+        if (meta.pks.includes(col.column_name) && /^(numeric|real|double precision)$/.test(col.data_type) && col.numeric_scale !== 0) {
+            context.note(meta.name, `"${col.column_name}" is a key that can hold a fraction. A row is addressed by a whole number, so one whose key has a fraction is listed ` +
+                "and answers 404 when it is asked for, changed or deleted by its key.");
+        }
         if (context.generate && fallback?.kind === "database") {
             context.leftBehind.push({
                 kind: "setting", name: col.column_name, table: meta.name,

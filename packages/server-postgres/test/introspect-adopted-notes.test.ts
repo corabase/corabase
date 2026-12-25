@@ -70,6 +70,15 @@ it("says who reaches a table that keeps its own policies, and which schemas were
     expect(describeOtherSchemas("hr", [])).toBeUndefined();
 });
 
+it("says that a row whose key has a fraction cannot be addressed", async () => {
+    const own = new PGlite();
+    await own.exec("CREATE TABLE sizes (n numeric(10,2) PRIMARY KEY, v text); CREATE TABLE codes (n numeric(10,0) PRIMARY KEY, v numeric(4,2));");
+    const { file } = await introspectAndPlan(own);
+    expect(file("sizes")).toContain('"n" is a key that can hold a fraction');
+    expect(file("codes")).not.toContain("fraction");
+    await own.close();
+});
+
 it("says which role a policy needs the server to have", async () => {
     const { file } = await introspectAndPlan(db);
     expect(file("notes")).toContain("GRANT app_reader TO cora_user WITH INHERIT TRUE");
