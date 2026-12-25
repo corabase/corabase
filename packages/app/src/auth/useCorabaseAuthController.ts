@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { deepEqual } from "fast-equals";
-import { CorabaseClientError } from "@corabase/types";
+import { CorabaseApiError, CorabaseClientError } from "@corabase/types";
 import type { User, AuthChangeEvent, CorabaseSession } from "@corabase/types";
 import type { AuthConfigResponse } from "./api";
 import { CorabaseAuthController, CorabaseAuthControllerProps } from "./types";
 import { bindSessionCachesToUser, clearSessionCaches } from "./session_caches";
 import { isAppleCancellation } from "./apple-sign-in";
 import { platformSignInFromAddress } from "./platform-signin";
+
+/** Nothing answered, or something in front of a server that is starting did. */
+function isUnreachable(error: unknown): error is Error {
+    return error instanceof CorabaseApiError && (!error.status || error.status >= 500);
+}
+
+/** How long to wait before asking an unreachable server again: 1s, 2s, 4s, … at most 15s. */
+const askAgainIn = (attempt: number) => Math.min(1000 * 2 ** attempt, 15_000);
 
 /**
  * Auth controller hook for JWT-based authentication.
@@ -115,8 +123,43 @@ export function useCorabaseAuthController(
                 // user is unaffected by this failing.
                 console.warn("[Corabase] Could not load the backend auth configuration; " +
                     "the login view will fall back to defaults.", e);
-                if (isMountedRef.current && request === latestConfigRequest) setAuthConfigFailed(true);
+                if (!isMountedRef.current || request !== latestConfigRequest) return;
+                setAuthConfigFailed(true);
+                if (isUnreachable(e)) {
+                    void auth.isInitialized().then(() => waitForServer(e), () => undefined);
+                }
             });
+        }
+
+        // A session held in a cookie is known to the server alone. Opened while
+        // the server could not be reached, the app has no session, and is not
+        // signed out either: say why it shows the sign-in screen, and ask again
+        // until the server answers.
+        let askAgain: ReturnType<typeof setTimeout> | undefined;
+        function waitForServer(failure: Error, attempt = 0) {
+            if (!auth || !isMountedRef.current || auth.getSession()) return;
+            setAuthProviderError(current => current ?? failure);
+            clearTimeout(askAgain);
+            askAgain = setTimeout(async () => {
+                const request = ++latestConfigRequest;
+                try {
+                    const config = await auth.getAuthConfig();
+                    if (!isMountedRef.current) return;
+                    if (request === latestConfigRequest) {
+                        setAuthConfig(config);
+                        setAuthConfigFailed(false);
+                    }
+                    // Refused when there is no session: that is the answer.
+                    if (!auth.getSession()) await auth.refreshSession().catch(() => undefined);
+                    await updateState(auth.getSession());
+                } catch (e: unknown) {
+                    if (isUnreachable(e)) {
+                        waitForServer(failure, attempt + 1);
+                        return;
+                    }
+                }
+                if (isMountedRef.current) setAuthProviderError(current => current === failure ? null : current);
+            }, askAgainIn(attempt));
         }
 
         const syncState = async (event: AuthChangeEvent, session: CorabaseSession | null) => {
@@ -173,6 +216,7 @@ export function useCorabaseAuthController(
 
         return () => {
             isMountedRef.current = false;
+            clearTimeout(askAgain);
             unsubscribe();
         };
     }, [auth]);

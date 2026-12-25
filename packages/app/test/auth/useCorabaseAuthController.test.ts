@@ -1,6 +1,6 @@
 import { renderHook, act } from "@testing-library/react";
 import { useCorabaseAuthController } from "../../src/auth/useCorabaseAuthController";
-import type { AuthChangeEvent, CorabaseSession } from "@corabase/types";
+import { CorabaseApiError, type AuthChangeEvent, type CorabaseSession } from "@corabase/types";
 import type { ClientAuth } from "../../src/auth/types";
 import { fakeAuthConfig } from "../helpers/fakes";
 
@@ -265,6 +265,75 @@ describe("useCorabaseAuthController hook (Unified Auth)", () => {
                 await Promise.resolve();
             });
 
+            expect(mockAuth.getAuthConfig).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    // ─── A server that cannot be reached on load ─────────────────────
+
+    /**
+     * The session is a cookie only the server can read, so opened while the
+     * server restarts the panel showed the sign-in screen to somebody signed
+     * in, said nothing, and stayed on it after the server was back.
+     */
+    describe("a server that cannot be reached on load", () => {
+        const unreachable = new CorabaseApiError("Could not reach the server: Failed to fetch", { status: 0, code: "NETWORK_ERROR" });
+        const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+
+        beforeEach(() => { jest.spyOn(console, "warn").mockImplementation(() => undefined); });
+
+        it("says so, asks again, and restores the session once it answers", async () => {
+            mockAuth.getAuthConfig.mockRejectedValueOnce(unreachable).mockRejectedValueOnce(unreachable);
+            mockAuth.refreshSession.mockImplementation(async () => {
+                mockAuth.getSession.mockReturnValue(mockSession);
+                return mockSession;
+            });
+            const { result } = renderHook(() => useCorabaseAuthController({ client: mockClient }));
+
+            await wait(0);
+            expect(result.current.authProviderError).toBe(unreachable);
+            expect(result.current.user).toBeNull();
+
+            await wait(60_000);
+            expect(result.current.user?.uid).toBe("123");
+            expect(result.current.authProviderError).toBeNull();
+            expect(result.current.capabilities?.enabledProviders).toEqual(["google"]);
+            expect(mockAuth.getAuthConfig).toHaveBeenCalledTimes(3);
+        });
+
+        it("leaves the sign-in screen, without the notice, to somebody who is not signed in", async () => {
+            mockAuth.getAuthConfig.mockRejectedValueOnce(unreachable);
+            mockAuth.refreshSession.mockRejectedValue(new CorabaseApiError("No session", { status: 401, code: "NO_SESSION" }));
+            const { result } = renderHook(() => useCorabaseAuthController({ client: mockClient }));
+
+            await wait(60_000);
+            expect(result.current.authProviderError).toBeNull();
+            expect(result.current.user).toBeNull();
+            expect(mockAuth.refreshSession).toHaveBeenCalledTimes(1);
+        });
+
+        it("does not ask a server that answered, nor for somebody whose session was kept", async () => {
+            mockAuth.getAuthConfig.mockRejectedValueOnce(new CorabaseApiError("Not found", { status: 404 }));
+            const answered = renderHook(() => useCorabaseAuthController({ client: mockClient }));
+            await wait(60_000);
+            expect(answered.result.current.authProviderError).toBeNull();
+            expect(mockAuth.getAuthConfig).toHaveBeenCalledTimes(1);
+            answered.unmount();
+
+            mockAuth.getAuthConfig.mockRejectedValueOnce(unreachable);
+            mockAuth.getSession.mockReturnValue(mockSession);
+            const kept = renderHook(() => useCorabaseAuthController({ client: mockClient }));
+            await wait(60_000);
+            expect(kept.result.current.authProviderError).toBeNull();
+            expect(mockAuth.refreshSession).not.toHaveBeenCalled();
+        });
+
+        it("stops asking when the app is gone", async () => {
+            mockAuth.getAuthConfig.mockRejectedValue(unreachable);
+            const { unmount } = renderHook(() => useCorabaseAuthController({ client: mockClient }));
+            await wait(0);
+            unmount();
+            await wait(60_000);
             expect(mockAuth.getAuthConfig).toHaveBeenCalledTimes(1);
         });
     });
