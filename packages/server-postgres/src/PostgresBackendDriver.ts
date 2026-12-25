@@ -3281,7 +3281,7 @@ export class PostgresBackendDriver implements DataDriver {
             stored = await this.dataService.save(parent.slug, {
                 ...(edited ? columns : {}),
                 ...(relinked ? { [change.relation]: links } : {})
-            }, id, undefined, { live: edited, onUnreadable: row.onUnread });
+            }, id, undefined, { live: edited });
         }
         if (!relinked) {
             await change.write();

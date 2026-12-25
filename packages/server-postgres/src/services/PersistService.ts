@@ -1208,12 +1208,16 @@ export class PersistService {
             runtime.slug, savedId, undefined, databaseId, { withDeleted: true }
         );
         if (finalEntity) return finalEntity;
-        // Written, and outside what its writer's `beforeQuery` lets them read:
-        // the scope gates the row a write addresses, not what it writes.
-        const outOfScope = hasBeforeQuery(this.registry, runtime) ? await this.fetchService.storedRow(runtime.slug, savedId) : undefined;
-        if (!outOfScope) throw new Error("Could not fetch row after save.");
-        options?.onUnreadable?.();
-        return outOfScope;
+        // Apps keep their tenants apart with `beforeQuery` alone, so a row may
+        // not be written out of its writer's scope, whatever took it there.
+        // Thrown inside the transaction, which undoes it.
+        if (hasBeforeQuery(this.registry, runtime)) {
+            throw ApiError.forbidden(
+                `Not permitted to write this row to "${runtime.slug}": it would be outside the rows its beforeQuery hook lets this caller reach. Nothing was written.`,
+                "WRITE_DENIED"
+            );
+        }
+        throw new Error("Could not fetch row after save.");
     }
 
     /**
