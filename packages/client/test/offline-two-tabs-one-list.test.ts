@@ -138,3 +138,33 @@ it("a row that a read had counted before this tab heard of it counts once", asyn
     mine.offline.dispose();
     other.offline.dispose();
 });
+
+it("a row another tab created leaves a full page once it is gone, where it ties with the last row", async () => {
+    const world = offlineWorld();
+    for (const n of [1, 2]) world.rows("posts").set(`p${n}`, { id: `p${n}`, n });
+    const store = new MemoryOfflineStore();
+    const [mine, other] = [0, 1].map(() => world.tab({ store, crossTab: true }));
+    let say: ((page: FindResult<Row>) => void) | undefined;
+    const posts = mine.offline.wrap<Row>("posts", { ...world.client("posts"), listen: (_params, onUpdate) => { say = onUpdate; return () => undefined; } });
+    const seen: LiveResult<Row>[] = [];
+    posts.observe!({ limit: 2, orderBy: ["n", "asc"] }, (result) => { seen.push(result); });
+    await seconds(1);
+    const frame = () => say!({ data: [{ id: "p1", n: 1 }, { id: "p2", n: 2 }], meta: { total: 3, limit: 2, offset: 0, hasMore: true } });
+    world.state.answerGate = async ({ op }) => {
+        if (op !== "create") return;
+        // Deleted by somebody else at once, while a third row came to be on the next page.
+        world.rows("posts").delete("p9");
+        world.rows("posts").set("p3", { id: "p3", n: 3 });
+        frame();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    };
+    void other.table("posts").create({ n: 2 }, "p9");
+    await seconds(1);
+    // Nothing new, so this calls off the read that was to settle it.
+    frame();
+    await seconds(10);
+    expect(seen.at(-1)?.data.map((row) => row.id)).toEqual(["p1", "p2"]);
+    expect(seen.at(-1)?.meta.total).toBe(3);
+    mine.offline.dispose();
+    other.offline.dispose();
+});

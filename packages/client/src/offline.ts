@@ -3542,9 +3542,9 @@ data: u.data as AnyRow })),
         const has = new Set(snapshot.ids.map(String));
         const full = snapshot.ids.length >= snapshot.limit;
         const last = full ? state.rows.get(String(snapshot.ids.at(-1)))?.row : undefined;
-        /** Rows that tie are the server's to order, and so are texts. */
+        /** By the order the list puts it in, ties too: what it shows is what the frame is to agree with. */
         const isBeforeLast = (row: AnyRow) => last !== undefined && params?.orderBy !== undefined
-            && isLocallySortable([row, last], params.orderBy) && !isInOrder([last, row], params.orderBy);
+            && isLocallySortable([row, last], params.orderBy) && sortRows([last, row], params.orderBy)[0] === row;
         return [...state.confirmed.keys()].some((key) => {
             const row = state.rows.get(key)?.row;
             return row !== undefined && !has.has(key) && !this.hasPending(slug, key)
