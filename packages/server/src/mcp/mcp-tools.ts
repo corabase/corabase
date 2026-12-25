@@ -29,7 +29,10 @@
  */
 import type { AuthAdapter, CallerCredential, DataDriver, OrderBySpec, TableDescriptor, UiTablePreferences } from "@corabase/types";
 import { ALL_WHERE_FILTER_OPS, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, mergeUiTablePreferences, scopeGrants, scopeGrantsAny } from "@corabase/types";
-import { type FieldViewer, OrderBySpecError, canWriteColumn, canWriteRelation, columnByKey, isSoftDeleteRestore, relationOf, serializeOrderBy } from "@corabase/common";
+import {
+    COMPOSITE_ID_SEPARATOR, type FieldViewer, OrderBySpecError, canWriteColumn, canWriteRelation, columnByKey,
+    isSoftDeleteRestore, relationOf, serializeOrderBy, splitCompositeId
+} from "@corabase/common";
 import { driverServing, scopeOrRefuse } from "../services/routed-driver.js";
 import { callerClaims } from "./mcp-caller-claims.js";
 import { ApiError } from "../api/errors.js";
@@ -317,6 +320,13 @@ function reaches(ctx: McpToolContext, scope: McpScope, slug: string): boolean {
  */
 const SCHEMA_SCOPE: McpScope = "data:read";
 
+/** The id of a row, as the tools that address one describe it. */
+const ROW_ID_ARG = {
+    type: "string",
+    description: "The row's primary key. A key of several columns is their values joined with `:::`, in the order "
+        + "of describe_table's `primaryKey`: `42:::sku-1`."
+};
+
 /** A tool that only reads. */
 const READS: McpToolAnnotations = { readOnlyHint: true, openWorldHint: false };
 /** A tool that adds a row and touches no other. */
@@ -460,7 +470,7 @@ async function createUser(
     const created = await createUserThroughAuthTable(adapter, served, body, viewerOf(ctx), values => driver.save({
         path: served.table.slug,
         values,
-        id: args.id ? String(args.id) : undefined,
+        id: newRowId(args.id),
         status: "new"
     }));
     // The delivery fields are the create response's, as on REST: with no
@@ -568,6 +578,31 @@ async function assertRowExists(
     const { served } = resolved;
     const existing = await driver.fetchOne({ path: served.table.slug, id, withDeleted });
     if (!existing) throw notFound(resolved, id);
+}
+
+/**
+ * The `id` argument of a tool that addresses one row. Anything else reads a
+ * row that is not there — "undefined", "[object Object]", one column of a key
+ * of two — and "no row with that id" does not tell the model what to send.
+ */
+function rowIdOf({ served }: ResolvedTable, raw: unknown): string {
+    const { slug, primaryKey } = served.table;
+    const address = primaryKey.map(key => `<${key}>`).join(COMPOSITE_ID_SEPARATOR);
+    const composite = primaryKey.length > 1
+        ? ` The key of "${slug}" is ${primaryKey.length} columns, joined in this order: \`${address}\`.`
+        : "";
+    if (raw === undefined || raw === null || raw === "") {
+        throw new McpToolError(`\`id\` is needed: which row of "${slug}" to use.${composite}`);
+    }
+    if (typeof raw !== "string" && typeof raw !== "number") throw new McpToolError(`\`id\` must be text.${composite}`);
+    const id = String(raw);
+    if (composite && !splitCompositeId(id, primaryKey.length)) throw new McpToolError(`"${id}" is not the id of a row.${composite}`);
+    return id;
+}
+
+/** The explicit id of a new row, if the call gives one. */
+function newRowId(raw: unknown): string | undefined {
+    return raw === undefined || raw === null || raw === "" ? undefined : String(raw);
 }
 
 function notFound(resolved: ResolvedTable, id: string): McpToolError {
@@ -866,7 +901,7 @@ async function recordBlock(args: Record<string, unknown>, ctx: McpToolContext): 
     const resolved = resolveTable(ctx, args.table, "data:read");
     const { served } = resolved;
     const table = resolved.descriptor.slug;
-    const id = optionalString(args.id, "`id`");
+    const id = args.id === undefined || args.id === null ? undefined : rowIdOf(resolved, args.id);
     if (id !== undefined && args.values !== undefined) {
         throw new McpToolError("`values` start a new row; with `id`, show_record opens an existing one.");
     }
@@ -1137,7 +1172,7 @@ const TOOLS: McpToolDefinition[] = [
             type: "object",
             properties: {
                 table: TABLE_ARG,
-                id: { type: "string", description: "The row to open. Omit it for a new row's form." },
+                id: { ...ROW_ID_ARG, description: `The row to open; omit it for a new row's form. ${ROW_ID_ARG.description}` },
                 values: { type: "object", description: "A new row's starting values, as create_row's `data`." }
             },
             required: ["table"],
@@ -1445,14 +1480,14 @@ const TOOLS: McpToolDefinition[] = [
             type: "object",
             properties: {
                 table: TABLE_ARG,
-                id: { type: "string" }
+                id: ROW_ID_ARG
             },
             required: ["table", "id"],
             additionalProperties: false
         },
         async run(args, ctx) {
             const resolved = resolveTable(ctx, args.table, "data:read");
-            const id = String(args.id);
+            const id = rowIdOf(resolved, args.id);
             const driver = await mcpCallerDriver(ctx, resolved.served.table);
             const read = await RestApiGenerator.readRow(driver, ownRow(resolved.served), id, {});
             if (!read) throw notFound(resolved, id);
@@ -1491,7 +1526,7 @@ const TOOLS: McpToolDefinition[] = [
             const saved = await driver.save({
                 path: served.table.slug,
                 values,
-                id: args.id ? String(args.id) : undefined,
+                id: newRowId(args.id),
                 status: "new"
             });
             logger.info("[mcp] Row created", {
@@ -1513,7 +1548,7 @@ const TOOLS: McpToolDefinition[] = [
             type: "object",
             properties: {
                 table: TABLE_ARG,
-                id: { type: "string" },
+                id: ROW_ID_ARG,
                 data: { type: "object", description: "Columns to change." }
             },
             required: ["table", "id", "data"],
@@ -1522,7 +1557,7 @@ const TOOLS: McpToolDefinition[] = [
         async run(args, ctx) {
             const resolved = resolveTable(ctx, args.table, "data:write");
             const { descriptor, served } = resolved;
-            const id = String(args.id);
+            const id = rowIdOf(resolved, args.id);
             const body = writableValues(args.data, served.table, ctx, "existing");
             const driver = await mcpCallerDriver(ctx, served.table);
             await assertRowExists(driver, resolved, id, isSoftDeleteRestore(served.table, body) ? true : undefined);
@@ -1557,7 +1592,7 @@ const TOOLS: McpToolDefinition[] = [
             type: "object",
             properties: {
                 table: TABLE_ARG,
-                id: { type: "string" }
+                id: ROW_ID_ARG
             },
             required: ["table", "id"],
             additionalProperties: false
@@ -1565,7 +1600,7 @@ const TOOLS: McpToolDefinition[] = [
         async run(args, ctx) {
             const resolved = resolveTable(ctx, args.table, "data:delete");
             const { descriptor, served } = resolved;
-            const id = String(args.id);
+            const id = rowIdOf(resolved, args.id);
             const driver = await mcpCallerDriver(ctx, served.table);
             await assertRowExists(driver, resolved, id);
             // On the auth table: the last administrator stays, and
