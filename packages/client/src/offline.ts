@@ -5684,8 +5684,13 @@ data: u.data as AnyRow })),
             const minted = mintedIdsOf(op).some((id) => String(id) === oldKey);
             const moved = { collection: slug, from: localId, to: serverId, minted };
             // Before the row itself: were this tab closed between the two, the
-            // others would take them for two rows.
-            const noted = minted ? this.writeCache(`${ticket.scope}|alias|${slug}|${oldKey}`, moved) : undefined;
+            // others would take them for two rows. With no room to say so in the
+            // store they are told: a write to the number overtook the ones queued
+            // under the temporary id, and those were refused.
+            const noted = minted
+                ? this.store.setCache(`${ticket.scope}|alias|${slug}|${oldKey}`, { value: moved, cachedAt: this.now() })
+                    .catch(() => this.broadcast({ type: "renumbered", moved }, ticket.scope))
+                : undefined;
             this.removeLocalRow(slug, localId, ticket);
             if (minted) {
                 // Before the queue is moved: a write that misses that joins
@@ -6159,7 +6164,11 @@ data: u.data as AnyRow })),
 
     // ─── Cross-tab ───────────────────────────────────────────────────────────
 
-    private broadcast(message: { type: "rows"; slugs: string[]; undone?: true } | { type: "queue" } | { type: "sent"; marks: SentMark[] }, scope = this.scope): void {
+    private broadcast(
+        message: { type: "rows"; slugs: string[]; undone?: true } | { type: "queue" } | { type: "sent"; marks: SentMark[] }
+            | { type: "renumbered"; moved: RenumberedRow },
+        scope = this.scope
+    ): void {
         if (!this.channel) return;
         try {
             // A write made after `close()` is still queued, for whoever is left to send.
@@ -6173,7 +6182,7 @@ data: u.data as AnyRow })),
 
     private onBroadcast(message: unknown): void {
         if (this.disposed || !message || typeof message !== "object") return;
-        const msg = message as { type?: string; scope?: string; sender?: string; slugs?: string[]; undone?: boolean; at?: number; marks?: SentMark[] };
+        const msg = message as { type?: string; scope?: string; sender?: string; slugs?: string[]; undone?: boolean; at?: number; marks?: SentMark[]; moved?: RenumberedRow };
         // Held, this tab is nobody's yet: there is nothing in memory to keep fresh.
         if (this.scopeHold || msg.sender === this.tabId || msg.scope !== this.scope) return;
         if (msg.type === "rows") {
@@ -6185,6 +6194,9 @@ data: u.data as AnyRow })),
         } else if (msg.type === "sent") {
             for (const { mutationId, sent } of msg.marks ?? []) this.unmarked.set(mutationId, sent);
             this.queue = this.queue.map((op) => this.withMark(op));
+        } else if (msg.type === "renumbered" && msg.moved) {
+            this.noteRenumbered(msg.moved);
+            this.moveRow(msg.moved);
         }
     }
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 import { connectTabs, offlineWorld, refused } from "./support/offline-world";
 import { MemoryOfflineStore, type OfflineStore } from "../src/offline-store";
-import { setNavigatorOnLine, restoreNavigator } from "./support/offline-fake-server";
+import { networkError, setNavigatorOnLine, restoreNavigator } from "./support/offline-fake-server";
 
 /**
  * A tab whose browser has no room to note that a write is being sent sends it
@@ -31,6 +31,10 @@ class Disk extends MemoryOfflineStore {
     override enqueue: OfflineStore["enqueue"] = async (key, mutation) => {
         if (this.full) throw new DOMException("full", "QuotaExceededError");
         return super.enqueue(key, mutation);
+    };
+    override setCache: OfflineStore["setCache"] = async (key, entry) => {
+        if (this.full) throw new DOMException("full", "QuotaExceededError");
+        return super.setCache(key, entry);
     };
 }
 const seconds = async (n: number) => { for (let i = 0; i < n * 10; i++) await jest.advanceTimersByTimeAsync(100); };
@@ -154,4 +158,41 @@ it.each([
         expect(await offline.api.pending()).toEqual([]);
         offline.dispose();
     }
+});
+
+it.each([
+    { what: "one queued before is sent under it", online: false },
+    { what: "one made online does not overtake it", online: true }
+])("a row's number is known to the other tabs with no room to store it: $what", async ({ online }) => {
+    const world = offlineWorld({ serialIds: true });
+    const store = new Disk();
+    const told: unknown[] = [];
+    const [mine, other] = [0, 1].map(() => world.tab({ store, crossTab: true, syncIntervalMs: 0, onSyncError: (error) => { told.push(error.message); } }));
+    await Promise.all([mine, other].map(({ table }) => table("posts").find()));
+    setNavigatorOnLine(false);
+    const row = await mine.table("posts").create({ title: "Mine" });
+    // So that the edit is a write of its own.
+    await mine.table("tags").create({ name: "New" });
+    await seconds(1);
+    await other.table("posts").update(row!.id as number, { title: "Edited", note: "Edited" });
+    await seconds(1);
+
+    // The create is stored, the connection goes, and the tab that knows the number is closed.
+    store.full = true;
+    world.state.fault = ({ op }) => op === "update" ? networkError() : undefined;
+    setNavigatorOnLine(true);
+    void mine.offline.sync();
+    await seconds(1);
+    mine.offline.dispose();
+    store.full = false;
+    world.state.fault = undefined;
+    const [stored] = [...world.rows("posts").values()];
+    const last = online ? other.table("posts").update(stored.id as number, { title: "Last" }) : undefined;
+    void other.offline.sync();
+    await seconds(60);
+    await last;
+    expect(told).toEqual([]);
+    expect([...world.rows("posts").values()]).toEqual([{ id: stored.id, title: online ? "Last" : "Edited", note: "Edited" }]);
+    expect(await other.offline.api.pending()).toEqual([]);
+    other.offline.dispose();
 });
