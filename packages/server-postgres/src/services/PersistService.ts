@@ -35,7 +35,7 @@ import {
     resolveNestedPath,
     type NestedPathHop
 } from "./nested-path";
-import { ApiError, declaredUniqueTargets, logger, splitFieldOps } from "@corabase/server";
+import { ApiError, logger, splitFieldOps } from "@corabase/server";
 import { brokenFieldOpBounds, compileFieldOpBounds, compileFieldOps, fieldOpBoundsError } from "./field-op-sql";
 import { extractPgError, extractCauseMessage, pgErrorToFriendlyMessage, isRowLevelSecurityDenial } from "../utils/pg-error-utils";
 import { dataRefusal } from "../utils/data-refusal";
@@ -185,7 +185,13 @@ export interface ReplacedRows {
  * only at the UPDATE, each of the two waited for the other.
  */
 function updateLock(runtime: RuntimeTable, fields: readonly string[]): "update" | "no key update" {
-    return declaredUniqueTargets(runtime.descriptor).some(target => target.some(field => fields.includes(field))) ? "update" : "no key update";
+    const { primaryKey, columns, indexes = [] } = runtime.descriptor;
+    const unique = new Set([
+        ...primaryKey,
+        ...columns.filter(column => column.unique).map(column => column.key),
+        ...indexes.filter(index => index.unique).flatMap(index => index.columns.map(key => (typeof key === "string" ? key : key.column)))
+    ]);
+    return fields.some(field => unique.has(field)) ? "update" : "no key update";
 }
 
 /** What a filtered write matches rows on. */
