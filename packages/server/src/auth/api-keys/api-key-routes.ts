@@ -337,7 +337,8 @@ export function createPersonalKeyRoutes(options: PersonalKeyRouteOptions): Hono<
                 "INVALID_INPUT"
             );
         }
-        refuseUnknownFields(body, ["name", "scopes", "expires_at"]);
+        // `password` is the proof's, read before this.
+        refuseUnknownFields(body, ["name", "scopes", "expires_at", "password"]);
         const name = readName(body.name);
         const scopes = readScopesField(body.scopes);
         const expires_at = readExpiresAt(body.expires_at, true) ?? null;
