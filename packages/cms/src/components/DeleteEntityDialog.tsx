@@ -298,18 +298,18 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
                 {dialogTitle}
             </DialogTitle>
             <DialogContent fullHeight={true}>
-                {variant === "unlink" && <div className={"px-4 pt-4"}>
+                {variant === "unlink" && <div className={"px-8 pt-4"}>
                     <Typography variant={"body2"} color={"secondary"}>
                         {t("unlink_entity_confirm_body", { collectionName: collection.name })}
                     </Typography>
                 </div>}
-                {singleEntity && <div className={"p-4"}>
+                {singleEntity && <div className={"px-8 py-4"}>
                     <RowViewBinding
                         adminRow={singleEntity}
                         collection={collection}
                         path={path}/>
                 </div>}
-                {!singleEntity && variant === "delete" && <div className={"px-4 pt-4"}>
+                {!singleEntity && variant === "delete" && <div className={"px-8 pt-4"}>
                     <Typography variant={"body2"} color={"secondary"}>
                         {t("confirm_delete_selection_body")}
                     </Typography>
