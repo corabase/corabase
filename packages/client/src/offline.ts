@@ -3138,7 +3138,7 @@ data: u.data as AnyRow })),
         const total = Math.max(rows.length - counted, snapshot.total - removed + added - counted + elsewhere);
         return {
             data: page,
-            meta: answerMeta(snapshot, total, page.length < rows.length, elsewhere < 0 ? page.length : undefined),
+            meta: answerMeta(snapshot, total, page.length < rows.length - counted, elsewhere < 0 ? page.length : undefined),
             fromCache,
             hasPendingWrites: rows.some((row) => this.hasPending(slug, row.id as string | number)),
             // Not the page that was asked for if either the membership
@@ -3220,7 +3220,7 @@ data: u.data as AnyRow })),
 
         return {
             data: page as M[],
-            meta: answerMeta(snapshot, total, page.length < rows.length, elsewhere < 0 ? page.length : undefined),
+            meta: answerMeta(snapshot, total, page.length < rows.length - counted, elsewhere < 0 ? page.length : undefined),
             fromCache,
             hasPendingWrites: rows.some((row) => row.id !== undefined && row.id !== null
                 && this.hasPending(slug, row.id as string | number)),
@@ -4563,9 +4563,10 @@ data: u.data as AnyRow })),
      * may be from after a write confirmed at about the same time, and does not
      * say so when the row is on a later page: only one that its order puts on
      * the `placed` page, and that is not there, is known to be missing from it.
+     * One that is full may be so by chance, and be all there are.
      */
-    private countedInFrame(slug: string, { frame, hasMore, ids }: QuerySnapshot, rows: readonly AnyRow[], placed: readonly AnyRow[]): number {
-        if (!frame || !hasMore) return 0;
+    private countedInFrame(slug: string, { frame, limit, ids }: QuerySnapshot, rows: readonly AnyRow[], placed: readonly AnyRow[]): number {
+        if (!frame || ids.length < limit) return 0;
         const served = new Set(ids.map(String));
         const here = new Set(placed);
         return rows.filter((row) => !served.has(String(row.id)) && !here.has(row) && !this.hasPending(slug, String(row.id))).length;

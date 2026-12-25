@@ -147,3 +147,17 @@ it.each<[string, FindParams]>([
     await posts.create({ n: 10 }, "p10");
     expect((await posts.find(page)).meta.total).toBe(5);
 });
+
+/** The same where the page has all there is: it is full by chance, and the row was deleted elsewhere before the frame. */
+it("a frame's own total stands when a row just created is gone again and the last page is full", async () => {
+    const server = fakeServer();
+    for (const n of [1, 2]) server.rows.set(`p${n}`, { id: `p${n}`, n });
+    const { posts } = manager(server);
+    await posts.find();
+    const said: { total?: number; hasMore?: boolean }[] = [];
+    posts.listen!({ limit: 2, orderBy: ["n", "asc"] }, ({ meta }) => { said.push(meta); }, () => undefined);
+    await posts.create({ n: 9 }, "p9");
+    server.listeners[0]({ data: [{ id: "p1", n: 1 }, { id: "p2", n: 2 }], meta: { total: 2, limit: 2, offset: 0, hasMore: false } });
+    await settle();
+    expect(said.at(-1)).toMatchObject({ total: 2, hasMore: false });
+});
