@@ -533,6 +533,7 @@ description: "Whether more records exist beyond this page" },
                     }
                 },
                 responses: {
+                    ...refusals,
                     200: {
                         description:
                             "One entry per operation, in order: the written row for a create, update or " +
@@ -560,15 +561,8 @@ description: "Whether more records exist beyond this page" },
                         description: "An operation names a table that is not served, or an `update` or `delete` a row that does not exist; nothing was written",
                         content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
                     },
-                    409: {
-                        description: "A request with the same Idempotency-Key is still in flight",
-                        content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-                    },
-                    422: {
-                        description: "The Idempotency-Key was already used for a different request",
-                        content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-                    },
-                    ...refusals
+                    ...WRITE_REFUSALS,
+                    ...BODY_REFUSALS
                 }
             }
         };
@@ -655,21 +649,13 @@ description: "Whether more records exist beyond this page" },
     };
 
     const bulkErrors = {
+        ...refusals,
         400: {
             description: "Malformed body, an unknown field, or more rows than the per-batch limit",
             content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
         },
-        409: {
-            description:
-                "A request with the same Idempotency-Key is still in flight. Retry it: the " +
-                "first attempt's result is replayed once it lands",
-            content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-        },
-        422: {
-            description: "The Idempotency-Key was already used for a different request",
-            content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-        },
-        ...refusals
+        ...WRITE_REFUSALS,
+        ...BODY_REFUSALS
     };
 
     /** A column's filter by what it says, so two tables' `status` is one object. */
@@ -918,6 +904,8 @@ description: "Whether more records exist beyond this page" },
                             "the users: create them with a plain POST and change them with PATCH.",
                         example: "sku"
                     },
+                    // A user's creation is never replayed: its answer can carry a password shown once.
+                    ...(collection.table.auth ? [] : [idempotencyHeader]),
                     preferHeader
                 ],
                 requestBody: {
@@ -938,6 +926,8 @@ description: "Whether more records exist beyond this page" },
                         }
                     },
                     ...minimalResponse,
+                    ...WRITE_REFUSALS,
+                    ...BODY_REFUSALS,
                     ...refusals
                 }
             }
@@ -1230,14 +1220,7 @@ description: "Entity ID" },
                     },
                     404: { description: "Entity not found",
 content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } } },
-                    409: {
-                        description: "A request with the same Idempotency-Key is still in flight",
-                        content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-                    },
-                    422: {
-                        description: "The Idempotency-Key was already used for a different request",
-                        content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-                    },
+                    ...WRITE_REFUSALS,
                     ...preconditionFailed,
                     ...refusals
                 }
@@ -1723,14 +1706,8 @@ function updateOperation(
                 description: "Entity not found",
                 content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
             },
-            409: {
-                description: "A request with the same Idempotency-Key is still in flight",
-                content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-            },
-            422: {
-                description: "The Idempotency-Key was already used for a different request",
-                content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-            },
+            ...WRITE_REFUSALS,
+            ...BODY_REFUSALS,
             ...shared.preconditionFailed,
             ...shared.minimalResponse,
             ...refusals
@@ -2278,9 +2255,41 @@ function queryOperation(operation: {
                 }
             }
         },
-        responses: operation.responses
+        responses: { ...operation.responses, ...BODY_REFUSALS }
     };
 }
+
+const RETRY_AFTER = {
+    "Retry-After": { schema: { type: "integer" }, description: "Seconds to wait before trying again" }
+};
+
+const ERROR_CONTENT = { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } };
+
+/** What a request with a body can be refused with besides. */
+const BODY_REFUSALS = {
+    413: { description: "The body is over the server's size limit", content: ERROR_CONTENT }
+};
+
+/** What a write can be answered with besides. */
+const WRITE_REFUSALS = {
+    409: {
+        description:
+            "The write conflicts with what is stored: a value of a unique column is taken, or another " +
+            "row still references this one. Or a request with the same Idempotency-Key is still in " +
+            "flight: retry that one, and the first attempt's result is replayed once it lands",
+        content: ERROR_CONTENT
+    },
+    422: {
+        description: "The Idempotency-Key was already used for a different request",
+        content: ERROR_CONTENT
+    },
+    504: {
+        description:
+            "The connection to the database was lost while the write was being committed, so it may have " +
+            "been stored. With an Idempotency-Key, send it again: it is done once",
+        content: ERROR_CONTENT
+    }
+};
 
 /**
  * Standard error responses included on every endpoint.
@@ -2291,8 +2300,18 @@ function errorResponses(requireAuth: boolean): Record<string, unknown> {
             description: "Bad request",
             content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
         },
+        429: {
+            description: "Too many requests from this caller. Wait the seconds in `Retry-After`",
+            headers: RETRY_AFTER,
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+        },
         500: {
             description: "Internal server error",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+        },
+        503: {
+            description: "The database cannot be reached, is too busy or undid the request. Retry after the seconds in `Retry-After`, when it is sent",
+            headers: RETRY_AFTER,
             content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
         }
     };

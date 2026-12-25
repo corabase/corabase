@@ -17,8 +17,8 @@ type Section = "parameters" | "responses" | "requestBodies" | "schemas";
 const STATUS_NAMES: Record<string, string> = {
     200: "OK", 201: "Created", 204: "NoContent",
     400: "BadRequest", 401: "Unauthorized", 403: "Forbidden", 404: "NotFound", 409: "Conflict",
-    412: "PreconditionFailed", 422: "UnprocessableContent", 428: "PreconditionRequired", 429: "TooManyRequests",
-    500: "InternalServerError", 501: "NotImplemented", 503: "ServiceUnavailable"
+    412: "PreconditionFailed", 413: "ContentTooLarge", 422: "UnprocessableContent", 428: "PreconditionRequired", 429: "TooManyRequests",
+    500: "InternalServerError", 501: "NotImplemented", 503: "ServiceUnavailable", 504: "GatewayTimeout"
 };
 
 /** One section of `components`: what is offered to it, how often, and the name each took. */
