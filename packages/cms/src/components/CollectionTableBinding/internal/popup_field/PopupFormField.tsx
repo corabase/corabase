@@ -24,6 +24,9 @@ import { isDisabled, isReadOnly } from "@corabase/app";
 import type { AdminCollection, Properties, Property } from "@corabase/cms-types";
 import { rowOfAdminRow } from "@corabase/app";
 
+/** How far the close button stands out of the popup's top right corner, in pixels. */
+const CLOSE_BUTTON_OUTSIDE = 14;
+
 interface PopupFormFieldProps<M extends Record<string, unknown>> {
     customFieldValidator?: CustomFieldValidator;
     path: string;
@@ -183,8 +186,8 @@ export function PopupFormFieldInternal<M extends Record<string, unknown>>({
             return pos;
         }
         return {
-            x: Math.max(0, Math.min(pos.x, currentWindowSize.width - draggableBoundingRect.width)),
-            y: Math.max(0, Math.min(pos.y, currentWindowSize.height - draggableBoundingRect.height))
+            x: Math.max(0, Math.min(pos.x, currentWindowSize.width - draggableBoundingRect.width - CLOSE_BUTTON_OUTSIDE)),
+            y: Math.max(CLOSE_BUTTON_OUTSIDE, Math.min(pos.y, currentWindowSize.height - draggableBoundingRect.height))
         };
     }, []);
 
