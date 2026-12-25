@@ -44,6 +44,8 @@ export interface WorldOptions {
     verbose?: boolean;
     /** Per table, the columns that must name a row of another table. */
     references?: Record<string, Record<string, string>>;
+    /** Per table, the columns a new row answers as `null` unless it says otherwise, as Postgres does. */
+    columns?: Record<string, string[]>;
 }
 
 const MAX_INTEGER = 2_147_483_647;
@@ -116,7 +118,8 @@ export function offlineWorld(options: WorldOptions = {}) {
         checkReferences(table, data);
         const existing = rows(table).get(String(assigned));
         if (existing && !upsert) throw new CorabaseApiError("Duplicate key", { status: 409, code: "PG_23505" });
-        const row = { ...(existing ?? {}), ...data, id: assigned };
+        const unset = Object.fromEntries((options.columns?.[table] ?? []).map((column) => [column, null]));
+        const row = { ...(existing ?? unset), ...data, id: assigned };
         rows(table).set(String(assigned), row);
         return row;
     };

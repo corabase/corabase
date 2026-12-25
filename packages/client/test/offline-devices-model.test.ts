@@ -71,6 +71,9 @@ function generator(seed: number): () => number {
 const marksIn = (value: unknown): number[] =>
     [...new Set([...JSON.stringify(value ?? null).matchAll(/"w(\d+)"/g)].map((match) => Number(match[1])))];
 
+/** What a row has of its own, so that an older version of it differs in a column both carry. */
+const COLUMNS: Record<Table, string[]> = { posts: ["a", "b", "author", "tags"], authors: ["a", "b"], tags: ["a", "b"] };
+
 const LISTS: { table: Table; params?: FindParams<Row> }[] = [
     { table: "posts" },
     { table: "posts", params: { where: { a: [">=", 1] }, orderBy: ["a", "desc"], limit: 4 } },
@@ -90,7 +93,7 @@ async function play(seed: number, opened: OfflineManager[], { flaky = false, clo
 
     const serialIds = chance(0.5);
     // Each person's rows, by the same ids: what the server's rules leave of it for them.
-    const worlds = (people ? [0, 1, 2] : [0]).map(() => offlineWorld({ serialIds, references: { posts: { author: "authors" } } }));
+    const worlds = (people ? [0, 1, 2] : [0]).map(() => offlineWorld({ serialIds, references: { posts: { author: "authors" } }, columns: COLUMNS }));
     const worldFor = (person: Person) => worlds[person ?? 2];
     const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
     let trouble = 0;
@@ -383,7 +386,7 @@ async function play(seed: number, opened: OfflineManager[], { flaky = false, clo
         const known = (table: Table, id: unknown) => world.rows(table).has(String(id));
         for (const row of world.rows("posts").values()) {
             if (serialIds && [row.author, ...(Array.isArray(row.tags) ? row.tags : [])].some((id) => typeof id === "string" || Number(id) < 0)) throw new Error(`a temporary id stayed in ${JSON.stringify(row)}`);
-            if (row.author !== undefined && !known("authors", row.author) && !lost.has(String(row.author)) && !filteredDelete) throw new Error(`no author ${String(row.author)}`);
+            if (row.author !== undefined && row.author !== null && !known("authors", row.author) && !lost.has(String(row.author)) && !filteredDelete) throw new Error(`no author ${String(row.author)}`);
         }
         for (const { offline, seen, device, tab, tables } of tabs) {
             const where = `device ${device} tab ${tab}`;
