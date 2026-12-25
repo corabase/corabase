@@ -312,6 +312,8 @@ export interface SaveProps<M extends Record<string, unknown> = Record<string, un
      * caller's row-level security allows is then made even when it hides the new
      * row from them, and is answered with the row's key columns alone. Ignored
      * on an update and an upsert, which address a row the caller can read.
+     * `true` where the caller has no way to ask for less (an MCP tool): the
+     * refusal of a row they may not read back then does not suggest it.
      */
     returning?: boolean;
 }

@@ -471,7 +471,8 @@ async function createUser(
         path: served.table.slug,
         values,
         id: newRowId(args.id),
-        status: "new"
+        status: "new",
+        returning: true
     }));
     // The delivery fields are the create response's, as on REST: with no
     // email service to send the invitation, the generated password is the
@@ -1549,7 +1550,9 @@ const TOOLS: McpToolDefinition[] = [
                 path: served.table.slug,
                 values,
                 id: newRowId(args.id),
-                status: "new"
+                status: "new",
+                // The tool answers the row, so a refusal must not advise REST's `Prefer` header.
+                returning: true
             });
             logger.info("[mcp] Row created", {
                 table: descriptor.slug, uid: ctx.caller.uid, clientId: ctx.caller.clientId

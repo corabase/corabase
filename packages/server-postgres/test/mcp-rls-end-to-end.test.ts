@@ -149,6 +149,16 @@ describe.each(BOOT_MODES)("the MCP data tools, served from the table %s", (mode:
         await db.close();
     });
 
+    it("says why a new row was refused, without a remedy the tool does not have", async () => {
+        // REST's refusal says to send `Prefer: return=minimal`; an MCP client
+        // calls a tool, and create_row has neither the header nor the option.
+        const refused = tool("create_row").run(
+            { table: "candidates", data: { id: "x1", name: "Eve", stage: "offer", ownerId: "user-2" } }, ctx(rlsDriver(), "user-1"));
+        const message = await Promise.resolve(refused).then(() => "", (error: unknown) => error instanceof Error ? error.message : "");
+        expect(message).toMatch(/row-level security policy refuses the row, or the caller may not read it back/);
+        expect(message).not.toMatch(/Prefer|returning: false/);
+    });
+
     describe("what an agent can read", () => {
         it("returns only the caller's rows", async () => {
             // The whole claim, in one assertion. Nothing in `mcp-tools.ts` filters

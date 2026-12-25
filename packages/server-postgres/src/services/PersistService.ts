@@ -89,6 +89,7 @@ export interface PersistSaveOptions {
      * caller's policies let them make and not read is made without reading it
      * (see `unreadable-insert.ts`). The answer is then the row as written, for
      * the server alone, and `onUnreadable` is called to say so.
+     * `true`: the door always answers the row, so a refusal names no way around it.
      */
     returning?: boolean;
     /** Called when the row answered is one the caller may not be shown. */
@@ -1166,7 +1167,7 @@ export class PersistService {
         } catch (error: unknown) {
             throw this.toUserFriendlyError(
                 error, runtime.slug, runtime, "save",
-                creating && returnsRow ? (options?.upsert ? "upsert" : "insert") : undefined
+                creating && returnsRow ? (options?.upsert ? "upsert" : options?.returning === true ? "kept" : "insert") : undefined
             );
         }
         if (unreadableRow) {
@@ -1818,8 +1819,11 @@ export class PersistService {
         collectionSlug: string,
         runtime?: RuntimeTable,
         operation: "save" | "delete" = "save",
-        /** Set for a write that adds a row and returns it, which the caller has to be able to read. */
-        returnsNewRow?: "insert" | "upsert"
+        /**
+         * Set for a write that adds a row and returns it, which the caller has to be able to read.
+         * `kept`: an insert through a door that always answers the row, so there is no option to name.
+         */
+        returnsNewRow?: "insert" | "kept" | "upsert"
     ): Error {
         // Deliberate API errors already carry their own status, code and wording.
         // Re-wrapping one flattens it into a generic Error, and the status is lost
@@ -1867,9 +1871,11 @@ export class PersistService {
                 if (returnsNewRow) {
                     return ApiError.forbidden(
                         `Not permitted to add this row to "${collectionSlug}": either a row-level security policy refuses the row, ` +
-                        "or the caller may not read it back, which " + (returnsNewRow === "insert"
-                            ? "returning it needs. To add a row the caller may not read, ask not to get it back: " +
-                              "`Prefer: return=minimal`, or `returning: false` in the SDK."
+                        "or the caller may not read it back, which " + (returnsNewRow !== "upsert"
+                            ? "returning it needs." + (returnsNewRow === "kept"
+                                ? ""
+                                : " To add a row the caller may not read, ask not to get it back: " +
+                                  "`Prefer: return=minimal`, or `returning: false` in the SDK.")
                             : "an upsert needs. A caller who may add rows and not read them has to use a plain insert."),
                         "WRITE_DENIED"
                     );
