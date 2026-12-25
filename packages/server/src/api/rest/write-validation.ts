@@ -1017,9 +1017,9 @@ function isCallerSupplied(column: ColumnDescriptor): boolean {
  *
  * On every write, a required text column sent as `""` is a `required`
  * violation, as a missing value is on a create: an empty title is no more a
- * title than an absent one, and `NOT NULL` lets `""` through. A create
- * (`create: true`) also reports the required keys it leaves out or sends as
- * `null`.
+ * title than an absent one, and `NOT NULL` lets `""` through. Not where `""`
+ * is the column's own default. A create (`create: true`) also reports the
+ * required keys it leaves out or sends as `null`.
  *
  * Checked here rather than left to the database's NOT NULL, whose 400 names the
  * SQL column (`author_id`) and arrives only after every `beforeSave` hook has
@@ -1066,8 +1066,10 @@ function collectMissingRequired(
         const key = column.key;
         if (create && key === tenantField) continue;
         // Sent empty: the caller supplied the key, so no default fills it, and
-        // the row would store `""`.
-        const sentEmpty = isTextColumnType(column.type) && values[key] === "";
+        // the row would store `""`. Where `""` is the column's own default,
+        // that is a value of it, and a row that holds it can be saved back.
+        const sentEmpty = isTextColumnType(column.type) && values[key] === ""
+            && !(column.default?.kind === "literal" && column.default.value === "");
         if (!sentEmpty) {
             if (!create) continue;
             if (!isCallerSupplied(column)) continue;
@@ -1099,7 +1101,7 @@ function collectMissingRequired(
  * write creates a row. A `PATCH` legitimately omits keys — this function sees
  * one request's values, not the row they land on. A required text value sent
  * as `""` is refused on every write, whatever the status: NOT NULL would store
- * it.
+ * it. The exception is a column whose own default is `""`.
  *
  * `trim`, `lowercase` and `uppercase` change the value rather than judge it:
  * the driver applies them to what it stores, so every other rule is asked of

@@ -3,6 +3,7 @@ import React from "react";
 import { cls, ErrorBoundary, InspectorRow, Tooltip, Typography } from "@corabase/ui";
 import { isReadOnly } from "@corabase/app";
 import { getIconForProperty } from "../../util/property_utils";
+import { asksForInput } from "../../util/blank_text";
 import { PropertyKeyHint } from "../../components/PropertyKeyHint";
 import { fieldDomId, useFormDomScope } from "../form_dom_ids";
 
@@ -156,7 +157,7 @@ export function FieldBlock({
     // Only where someone can supply the value: on a read-only field the marker
     // asks for input nobody can give, and `validation.required` there states
     // what the column holds, which the form need not shout about.
-    const required = Boolean(property?.validation?.required) && !(property && isReadOnly(property));
+    const required = asksForInput(property) && !(property && isReadOnly(property));
     const footed = labelInside && !reading;
     const domScope = useFormDomScope();
 

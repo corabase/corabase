@@ -6,6 +6,7 @@ import { DEFAULT_ONE_OF_TYPE, DEFAULT_ONE_OF_VALUE, isPropertyBuilder, enumToObj
 import { normalizeText } from "@corabase/common";
 import { getValueInPath, hydrateRegExp, isPlainObject, prettifyIdentifier } from "@corabase/utils";
 import { inEnglish, type Translate } from "../util/in_english";
+import { blankTextOf } from "../util/blank_text";
 import { withOldNames } from "@corabase/cms-types";
 import { ROW_ID } from "../util/old_names";
 
@@ -252,8 +253,9 @@ function getZodStringSchema({
     }
 
     if (isRequired && !property.enum) {
+        const blankIsMissing = blankTextOf(property) !== "";
         schema = schema.refine(
-            (value: unknown) => value !== undefined && value !== null && value !== "",
+            (value: unknown) => value !== undefined && value !== null && !(value === "" && blankIsMissing),
             required(validation?.requiredMessage, t)
         );
     }

@@ -20,6 +20,7 @@ import { PreviewType } from "@corabase/cms-types";
 import { FieldHelperText } from "../components/FieldHelperText";
 import { LabelWithIcon } from "../components/LabelWithIcon";
 import { PropertyPreview } from "../../preview";
+import { asksForInput, blankTextOf } from "../../util/blank_text";
 import { getIconForProperty } from "../../util/property_utils";
 
 /**
@@ -63,11 +64,12 @@ export function TextFieldBinding<T extends string | number>({
 
     const errorId = useId();
 
+    const blank = blankTextOf(property);
     const handleClearClick = useCallback((e: React.MouseEvent) => {
         e.stopPropagation();
         e.preventDefault();
-        setValue(null);
-    }, [setValue]);
+        setValue(blank as T | null);
+    }, [setValue, blank]);
 
     const onChange = (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         if (inputType === "number") {
@@ -88,11 +90,11 @@ export function TextFieldBinding<T extends string | number>({
                 setValue(null);
             }
         } else {
-            // Emptied is NULL. Writing `""` over a NULL the user only typed
-            // into and deleted made `isNull` filters stop matching the row,
+            // Emptied is NULL, unless the column's own default is `""`.
+            // Writing `""` over a NULL the user only typed into and deleted made `isNull` filters stop matching the row,
             // and collided on an optional unique column; `required` already
             // reads `""` as missing.
-            setValue(event.target.value === "" ? null : event.target.value as T);
+            setValue((event.target.value === "" ? blank : event.target.value) as T | null);
         }
     };
 
@@ -114,7 +116,7 @@ export function TextFieldBinding<T extends string | number>({
         : (
             <LabelWithIcon
                 icon={getIconForProperty(property, "small")}
-                required={property.validation?.required || property.isId === true}
+                required={asksForInput(property) || property.isId === true}
                 title={property.name ?? propertyKey}/>
         );
 

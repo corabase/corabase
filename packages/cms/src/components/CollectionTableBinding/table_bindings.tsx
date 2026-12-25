@@ -16,6 +16,7 @@ import { TableRelationField } from "./fields/TableRelationField";
 import { TableRelationSelectorField } from "./fields/TableRelationSelectorField";
 
 import { getDatePropertyMode, getDatePropertyTimezone, getPreviewSizeFrom } from "../../preview/util";
+import { blankTextOf } from "../../util/blank_text";
 import { TableCellOpenerKind } from "./internal/TableCellOpener";
 
 export interface TableFieldBindingProps<T = unknown> {
@@ -193,8 +194,8 @@ export function getTableBindingForProperty(
                         multiline={multiline}
                         focused={selected}
                         value={internalValue as string}
-                        // An emptied cell is NULL, as an emptied form field is.
-                        updateValue={(value) => updateValue(value === "" ? null : value)}
+                        // An emptied cell holds what an emptied form field does.
+                        updateValue={(value) => updateValue(value === "" ? blankTextOf(property) : value)}
                     />;
                     // A cell draws markdown as `prose-sm`, on a 24px line. The
                     // source is edited on that line too, so a paragraph stays

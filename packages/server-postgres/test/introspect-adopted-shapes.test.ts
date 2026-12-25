@@ -57,6 +57,11 @@ describe("a numeric DEFAULT", () => {
     );
 });
 
+it("a DEFAULT of the empty string is that value, which a write may then send", async () => {
+    const { column } = await planned("CREATE TABLE p (id int PRIMARY KEY, a text NOT NULL DEFAULT '', b varchar(20) NOT NULL DEFAULT '');");
+    for (const name of ["a", "b"]) expect(column("p", name)[0]).toMatchObject({ nullable: false, default: { kind: "literal", value: "" } });
+});
+
 it("an array keeps the precision of its elements", async () => {
     const { column } = await planned("CREATE TABLE m (id int PRIMARY KEY, prices numeric(8,2)[], loose numeric[], at timestamptz(3)[]);");
     expect(column("m", "prices")[0]?.type).toEqual({ kind: "array", of: { kind: "numeric", precision: 8, scale: 2 } });

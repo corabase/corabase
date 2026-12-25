@@ -48,6 +48,7 @@ import {
 } from "./form_utils";
 import { readRenamedProps, withOldNames } from "@corabase/cms-types";
 import { ROW, ROW_FORM } from "../util/old_names";
+import { blankTextOf } from "../util/blank_text";
 import { renderBuilder } from "../util/render_builder";
 import { trackUnsavedWrite } from "../util/unsaved_writes";
 import { jsx } from "react/jsx-runtime";
@@ -977,7 +978,8 @@ export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowF
             .filter(([key, property]) => property.validation?.required
                 && !shownSet.has(key)
                 && !isGeneratedId(property)
-                && isEmptyValue(openingValues[key]))
+                && isEmptyValue(openingValues[key])
+                && !(openingValues[key] === "" && blankTextOf(property) === ""))
             .map(([key, property]) => ({ key, label: property.name ?? key }));
         // eslint-disable-next-line react-hooks/exhaustive-deps -- `shownFieldKeys` reads the registered fields, which `registeredVersion` counts
     }, [status, customLayout === undefined, layout, registeredVersion, collection, openingValues, path, entityId, customizationController.propertyConfigs, authController]);

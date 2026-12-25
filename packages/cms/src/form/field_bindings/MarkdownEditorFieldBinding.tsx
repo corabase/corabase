@@ -24,6 +24,7 @@ import { resolveStorageFilenameString, resolveStoragePathString } from "@corabas
 import { randomString } from "@corabase/utils";
 import { useImageSrcResolver } from "../../hooks/useStorageReferenceResolver";
 import { useProvidedEditorAIController } from "../../contexts/EditorAIControllerContext";
+import { asksForInput, blankTextOf } from "../../util/blank_text";
 
 // Lazy-load ProseMirror editor + markdown parser/serializer (~300KB)
 // Only fetched when a markdown field is actually rendered.
@@ -153,6 +154,7 @@ export function MarkdownEditorFieldBinding({
     // given, as opposed to what the user has typed into it since.
     const canonicalSourceRef = useRef<string | null>(value);
 
+    const blank = blankTextOf(property);
     const onContentChange = useCallback((content: string) => {
         const normalizedContent = normalizeMarkdown(content);
 
@@ -172,12 +174,12 @@ export function MarkdownEditorFieldBinding({
         if (normalizedContent === normalizeMarkdown(value)) {
             return;
         }
-        // Emptied: NULL, as the plain text field writes. `""` over a stored
-        // value stopped `isNull` filters matching the row.
-        const next = normalizedContent.trim() === "" ? null : content;
+        // Emptied: usually NULL, as the plain text field writes. `""` over a
+        // stored value stopped `isNull` filters matching the row.
+        const next = normalizedContent.trim() === "" ? blank : content;
         internalValue.current = next;
         setValue(next);
-    }, [setValue, value]);
+    }, [setValue, value, blank]);
 
     useEffect(() => {
         if (internalValue.current !== value) {
@@ -265,7 +267,7 @@ export function MarkdownEditorFieldBinding({
                 <LabelWithIcon
                     propertyKey={propertyKey}
                     icon={getIconForProperty(property, "small")}
-                    required={property.validation?.required}
+                    required={asksForInput(property)}
                     title={property.name ?? propertyKey}
                     className={"h-8 text-text-secondary dark:text-text-secondary-dark ml-3.5"}/>
             </div>}
@@ -285,7 +287,7 @@ export function MarkdownEditorFieldBinding({
                             onClick={(e) => {
                                 e.stopPropagation();
                                 e.preventDefault();
-                                setValue(null);
+                                setValue(blank);
                             }}
                         >
                             <XIcon/>
