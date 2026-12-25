@@ -207,7 +207,7 @@ export function RolesView() {
             <div className={cls("h-[44px] px-4 border-b bg-surface-sheet flex items-center justify-between gap-4 shrink-0", defaultBorderMixin)}>
                 <div className="flex items-center gap-2 min-w-0">
                     <ShieldIcon size={iconSize.smallest} className={"text-text-secondary dark:text-text-secondary-dark shrink-0"} />
-                    <Typography variant="subtitle2" className="truncate">{t("studio_tool_roles")}</Typography>
+                    <Typography variant="subtitle2" className="truncate md:shrink-0">{t("studio_tool_roles")}</Typography>
                     <Typography variant="caption" color="disabled" className="hidden md:inline truncate">
                         {t("studio_roles_header_description")}
                     </Typography>
