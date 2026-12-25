@@ -330,6 +330,16 @@ function assertOperandFits(column: AnyPgColumn, op: WhereFilterOp, value: unknow
             { column: field, operator: op }
         );
     }
+    // The driver binds an object as its JSON, which no such value equals:
+    // `{ "==": "x" }` in place of a pair matched nothing, and said so with a 200.
+    if (sqlType !== undefined && SCALAR_TYPES.test(sqlType) && (Array.isArray(value) ? value : [value]).some(isPlainObject)) {
+        throw ApiError.badRequest(
+            `'${field}' is ${sqlType}, and is compared with a value, not an object. ` +
+            `A condition is an \`[operator, value]\` pair: {"${field}": ["==", "value"]}.`,
+            "INVALID_FILTER_VALUE",
+            { column: field, operator: op }
+        );
+    }
     if (!isArray || value === null || value === undefined) return;
     const whole = op === "==" || op === "!=" ? [value] : op === "in" || op === "not-in" ? toMembershipList(value) : [];
     if (whole.every(Array.isArray)) return;
@@ -339,6 +349,16 @@ function assertOperandFits(column: AnyPgColumn, op: WhereFilterOp, value: unknow
         "INVALID_FILTER_VALUE",
         { column: field, operator: op }
     );
+}
+
+/** The types whose values are never an object, whatever the driver binds one as. */
+const SCALAR_TYPES = /^(?:text|varchar|character|char|smallint|integer|bigint|smallserial|serial|bigserial|real|double precision|numeric|boolean|uuid|date|time|timestamp)\b(?!.*\])/;
+
+/** An object literal: not a `Date`, bytes, or an instance of any class. */
+function isPlainObject(value: unknown): boolean {
+    if (typeof value !== "object" || value === null) return false;
+    const prototype: unknown = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
 }
 
 /**
