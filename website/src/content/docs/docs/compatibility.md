@@ -281,6 +281,14 @@ are tagged `@outsidePromise` in the types, and any release may change them:
   driver keeps for its own boot. `db`, `readDb`, `realtimeService`, `driver`
   and `poolManager`, which `openPostgresDriver()` gives you beside them, are
   inside.
+- `PostgresBackendDriver.source`, `PostgresTableRegistry.declaredTables`,
+  `PostgresTableRegistry.refuseOpenTables`,
+  `PostgresTableRegistry.withholdAsIn`, `RealtimeService.listFilterFields`,
+  `RealtimeService.narrowsListsOn`, `RealtimeService.resyncSubscriptions`: how the
+  Postgres driver's own parts work together.
+- `CallerSqlOptions.rowsOf`, `RowPrecondition.onlyPresence`: between the
+  server's routes and its driver.
+- `RowTableCellProps.notice`: between the cells of the panel's own table.
 <!-- /outsidePromise -->
 
 If you implement one of these types, a driver or a store, any minor can add a

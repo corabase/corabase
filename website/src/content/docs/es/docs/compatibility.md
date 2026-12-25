@@ -1,5 +1,5 @@
 ---
-sourceHash: 079043ad93e22447
+sourceHash: e6c29faf29d2ac92
 slug: es/docs/compatibility
 title: Compatibilidad
 description: Lo que Corabase promete entre versiones y lo que no — los seis contratos versionados, cómo falla cada uno y qué puede seguir cambiando en una versión menor.
@@ -278,6 +278,14 @@ cambiarlos:
   `PostgresDriverInternals.withholdUnprotectedTables`: lo que el driver de
   Postgres guarda para su propio arranque. `db`, `readDb`, `realtimeService`, `driver` y
   `poolManager`, que `openPostgresDriver()` te da junto a ellos, están dentro de la promesa.
+- `PostgresBackendDriver.source`, `PostgresTableRegistry.declaredTables`,
+  `PostgresTableRegistry.refuseOpenTables`,
+  `PostgresTableRegistry.withholdAsIn`, `RealtimeService.listFilterFields`,
+  `RealtimeService.narrowsListsOn`, `RealtimeService.resyncSubscriptions`:
+  cómo trabajan entre sí las partes del driver de Postgres.
+- `CallerSqlOptions.rowsOf`, `RowPrecondition.onlyPresence`: entre las
+  rutas del servidor y su driver.
+- `RowTableCellProps.notice`: entre las celdas de la propia tabla del panel.
 <!-- /outsidePromise -->
 
 Si implementas uno de estos tipos, un driver o un almacén, cualquier versión menor puede añadir
