@@ -1259,12 +1259,21 @@ export class CorabaseWebSocketClient {
      * waiting for the next socket.
      */
     private outageRequests = new WeakSet<Record<string, unknown>>();
+    /**
+     * Requests made during an outage while an earlier dial was still out. Its
+     * failure says nothing about the server now — a dial made before a laptop
+     * slept hangs long after the network is back — so each gets one of its own.
+     */
+    private lateRequests = new WeakSet<Record<string, unknown>>();
 
-    private refuseOutageRequests(): void {
+    /** Answer the {@link outageRequests} of a dial that failed. Whether others still want one. */
+    private refuseOutageRequests(): boolean {
+        const late = this.messageQueue.filter(message => this.lateRequests.delete(message));
         const refused: QueuedFrame[] = this.messageQueue.filter(message => this.outageRequests.has(message));
-        if (refused.length === 0) return;
         this.messageQueue = this.messageQueue.filter(message => !this.outageRequests.has(message));
+        for (const message of late) this.outageRequests.add(message);
         for (const message of refused) message._queuedReject?.(serverAwayError());
+        return late.length > 0;
     }
 
     /**
@@ -1427,10 +1436,11 @@ export class CorabaseWebSocketClient {
                 // that never reached a socket are still in `messageQueue` and
                 // are not affected.
                 this.settleWrittenRequests();
-                this.refuseOutageRequests();
+                const dialAgain = this.refuseOutageRequests();
 
                 this.setState(this.outageReported ? "disconnected" : "reconnecting");
                 this.attemptReconnect();
+                if (dialAgain) this.retryNow("A request is waiting");
             };
             socket.onclose = (event) => onClosed(event);
             // A socket that went half-open never closes: a browser sees no TCP
@@ -2223,7 +2233,7 @@ export class CorabaseWebSocketClient {
                 // asks for it. During an outage it asks at once: somebody is
                 // waiting, and the next redial may be half a minute away.
                 if (this.outageReported && this.expectsResponse(message)) {
-                    this.outageRequests.add(message);
+                    (this.ws ? this.lateRequests : this.outageRequests).add(message);
                     this.retryNow("A request is waiting");
                 }
                 this.ensureConnected();
