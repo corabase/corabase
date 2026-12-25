@@ -1,5 +1,6 @@
 import { BranchService, BranchingUnsupportedError } from "../src/services/BranchService";
 import { DatabasePoolManager } from "../src/databasePoolManager";
+import { declaredErrorAnswer } from "@corabase/server";
 import { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { queryResult, spiedDrizzle, type SpiedDrizzle } from "./helpers/spg-a-db";
@@ -301,6 +302,26 @@ describe("BranchService", () => {
             await expect(service.createBranch("staging")).rejects.toThrow(
                 "Cannot create branch"
             );
+        });
+
+        // The socket shows a declared error and, in production, "An unexpected
+        // error occurred" for every other: Studio said that for all of these.
+        it("declares what a person can put right, so Studio shows it in production", async () => {
+            const answerTo = async (attempt: Promise<unknown>) =>
+                declaredErrorAnswer(await attempt.then(() => undefined, (e: unknown) => e));
+
+            execute.mockResolvedValueOnce(queryResult())
+                .mockRejectedValueOnce(createDrizzleQueryError("CREATE DATABASE", "55006", "being accessed by other users"))
+                .mockResolvedValueOnce(queryResult([{ app: "cora dev", n: 3 }]));
+            const busy = await answerTo(service.createBranch("staging"));
+            expect(busy).toMatchObject({ status: 409, code: "CONFLICT" });
+            expect(busy?.message).toContain("3 × cora dev");
+
+            execute.mockResolvedValueOnce(queryResult([{ name: "staging" }]));
+            expect(await answerTo(service.createBranch("staging"))).toMatchObject({ status: 409, code: "CONFLICT" });
+            expect(await answerTo(service.createBranch("a b"))).toMatchObject({ status: 400 });
+            execute.mockResolvedValueOnce(queryResult());
+            expect(await answerTo(service.deleteBranch("gone"))).toMatchObject({ status: 404, code: "NOT_FOUND" });
         });
 
         it("should surface the underlying reason, not the Drizzle wrapper, for unknown failures", async () => {
