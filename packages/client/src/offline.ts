@@ -1013,6 +1013,8 @@ interface RowEntry {
     cachedAt: number;
     /** Bumped on every local change, so observers can diff cheaply. */
     rev: number;
+    /** Created here, and still queued when it was put here: the server may never have it. */
+    created?: boolean;
 }
 
 /**
@@ -2997,7 +2999,7 @@ data: u.data as AnyRow })),
                 // rows onto the new one.
                 if (this.scope !== scope || this.collections.get(slug) !== state) return;
                 for (const [key, stored] of this.withQueuedWrites(slug, rows)) {
-                    state.rows.set(key, { ...stored, rev: ++this.revCounter });
+                    state.rows.set(key, { ...stored, rev: ++this.revCounter, created: this.isLocallyCreated(slug, key) });
                 }
                 for (const entry of oldestFirst(snapshots)) {
                     const key = entry.key.slice(`${scope}|q|${slug}|`.length);
@@ -3296,7 +3298,7 @@ data: u.data as AnyRow })),
         const state = this.collectionState(slug);
         const key = String(id);
         const cachedAt = this.now();
-        state.rows.set(key, { row: { ...row }, cachedAt, rev: ++this.revCounter });
+        state.rows.set(key, { row: { ...row }, cachedAt, rev: ++this.revCounter, created: this.isLocallyCreated(slug, key) });
         state.freshRows.delete(key);
         this.forgetTombstone(slug, key);
         void this.writeCache(this.rowKey(slug, key), dehydrateRow(row), cachedAt);
@@ -6110,7 +6112,7 @@ data: u.data as AnyRow })),
             // Keep the previous revision when nothing actually changed, so a
             // cross-tab ping does not re-render every observer.
             const unchanged = existing && JSON.stringify(existing.row) === JSON.stringify(stored.row);
-            next.set(key, { ...stored, rev: unchanged ? existing.rev : ++this.revCounter });
+            next.set(key, { ...stored, rev: unchanged ? existing.rev : ++this.revCounter, created: this.isLocallyCreated(slug, key) });
         }
         const gone = new Set(absent.map((entry) => entry.key.slice(`${scope}|abs|${slug}|`.length)));
         const pages = new Map<string, QuerySnapshot>();
@@ -6142,7 +6144,8 @@ data: u.data as AnyRow })),
             }
             for (const key of shown.rows) {
                 const held = state.rows.get(key);
-                if (held && !next.has(key) && !gone.has(key) && !this.hasPending(slug, key)) next.set(key, held);
+                // One created here that is queued no longer was refused, or deleted.
+                if (held && !held.created && !next.has(key) && !gone.has(key) && !this.hasPending(slug, key)) next.set(key, held);
             }
         }
         // And what the other tab has is news to the reads this one is waiting
