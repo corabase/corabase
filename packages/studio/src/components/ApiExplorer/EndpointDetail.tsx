@@ -41,7 +41,7 @@ export function EndpointDetail({ endpoint, spec }: { endpoint: ParsedEndpoint; s
             {endpoint.parameters.length > 0 && (
                 <section>
                     <SectionHeading icon={<SlidersHorizontalIcon size={iconSize.small} className="text-text-secondary dark:text-text-secondary-dark" />} title={t("studio_api_explorer_parameters")}/>
-                    <div className={cls("rounded-lg border overflow-hidden", defaultBorderMixin)}>
+                    <div className={cls("rounded-lg border overflow-x-auto", defaultBorderMixin)}>
                         <table className="w-full text-sm">
                             <thead>
                                 <tr className="bg-surface-raised text-left">

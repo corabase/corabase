@@ -1,4 +1,4 @@
-import type { OpenApiSpec, ParsedEndpoint, EndpointGroup } from "./types";
+import type { EndpointGroup, OpenApiOperation, OpenApiParameter, OpenApiPathItem, OpenApiRef, OpenApiResponse, OpenApiSpec, ParsedEndpoint } from "./types";
 
 /** The methods the explorer lists; a path item's other keys are shared fields or methods it does not show. */
 type ListedMethod = "get" | "post" | "put" | "patch" | "delete";
@@ -6,6 +6,29 @@ const LISTED_METHODS = new Set<string>(["get", "post", "put", "patch", "delete"]
 
 function isListedMethod(key: string): key is ListedMethod {
     return LISTED_METHODS.has(key);
+}
+
+/** The part a reference stands for, by the name it has under `components`. */
+function resolvePart<T extends object>(part: T | OpenApiRef, parts: Record<string, T | OpenApiRef> | undefined): T | undefined {
+    if (!("$ref" in part)) return part;
+    const named = parts?.[resolveRefName(part.$ref)];
+    return named && !("$ref" in named) ? named : undefined;
+}
+
+/** An operation's parameters, and those of its path it does not say again. */
+function parametersOf(spec: OpenApiSpec, item: OpenApiPathItem, op: OpenApiOperation): OpenApiParameter[] {
+    const resolve = (list: OpenApiPathItem["parameters"]) => (list ?? [])
+        .map((parameter) => resolvePart(parameter, spec.components?.parameters))
+        .filter((parameter) => parameter !== undefined);
+    const own = resolve(op.parameters);
+    const shared = resolve(item.parameters)
+        .filter((parameter) => !own.some(({ name, in: where }) => name === parameter.name && where === parameter.in));
+    return [...shared, ...own];
+}
+
+function responsesOf(spec: OpenApiSpec, op: OpenApiOperation): Record<string, OpenApiResponse> {
+    return Object.fromEntries(Object.entries(op.responses ?? {})
+        .map(([status, response]) => [status, resolvePart(response, spec.components?.responses) ?? {}]));
 }
 
 /**
@@ -41,9 +64,9 @@ export function parseOpenApiSpec(spec: OpenApiSpec): {
                 summary: op.summary ?? "",
                 description: op.description ?? "",
                 tags,
-                parameters: op.parameters ?? [],
+                parameters: parametersOf(spec, item, op),
                 requestBody: op.requestBody,
-                responses: op.responses ?? {},
+                responses: responsesOf(spec, op),
                 security: op.security,
                 operationId: op.operationId
             };

@@ -6,10 +6,22 @@ export interface OpenApiSpec {
     paths: Record<string, OpenApiPathItem>;
     components?: {
         schemas?: Record<string, OpenApiSchema>;
+        parameters?: Record<string, OpenApiParameter | OpenApiRef>;
+        responses?: Record<string, OpenApiResponse | OpenApiRef>;
         securitySchemes?: Record<string, unknown>;
     };
     tags?: { name: string; description?: string }[];
     security?: Record<string, string[]>[];
+}
+
+/** Stands for a part of the document written once, under `components`. */
+export interface OpenApiRef {
+    $ref: string;
+}
+
+export interface OpenApiResponse {
+    description?: string;
+    content?: Record<string, { schema?: OpenApiSchema }>;
 }
 
 /**
@@ -19,7 +31,7 @@ export interface OpenApiSpec {
 export interface OpenApiPathItem {
     summary?: string;
     description?: string;
-    parameters?: OpenApiParameter[];
+    parameters?: (OpenApiParameter | OpenApiRef)[];
     get?: OpenApiOperation;
     put?: OpenApiOperation;
     post?: OpenApiOperation;
@@ -35,18 +47,12 @@ export interface OpenApiOperation {
     summary?: string;
     description?: string;
     tags?: string[];
-    parameters?: OpenApiParameter[];
+    parameters?: (OpenApiParameter | OpenApiRef)[];
     requestBody?: {
         required?: boolean;
         content?: Record<string, { schema?: OpenApiSchema }>;
     };
-    responses?: Record<
-        string,
-        {
-            description?: string;
-            content?: Record<string, { schema?: OpenApiSchema }>;
-        }
-    >;
+    responses?: Record<string, OpenApiResponse | OpenApiRef>;
     security?: Record<string, string[]>[];
 }
 
@@ -90,7 +96,7 @@ export interface ParsedEndpoint {
     tags: string[];
     parameters: OpenApiParameter[];
     requestBody?: OpenApiOperation["requestBody"];
-    responses: NonNullable<OpenApiOperation["responses"]>;
+    responses: Record<string, OpenApiResponse>;
     security?: OpenApiOperation["security"];
     operationId?: string;
 }
