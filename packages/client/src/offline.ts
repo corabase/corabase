@@ -5661,7 +5661,10 @@ data: u.data as AnyRow })),
         const key = String(id);
         this.noteETag(state, key, row);
         const asOf = this.tick(true);
-        const confirmed = this.noteConfirmed(slug, state, key, asOf, before);
+        // Out of the queue already, another tab sent it as well and was answered
+        // first: the row before it is not what was there until now.
+        const first = this.queue.some(({ mutationId }) => mutationId === op.mutationId);
+        const confirmed = this.noteConfirmed(slug, state, key, asOf, first ? before : undefined);
         void this.writeCache(confirmed.key, confirmed.entry.value);
         const merged = this.applyPendingToRow(slug, key, { ...row }, op.mutationId);
         if (merged === undefined) {
