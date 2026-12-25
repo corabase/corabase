@@ -11,7 +11,7 @@ import { MemoryRouter } from "react-router";
  * Someone deletes a record while you have it open with edits of your own.
  *
  * The record's listener delivered `null`, the view took that for "this record
- * was never here" and swapped the whole form for "Entity not found" — with a
+ * was never here" and swapped the whole form for "Record not found" — with a
  * body blaming row-level security, the wrong cause. The edits were gone from
  * the screen, kept only in a local backup under a key no screen opens again.
  *
@@ -134,7 +134,7 @@ describe("a record deleted elsewhere while it is open", () => {
         fetched = { entity: undefined, dataLoading: false };
         await act(async () => view.rerender(recordView()));
 
-        expect(screen.queryByText("Entity not found")).toBeNull();
+        expect(screen.queryByText("Record not found")).toBeNull();
         expect((screen.getByLabelText("title") as HTMLInputElement).value).toBe("Draft title");
         expect(screen.getByText(/deleted elsewhere/)).toBeTruthy();
         expect(screen.getByRole("button", { name: "Save as new" })).toBeTruthy();
@@ -170,7 +170,7 @@ describe("a record deleted elsewhere while it is open", () => {
     it.each([["edit", EditViewBinding], ["detail", DetailViewBinding]])("the %s view says a record that was never there is not found, and leads back to the table", (_name, View) => {
         fetched = { entity: undefined, dataLoading: false };
         render(recordView(View));
-        expect(screen.getByText("Entity not found")).toBeTruthy();
+        expect(screen.getByText("Record not found")).toBeTruthy();
         expect(screen.getByText(/does not exist/)).toBeTruthy();
         expect(screen.getByRole("link", { name: "Back to Posts" }).getAttribute("href")).toBe("/c/posts");
     });

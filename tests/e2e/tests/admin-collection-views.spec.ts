@@ -82,7 +82,7 @@ test.describe("collection views", () => {
             }
 
             await go(page, `/c/orders/${order.id}/order_items`);
-            const list = page.getByRole("main").getByText("All 2 entries loaded");
+            const list = page.getByRole("main").getByText("All 2 records loaded");
             await expect(list).toBeVisible({ timeout: 30_000 });
             await expect(items(page)).toHaveCount(2);
 

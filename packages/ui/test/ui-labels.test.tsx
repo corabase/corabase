@@ -12,7 +12,7 @@ import {
 /**
  * The kit's own words follow the admin language.
  *
- * "Error loading data:", "No entries found", "All 3 entries loaded", the
+ * "Error loading data:", "No records found", "All 3 records loaded", the
  * table's "Error" and the search bar's names were English literals, beside an
  * admin otherwise in Italian. With no provider they are byte-identical to
  * before; a `UiLabelsProvider` replaces them.
@@ -64,7 +64,7 @@ const views = {
 describe.each(Object.entries(views))("%s", (_name, view) => {
     it("speaks English with no provider, as before", () => {
         const { unmount } = render(view.empty);
-        expect(screen.getByText("No entries found")).toBeInTheDocument();
+        expect(screen.getByText("No records found")).toBeInTheDocument();
         unmount();
         render(view.failed);
         expect(screen.getByText("Error loading data: boom")).toBeInTheDocument();
@@ -72,7 +72,7 @@ describe.each(Object.entries(views))("%s", (_name, view) => {
 
     it("says all rows are loaded, in English with no provider", () => {
         render(view.loaded);
-        expect(screen.getByText("All 3 entries loaded")).toBeInTheDocument();
+        expect(screen.getByText("All 3 records loaded")).toBeInTheDocument();
     });
 
     it("speaks the provider's language", () => {

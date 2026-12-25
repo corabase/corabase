@@ -69,7 +69,7 @@ function Form({ entityId, status, onReady }: { entityId?: string; status: "new" 
 describe("the record form's notices, in Spanish", () => {
     it("says a missing record does not exist", async () => {
         render(<Form entityId="missing" status="existing"/>);
-        expect((await screen.findAllByText("Esta entidad no existe en la base de datos")).length).toBeGreaterThan(0);
+        expect((await screen.findAllByText("Este registro no existe en la base de datos")).length).toBeGreaterThan(0);
         expect(screen.queryByText("This entity does not exist yet")).toBeNull();
     });
 

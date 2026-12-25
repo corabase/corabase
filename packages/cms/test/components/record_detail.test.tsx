@@ -175,10 +175,10 @@ describe("RowDetail", () => {
     it("named, never says its record is not found while the scope registers its collection", async () => {
         // Until the scope has registered "invoices" the panel has no
         // collection, and the record read reported the record absent: one
-        // frame of "Entity not found" for a record that exists.
+        // frame of "Record not found" for a record that exists.
         clearFetchCache();
         const frames: boolean[] = [];
-        const observer = new MutationObserver(() => frames.push(document.body.textContent?.includes("Entity not found") ?? false));
+        const observer = new MutationObserver(() => frames.push(document.body.textContent?.includes("Record not found") ?? false));
         observer.observe(document.body, { childList: true, subtree: true, characterData: true });
         render(<Page>
             <CollectionsProvider externalCollections={[invoices]} tables={NO_TABLES}>
@@ -193,11 +193,11 @@ describe("RowDetail", () => {
 
     it("says so when no scope registers the path it names", async () => {
         render(<Page><RowDetail collection={"nowhere"} id={"i1"}/></Page>);
-        await waitFor(() => expect(screen.getByText("Entity not found")).toBeTruthy());
+        await waitFor(() => expect(screen.getByText("Record not found")).toBeTruthy());
     });
 
     it("says so when no record has the id", async () => {
         render(<Page><RowDetail collection={invoices} id={"missing"}/></Page>);
-        await waitFor(() => expect(screen.getByText("Entity not found")).toBeTruthy());
+        await waitFor(() => expect(screen.getByText("Record not found")).toBeTruthy());
     });
 });

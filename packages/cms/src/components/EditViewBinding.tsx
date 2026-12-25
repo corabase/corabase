@@ -272,7 +272,7 @@ export function EditViewBinding<M extends Record<string, unknown>>(given: OrOldN
      * URL, so for one frame the component reported a record with no id as
      * missing — `Entity with id undefined not found in collection posts`,
      * twice under StrictMode, beside a "Saved successfully" toast, with
-     * "Entity not found" flashed over the record that had just been created.
+     * "Record not found" flashed over the record that had just been created.
      *
      * Written against the id rather than against `status === "existing"`
      * because the same thing is true of a copy in flight, and because "we have

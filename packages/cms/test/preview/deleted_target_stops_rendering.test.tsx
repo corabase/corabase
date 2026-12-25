@@ -14,7 +14,7 @@ import { RowReference, RowRelation } from "@corabase/cms-types";
  * then wrote every successful fetch into a module-level `Map` of their own and
  * read the answer back out of it, and nothing ever deleted from that Map — so
  * the card carried on rendering a row that no longer existed, complete with a
- * working "open" button leading to a 404. The "Entity not found" branch was
+ * working "open" button leading to a 404. The "Record not found" branch was
  * unreachable for any target previewed in that session.
  *
  * The Map was also module-level and unbounded: it survived a sign-out, which
@@ -96,7 +96,7 @@ describe("a preview whose target row is deleted", () => {
         view.rerender(<RelationPreview relation={relation}/>);
 
         expect(screen.queryByTestId("card")).toBeNull();
-        expect(screen.getByText("Entity not found")).toBeTruthy();
+        expect(screen.getByText("Record not found")).toBeTruthy();
     });
 
     it("does the same for a reference", () => {
@@ -110,7 +110,7 @@ describe("a preview whose target row is deleted", () => {
         view.rerender(<ReferencePreview reference={reference}/>);
 
         expect(screen.queryByTestId("card")).toBeNull();
-        expect(screen.getByText("Entity not found")).toBeTruthy();
+        expect(screen.getByText("Record not found")).toBeTruthy();
     });
 
     it("does not resurrect a deleted target for a preview mounted later", () => {
@@ -125,6 +125,6 @@ describe("a preview whose target row is deleted", () => {
         fetchState.entity = undefined;
         render(<RelationPreview relation={relation}/>);
 
-        expect(screen.getAllByText("Entity not found").length).toBe(1);
+        expect(screen.getAllByText("Record not found").length).toBe(1);
     });
 });

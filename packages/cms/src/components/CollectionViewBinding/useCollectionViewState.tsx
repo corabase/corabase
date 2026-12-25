@@ -1086,7 +1086,7 @@ parentRowIds,
     // "No results" is only true of a view the user narrowed: a search, or
     // a filter they can clear. The collection's `fixedFilter` is its
     // scope, not a filter, and a sort never empties a set — counting the
-    // declared default `sort` hid "Create your first entry" from every
+    // declared default `sort` hid "Create your first record" from every
     // empty collection that declares one.
     const isSearching = !!tableController.searchString;
     const fixedFilter = collection.fixedFilter;

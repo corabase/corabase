@@ -16,7 +16,7 @@ export interface UiLabels {
     errorLoadingData: (message: string) => string;
     /** A list or card view with no rows. */
     noEntriesFound: string;
-    /** Under the last row of a list or card view: "All <count> entries loaded". */
+    /** Under the last row of a list or card view: "All <count> records loaded". */
     allEntriesLoaded: (count: number) => string;
     /** The title of a table that could not load its rows. */
     error: string;
@@ -149,8 +149,8 @@ export interface UiRelativeTimeLabels {
 /** The English labels: exactly the strings the kit rendered before it took any. */
 export const defaultUiLabels: UiLabels = {
     errorLoadingData: (message) => `Error loading data: ${message}`,
-    noEntriesFound: "No entries found",
-    allEntriesLoaded: (count) => `All ${count} entries loaded`,
+    noEntriesFound: "No records found",
+    allEntriesLoaded: (count) => `All ${count} records loaded`,
     error: "Error",
     search: "Search",
     clearSearch: "Clear search",

@@ -14,7 +14,7 @@ import type { AdminCollection, RowAction } from "@corabase/cms-types";
  * handed. The record's overflow menu handed it the form's `navigateBack` —
  * which every layout wires to "leave the edit view for this record's detail
  * view". So deleting a record from its own menu left the split, the side panel
- * or the dialog open on a record that no longer existed ("Entity not found",
+ * or the dialog open on a record that no longer existed ("Record not found",
  * or with realtime off a stale, editable form). Only full screen was
  * special-cased in the action.
  */

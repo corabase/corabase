@@ -7,7 +7,7 @@ import { CorabaseI18nProvider } from "../src/i18n/CorabaseI18nProvider";
 /**
  * The UI kit's own words follow the admin language.
  *
- * `@corabase/ui` said "No entries found", "All 3 entries loaded", "Search"
+ * `@corabase/ui` said "No records found", "All 3 records loaded", "Search"
  * and "5m ago" in English inside an admin otherwise in Italian. The admin's
  * i18n provider now fills the kit's labels from its translations, and refills
  * them when the language changes.
@@ -67,8 +67,8 @@ describe("the UI kit's labels under the admin's i18n provider", () => {
 
     it("are the English ones in English", async () => {
         renderIn("en");
-        expect((await screen.findByTestId("empty")).textContent).toBe("No entries found");
-        expect(screen.getByTestId("loaded").textContent).toBe("All 3 entries loaded");
+        expect((await screen.findByTestId("empty")).textContent).toBe("No records found");
+        expect(screen.getByTestId("loaded").textContent).toBe("All 3 records loaded");
         expect(screen.getByTestId("failed").textContent).toBe("Error loading data: boom");
         expect(screen.getByTestId("relative").textContent).toBe("5m ago");
         expect(screen.getByRole("search", { name: "Search" })).toBeTruthy();
@@ -77,17 +77,17 @@ describe("the UI kit's labels under the admin's i18n provider", () => {
 
     it("are Italian in Italian, and follow a change of language", async () => {
         const view = renderIn("en");
-        expect((await screen.findByTestId("empty")).textContent).toBe("No entries found");
+        expect((await screen.findByTestId("empty")).textContent).toBe("No records found");
         await view.setLocale("it");
-        await waitFor(() => expect(screen.getByTestId("empty").textContent).toBe("Nessuna voce trovata"), { timeout: 15_000 });
-        expect(screen.getByTestId("loaded").textContent).toBe("Tutte le 3 voci caricate");
+        await waitFor(() => expect(screen.getByTestId("empty").textContent).toBe("Nessun record trovato"), { timeout: 15_000 });
+        expect(screen.getByTestId("loaded").textContent).toBe("Tutti i 3 record caricati");
         expect(screen.getByTestId("failed").textContent).toBe("Errore nel caricamento dei dati: boom");
         expect(screen.getByTestId("relative").textContent).toBe("5 min fa");
         expect(screen.getByRole("search", { name: "Cerca" })).toBeTruthy();
         expect(screen.getByTestId("metric").textContent).toBe("Ultimi 30 giorni · Aumento: 12% · Nessun dato per questo periodo · it");
 
         await view.setLocale("de");
-        await waitFor(() => expect(screen.getByTestId("empty").textContent).toBe("Keine Einträge gefunden"), { timeout: 15_000 });
+        await waitFor(() => expect(screen.getByTestId("empty").textContent).toBe("Keine Datensätze gefunden"), { timeout: 15_000 });
         expect(screen.getByTestId("relative").textContent).toBe("vor 5 Min.");
         expect(screen.getByRole("search", { name: "Suchen" })).toBeTruthy();
     }, 30_000);

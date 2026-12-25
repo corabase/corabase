@@ -116,7 +116,7 @@ export function EntityHistoryView<M extends Record<string, unknown>>({
             console.error("Error reverting entity:", error);
             const reason = error instanceof Error ? error.message : undefined;
             snackbarController.open({
-                message: [t("history_revert_error") ?? "Error reverting entity", reason].filter(Boolean).join(": "),
+                message: [t("history_revert_error") ?? "Error reverting record", reason].filter(Boolean).join(": "),
                 type: "error"
             });
         } finally {
