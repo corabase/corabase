@@ -75,7 +75,11 @@ export class PostgresTableRegistry implements TableRegistryInterface {
         this.tableList = undefined;
     }
 
-    /** Withhold what `other` withholds. */
+    /**
+     * Withhold what `other` withholds.
+     *
+     * @outsidePromise Between the driver's own parts.
+     */
     withholdAsIn(other: PostgresTableRegistry): void {
         for (const [slug, { message, open }] of other.withheldTables) this.withhold(slug, message, open);
     }
@@ -83,6 +87,8 @@ export class PostgresTableRegistry implements TableRegistryInterface {
     /**
      * Refuse SQL that names a table withheld because its row-level security is
      * off: nothing in the database would keep a row from the caller.
+     *
+     * @outsidePromise Between the driver's own parts.
      */
     refuseOpenTables(names: (table: string) => boolean): void {
         for (const [slug, { message, open }] of this.withheldTables) {
@@ -95,7 +101,11 @@ export class PostgresTableRegistry implements TableRegistryInterface {
         return new Map([...this.withheldTables].map(([slug, { message }]) => [slug, message]));
     }
 
-    /** Every table declared to this driver: the served ones, and those {@link withhold} took out. */
+    /**
+     * Every table declared to this driver: the served ones, and those {@link withhold} took out.
+     *
+     * @outsidePromise Between the driver's own parts.
+     */
     declaredTables(): RuntimeTable[] {
         return [...this.tables(), ...[...this.withheldTables.values()].map(({ runtime }) => runtime)];
     }

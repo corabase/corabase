@@ -341,6 +341,8 @@ export interface RowPrecondition {
      * again itself when the write fails. A driver that needs the row for
      * nothing else may then skip the read and the check: its write matches
      * nothing, and fails, where the row is not there.
+     *
+     * @outsidePromise Between the REST routes and the driver.
      */
     onlyPresence?: boolean;
     /**

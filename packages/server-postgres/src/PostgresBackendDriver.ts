@@ -615,6 +615,8 @@ export class PostgresBackendDriver implements DataDriver {
      * Which of the tables this driver was given are its own database's: those
      * of the data source `key`, or all of them without one. `schema` is where a
      * table that names no schema is.
+     *
+     * @outsidePromise Between the driver's own parts.
      */
     source: { key?: string; schema: string } = { schema: "public" };
 

@@ -1253,6 +1253,8 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * filter admits. A write then says which row it replaced: without the old
      * values every such list looks again. Of this instance alone, as a write's
      * image is: the others are told the row's address.
+     *
+     * @outsidePromise Between the driver's own parts.
      */
     narrowsListsOn(path: string): boolean {
         return this.prefilterIndex.has(isNestedPath(path) ? this.collectionSlugAt(path) ?? path : path);
@@ -1261,6 +1263,8 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
     /**
      * The columns the filters of those lists compare, or `undefined` with none
      * open: all that a write of many rows keeps of each row it replaces.
+     *
+     * @outsidePromise Between the driver's own parts.
      */
     listFilterFields(path: string): string[] | undefined {
         const index = this.prefilterIndex.get(path);
@@ -4814,6 +4818,8 @@ lastSeen: Date.now() });
      * announces. Each refetch runs under the subscription's own scope, so
      * this decides only who looks again; they take their turns in the refetch
      * queue, one read per group.
+     *
+     * @outsidePromise Between the driver's own parts.
      */
     resyncSubscriptions(): void {
         for (const group of this.groups.values()) {
