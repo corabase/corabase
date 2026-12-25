@@ -172,6 +172,28 @@ describe("a tooltip under a pointer", () => {
     });
 });
 
+describe("a tooltip and the focus a closing panel gives back", () => {
+    // jsdom does not know what the last input was; the browser does.
+    const focusedAfter = (visible: boolean) => {
+        const { trigger } = show();
+        const matches = trigger.matches.bind(trigger);
+        jest.spyOn(trigger, "matches").mockImplementation((selector) => selector === ":focus-visible" ? visible : matches(selector));
+        act(() => trigger.focus());
+        pass(2000);
+    };
+
+    it("stays shut when the panel was closed with a finger or the mouse", () => {
+        // Nothing hovers on a phone, so nothing took the tooltip away again.
+        focusedAfter(false);
+        expect(tip()).toBeNull();
+    });
+
+    it("opens when the panel was closed from the keyboard", () => {
+        focusedAfter(true);
+        expect(tip()?.textContent).toContain("Delete the row");
+    });
+});
+
 describe("a tooltip and the keyboard", () => {
     it("opens at once on focus, describes the element, and closes on Escape or on leaving", async () => {
         jest.useRealTimers();

@@ -190,6 +190,11 @@ function useTooltipTrigger(wanted: boolean) {
                 // presses it was given; this one may have come before its
                 // parts did.
                 if (pressed.current) return;
+                // Nor does the focus a panel gives back when a finger or the
+                // mouse closed it: on a phone the tooltip stayed, as nothing
+                // there leaves the element. The browser knows the difference.
+                const target = event.target;
+                if (target === document.activeElement && !target.matches(":focus-visible")) return;
                 // Not at once: an element can be focused as React commits it.
                 give((props) => props.onFocus?.(event), true);
                 if (!radix.current) mount(event.currentTarget);
