@@ -1071,7 +1071,7 @@ function describeTable(row: TableRow, shape: TableShape, shapes: ReadonlyMap<str
                 kind: "index",
                 name: index.index_name,
                 table: name,
-                why: "an index on an expression, with a predicate, unique, or of a method `indexes` does not declare",
+                why: "an index on an expression, with a predicate, unique, of a method or with an operator class, a collation or a NULLs order `indexes` does not declare; `db push` leaves it where it is, and a new database needs its SQL",
                 sql: `${index.definition};`
             });
         }

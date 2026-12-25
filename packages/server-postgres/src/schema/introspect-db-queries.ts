@@ -346,6 +346,13 @@ export const INDEX_DEFINITIONS_QUERY = `
             WHERE k.ord > i.indnkeyatts) AS include_names,
            (SELECT array_agg((o.opt & 1) = 1 ORDER BY o.ord)
             FROM unnest(i.indoption::int2[]) WITH ORDINALITY AS o(opt, ord)) AS descending,
+           i.indisvalid AND NOT EXISTS (
+               SELECT 1
+               FROM unnest(i.indclass::oid[], i.indcollation::oid[], i.indoption::int2[], (i.indkey::int2[])[0:i.indnkeyatts - 1]) AS k(opclass, coll, opt, attnum)
+               LEFT JOIN pg_opclass o ON o.oid = k.opclass
+               LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+               WHERE NOT o.opcdefault OR k.coll <> COALESCE(a.attcollation, k.coll) OR k.opt NOT IN (0, 3)
+           ) AS plain,
            pg_get_expr(i.indpred, i.indrelid) AS predicate,
            pg_get_indexdef(i.indexrelid) AS definition
     FROM pg_index i

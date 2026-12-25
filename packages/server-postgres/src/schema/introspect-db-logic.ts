@@ -123,6 +123,13 @@ export interface IndexDefinitionRow {
     include_names?: string[] | null;
     /** Per key, whether it sorts descending. */
     descending: boolean[] | null;
+    /**
+     * Whether every key is compared and ordered the default way: the default
+     * operator class of its type, its column's own collation, NULLs last (first
+     * where it descends), and the index is valid. Absent from rows read before
+     * this was asked.
+     */
+    plain?: boolean;
     /** The WHERE of a partial index, or null. */
     predicate: string | null;
     /** `pg_get_indexdef`, for the report when it cannot be declared. */
