@@ -48,7 +48,7 @@ describe("a UNIQUE constraint", () => {
     const table = (code: string) => `CREATE TABLE "public"."orders" (\n  "id" INTEGER PRIMARY KEY,\n  "code" ${code}\n);\n`;
 
     it("is kept when it spans several columns, whatever its name", () => {
-        const composite = unique("orders_code_total_key", { columns: 2, column: null, plain: false });
+        const composite = unique("orders_code_total_key", { columns: 2, column: null, plain: false, offKey: false });
         expect(undeclaredConstraintExcludes([composite], table("TEXT UNIQUE"))).toEqual(["public.orders.orders_code_total_key"]);
     });
 
@@ -60,9 +60,19 @@ describe("a UNIQUE constraint", () => {
         expect(undeclaredConstraintExcludes([unique("orders_code_key"), unique("orders_code_key1")], table("TEXT"))).toEqual([]);
     });
 
+    it("is a foreign key into a schema nothing here declares", () => {
+        const key: ExistingConstraint = { schema: "sales", table: "orders", name: "orders_rep_id_fkey", kind: "foreign key", columns: 1, target: { schema: "hr", table: "staff" } };
+        const orders = 'CREATE TABLE "sales"."orders" (\n  "id" INTEGER\n);\n';
+        expect(undeclaredConstraintExcludes([key], orders)).toEqual(["sales.orders.orders_rep_id_fkey"]);
+        expect(undeclaredConstraintExcludes([key], `${orders}CREATE TABLE "hr"."staff" (\n  "id" INTEGER\n);\n`)).toEqual([]);
+        expect(undeclaredConstraintExcludes([{ ...key, target: { schema: "cora", table: "users" } }], orders)).toEqual([]);
+    });
+
     it("is replaced by the declared one, unless it says more or the declared one is there", () => {
         expect(undeclaredConstraintExcludes([unique("one_code")], table("TEXT UNIQUE NOT NULL"))).toEqual([]);
         expect(undeclaredConstraintExcludes([unique("one_code", { plain: false })], table("TEXT UNIQUE"))).toEqual(["public.orders.one_code"]);
+        // Nor under the name `.unique()` would have had: it is not what that wrote.
+        expect(undeclaredConstraintExcludes([unique("orders_code_key", { plain: false })], table("TEXT"))).toEqual(["public.orders.orders_code_key"]);
         expect(undeclaredConstraintExcludes([unique("one_code"), unique("orders_code_key")], table("TEXT UNIQUE"))).toEqual(["public.orders.one_code"]);
     });
 
@@ -199,13 +209,14 @@ describe("the catalogue read the excludes come from", () => {
         `);
         const { rows } = await db.query<ExistingConstraint>(UNDECLARABLE_CONSTRAINTS_SQL);
         expect(rows.filter(row => row.schema === "shop")
-            .sort((a, b) => a.name.localeCompare(b.name)))
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map(({ target, ...row }) => (target ? { ...row, target } : row)))
             .toEqual([
-                { schema: "shop", table: "orders", name: "orders_code_key", kind: "unique", columns: 1, column: "code", plain: true },
-                { schema: "shop", table: "orders", name: "orders_code_total_key", kind: "unique", columns: 2, column: null, plain: false },
-                { schema: "shop", table: "orders", name: "orders_customer_id_fkey", kind: "foreign key", columns: 1, column: null, plain: null },
-                { schema: "shop", table: "orders", name: "orders_no_overlap", kind: "exclude", columns: 1, column: null, plain: null },
-                { schema: "shop", table: "orders", name: "orders_total_check", kind: "check", columns: 1, column: null, plain: null }
+                { schema: "shop", table: "orders", name: "orders_code_key", kind: "unique", columns: 1, column: "code", plain: true, offKey: false },
+                { schema: "shop", table: "orders", name: "orders_code_total_key", kind: "unique", columns: 2, column: null, plain: false, offKey: false },
+                { schema: "shop", table: "orders", name: "orders_customer_id_fkey", kind: "foreign key", columns: 1, column: null, plain: null, offKey: false },
+                { schema: "shop", table: "orders", name: "orders_no_overlap", kind: "exclude", columns: 1, column: null, plain: null, offKey: false },
+                { schema: "shop", table: "orders", name: "orders_total_check", kind: "check", columns: 1, column: null, plain: null, offKey: false }
             ]);
     });
 });
@@ -239,6 +250,8 @@ describe("a foreign key the push would drop", () => {
         // push that dropped it again made that advice undo itself.
         expect(undeclaredConstraintExcludes([{ ...EVENTS_FK, columns: 2 }], "")).toEqual(["public.events.events_agency_id_proposal_id_fkey"]);
         expect(undeclaredConstraintExcludes([{ ...EVENTS_FK, name: "events_agency_id_fkey", columns: 1 }], "")).toEqual([]);
+        // `REFERENCES agencies (code)`: a relation points at the primary key.
+        expect(undeclaredConstraintExcludes([{ ...EVENTS_FK, columns: 1, offKey: true }], "")).toEqual(["public.events.events_agency_id_proposal_id_fkey"]);
     });
 
     it("heads the findings with what they do: a dropped constraint destroys no data", () => {

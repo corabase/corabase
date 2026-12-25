@@ -1349,6 +1349,10 @@ async function dbSchemaCommand(
 
             const prebuilt = databaseUrl ? await prebuildForeignKeyIndexes(databaseUrl, schemaDir, dryRun) : [];
 
+            // A key's name, a domain, a COLLATE, a COMMENT: what the database
+            // says its own way, and `schema.sql` cannot. First, as it rewrites
+            // the lines the two below append to. See `schema/push-kept-spellings.ts`.
+            if (databaseUrl) await keepLiveSpellings(databaseUrl, schemaDir);
             // A column declared `databaseDefault: true` keeps the DEFAULT the
             // database holds: read here and written into the desired state,
             // since Atlas cannot be told to leave one DEFAULT alone. See
@@ -1913,6 +1917,35 @@ async function dbSchemaCommand(
  *
  * @returns `schema.index` of each one missing when this started.
  */
+/**
+ * Spells the tables in `schema.sql` as the database spells them, where the two
+ * say the same thing. Fails CLOSED: without the catalogue the push would
+ * rewrite the columns and keys of an adopted database.
+ */
+async function keepLiveSpellings(databaseUrl: string, schemaDir: string): Promise<void> {
+    const { loadTables } = await import("./schema/load-tables");
+    const { planSchema } = await import("./schema/plan/plan-schema");
+    const { readLiveSpellings, withLiveSpellings } = await import("./schema/push-kept-spellings");
+    const plan = planSchema(await loadTables(schemaDir));
+
+    let live: Awaited<ReturnType<typeof readLiveSpellings>>;
+    try {
+        live = await withAppClient(databaseUrl, client => readLiveSpellings(
+            { query: async (text) => ({ rows: (await client.query(text)).rows }) }
+        ));
+    } catch (err) {
+        outError(chalk.red("\n✗ Aborting push: could not read how the database spells the tables' columns and keys."));
+        outError(chalk.gray(`  ${err instanceof Error ? err.message : String(err)}`));
+        outError(chalk.gray("  Refusing to plan without them: the push would rewrite what the schema and the database agree on."));
+        const hint = diagnoseDbError(err, databaseUrl);
+        if (hint) outError(hint);
+        throw new CommandStopped("Could not read the database's own spellings.");
+    }
+
+    const desiredSqlFile = path.join(generatedSqlDir(), "schema.sql");
+    fs.writeFileSync(desiredSqlFile, withLiveSpellings(fs.readFileSync(desiredSqlFile, "utf-8"), plan, live));
+}
+
 /**
  * Appends to `schema.sql` the storage parameters set on the project's tables
  * and their indexes, so Atlas plans no `RESET` for them. Fails CLOSED: without

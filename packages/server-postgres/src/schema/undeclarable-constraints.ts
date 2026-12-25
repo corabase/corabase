@@ -34,6 +34,8 @@
  * Side-effect free, so it is unit-tested without Atlas or a database.
  */
 
+import { CORABASE_SCHEMA } from "@corabase/types";
+
 import { atlasExcludePattern } from "./atlas-exclude";
 
 /** A constraint kind the collection model has no way to declare. */
@@ -47,7 +49,8 @@ export type UndeclarableConstraintKind = "check" | "exclude";
  * column, so no table definition can state it, and it is kept out of the plan
  * like a CHECK. That is the composite key `schema introspect` lists under "not
  * carried over" with the SQL to recreate it; a push that then dropped it made
- * that advice undo itself. A one-column foreign key is a relation's, so it
+ * that advice undo itself. So is one to a column that is not the other table's
+ * primary key. Any other one-column foreign key is a relation's, so it
  * stays Atlas's to manage (removing the relation drops it), and a push that
  * drops one prompts, as a dropped CHECK does.
  */
@@ -62,6 +65,14 @@ export interface ExistingConstraint {
     column?: string | null;
     /** A UNIQUE exactly as `.unique()` writes it: not deferrable, no INCLUDE, NULLs distinct. */
     plain?: boolean | null;
+    /**
+     * A foreign key to a column that is not the other table's primary key
+     * (`REFERENCES customers (code)`). A relation points at the primary key, so
+     * no definition can state it.
+     */
+    offKey?: boolean | null;
+    /** The table a foreign key points at, when it is in another schema. */
+    target?: { schema: string; table: string } | null;
 }
 
 /**
@@ -78,7 +89,11 @@ export const UNDECLARABLE_CONSTRAINTS_SQL = `
            CASE con.contype WHEN 'c' THEN 'check' WHEN 'f' THEN 'foreign key' WHEN 'u' THEN 'unique' ELSE 'exclude' END AS "kind",
            coalesce(array_length(con.conkey, 1), 0)::int AS "columns",
            CASE WHEN con.contype = 'u' AND array_length(con.conkey, 1) = 1 THEN a.attname END AS "column",
-           CASE WHEN con.contype = 'u' THEN pg_get_constraintdef(con.oid) = 'UNIQUE (' || quote_ident(a.attname) || ')' END AS "plain"
+           CASE WHEN con.contype = 'u' THEN pg_get_constraintdef(con.oid) = 'UNIQUE (' || quote_ident(a.attname) || ')' END AS "plain",
+           con.contype = 'f' AND NOT EXISTS (SELECT 1 FROM pg_constraint pk
+               WHERE pk.conrelid = con.confrelid AND pk.contype = 'p' AND pk.conkey = con.confkey) AS "offKey",
+           (SELECT json_build_object('schema', tn.nspname, 'table', tc.relname) FROM pg_class tc JOIN pg_namespace tn ON tn.oid = tc.relnamespace
+            WHERE tc.oid = con.confrelid AND tn.oid <> n.oid) AS "target"
     FROM pg_constraint con
     JOIN pg_class c     ON c.oid = con.conrelid
     JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -149,9 +164,11 @@ export function isAutomaticUniqueName(name: string, table: string, column: strin
 function keepsUnique(constraint: ExistingConstraint, existing: readonly ExistingConstraint[], declared: ReadonlySet<string>): boolean {
     const { schema, table, column } = constraint;
     if (!column) return true;
+    // `.unique()` never wrote one that says more, whatever its name.
+    if (constraint.plain === false) return true;
     if (isAutomaticUniqueName(constraint.name, table, column)) return false;
     if (!declared.has(key(schema, table, column))) return true;
-    return constraint.plain === false || existing.some(other => other.kind === "unique" && other.schema === schema && other.table === table
+    return existing.some(other => other.kind === "unique" && other.schema === schema && other.table === table
         && other.column === column && isAutomaticUniqueName(other.name, table, column));
 }
 
@@ -167,9 +184,14 @@ export function undeclaredConstraintExcludes(
 ): string[] {
     const declared = declaredConstraintNames(desiredSql);
     const uniqueColumns = declaredUniqueColumns(desiredSql);
+    // No relation of these tables is to a table they do not declare, save the
+    // users table, which is Corabase's: such a key is somebody else's.
+    const undeclaredTarget = ({ target }: ExistingConstraint): boolean => target != null && target.schema !== CORABASE_SCHEMA
+        && !desiredSql.includes(`REFERENCES "${target.schema}"."${target.table}"`)
+        && !desiredSql.includes(`CREATE TABLE "${target.schema}"."${target.table}"`);
     return existing
         .filter(constraint => constraint.kind === "unique"
             ? keepsUnique(constraint, existing, uniqueColumns)
-            : (constraint.kind !== "foreign key" || (constraint.columns ?? 1) > 1) && !declared.has(constraint.name))
+            : (constraint.kind !== "foreign key" || (constraint.columns ?? 1) > 1 || constraint.offKey === true || undeclaredTarget(constraint)) && !declared.has(constraint.name))
         .map(constraint => atlasExcludePattern(constraint.schema, constraint.table, constraint.name));
 }

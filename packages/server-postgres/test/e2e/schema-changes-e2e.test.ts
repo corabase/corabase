@@ -182,7 +182,7 @@ it("stops before it applies anything when somebody else's view reads the column"
     expect(rows.map(row => row.attname)).toEqual(["id", "owner", "note"]);
 });
 
-it("keeps the UNIQUEs the schema does not state, asks before one it stated goes, and says what else goes", async () => {
+it("keeps what the schema does not state, and asks before a UNIQUE it stated goes", async () => {
     const project = await projects.create("undeclared_unique");
     const { client } = project;
     await client.query(`
@@ -191,7 +191,7 @@ it("keeps the UNIQUEs the schema does not state, asks before one it stated goes,
         COMMENT ON COLUMN items.a IS 'how many';
     `);
     const report = await project.cora("schema", "introspect", "--no-data-inference");
-    for (const said of ["items.items_a_b_key", "items.items_id_excl", "items.id: the key is GENERATED ALWAYS", "items.a: the column is COLLATE", "removes the COMMENT"]) {
+    for (const said of ["items.items_a_b_key", "items.items_id_excl", "items.id: the column is GENERATED ALWAYS", "items.a: the column is COLLATE", "leaves the COMMENT"]) {
         expect(report).toContain(said);
     }
     const uniques = async () => (await client.query("SELECT conname FROM pg_constraint WHERE conrelid = 'items'::regclass AND contype IN ('u', 'x') ORDER BY 1")).rows.map(row => row.conname);
@@ -199,8 +199,12 @@ it("keeps the UNIQUEs the schema does not state, asks before one it stated goes,
     // Not a word about `a` being unique.
     project.schema(items("id: col.bigint({ mode: \"number\" }).primaryKey().generatedByDefaultAsIdentity(), a: col.text(), b: col.text().unique()", `"admin-only"`));
     const push = await project.cora("db", "push");
-    expect(push).toContain(`public.items.a loses its COLLATE "C"`);
-    expect(push).toContain("public.items.a loses its COMMENT");
+    // Nor of its collation, its comment or the key's ALWAYS: they stay.
+    expect(push).not.toContain("loses its");
+    expect((await client.query(`SELECT a.attname, a.attidentity, col_description(a.attrelid, a.attnum) AS comment, a.attcollation::regcollation::text AS collation
+        FROM pg_attribute a WHERE a.attrelid = 'items'::regclass AND a.attname IN ('id', 'a') ORDER BY 1`)).rows).toEqual([
+        { attname: "a", attidentity: "", comment: "how many", collation: "\"C\"" }, { attname: "id", attidentity: "a", comment: null, collation: "-" }
+    ]);
     expect(await uniques()).toEqual(["items_a_b_key", "items_b_key", "items_id_excl", "one_a"]);
 
     project.schema(items("id: col.bigint({ mode: \"number\" }).primaryKey().generatedByDefaultAsIdentity(), a: col.text(), b: col.text()", `"admin-only"`));
@@ -421,13 +425,12 @@ describe("what Atlas has no model of", () => {
         expect(rows).toEqual([{ kept: true, columns: 2 }]);
     });
 
-    it("pushes what introspect wrote, and both say what the domain loses", async () => {
+    it("pushes what introspect wrote, and leaves the domain, said or not", async () => {
         const project = await projects.create("domain_introspected");
         await project.client.query("CREATE DOMAIN email AS text CHECK (value LIKE '%@%'); CREATE TABLE people (id int PRIMARY KEY, mail email)");
         expect(await project.cora("schema", "introspect", "--no-data-inference")).toContain("of the domain email");
-        const refused = await project.tryCora("db", "push");
-        expect(refused.exitCode).toBe(1);
-        expect(refused.output).toContain("public.people.mail stops being of the domain email");
+        await project.cora("db", "push");
+        expect((await project.client.query("SELECT atttypid::regtype::text AS type FROM pg_attribute WHERE attrelid = 'people'::regclass AND attname = 'mail'")).rows).toEqual([{ type: "email" }]);
         const file = path.join(project.dir, "schema", "people.ts");
         fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace("mail: col.text()", `mail: ${column("email")}`));
         await project.cora("db", "push");
