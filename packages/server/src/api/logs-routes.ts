@@ -169,7 +169,7 @@ const decoder = new TextDecoder();
  * a copy that refers to nothing.
  */
 function ownText(text: string, max: number): string {
-    return decoder.decode(encoder.encode(text.length > max ? `${text.slice(0, max)}…` : text));
+    return decoder.decode(encoder.encode(text.length > max ? `${text.slice(0, max)}...` : text));
 }
 
 /**

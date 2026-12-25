@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
+import { get } from "node:http";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
+import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
+import { TrieRouter } from "hono/router/trie-router";
+import { createRuntimeHttpServer } from "../src/boot/http-server";
 import type { HonoEnv } from "../src/api/types";
 import { addLog, logBuffer, logMiddleware } from "../src/api/logs-routes";
 
@@ -11,7 +15,9 @@ import { addLog, logBuffer, logMiddleware } from "../src/api/logs-routes";
  * bounded by the server, not by the longest URL it accepts (64 KB).
  */
 function app(): Hono<HonoEnv> {
-    const hono = new Hono<HonoEnv>();
+    // The router a backend's routes end up on. Hono's other one looks the path
+    // up as a property name, which happens to make V8 copy it.
+    const hono = new Hono<HonoEnv>({ router: new TrieRouter() });
     hono.use("/api/*", logMiddleware());
     hono.get("/api/refused", (c) => {
         c.set("errorSummary", { code: "INVALID_FILTER", message: `Unknown column "${c.req.query("q")}"` });
@@ -41,14 +47,26 @@ describe("the log ring", () => {
     });
 
     it("does not keep the URL a path was cut from", async () => {
-        const server = app();
+        // Over HTTP: there the path is a slice of the request line.
+        const server = createRuntimeHttpServer(getRequestListener(app().fetch));
+        await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+        const address = server.address();
+        if (address === null || typeof address === "string") throw new Error("no port");
         const send = async (requests: number) => {
-            for (let i = 0; i < requests; i++) await server.request(`/api/a-table-with-a-long-name/${i}?q=${i}${"x".repeat(50_000)}`);
+            for (let i = 0; i < requests; i++) {
+                const path = `/api/a-table-with-a-long-name/${i}?q=${i}${"x".repeat(50_000)}`;
+                await new Promise<void>((resolve, reject) => {
+                    get({ host: "127.0.0.1", port: address.port, path, agent: false }, response => {
+                        response.resume().on("end", resolve);
+                    }).on("error", reject);
+                });
+            }
         };
         await send(20);
         const before = heapAfterCollection();
         await send(500);
         const grown = heapAfterCollection() - before;
+        await new Promise(resolve => server.close(resolve));
 
         expect(logBuffer.getLatest(1000)).toHaveLength(520);
         // 500 URLs of 50 KB are 25 MB.
@@ -60,11 +78,11 @@ describe("the log ring", () => {
     it("cuts a long path and a long reason", async () => {
         await app().request(`/api/${"p".repeat(50_000)}`);
         const path = latest().metadata?.path;
-        expect(path).toBe(`/api/${"p".repeat(995)}…`);
+        expect(path).toBe(`/api/${"p".repeat(995)}...`);
 
         await app().request(`/api/refused?q=${"r".repeat(50_000)}`);
         expect(latest().metadata).toMatchObject({ path: "/api/refused", errorCode: "INVALID_FILTER" });
-        expect(String(latest().metadata?.errorMessage)).toHaveLength(1_001);
+        expect(String(latest().metadata?.errorMessage)).toHaveLength(1_003);
         expect(latest().message.length).toBeLessThan(1_100);
     });
 
@@ -74,7 +92,7 @@ describe("the log ring", () => {
         expect(latest()).toMatchObject({ message: "it failed", metadata });
 
         addLog("error", "api", "m".repeat(50_000), { component: "http", note: "n".repeat(50_000) });
-        expect(latest().message).toHaveLength(16_001);
+        expect(latest().message).toHaveLength(16_003);
 
         addLog("warn", "api", "sent", { component: "http", body: { text: "b".repeat(50_000) }, attempts: 3 });
         expect(latest().metadata?.component).toBe("http");
