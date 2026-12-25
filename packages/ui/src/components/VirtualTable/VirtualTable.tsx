@@ -25,6 +25,7 @@ import { VirtualTableCell } from "./VirtualTableCell";
 import { CenteredView } from "../CenteredView";
 import { Typography } from "../Typography";
 import { cls } from "../../util/cls";
+import { isKeyHandled } from "../../util/keys";
 import { useDebounceCallback } from "../../hooks/useDebounceCallback";
 import { useUiLabels } from "../../hooks/UiLabelsContext";
 import {
@@ -309,6 +310,16 @@ position });
         // Tab goes to the next control there is, so all of them must be there.
         const onKeyDownCapture = useCallback((event: React.KeyboardEvent) => {
             if (event.key === "Tab" && columnFill.unfilled) flushSync(() => columnFill.fillAll());
+        }, [columnFill]);
+        // Also for a Tab that comes in from elsewhere on the page: backwards,
+        // it stopped in the middle of the last row.
+        useEffect(() => {
+            const onKeyDown = (event: KeyboardEvent) => {
+                if (event.key !== "Tab" || isKeyHandled(event) || !columnFill.unfilled) return;
+                flushSync(() => columnFill.fillAll());
+            };
+            document.addEventListener("keydown", onKeyDown);
+            return () => document.removeEventListener("keydown", onKeyDown);
         }, [columnFill]);
 
         const onColumnResizeEndInternal = useCallback((params: OnVirtualTableColumnResizeParams) => {

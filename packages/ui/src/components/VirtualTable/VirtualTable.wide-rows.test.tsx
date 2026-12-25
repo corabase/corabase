@@ -138,6 +138,16 @@ describe("VirtualTable with more columns than fit", () => {
         expect(drawn(9)).toEqual(all);
     });
 
+    it("has every cell before Shift+Tab comes in from the page after it", async () => {
+        const { drawn, unmount } = setup();
+        expect(drawn(0)).not.toEqual(all);
+        // The row's last cell drawn so far was in its middle, and took the focus.
+        fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true });
+        expect(drawn(0)).toEqual(all);
+        unmount();
+        fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true });
+    });
+
     it("draws a frozen column wherever it is, and the cells the columns' new widths bring in", async () => {
         const withFrozen = columns.map((column, index) => index === 35 ? { ...column, frozen: true } : column);
         const { drawn, rerender, element } = setup(withFrozen);
