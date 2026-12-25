@@ -1,4 +1,5 @@
-import { createServer, type RequestListener, type Server } from "http";
+import { createServer, type RequestListener, type Server, type ServerResponse } from "http";
+import { logger } from "../utils/logger";
 
 /**
  * The largest request line plus headers the runtime accepts, in bytes.
@@ -20,7 +21,43 @@ import { createServer, type RequestListener, type Server } from "http";
  */
 export const RUNTIME_MAX_HEADER_SIZE = 64 * 1024;
 
-/** The runtime's HTTP server, with the header bound above. */
-export function createRuntimeHttpServer(listener: RequestListener): Server {
-    return createServer({ maxHeaderSize: RUNTIME_MAX_HEADER_SIZE }, listener);
+/**
+ * How long a client may take nothing of an answer that waits for it.
+ *
+ * Node waits for ever: a client that opened a list and stopped reading kept
+ * the whole answer in memory for as long as its connection stood, and 200 of
+ * them at 2 MB each held 430 MB. A quarter of an hour is what Linux allows a
+ * peer that stopped answering at all, and far more than the proxies in front
+ * of most deployments do (nginx: a minute).
+ */
+export const STALLED_READER_MS = 15 * 60 * 1000;
+
+/**
+ * End the connection of `response` once its client has taken nothing for `ms`
+ * while bytes wait for it.
+ *
+ * Only then: a slow download is one that takes something, however little, and
+ * a live stream with nothing to send, or a handler still at work, has nothing
+ * waiting. Node's own idle timeout tells the first apart, by asking the
+ * connection how much it still holds; the rest is asked here.
+ */
+function endWhenNobodyReads(response: ServerResponse, ms: number): void {
+    const { socket } = response;
+    if (!socket) return;
+    response.setTimeout(ms, () => {
+        if (socket.writableLength === 0) {
+            socket.setTimeout(ms);
+            return;
+        }
+        logger.info(`[HTTP] Closed a connection whose client read nothing for ${Math.round(ms / 1000)} s`, { waitingBytes: socket.writableLength });
+        socket.destroy();
+    });
+}
+
+/** The runtime's HTTP server, with the bounds above. */
+export function createRuntimeHttpServer(listener: RequestListener, stalledReaderMs = STALLED_READER_MS): Server {
+    return createServer({ maxHeaderSize: RUNTIME_MAX_HEADER_SIZE }, (request, response) => {
+        endWhenNobodyReads(response, stalledReaderMs);
+        listener(request, response);
+    });
 }
