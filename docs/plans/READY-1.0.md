@@ -8,15 +8,15 @@ evidence. Cutting the release stays the owner's call.
 
 | # | Bar | State |
 | --- | --- | --- |
-| F1 | Every public name and wire shape has a baseline, and losing one fails CI | Names since 0.43.0; response bodies, `--json` output, `cora` tables and HTTP routes on `hardening-0.44` |
-| F2 | No open bug that loses data, leaks data or lets someone in | Open: fixes in progress |
-| F3 | Two hunts in a row over the whole request path, auth, realtime, storage, offline and the CMS find nothing of that kind | Open: rounds 1 and 2 both found some. Access rules agree with an independent model (150 schemas, about 140,000 answers), offline sync with another (about 6,100 runs); a review of accounts is running |
-| F4 | A project on 0.38, 0.40 and 0.42 upgrades to this version with its data, policies and sessions intact, by following the written guide only | 0.38.1, 0.40.0 and 0.42.0 to 0.43.0: data, policies and sessions intact, but the guide and `cora upgrade` fell short; both are fixed. To repeat against this version |
-| F5 | A backend survives the database restarting, a full disk, a killed process and a slow network without losing an acknowledged write | Not met: no acknowledged write was lost in about 40 drills, but a dropped database connection stops the process, a keyed retry can write twice and a storage hang lasts until a restart. Fixes running, then the drills are repeated |
-| F6 | Every template goes from `cora init` to a saved row by its README alone | Open |
-| F7 | The decisions that cannot change after 1.0 are taken and written in `docs/compatibility.md` | Taken on 22 December; the text of `docs/compatibility.md` is being written |
-| F8 | Every documented command, route, option and example is true | `verify:docs:strict` checks names; behaviour is open |
-| F9 | Every lane CI runs is green on the release commit, twice | Open |
+| F1 | Every public name and wire shape has a baseline, and losing one fails CI | Met on `hardening-0.44`: names, response bodies, `--json` output, `cora` tables and HTTP routes. The last build added names and removed none |
+| F2 | No open bug that loses data, leaks data or lets someone in | None known that lets someone in or shows what is private. Two rare ones left: offline, with the device's storage full and an answer lost, a row can be stored twice. Decisions for the owner: a write may delete join-table rows whose other columns have constant defaults; a `numeric` past 15 digits is rounded when a row is sent back whole |
+| F3 | Two hunts in a row over the whole request path, auth, realtime, storage, offline and the CMS find nothing of that kind | Close: the last rounds over access, realtime, offline and the CMS models ended with nothing wrong, but each round before them found something, and a second reader found faults in most of the speed-ups of the night of 25 December. One more hunt on the frozen code is needed |
+| F4 | A project on 0.38, 0.40 and 0.42 upgrades to this version with its data, policies and sessions intact, by following the written guide only | 0.43.1 to this version and back: no data lost, no access opened, by the guide, which now gives the steps in the order they are needed. 0.38, 0.40 and 0.42 were done to 0.43.0 only |
+| F5 | A backend survives the database restarting, a full disk, a killed process and a slow network without losing an acknowledged write | Database restarted, killed, paused and frozen under load with two servers: about 35,000 writes, none lost, none twice (`74a978f539`). The other faults of the first drills are fixed with a test each; not every drill was run again |
+| F6 | Every template goes from `cora init` to a saved row by its README alone | The four templates: yes, from the README alone, 45 seconds to the first row (`e796e7ae51`). The examples were fixed afterwards. To repeat on the release build |
+| F7 | The decisions that cannot change after 1.0 are taken and written in `docs/compatibility.md` | Taken on 22 December and written in `docs/compatibility.md`, which a test compares with the code |
+| F8 | Every documented command, route, option and example is true | `verify:docs:strict` passes, and each line written for this version was checked against the code; older pages were checked by name only |
+| F9 | Every lane CI runs is green on the release commit, twice | Locally: every package's tests, the static and build gates, and the e2e suites on Postgres 18. CI has not run on this branch, which is not pushed; it adds Postgres 14 to 16 and the browser lanes |
 
 ## Cloud
 
@@ -24,11 +24,11 @@ evidence. Cutting the release stays the owner's call.
 | --- | --- | --- |
 | C1 | No path from one customer to another's data, secrets or control | First hunt fixed and reviewed; a second one covers what the first left out |
 | C2 | No path that loses a database, a volume or the last good backup | First hunt fixed and reviewed; a second one covers what the first left out |
-| C3 | Metered use equals an independent model over random histories, and the console shows what is invoiced | The billing fixes are reviewed; the independent model is still to be repeated on the final code |
+| C3 | Metered use equals an independent model over random histories, and the console shows what is invoiced | Not met for payments: a model of about 3,000 random histories over the real code still found faults on 25 December (37 of 200 go wrong on the version live since 23 December, 1 of 400 on `hardening-cloud`). The model of metered use is still to be run on the final code |
 | C4 | A deploy, wake, rollback or restart that fails half way leaves the old version serving and says so | Fixed, with a random-order test that stops the control plane after every step; review of the last three fixes is running |
 | C5 | The control plane builds and passes its tests against this framework version | Backend 7,778 and console 2,101 tests pass against this branch; the suites that need a real Postgres are running |
-| C6 | Deployed bundles that still import a name removed in 0.43 are known before the runtime rolls | Open: needs the live fleet |
-| C7 | A restore drill and an upgrade of one real project, on the live platform | Owner: needs the live platform |
+| C6 | Deployed bundles that still import a name removed in 0.43 are known before the runtime rolls | The bundles of the seven hosted projects were checked before they went to 0.43.1 on 24 December |
+| C7 | A restore drill and an upgrade of one real project, on the live platform | The seven hosted projects were upgraded to 0.43.1 on 24 December. The restore drill on the live platform is open, and needs the owner |
 
 ## Not part of 1.0
 
