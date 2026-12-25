@@ -32,7 +32,11 @@ export interface RowTableCellProps {
     disabled: boolean;
     savedTimestamp?: number;
     error?: Error;
-    /** Something to know about the value that is not an error, said under the cell for as long as it is given. */
+    /**
+     * Something to know about the value that is not an error, said under the cell for as long as it is given.
+     *
+     * @outsidePromise Between the table's own cells.
+     */
     notice?: string;
     allowScroll?: boolean;
     align: "right" | "left" | "center";
