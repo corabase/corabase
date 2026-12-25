@@ -16,6 +16,7 @@ import {
 import { boundKeyColumn, columnAccess, relationJoinColumns, tenantOf, textMaxLength, validationPattern } from "@corabase/common";
 import { labelFromIdentifier, singularLabel } from "@corabase/utils";
 import { DELETED_QUERY_PARAM, HARD_DELETE_QUERY_PARAM } from "./rest/soft-delete-params";
+import { HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT } from "../history/history-routes";
 import type { TableLookup } from "./rest/served-table";
 import { shareAcrossOperations } from "./openapi-shared";
 
@@ -1227,6 +1228,11 @@ content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResp
             }
         };
 
+        // The entries of a table in another database are not kept (`recordsHistory`).
+        if (collection.table.history && !collection.table.database) {
+            schemas["History.Entry"] ??= HISTORY_ENTRY;
+            Object.assign(paths, historyPaths(collection, schemaName, refusals));
+        }
     }
 
     // ── Subcollection routes ─────────────────────────────────────────────
@@ -1621,6 +1627,122 @@ function annotateTenantField(
         ...schema,
         description: typeof existing === "string" && existing ? `${existing} — ${sentence}` : sentence,
         "x-corabase-tenant": true
+    };
+}
+
+/** One recorded change: `RowHistoryEntry`, as `GET …/{id}/history` answers it. */
+const HISTORY_ENTRY = {
+    type: "object",
+    required: ["id", "table_name", "entity_id", "action", "changed_fields", "values", "previous_values", "updated_by", "updated_at"],
+    properties: {
+        id: { type: "string" },
+        table_name: { type: "string", description: "The table the row belongs to" },
+        entity_id: { type: "string", description: "The row's id, as a string whatever its type" },
+        action: { type: "string", enum: ["create", "update", "delete"] },
+        changed_fields: { type: "array", items: { type: "string" }, nullable: true, description: "Which fields changed. `null` for a create and a delete" },
+        values: { type: "object", additionalProperties: true, nullable: true, description: "The row after the change; for a delete, the row that was deleted" },
+        previous_values: {
+            type: "object",
+            additionalProperties: true,
+            nullable: true,
+            description: "On an update, what the row held before: every field, or with `format: 2` the changed ones only. `null` otherwise"
+        },
+        format: { type: "integer", enum: [1, 2], description: "Which of the two `previous_values` holds. Absent: `1`, every field" },
+        updated_by: { type: "string", nullable: true, description: "The uid of who made the change" },
+        updated_at: { type: "string", format: "date-time" }
+    }
+};
+
+/** The two history routes of a table with `history: true`. */
+function historyPaths(collection: DocumentedTable, schemaName: string, refusals: Record<string, unknown>): Record<string, unknown> {
+    const path = `/data/${collection.slug}/{id}/history`;
+    const id = { name: "id", in: "path", required: true, schema: { type: "string" }, description: "Entity ID" };
+    return {
+        [path]: {
+            get: {
+                tags: [collection.name],
+                summary: `List the changes of ${withIndefiniteArticle(collection.singularName)}`,
+                description:
+                    "The row's recorded changes, newest first. Only for a caller who may read the row, and " +
+                    "without the columns they may not read.",
+                operationId: `list${schemaName}History`,
+                parameters: [
+                    id,
+                    {
+                        name: "limit",
+                        in: "query",
+                        schema: { type: "integer", default: HISTORY_DEFAULT_LIMIT, minimum: 1, maximum: HISTORY_MAX_LIMIT },
+                        description: "Maximum number of entries to return; a larger one is a 400 INVALID_LIMIT."
+                    },
+                    { name: "offset", in: "query", schema: { type: "integer", default: 0 }, description: "Number of entries to skip" }
+                ],
+                responses: {
+                    200: {
+                        description: "The entries, newest first",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    required: ["data", "meta"],
+                                    properties: {
+                                        data: { type: "array", items: { $ref: "#/components/schemas/History.Entry" } },
+                                        meta: { $ref: "#/components/schemas/PaginationMeta" }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    404: { description: "Entity not found", content: ERROR_CONTENT },
+                    ...refusals
+                }
+            }
+        },
+        [`${path}/{historyId}/revert`]: {
+            post: {
+                tags: [collection.name],
+                summary: `Restore ${withIndefiniteArticle(collection.singularName)} to a recorded version`,
+                description:
+                    "Writes the values of the entry back to the row, as an ordinary update: hooks, rules and " +
+                    "row-level security apply, and the restore is an entry of its own.",
+                operationId: `revert${schemaName}`,
+                parameters: [
+                    id,
+                    { name: "historyId", in: "path", required: true, schema: { type: "string" }, description: "The `id` of the entry to restore" }
+                ],
+                responses: {
+                    200: {
+                        description: "The row as it now is",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    required: ["data", "meta"],
+                                    properties: {
+                                        data: { $ref: `#/components/schemas/${schemaName}` },
+                                        meta: {
+                                            type: "object",
+                                            required: ["reverted_from"],
+                                            properties: {
+                                                reverted_from: { type: "string", description: "The entry restored" },
+                                                dropped_fields: {
+                                                    type: "array",
+                                                    items: { type: "string" },
+                                                    description: "Fields of the entry that were not written: read-only ones that have changed since, and ones the table no longer has"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    404: { description: "The row, or the entry, was not found", content: ERROR_CONTENT },
+                    409: { description: "The restored values conflict with what is stored: a value of a unique column is taken", content: ERROR_CONTENT },
+                    504: WRITE_REFUSALS[504],
+                    ...refusals
+                }
+            }
+        }
     };
 }
 

@@ -406,9 +406,9 @@ export interface HistoryService {
 }
 
 /** Entries returned when the caller names no `?limit`. */
-const HISTORY_DEFAULT_LIMIT = 20;
+export const HISTORY_DEFAULT_LIMIT = 20;
 /** Most entries one history read will serve. Above it the request is refused. */
-const HISTORY_MAX_LIMIT = 100;
+export const HISTORY_MAX_LIMIT = 100;
 
 /**
  * Create Hono routes for entity history.
