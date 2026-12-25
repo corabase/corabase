@@ -4868,7 +4868,11 @@ data: u.data as AnyRow })),
                         // whole: maybe over just one of them. Split it back,
                         // and let each edit stand or fall on its own.
                         if (isFieldRefusal(error) && (op.parts?.length ?? 0) > 1) {
-                            await this.splitCoalesced(op, ticket);
+                            if (!await this.splitCoalesced(op, ticket)) {
+                                // Whole for now, and what depends on it waits.
+                                failed.add(op.mutationId);
+                                await this.postpone(op, error, ticket);
+                            }
                             continue;
                         }
                         await this.rejectMutation(op, error as Error, ticket);
@@ -5833,8 +5837,12 @@ data: u.data as AnyRow })),
      *
      * Their ids extend the merged op's, which sorts them after it and before
      * whatever was queued next, so the queue's order survives a reload.
+     *
+     * Answers whether the store took them. Apart in memory only, they were
+     * taken for gone when their turn came, since what is stored is the merged
+     * one, and that was sent again after the writes behind it.
      */
-    private async splitCoalesced(op: PendingMutation, ticket: ScopeTicket): Promise<void> {
+    private async splitCoalesced(op: PendingMutation, ticket: ScopeTicket): Promise<boolean> {
         const parts = op.parts ?? [];
         const idKey = String(op.id);
         let before: AnyRow | null = op.rollback?.rows?.[idKey] ?? null;
@@ -5855,10 +5863,14 @@ data: u.data as AnyRow })),
             if (before !== null) before = { ...before, ...part };
             return piece;
         });
-        await this.changeQueueAnyway(ticket, [op.mutationId], (entries) =>
-            entries.length === 0 ? { result: undefined } : { put: pieces, remove: [op.mutationId], result: undefined });
-        if (!this.isCurrent(ticket)) return;
-        this.afterQueueChange(false);
+        try {
+            await stubbornly(() => this.inTurn(() => this.changeQueue(ticket, [op.mutationId], (entries) =>
+                entries.length === 0 ? { result: undefined } : { put: pieces, remove: [op.mutationId], result: undefined })));
+        } catch {
+            return false;
+        }
+        if (this.isCurrent(ticket)) this.afterQueueChange(false);
+        return true;
     }
 
     /** Every row id a mutation writes to. */
