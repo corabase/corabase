@@ -1399,7 +1399,9 @@ function accessDescription(access: ColumnAccess | undefined): string | undefined
     if (!access) return undefined;
     const parts: string[] = [];
     const phrase = (roles: readonly string[]) =>
-        roles.length === 0 ? "nobody through the API" : roles.map(r => `\`${r}\``).join(", ") + " (and `admin`)";
+        roles.length === 0
+            ? "nobody through the API"
+            : roles.map(r => `\`${r}\``).join(", ") + (roles.includes("admin") ? "" : " (and `admin`)");
     if (access.read !== undefined) parts.push(`readable by ${phrase(access.read)}`);
     if (access.write !== undefined) parts.push(`writable by ${phrase(access.write)}`);
     if (parts.length === 0) return undefined;
