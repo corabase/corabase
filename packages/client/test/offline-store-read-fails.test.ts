@@ -79,8 +79,12 @@ describe("a store that cannot be read for a moment", () => {
             setNavigatorOnLine(false);
             failReads(store, 1_000, "|posts|");
             await other.table("posts").create({ id: "p2", title: "Two" });
-            await settle(50);
+            await settle(500);
             for (const { data } of seen) expect(data.map((row) => row.id)).toContain("p1");
+            // And what it wrote is there once it can be read, though the tab says so only once.
+            jest.restoreAllMocks();
+            await settle(2_000);
+            expect(seen.at(-1)?.data.map((row) => row.id)).toEqual(["p1", "p2"]);
             stop();
             mine.offline.dispose();
             other.offline.dispose();

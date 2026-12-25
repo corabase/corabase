@@ -1390,6 +1390,10 @@ export class OfflineManager {
     private sentWait = SENT_RETRY_MS;
     private queueTimer?: ReturnType<typeof setTimeout>;
     private queueWait = SENT_RETRY_MS;
+    /** Tables another tab wrote to that could not be read, and when it did: {@link reloadLater}. */
+    private readonly unread = new Map<string, number | undefined>();
+    private reloadTimer?: ReturnType<typeof setTimeout>;
+    private reloadWait = SENT_RETRY_MS;
     /** The writes being made now — see {@link inLine}. */
     private readonly writing = new Set<WriteInLine>();
     /** How many `onConflict` callbacks are running. */
@@ -1926,6 +1930,7 @@ export class OfflineManager {
         clearTimeout(this.othersQueueTimer);
         clearTimeout(this.sentTimer);
         clearTimeout(this.queueTimer);
+        clearTimeout(this.reloadTimer);
         for (const timer of this.repeatTimers) clearTimeout(timer);
         try {
             this.channel?.close();
@@ -6074,8 +6079,28 @@ data: u.data as AnyRow })),
                 void this.reloadCollection(slug, msg.at).then(() => { if (msg.undone) this.askAgain(slug); });
             }
         } else if (msg.type === "queue") {
-            void this.reloadQueue();
+            void this.reloadQueue().then((read) => { if (!read) this.reloadLater(EVERY_TABLE); });
         }
+    }
+
+    /**
+     * Read what another tab wrote again when the browser failed to: the tab says
+     * so once. What it had undone or renumbered stayed on screen here.
+     */
+    private reloadLater(slug: string, writtenAt?: number): void {
+        this.unread.set(slug, writtenAt);
+        if (this.reloadTimer !== undefined || this.disposed) return;
+        this.reloadTimer = setTimeout(() => {
+            this.reloadTimer = undefined;
+            const unread = [...this.unread];
+            this.unread.clear();
+            void Promise.all(unread.map(([table, at]) => table === EVERY_TABLE
+                ? this.reloadQueue().then((read) => { if (!read) this.reloadLater(table); })
+                : this.reloadCollection(table, at)
+            )).then(() => { if (this.unread.size === 0) this.reloadWait = SENT_RETRY_MS; });
+        }, this.reloadWait);
+        unref(this.reloadTimer);
+        this.reloadWait = Math.min(this.reloadWait * 2, MAX_SENT_RETRY_MS);
     }
 
     /**
@@ -6096,7 +6121,7 @@ data: u.data as AnyRow })),
     private async reloadCollection(slug: string, writtenAt?: number): Promise<void> {
         const state = this.collections.get(slug);
         if (!state?.loaded || this.scopeHold) return; // never loaded here — nothing to keep fresh
-        await this.reloadQueue();
+        const queueRead = await this.reloadQueue();
         const scope = this.scope;
         const asOf = this.tick();
         const stored = await Promise.all([
@@ -6107,6 +6132,7 @@ data: u.data as AnyRow })),
             this.loadRenumberedRows(this.currentTicket())
         ]).catch(() => undefined);
         // Could not be read: what this tab holds is better than nothing at all.
+        if (!stored || !queueRead) this.reloadLater(slug, writtenAt);
         if (!stored) return;
         const [rows, snapshots, absent, confirmed] = stored;
         if (this.scope !== scope || this.collections.get(slug) !== state) return;
@@ -6197,18 +6223,19 @@ data: u.data as AnyRow })),
         return [...news.values()].some(({ asOf, time, frame }) => time >= at && (frame !== undefined || asOf <= at));
     }
 
-    private reloadQueue(): Promise<void> {
+    /** Answers whether the queue could be read. */
+    private reloadQueue(): Promise<boolean> {
         return this.inTurn(async () => {
-            if (this.scopeHold) return;
+            if (this.scopeHold) return true;
             const scope = this.scope;
             const queue = await this.readQueue(`${scope}|`).then((stored) => this.notSent(stored), () => undefined);
-            if (!queue || this.scope !== scope) return;
+            if (!queue || this.scope !== scope) return queue !== undefined;
             // Created by another tab since: under which ids has to be known
             // before anything asks the server about those rows.
             const left = new Set(queue.map((op) => op.mutationId));
             if (this.queue.some((op) => !left.has(op.mutationId) && mintedIdsOf(op).length > 0)) {
                 await this.loadRenumberedRows(this.currentTicket());
-                if (this.scope !== scope) return;
+                if (this.scope !== scope) return true;
             }
             const resized = queue.length !== this.currentStatus.pending;
             const held = new Set(this.queue.map((op) => op.mutationId));
@@ -6216,6 +6243,7 @@ data: u.data as AnyRow })),
             if (resized) this.afterQueueChange(false);
             // However it was found out about.
             if (queue.length !== held.size || queue.some((op) => !held.has(op.mutationId))) this.watchOthersQueue();
+            return true;
         });
     }
 
