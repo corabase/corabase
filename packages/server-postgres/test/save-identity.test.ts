@@ -233,7 +233,7 @@ label: "Widget" });
 label: "Widget" }
         }));
         expect(realtimeService.notifyUpdate).toHaveBeenCalledWith(
-            "sku_items", "ABC-1", null, undefined
+            "sku_items", "ABC-1", null, undefined, true, "app", undefined
         );
     });
 });
