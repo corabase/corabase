@@ -973,7 +973,7 @@ export class PersistService {
                     if (scalarKeys.length > 0 || compiledOps) {
                         if (whole) {
                             const { ctes, where } = strongerWhen(
-                                newUniqueValue(runtime, table, condition, { ...entityData, ...compiledOps }), tx, table, condition);
+                                newUniqueValue(runtime, table, condition, { ...(entityData as Record<string, unknown>), ...compiledOps }), tx, table, condition);
                             const [replaced] = await tx.with(...ctes).select(whole.columns).from(table).where(where).for("no key update");
                             if (replaced) options?.onReplaced?.(whole.render(replaced));
                         }
