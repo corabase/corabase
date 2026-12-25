@@ -752,6 +752,27 @@ function narrowedSchema(schema: Record<string, unknown>, keep: (key: string) => 
 }
 
 /**
+ * `schema` without the names of the tables outside the grant: a relation to one
+ * is left out, as naming the table itself answers "unknown". The row's own
+ * foreign key stays, because it is written like any column, and no longer says
+ * where it points.
+ */
+function withoutUngrantedTargets(schema: Record<string, unknown>, table: TableDescriptor, ctx: McpToolContext): Record<string, unknown> {
+    const ungranted = table.relations.filter(relation => !reaches(ctx, SCHEMA_SCOPE, relation.target));
+    if (ungranted.length === 0) return schema;
+    const foreignKeys = new Set(ungranted.flatMap(relation => relation.kind === "belongsTo" ? [relation.localField] : []));
+    const named = new Set(ungranted.map(relation => relation.name));
+    const { properties, ...rest } = narrowedSchema(schema, key => foreignKeys.has(key) || !named.has(key));
+    return {
+        ...rest,
+        properties: Object.fromEntries(Object.entries(isRecord(properties) ? properties : {}).map(([key, property]) =>
+            [key, foreignKeys.has(key) && isRecord(property) && columnByKey(table, key)?.description === undefined
+                ? { ...property, description: "The id of a row of a table this connection was not granted." }
+                : property]))
+    };
+}
+
+/**
  * describe_table's answer for one served table.
  *
  * `row` and `create` are the JSON Schemas REST's OpenAPI document publishes
@@ -771,6 +792,7 @@ async function describeTable(resolved: ResolvedTable, ctx: McpToolContext): Prom
     const softDeleteField = served.table.softDelete?.field;
     const { policies: _policies, junctions: _junctions, ...rls } = descriptor.rls;
     const shown = presentationOf(descriptor, await composedPreferences(ctx, descriptor.slug));
+    const granted = (schema: Record<string, unknown>) => withoutUngrantedTargets(schema, served.table, ctx);
     return {
         name: descriptor.slug,
         ...(shown.title && { title: shown.title }),
@@ -778,16 +800,16 @@ async function describeTable(resolved: ResolvedTable, ctx: McpToolContext): Prom
         ...(descriptor.kind === "view" && { kind: "view" }),
         primaryKey: descriptor.primaryKey,
         // OpenAPI's schemas still build from the lowered table (REST's seam).
-        row: narrowedSchema(buildTableSchema(served.table, new Set(), lookupOf(ctx)), key => servedKeys.has(key)),
+        row: granted(narrowedSchema(buildTableSchema(served.table, new Set(), lookupOf(ctx)), key => servedKeys.has(key))),
         create: descriptor.kind === "view"
             ? null
-            : narrowedSchema(buildTableInputSchema(served.table, lookupOf(ctx)), key => {
+            : granted(narrowedSchema(buildTableInputSchema(served.table, lookupOf(ctx)), key => {
                 const column = columnByKey(served.table, key);
                 if (column !== undefined) return canWriteColumn(column, viewer);
                 // A link is writable exactly when its key column is.
                 const relation = relationOf(served.table, key);
                 return relation === undefined || canWriteRelation(served.table, relation, viewer);
-            }),
+            })),
         relations: descriptor.relations.map(relation => ({ name: relation.name, kind: relation.kind, target: relation.target })),
         rls,
         ...(softDeleteField && { softDeleteField }),
