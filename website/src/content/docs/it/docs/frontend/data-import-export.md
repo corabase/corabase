@@ -1,5 +1,5 @@
 ---
-sourceHash: 824f22e5dd2ed864
+sourceHash: b56352fde064421a
 title: Importazione ed esportazione dati
 sidebar_label: Importazione ed esportazione dati
 description: Importa dati da file CSV, JSON ed Excel nelle tue collezioni ed esporta i dati delle collezioni in formato CSV o JSON con campi calcolati opzionali.
@@ -59,9 +59,13 @@ Un file esportato da una collezione viene reimportato mantenendo gli stessi valo
 
 ### Valori che non possono essere importati
 
+Un file CSV con una riga che non si può leggere per intero viene rifiutato, e il messaggio indica la riga: una con virgolette mai chiuse, o con più celle dell'intestazione.
+
 L'anteprima elenca tutte le celle non convertibili, suddivise per colonna, indicando il totale e le prime occorrenze con riga e motivazione. Tali celle rimangono vuote nelle righe importate; nessun valore viene trasformato in `0`, `false` o in un valore vuoto senza essere segnalato. Puoi tornare indietro per mappare la colonna su un'altra proprietà oppure correggere il file e caricarlo nuovamente.
 
 Le regole specifiche della collezione (campi obbligatori, opzioni enum, valori univoci) vengono verificate dal server durante la scrittura delle righe, in batch fino a 500 righe (in numero inferiore se le righe sono ampie, affinché ogni richiesta rimanga sotto circa 1 MB). Un batch viene salvato per intero oppure scartato completamente. Se una riga viene rifiutata, l'importazione si interrompe e ne specifica il riferimento; i batch precedenti sono già stati salvati e l'opzione **Retry** consente di riprendere dalla prima riga del batch rifiutato.
+
+Quando la connessione si interrompe e per un batch non arriva risposta, le sue righe potrebbero essere state scritte. La finestra di dialogo le indica. Cercale prima di premere **Retry**: altrimenti le righe senza id potrebbero esserci due volte.
 
 Una riga il cui id è già presente nella collezione aggiorna il record corrispondente: vengono scritte le colonne presenti nel file, mentre le altre mantengono i valori archiviati; in questo modo, un file composto da `id,price` aggiorna il prezzo dei prodotti esistenti senza dover ripetere i relativi campi obbligatori. Una nuova riga richiede comunque tutti i campi obbligatori. Un batch contenente sia aggiornamenti che nuove righe viene inviato tramite due richieste separate, pertanto una nuova riga rifiutata può lasciare comunque salvati gli aggiornamenti di quel batch; l'opzione **Retry** li riscriverà con gli stessi valori.
 

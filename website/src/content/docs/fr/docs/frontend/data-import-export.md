@@ -1,5 +1,5 @@
 ---
-sourceHash: 824f22e5dd2ed864
+sourceHash: b56352fde064421a
 title: Importation et exportation de données
 sidebar_label: Importation et exportation de données
 description: Importez des données depuis des fichiers CSV, JSON et Excel dans vos collections, et exportez les données de vos collections au format CSV ou JSON avec des champs calculés optionnels.
@@ -59,9 +59,13 @@ Un fichier exporté depuis une collection se réimporte avec les mêmes valeurs,
 
 ### Valeurs ne pouvant pas être importées
 
+Un fichier CSV dont une ligne ne peut pas être lue en entier est refusé, et le message nomme la ligne : une ligne avec un guillemet jamais refermé, ou avec plus de cellules que l'en-tête.
+
 L'aperçu liste chaque cellule non convertie, par colonne, en indiquant leur nombre total ainsi que les premières par ligne et par motif. Ces cellules sont laissées vides dans les lignes importées ; rien n'est transformé en `0`, `false` ou valeur vide sans être répertorié. Revenez en arrière pour associer la colonne à une autre propriété, ou corrigez le fichier et téléversez-le à nouveau.
 
 Les règles propres à la collection — champs obligatoires, options d'énumération, valeurs uniques — sont vérifiées par le serveur lors de l'écriture des lignes, par lots pouvant atteindre 500 lignes (moins si les lignes sont volumineuses, afin qu'une requête reste sous environ 1 Mo). Un lot est enregistré en totalité ou pas du tout. Si une ligne est rejetée, l'importation s'arrête et la nomme ; les lots précédents sont déjà enregistrés, et **Retry** reprend à partir de la première ligne du lot rejeté.
+
+Quand la connexion est perdue et qu'aucune réponse n'arrive pour un lot, ses lignes ont pu être écrites. La boîte de dialogue les nomme. Cherchez-les avant d'appuyer sur **Retry** : sinon, les lignes sans id pourraient s'y trouver deux fois.
 
 Une ligne dont l'id existe déjà dans la collection met à jour cet enregistrement : les colonnes présentes dans le fichier sont écrites, et les autres conservent leurs valeurs stockées, de sorte qu'un fichier contenant `id,price` met à jour le prix de produits existants sans répéter leurs champs obligatoires. Une nouvelle ligne nécessite toujours tous les champs obligatoires. Un lot mélangeant des mises à jour et de nouvelles lignes est écrit en deux requêtes, de sorte qu'une nouvelle ligne rejetée peut laisser les mises à jour de ce lot enregistrées ; **Retry** les réécrit avec les mêmes valeurs.
 

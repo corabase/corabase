@@ -1,5 +1,5 @@
 ---
-sourceHash: da1b5abc2396e7e0
+sourceHash: 9a070434de40119d
 title: Relazioni
 sidebar_label: Relazioni
 description: "Collega le tabelle con rel.belongsTo, hasOne, hasMany, manyToMany e via: chiavi esterne associate o derivate, tabelle di giunzione con colonne _pivot, regole di eliminazione, regole di denominazione e join multi-hop."
@@ -260,7 +260,7 @@ Ogni passaggio unisce `table`, con `from` che indica una colonna della tabella p
 `cardinality` è `"many"` a meno che non si specifichi `"one"`. È possibile eseguire scritture attraverso due tipi di catena, nello stesso modo in cui si scrive per il tipo che sostituiscono:
 
 - una catena **to-one** di **un solo passaggio** verso una colonna della destinazione diversa dalla sua chiave primaria: la riga di destinazione contiene la chiave, come con `hasOne`;
-- una catena **to-many** di **due passaggi attraverso una tabella che contiene solo collegamenti**, come con `manyToMany` (senza `_pivot`). Tale tabella deve essere dichiarata, contenere la chiave verso entrambi gli estremi e, oltre a queste, solo colonne che riempie il database, come un id o un timestamp con un valore predefinito.
+- una catena **to-many** di **due passaggi attraverso una tabella che contiene solo collegamenti**, come con `manyToMany` (senza `_pivot`). Tale tabella deve essere dichiarata, contenere la chiave verso entrambi gli estremi e, oltre a queste, solo colonne che riempie il database, come un id o un timestamp con un valore predefinito. Conta un valore predefinito di qualsiasi tipo, quindi anche una `quantity` con valore predefinito `1`: quando una scrittura omette un collegamento, la riga viene eliminata con la quantità che contiene.
 
 Tutte le altre catene sono di sola lettura: scrivere i collegamenti elimina e inserisce righe della tabella intermedia, e ne porterebbe via il contenuto. Lo è anche una catena che unisce su una chiave composita o su un elenco di condizioni. Scrivi invece direttamente le righe della tabella intermedia. Un'operazione di creazione o aggiornamento che le specifichi viene rifiutata con `400 RELATION_NOT_WRITABLE`, così come qualsiasi operazione di scrittura annidata tramite `via`.
 

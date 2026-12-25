@@ -101,6 +101,9 @@ is still stored, and resolve `false` when it is not. `decide` of a device sign-i
 get `at`, the time to date the approval by. Both work when you ignore them, but then two
 changes at the same moment can undo each other.
 
+`photoUrl` in the `CreateUserData` your repository is given may be `null`, for no photo. If your code
+reads it as `string | undefined`, the type-check fails there: allow `null`, and store it.
+
 ## The service key of your own auth adapter
 
 **Who this hits:** an `AuthAdapter` or `createCustomAuthAdapter` that answers with the uid

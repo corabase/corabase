@@ -1,5 +1,5 @@
 ---
-sourceHash: 9a5963ffce47262d
+sourceHash: d9d70d1764cc7cda
 title: Colonne
 sidebar_label: Colonne
 description: "Ogni builder e modificatore col.*: il tipo Postgres creato da ciascuno, il tipo letto e scritto da un client e ciò che l'API applica — nullabilità, valori predefiniti, timestamp, validazione, insiemi chiusi di valori, accesso e archiviazione."
@@ -434,7 +434,9 @@ In fase di compilazione dello schema, la tabella viene rifiutata in presenza di:
   valori;
 - due chiavi che fanno riferimento alla medesima colonna SQL, anche dopo che Postgres
   abbia troncato i nomi a 63 byte;
-- un tipo enum con nome a cui sono stati forniti due elenchi di valori differenti.
+- un tipo enum con nome a cui sono stati forniti due elenchi di valori differenti;
+- una chiave che ogni oggetto JavaScript possiede, come `constructor`. Assegna alla colonna un'altra
+  chiave e mantieni il suo nome: `constructorValue: col.text("constructor")`.
 
 Ogni rifiuto specifica il nome della tabella, della colonna e cosa scrivere in alternativa.
 

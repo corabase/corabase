@@ -1,5 +1,5 @@
 ---
-sourceHash: f06053ad3fe13081
+sourceHash: bf93c1f077fbe0fc
 title: Realtime & WebSocket
 sidebar_label: Realtime
 description: Echtzeit-Datensynchronisierung, Broadcast-Kanäle und Presence-Tracking über WebSocket.
@@ -265,7 +265,8 @@ ausgeschlossen werden kann, dass eine Liste unberührt bleibt:
   mit einem Hook auf Feldebene werden niemals vorgefiltert.
 - Er benötigt die Werte der Zeile vor und nach dem Schreibvorgang. Ein Schreibvorgang über die
   API liefert sie auf der Instanz, die ihn ausgeführt hat, ob er eine Zeile, viele oder einen
-  Filter nennt. Drei fragen jede Liste an: ein Bulk-Upsert von zwei oder mehr Zeilen; ein
+  Filter nennt. Vier fragen jede Liste an: ein Bulk-Upsert von zwei oder mehr Zeilen; ein
+  Schreibvorgang, dessen Hook eigenes SQL auf dessen Transaktion ausführt; ein
   endgültiges Löschen auf einer Tabelle, deren Zeilen direkt oder über eine andere Tabelle auf
   ihre eigenen verweisen, es sei denn, das `onDelete` dieser Verknüpfung ist `restrict` oder
   `no action` oder Änderungen werden erfasst; und ein Create, dessen Zeile der Schreibende nicht

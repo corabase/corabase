@@ -1,5 +1,5 @@
 ---
-sourceHash: a5abf9b37c618cc4
+sourceHash: 9bc0364bc182df1e
 slug: es/docs/upgrading/0-43-to-1-0-smaller
 title: "Actualizar de 0.43 a 1.0: los cambios menores"
 sidebar_label: "1.0: cambios menores"
@@ -105,6 +105,9 @@ Las sesiones se mantienen. Envía de nuevo la invitación después de corregir u
 siga guardado, y resuelve con `false` cuando no lo esté. `decide`, de un almacén de inicio de sesión
 de dispositivos, puede recibir `at`, la hora con la que fechar la aprobación. Los dos funcionan si los
 ignoras, pero entonces dos cambios en el mismo momento pueden deshacerse el uno al otro.
+
+`photoUrl`, en el `CreateUserData` que recibe tu repositorio, puede ser `null`, es decir, sin foto. Si tu código
+lo lee como `string | undefined`, la comprobación de tipos falla ahí: admite `null` y guárdalo.
 
 ## La clave de servicio de tu propio adaptador de autenticación
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: e9a5dbb61d0097e1
+sourceHash: 92a2087957f2ab4e
 slug: fr/docs/upgrading/0-43-to-1-0-before
 title: Avant de passer à la 1.0
 sidebar_label: Avant la 1.0
@@ -108,16 +108,20 @@ Si aucun de ces cas n'est le vôtre, les utilisateurs restent connectés.
 
 ## L'ordre à suivre
 
-1. Exécutez la commande et terminez ce qu'elle liste.
-2. Vérifiez les points ci-dessus.
-3. Essayez sur une copie de votre base de données, ou sur une preview.
-4. Changez le proxy et les webhooks. Exécutez `cora db push` si le provisionnement est
-   désactivé.
-5. Déployez d'abord les serveurs, et regardez `/health`. Si vous exécutez
+1. Exécutez la commande et terminez chaque endroit qu'elle liste. La plupart sont des appels qui demandent
+   maintenant le mot de passe actuel, et du code qui lit `user` après `linkAnonymous()`, qui peut être `null`.
+2. Générez de nouveau le SDK avec `cora generate-sdk`, si vous l'utilisez, et vérifiez les types du backend et
+   du frontend.
+3. Vérifiez les points ci-dessus.
+4. Essayez sur une copie de votre base de données, ou sur une preview.
+5. Changez le proxy et les webhooks. Exécutez `cora db push` si le provisionnement est
+   désactivé. Si la commande devait supprimer quelque chose, lisez le plan avant d'accepter ou de passer
+   `--allow-destructive`.
+6. Déployez d'abord les serveurs, et regardez `/health`. Si vous exécutez
    vous-même l'image `corabase/server`, changez aussi son tag : dans un projet issu de `cora init`,
    c'est `CORABASE_VERSION` dans le `.env` du serveur, auquel la commande ne touche pas. Déployez ensuite les applications qui
    utilisent le SDK.
    Faites en sorte que les deux versions ne tournent ensemble que peu de temps, et mettez à niveau
    à la suite les applications d'hôtes voisins.
-6. Si votre application fonctionne hors ligne, demandez aux utilisateurs de recharger les onglets qui
+7. Si votre application fonctionne hors ligne, demandez aux utilisateurs de recharger les onglets qui
    étaient ouverts.

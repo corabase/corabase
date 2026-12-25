@@ -1,5 +1,5 @@
 ---
-sourceHash: da1b5abc2396e7e0
+sourceHash: 9a070434de40119d
 title: Relations
 sidebar_label: Relations
 description: "Liez des tables avec rel.belongsTo, hasOne, hasMany, manyToMany et via : clés étrangères liées ou dérivées, tables de jonction avec colonnes _pivot, règles de suppression, règles de nommage et jointures multi-sauts."
@@ -260,7 +260,7 @@ Chaque étape joint `table`, `from` désignant une colonne de la table précéde
 `cardinality` vaut `"many"` sauf si vous spécifiez `"one"`. Deux chaînes peuvent faire l'objet d'écritures, de la même façon que le type qu'elles remplacent :
 
 - une chaîne **to-one** d'**une seule étape** vers une colonne de la cible autre que sa clé primaire : la ligne cible contient la clé, comme avec `hasOne` ;
-- une chaîne **to-many** de **deux étapes à travers une table qui ne contient que des liens**, comme avec `manyToMany` (sans `_pivot`). Cette table doit être déclarée, contenir la clé vers les deux extrémités et, à côté d'elles, seulement des colonnes que la base de données remplit, comme un id ou un horodatage avec une valeur par défaut.
+- une chaîne **to-many** de **deux étapes à travers une table qui ne contient que des liens**, comme avec `manyToMany` (sans `_pivot`). Cette table doit être déclarée, contenir la clé vers les deux extrémités et, à côté d'elles, seulement des colonnes que la base de données remplit, comme un id ou un horodatage avec une valeur par défaut. Une valeur par défaut de tout type compte, donc aussi une `quantity` dont la valeur par défaut est `1` : quand une écriture omet un lien, la ligne est supprimée avec la quantité qu'elle contient.
 
 Toute autre chaîne est en lecture seule : écrire des liens supprime et insère des lignes de la table intermédiaire, ce qui emporterait leur contenu. C'est aussi le cas d'une chaîne qui joint sur une clé composite ou sur une liste de conditions. Écrivez plutôt directement les lignes de la table intermédiaire. Une création ou une mise à jour la désignant est refusée avec l'erreur `400 RELATION_NOT_WRITABLE`, tout comme une écriture imbriquée via n'importe quel `via`.
 

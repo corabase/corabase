@@ -265,12 +265,12 @@ sure a list is unaffected:
   with a field-level hook are never pre-filtered.
 - It needs the row's values before and after the write. A write through the
   API supplies them on the instance that made it, whether it names one row,
-  many, or a filter. Three ask every list: a bulk upsert of two rows or more; a
-  permanent delete on a table whose rows link to its own, directly or through
-  another table, unless that link's `onDelete` is `restrict` or `no action` or
-  changes are captured; and a create whose row its writer may not read. Without
-  change capture, every other instance is told only the row's key, and asks
-  every list. A change read from the WAL (`REALTIME_CDC=wal`, or
+  many, or a filter. Four ask every list: a bulk upsert of two rows or more; a
+  write whose hook runs SQL of its own on the write's transaction; a permanent
+  delete on a table whose rows link to its own, directly or through another table,
+  unless that link's `onDelete` is `restrict` or `no action` or changes are captured;
+  and a create whose row its writer may not read. Without change capture, every
+  other instance is told only the row's key, and asks every list. A change read from the WAL (`REALTIME_CDC=wal`, or
   `auto` where the WAL is available) supplies the whole new row, but the old
   one only as its key unless the table has `REPLICA IDENTITY FULL` — so an
   external `UPDATE` or `DELETE` of a non-key column asks every list. The

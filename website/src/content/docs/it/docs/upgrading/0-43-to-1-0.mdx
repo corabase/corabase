@@ -1,5 +1,5 @@
 ---
-sourceHash: e3824c47720806e9
+sourceHash: a837f4eab6ccc5da
 slug: it/docs/upgrading/0-43-to-1-0
 title: Aggiornare dalla 0.43 alla 1.0
 sidebar_label: 0.43 → 1.0
@@ -313,12 +313,17 @@ intermedia per ogni collegamento omesso: impostare `products.orders` attraverso 
 righe d'ordine con le loro quantità. Un `via` attraverso una tabella dichiarata che ha la chiave verso
 entrambi gli estremi e, oltre a queste, solo colonne che riempie il database, si scrive come prima.
 
+Una colonna con un valore predefinito di qualsiasi tipo conta come riempita dal database, anche una costante
+come `.default(1)`. Se tutte le altre colonne di `order_items` ne hanno uno, il `via` si scrive ancora, e
+`PATCH products/4 { orders: [] }` elimina ancora le righe d'ordine di quel prodotto. Cerca tabelle simili tra
+le tue: né il server né il controllo dei tipi le indicano.
+
 **Il sintomo che vedresti:** `400 RELATION_NOT_WRITABLE`, senza nulla di scritto. Nei tipi generati il campo
 esce da `Insert` e `Update`, quindi il controllo dei tipi trova i punti.
 
 **Cosa fare:** genera di nuovo l'SDK, poi fai una di queste cose:
 
-- scrivi direttamente le righe della tabella intermedia, per una tabella con contenuto
+- scrivi direttamente le righe della tabella intermedia, per una tabella con contenuto, anche dove il `via` si può ancora scrivere
 - dichiara la tabella dei collegamenti con `defineTable`, se contiene solo collegamenti
 - usa [`rel.manyToMany`](/docs/collections/relations/), con `pivot` per le colonne del collegamento
 

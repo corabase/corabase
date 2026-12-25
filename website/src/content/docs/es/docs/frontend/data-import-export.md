@@ -1,5 +1,5 @@
 ---
-sourceHash: 824f22e5dd2ed864
+sourceHash: b56352fde064421a
 title: Importación y exportación de datos
 sidebar_label: Importación y exportación de datos
 description: Importe datos desde archivos CSV, JSON y Excel a sus colecciones, y exporte datos de colecciones a CSV o JSON con campos calculados opcionales.
@@ -59,9 +59,13 @@ Un archivo exportado de una colección se vuelve a importar con los mismos valor
 
 ### Valores que no se pueden importar
 
+Un archivo CSV con una línea que no se puede leer entera se rechaza, y el mensaje nombra la línea: una con unas comillas que nunca se cierran, o con más celdas que el encabezado.
+
 La vista previa lista cada celda que no se convierte, por columna, indicando cuántas hay y mostrando las primeras por fila y motivo. Esas celdas se dejan vacías en las filas importadas; nada se transforma en `0`, `false` o un valor vacío sin ser listado. Vuelva atrás para asignar la columna a otra propiedad, o corrija el archivo y súbalo de nuevo.
 
 Las reglas propias de la colección —campos obligatorios, opciones de enum, valores únicos— son comprobadas por el servidor a medida que se escriben las filas, en lotes de hasta 500 filas (menos cuando las filas son anchas, para que la solicitud se mantenga por debajo de aproximadamente 1 MB). Un lote se guarda entero o no se guarda en absoluto. Si se rechaza una fila, la importación se detiene y la señala; los lotes anteriores a ella ya están guardados, y **Retry** se reanuda a partir de la primera fila del lote de la fila rechazada.
+
+Cuando se pierde la conexión y no llega respuesta para un lote, sus filas pueden haberse escrito. El cuadro de diálogo las nombra. Búsquelas antes de pulsar **Retry**: de lo contrario, las filas sin id podrían quedar dos veces.
 
 Una fila cuyo id ya existe en la colección actualiza ese registro: las columnas que contiene el archivo se escriben y las demás conservan sus valores almacenados, de modo que un archivo de `id,price` actualiza el precio de productos existentes sin repetir sus campos obligatorios. Una fila nueva sigue requiriendo cada campo obligatorio. Un lote que mezcla actualizaciones y filas nuevas se escribe en dos solicitudes, por lo que una fila nueva rechazada puede dejar guardadas las actualizaciones de ese lote; **Retry** las escribe de nuevo con los mismos valores.
 

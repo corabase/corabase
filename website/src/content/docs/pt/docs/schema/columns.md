@@ -1,5 +1,5 @@
 ---
-sourceHash: 9a5963ffce47262d
+sourceHash: d9d70d1764cc7cda
 title: Colunas
 sidebar_label: Colunas
 description: "Cada construtor e modificador col.*: o tipo do Postgres que cada um cria, o tipo que um cliente lê e grava, e o que a API impõe — nulidade, padrões, carimbos, validação, conjuntos fechados de valores, acesso e armazenamento."
@@ -431,7 +431,9 @@ Ao compilar o schema, a tabela é recusada se contiver:
 - um enum com valor em branco ou repetido, ou com um padrão que não pertença aos seus valores válidos;
 - duas chaves que resultem no mesmo nome de coluna SQL, inclusive após o truncamento
   do Postgres para 63 bytes;
-- um tipo enum nomeado que receba duas listas de valores divergentes.
+- um tipo enum nomeado que receba duas listas de valores divergentes;
+- uma chave que todo objeto JavaScript tem, como `constructor`. Dê outra chave à coluna
+  e mantenha o nome dela: `constructorValue: col.text("constructor")`.
 
 Cada recusa especifica a tabela, a coluna e a sintaxe correta a ser utilizada.
 

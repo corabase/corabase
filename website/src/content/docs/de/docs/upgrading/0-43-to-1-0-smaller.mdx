@@ -1,5 +1,5 @@
 ---
-sourceHash: a5abf9b37c618cc4
+sourceHash: 9bc0364bc182df1e
 slug: de/docs/upgrading/0-43-to-1-0-smaller
 title: "Upgrade von 0.43 auf 1.0: die kleineren Änderungen"
 sidebar_label: "1.0: kleinere Änderungen"
@@ -102,6 +102,9 @@ erneut, nachdem Sie eine Adresse korrigiert haben.
 noch gespeichert ist, und liefern Sie andernfalls `false`. `decide` eines Speichers für Geräteanmeldungen
 erhält möglicherweise `at`, den Zeitpunkt, auf den die Genehmigung zu datieren ist. Beide funktionieren, wenn Sie sie ignorieren, aber dann können sich zwei
 Änderungen im selben Moment gegenseitig rückgängig machen.
+
+`photoUrl` in den `CreateUserData`, die Ihr Repository erhält, kann `null` sein: kein Foto. Liest Ihr Code es als
+`string | undefined`, schlägt die Typprüfung dort fehl: Lassen Sie `null` zu, und speichern Sie es.
 
 ## Der Service-Key Ihres eigenen Auth-Adapters
 

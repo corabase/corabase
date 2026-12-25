@@ -1,5 +1,5 @@
 ---
-sourceHash: e9a5dbb61d0097e1
+sourceHash: 92a2087957f2ab4e
 slug: de/docs/upgrading/0-43-to-1-0-before
 title: Bevor Sie auf 1.0 upgraden
 sidebar_label: Vor 1.0
@@ -105,14 +105,18 @@ Trifft nichts davon auf Sie zu, bleiben die Nutzer angemeldet.
 
 ## Die Reihenfolge
 
-1. Führen Sie den Befehl aus und erledigen Sie, was er auflistet.
-2. Prüfen Sie die Punkte oben.
-3. Probieren Sie es auf einer Kopie Ihrer Datenbank oder auf einem Preview aus.
-4. Ändern Sie den Proxy und die Webhooks. Führen Sie `cora db push` aus, wenn das Provisioning ausgeschaltet ist.
-5. Deployen Sie zuerst die Server, und sehen Sie sich `/health` an. Betreiben Sie das
+1. Führen Sie den Befehl aus und erledigen Sie jede Stelle, die er auflistet. Meist sind es Aufrufe, die jetzt das
+   aktuelle Passwort brauchen, und Code, der nach `linkAnonymous()` `user` liest: Es kann `null` sein.
+2. Generieren Sie das SDK mit `cora generate-sdk` neu, wenn Sie es verwenden, und führen Sie die Typprüfung für
+   Backend und Frontend aus.
+3. Prüfen Sie die Punkte oben.
+4. Probieren Sie es auf einer Kopie Ihrer Datenbank oder auf einem Preview aus.
+5. Ändern Sie den Proxy und die Webhooks. Führen Sie `cora db push` aus, wenn das Provisioning ausgeschaltet ist.
+   Würde er etwas löschen, lesen Sie den Plan, bevor Sie zustimmen oder `--allow-destructive` übergeben.
+6. Deployen Sie zuerst die Server, und sehen Sie sich `/health` an. Betreiben Sie das
    Image `corabase/server` selbst, ändern Sie auch sein Tag: In einem Projekt aus `cora init` ist das
    `CORABASE_VERSION` in der `.env` des Servers, die der Befehl nicht anfasst. Deployen Sie danach die Apps,
    die das SDK verwenden.
    Halten Sie die Zeit kurz, in der beide Versionen laufen, und aktualisieren Sie Apps auf
    benachbarten Hosts kurz nacheinander.
-6. Funktioniert Ihre App offline, bitten Sie die Nutzer, Tabs neu zu laden, die offen waren.
+7. Funktioniert Ihre App offline, bitten Sie die Nutzer, Tabs neu zu laden, die offen waren.

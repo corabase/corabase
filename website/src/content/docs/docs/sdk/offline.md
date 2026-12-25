@@ -199,6 +199,8 @@ The version an edit is made against is the one the row's last read reported: `fi
 
 A server that is unavailable has not said no. After a dropped connection, a 408, 425, 429, 502, 503 or 504, a database that is read-only for a while, or a page that is not the API's (a hotel's sign-in page, a proxy's error), a write stays queued for as long as it takes, across reloads. It is tried again with a growing wait of up to a minute, or when `Retry-After` says. Everything queued behind it waits with it. If a server hook of the write uses a transaction of its own, [that hook may run twice](/docs/backend/writes/#idempotency).
 
+A write that the browser has no room to queue is rejected with a `QuotaExceededError`, and nothing was stored. If it had already been sent and its answer was lost, the error is `NETWORK_ERROR` instead: the server may have stored it. Send it again with the key in `details.idempotencyKey`, and it is applied at most once.
+
 If a queued `deleteMany` names a row that is already gone, the other rows are deleted one by one.
 
 A write the server has no time for stays queued and is tried again. That is one answered with `DATABASE_STATEMENT_TIMEOUT`, `DATABASE_LOCK_TIMEOUT`, `DATABASE_DEADLOCK` or `DATABASE_SERIALIZATION_FAILURE`. Meanwhile, the writes that do not depend on it are sent. Those to the same row, or that refer to it, wait.

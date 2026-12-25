@@ -1,5 +1,5 @@
 ---
-sourceHash: e856df5c18d17718
+sourceHash: 1a4eefddcbe2d2ab
 title: Sincronizzazione offline e local-first
 sidebar_label: Offline
 description: "Abilita il motore di sincronizzazione local-first dell'SDK tipizzato di Corabase: un database locale di righe, scritture offline istantanee con rollback e live query reattive."
@@ -193,6 +193,8 @@ La versione rispetto alla quale viene effettuata una modifica è quella riportat
 ### Quando il server non può rispondere
 
 Un server non disponibile non ha detto di no. Dopo una connessione interrotta, un 408, 425, 429, 502, 503 o 504, un database che per un po' è di sola lettura, o una pagina che non è dell'API (la pagina di accesso di un hotel, l'errore di un proxy), una scrittura resta in coda per tutto il tempo necessario, anche dopo un ricaricamento. Viene ritentata con un'attesa crescente, fino a un minuto, o quando lo indica `Retry-After`. Tutto ciò che è in coda dietro di essa attende con essa. Se un hook del server della scrittura usa una transazione propria, [quell'hook può essere eseguito due volte](/docs/backend/writes/#idempotency).
+
+Una scrittura che il browser non ha spazio per accodare viene rifiutata con un `QuotaExceededError`, e nulla è stato salvato. Se era già stata inviata e la sua risposta è andata persa, l'errore è invece `NETWORK_ERROR`: il server potrebbe averla salvata. Inviala di nuovo con la chiave in `details.idempotencyKey`, e viene applicata al massimo una volta.
 
 Se un `deleteMany` in coda nomina una riga che non c'è più, le altre righe vengono eliminate una per una.
 

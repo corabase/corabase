@@ -1,5 +1,5 @@
 ---
-sourceHash: a5abf9b37c618cc4
+sourceHash: 9bc0364bc182df1e
 slug: it/docs/upgrading/0-43-to-1-0-smaller
 title: "Aggiornare dalla 0.43 alla 1.0: le modifiche più piccole"
 sidebar_label: "1.0: modifiche più piccole"
@@ -101,6 +101,9 @@ nuovo l'invito dopo aver corretto un indirizzo.
 salvato quello, e risolvi a `false` quando non lo è. Il `decide` di un archivio di accessi da
 dispositivo può ricevere `at`, l'ora con cui datare l'approvazione. Entrambi funzionano anche se li
 ignori, ma allora due modifiche nello stesso momento possono annullarsi a vicenda.
+
+`photoUrl`, nel `CreateUserData` che riceve il tuo repository, può essere `null`, cioè nessuna foto. Se il tuo codice
+lo legge come `string | undefined`, il controllo dei tipi fallisce lì: ammetti `null` e salvalo.
 
 ## La chiave di servizio del tuo adapter di autenticazione
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: e9a5dbb61d0097e1
+sourceHash: 92a2087957f2ab4e
 slug: pt/docs/upgrading/0-43-to-1-0-before
 title: Antes de atualizar para a 1.0
 sidebar_label: Antes da 1.0
@@ -105,14 +105,18 @@ Se nenhum desses é o seu caso, as pessoas continuam conectadas.
 
 ## A ordem
 
-1. Execute o comando e termine o que ele listar.
-2. Verifique os pontos acima.
-3. Experimente em uma cópia do seu banco de dados, ou em um preview.
-4. Mude o proxy e os webhooks. Execute `cora db push` se o provisionamento estiver desativado.
-5. Faça primeiro o deploy dos servidores e olhe o `/health`. Se você mesmo roda a
+1. Execute o comando e termine cada lugar que ele listar. A maioria são chamadas que agora precisam da
+   senha atual, e código que lê `user` depois de `linkAnonymous()`, que pode ser `null`.
+2. Gere o SDK de novo com `cora generate-sdk`, se você o usa, e verifique os tipos do backend e do
+   frontend.
+3. Verifique os pontos acima.
+4. Experimente em uma cópia do seu banco de dados, ou em um preview.
+5. Mude o proxy e os webhooks. Execute `cora db push` se o provisionamento estiver desativado. Se ele fosse
+   remover algo, leia o plano antes de aceitar ou de passar `--allow-destructive`.
+6. Faça primeiro o deploy dos servidores e olhe o `/health`. Se você mesmo roda a
    imagem `corabase/server`, mude também a tag dela: em um projeto criado com `cora init`, é
    `CORABASE_VERSION` no `.env` do servidor, em que o comando não mexe. Depois faça o deploy dos aplicativos
    que usam o SDK.
    Faça com que o tempo em que as duas versões rodam seja curto, e atualize em seguida os aplicativos
    em hosts vizinhos.
-6. Se o seu aplicativo funciona offline, peça às pessoas que recarreguem as abas que estavam abertas.
+7. Se o seu aplicativo funciona offline, peça às pessoas que recarreguem as abas que estavam abertas.

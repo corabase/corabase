@@ -1,5 +1,5 @@
 ---
-sourceHash: e9a5dbb61d0097e1
+sourceHash: 92a2087957f2ab4e
 slug: es/docs/upgrading/0-43-to-1-0-before
 title: Antes de actualizar a la 1.0
 sidebar_label: Antes de la 1.0
@@ -106,14 +106,18 @@ Si ninguno de estos es tu caso, la gente conserva su sesión.
 
 ## El orden
 
-1. Ejecuta el comando y termina lo que enumere.
-2. Comprueba los puntos de arriba.
-3. Pruébalo con una copia de tu base de datos, o en una preview.
-4. Cambia el proxy y los webhooks. Ejecuta `cora db push` si el aprovisionamiento está desactivado.
-5. Despliega primero los servidores y mira `/health`. Si ejecutas tú la imagen
+1. Ejecuta el comando y termina cada sitio que enumere. La mayoría son llamadas que ahora necesitan la
+   contraseña actual, y código que lee `user` después de `linkAnonymous()`, que puede ser `null`.
+2. Genera de nuevo el SDK con `cora generate-sdk`, si lo usas, y comprueba los tipos del backend y del
+   frontend.
+3. Comprueba los puntos de arriba.
+4. Pruébalo con una copia de tu base de datos, o en una preview.
+5. Cambia el proxy y los webhooks. Ejecuta `cora db push` si el aprovisionamiento está desactivado. Si fuera a
+   eliminar algo, lee el plan antes de aceptar o de pasar `--allow-destructive`.
+6. Despliega primero los servidores y mira `/health`. Si ejecutas tú la imagen
    `corabase/server`, cambia también su etiqueta: en un proyecto de `cora init` es `CORABASE_VERSION`
    en el `.env` del servidor, que el comando no toca. Después despliega las aplicaciones que usan
    el SDK.
    Haz que el tiempo en el que funcionan ambas versiones sea corto, y actualiza seguidas las
    aplicaciones de hosts vecinos.
-6. Si tu aplicación funciona offline, pide a la gente que recargue las pestañas que tenía abiertas.
+7. Si tu aplicación funciona offline, pide a la gente que recargue las pestañas que tenía abiertas.

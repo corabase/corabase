@@ -1,5 +1,5 @@
 ---
-sourceHash: e856df5c18d17718
+sourceHash: 1a4eefddcbe2d2ab
 title: Sincronização Offline e Local-First
 sidebar_label: Offline
 description: Ative o motor de sincronização local-first do SDK tipado do Corabase — um banco de dados local de linhas, gravações offline instantâneas com reversão e consultas reativas em tempo real.
@@ -193,6 +193,8 @@ A versão contra a qual uma edição é feita é aquela informada na última lei
 ### Quando o servidor não consegue responder
 
 Um servidor indisponível não disse não. Depois de uma queda de conexão, de um 408, 425, 429, 502, 503 ou 504, de um banco de dados que fica um tempo somente leitura, ou de uma página que não é da API (a página de login de um hotel, o erro de um proxy), uma gravação continua na fila pelo tempo que for preciso, mesmo entre recargas. Ela é tentada de novo com uma espera crescente de até um minuto, ou quando o `Retry-After` indicar. Tudo o que está na fila atrás dela espera junto. Se um hook de servidor da gravação usar uma transação própria, [esse hook pode rodar duas vezes](/docs/backend/writes/#idempotency).
+
+Uma gravação que o navegador não tem espaço para pôr na fila é rejeitada com um `QuotaExceededError`, e nada foi armazenado. Se ela já tinha sido enviada e a resposta se perdeu, o erro é `NETWORK_ERROR`: o servidor pode tê-la armazenado. Envie-a de novo com a chave em `details.idempotencyKey`, e ela é aplicada no máximo uma vez.
 
 Se um `deleteMany` na fila citar uma linha que não existe mais, as outras linhas são excluídas uma a uma.
 

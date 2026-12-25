@@ -1,5 +1,5 @@
 ---
-sourceHash: a5abf9b37c618cc4
+sourceHash: 9bc0364bc182df1e
 slug: pt/docs/upgrading/0-43-to-1-0-smaller
 title: "Atualizando da 0.43 para a 1.0: as mudanças menores"
 sidebar_label: "1.0: mudanças menores"
@@ -103,6 +103,9 @@ de novo depois de corrigir um endereço.
 ainda estiver armazenado, e resolva com `false` quando não estiver. O `decide` de um armazenamento de
 login de dispositivos pode receber `at`, o horário com que datar a aprovação. Os dois funcionam se você
 os ignorar, mas então duas mudanças no mesmo momento podem desfazer uma à outra.
+
+`photoUrl`, no `CreateUserData` que o seu repositório recebe, pode ser `null`, ou seja, sem foto. Se o seu código
+o lê como `string | undefined`, a verificação de tipos falha ali: aceite `null` e grave-o.
 
 ## A chave de serviço do seu próprio adaptador de autenticação
 

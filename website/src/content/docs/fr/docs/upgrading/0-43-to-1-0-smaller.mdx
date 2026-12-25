@@ -1,5 +1,5 @@
 ---
-sourceHash: a5abf9b37c618cc4
+sourceHash: 9bc0364bc182df1e
 slug: fr/docs/upgrading/0-43-to-1-0-smaller
 title: "Passer de la 0.43 à la 1.0 : les changements plus petits"
 sidebar_label: "1.0 : petits changements"
@@ -107,6 +107,9 @@ que celui-là est encore enregistré, et résolvez à `false` quand il ne l'est 
 magasin de connexions d'appareils peut recevoir `at`, l'heure à laquelle dater l'approbation. Les
 deux fonctionnent si vous les ignorez, mais deux changements au même instant peuvent alors
 s'annuler l'un l'autre.
+
+`photoUrl`, dans le `CreateUserData` que reçoit votre dépôt, peut être `null`, c'est-à-dire sans photo. Si votre
+code le lit comme `string | undefined`, la vérification des types échoue là : acceptez `null`, et enregistrez-le.
 
 ## La clé de service de votre propre adaptateur d'authentification
 

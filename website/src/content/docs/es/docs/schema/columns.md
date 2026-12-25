@@ -1,5 +1,5 @@
 ---
-sourceHash: 9a5963ffce47262d
+sourceHash: d9d70d1764cc7cda
 title: Columnas
 sidebar_label: Columnas
 description: "Cada constructor col.* y modificador: el tipo de Postgres que crea cada uno, el tipo que un cliente lee y escribe, y lo que la API impone: nulabilidad, valores por defecto, stamps, validación, conjuntos cerrados de valores, acceso y almacenamiento."
@@ -435,7 +435,9 @@ Cuando el esquema se compila, la tabla se rechaza por:
   valores;
 - dos claves que resuelvan a la misma columna SQL, incluso después de que Postgres
   trunque los nombres a 63 bytes;
-- un tipo enum con nombre al que se le proporcionan dos listas de valores diferentes.
+- un tipo enum con nombre al que se le proporcionan dos listas de valores diferentes;
+- una clave que todo objeto de JavaScript tiene, como `constructor`. Da a la columna otra
+  clave y conserva su nombre: `constructorValue: col.text("constructor")`.
 
 Cada rechazo especifica la tabla, la columna y qué escribir en su lugar.
 

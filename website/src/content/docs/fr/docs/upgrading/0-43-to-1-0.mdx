@@ -1,5 +1,5 @@
 ---
-sourceHash: e3824c47720806e9
+sourceHash: a837f4eab6ccc5da
 slug: fr/docs/upgrading/0-43-to-1-0
 title: Passer de la 0.43 à la 1.0
 sidebar_label: 0.43 → 1.0
@@ -321,12 +321,17 @@ intermédiaire pour chaque lien omis : définir `products.orders` à travers `or
 lignes de commande avec leurs quantités. Un `via` à travers une table déclarée qui a la clé vers les deux
 extrémités et, à côté d'elles, seulement des colonnes que la base de données remplit, s'écrit comme avant.
 
+Une colonne avec une valeur par défaut de tout type compte comme remplie par la base de données, une
+constante comme `.default(1)` aussi. Si toutes les autres colonnes de `order_items` en ont une, le `via`
+s'écrit toujours, et `PATCH products/4 { orders: [] }` supprime toujours les lignes de commande de ce
+produit. Cherchez de telles tables parmi les vôtres : ni le serveur ni la vérification des types ne les nomment.
+
 **Le symptôme que vous verriez :** `400 RELATION_NOT_WRITABLE`, sans rien d'écrit. Dans les types générés,
 le champ quitte `Insert` et `Update`, donc la vérification des types trouve les endroits.
 
 **Ce qu'il faut faire :** générez de nouveau le SDK, puis faites l'une de ces choses :
 
-- écrivez directement les lignes de la table intermédiaire, pour une table qui a du contenu
+- écrivez directement les lignes de la table intermédiaire, pour une table qui a du contenu, même là où le `via` peut encore s'écrire
 - déclarez la table de liens avec `defineTable`, si elle ne contient que des liens
 - utilisez [`rel.manyToMany`](/docs/collections/relations/), avec `pivot` pour les colonnes du lien
 

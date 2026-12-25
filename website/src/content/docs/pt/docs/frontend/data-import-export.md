@@ -1,5 +1,5 @@
 ---
-sourceHash: 824f22e5dd2ed864
+sourceHash: b56352fde064421a
 title: Importação e Exportação de Dados
 sidebar_label: Importação e Exportação de Dados
 description: Importe dados de arquivos CSV, JSON e Excel para suas coleções e exporte dados de coleções para CSV ou JSON com campos computados opcionais.
@@ -59,9 +59,13 @@ Um arquivo exportado de uma coleção é importado novamente com os mesmos valor
 
 ### Valores que não podem ser importados
 
+Um arquivo CSV com uma linha que não pode ser lida por inteiro é recusado, e a mensagem indica a linha: uma com aspas que nunca se fecham, ou com mais células que o cabeçalho.
+
 A pré-visualização lista cada célula que não é convertida, por coluna, informando a quantidade e as primeiras ocorrências por linha e motivo. Essas células são deixadas vazias nas linhas importadas; nada é transformado em `0`, `false` ou em um valor vazio sem ser listado. Volte para mapear a coluna para outra propriedade ou corrija o arquivo e faça o upload novamente.
 
 As regras da própria coleção — campos obrigatórios, opções de enum, valores únicos — são verificadas pelo servidor à medida que as linhas são gravadas, em lotes de até 500 linhas (menos quando as linhas são amplas, para que a requisição permaneça abaixo de cerca de 1 MB). Um lote é salvo por inteiro ou não é salvo. Se uma linha for recusada, a importação é interrompida e indica qual foi; os lotes anteriores já estão salvos, e o **Retry** retoma a partir da primeira linha do lote da linha recusada.
+
+Quando a conexão cai e nenhuma resposta chega para um lote, as linhas dele podem ter sido gravadas. A caixa de diálogo as nomeia. Procure-as antes de clicar em **Retry**: caso contrário, linhas sem id podem ficar duplicadas.
 
 Uma linha cujo id já esteja na coleção atualiza esse registro: as colunas contidas no arquivo são gravadas, e as demais mantêm seus valores armazenados; assim, um arquivo de `id,price` atualiza os preços de produtos existentes sem repetir seus campos obrigatórios. Uma nova linha ainda precisa de todos os campos obrigatórios. Um lote que mistura atualizações e novas linhas é gravado em duas requisições, de modo que uma nova linha recusada pode manter as atualizações daquele lote salvas; o **Retry** as grava novamente com os mesmos valores.
 

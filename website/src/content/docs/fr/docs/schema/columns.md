@@ -1,5 +1,5 @@
 ---
-sourceHash: 9a5963ffce47262d
+sourceHash: d9d70d1764cc7cda
 title: Colonnes
 sidebar_label: Colonnes
 description: "Chaque constructeur et modificateur col.* : le type Postgres créé, le type lu et écrit par un client, et ce que l'API applique — nullabilité, valeurs par défaut, stamps, validation, ensembles de valeurs fermés, accès et stockage."
@@ -316,7 +316,8 @@ Au chargement du module, un constructeur lève une erreur dans les cas suivants 
 - `.oneOf([])`, et `.oneOf()` sur une colonne qui n'est ni texte ni numérique ;
 - un enum avec une valeur vide ou en double, ou une valeur par défaut qui ne fait pas partie de ses valeurs ;
 - deux clés qui résolvent vers la même colonne SQL, y compris une fois que Postgres a tronqué les noms à 63 octets ;
-- un type enum nommé auquel sont fournies deux listes de valeurs différentes.
+- un type enum nommé auquel sont fournies deux listes de valeurs différentes ;
+- une clé que tout objet JavaScript possède, comme `constructor`. Donnez à la colonne une autre clé et gardez son nom : `constructorValue: col.text("constructor")`.
 
 Chaque refus indique la table, la colonne et ce qu'il convient d'écrire à la place.
 

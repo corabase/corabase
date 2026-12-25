@@ -308,12 +308,17 @@ every link left out: setting `products.orders` through `order_items` deleted ord
 their quantities. A `via` through a declared table that has the key to both ends, and beside
 them only columns the database fills, is written as before.
 
+A column with a default of any kind counts as filled by the database, a constant such as
+`.default(1)` too. If every other column of `order_items` has one, the `via` is still written, and
+`PATCH products/4 { orders: [] }` still deletes the order lines of that product. Look for such
+tables among yours: neither the server nor the type-check names them.
+
 **The symptom you would see:** `400 RELATION_NOT_WRITABLE`, with nothing written. In the
 generated types the field leaves `Insert` and `Update`, so the type-check finds the places.
 
 **What to do:** generate the SDK again, then do one of these:
 
-- write the rows of the middle table directly, for a table with content
+- write the rows of the middle table directly, for a table with content, also where the `via` can still be written
 - declare the link table with `defineTable`, if it holds only links
 - use [`rel.manyToMany`](/docs/collections/relations/), with `pivot` for columns of the link
 

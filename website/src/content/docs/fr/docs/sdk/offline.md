@@ -1,5 +1,5 @@
 ---
-sourceHash: e856df5c18d17718
+sourceHash: 1a4eefddcbe2d2ab
 title: Synchronisation hors ligne et « Local-First »
 sidebar_label: Hors ligne
 description: Activez le moteur de synchronisation local-first du SDK typé Corabase — une base de données locale de lignes, des écritures hors ligne instantanées avec rollback et des requêtes réactives en direct.
@@ -193,6 +193,8 @@ La version sur laquelle se base une modification est celle rapportée par la der
 ### Quand le serveur ne peut pas répondre
 
 Un serveur indisponible n'a pas dit non. Après une coupure de connexion, un 408, 425, 429, 502, 503 ou 504, une base de données en lecture seule pour un moment, ou une page qui ne vient pas de l'API (la page de connexion d'un hôtel, l'erreur d'un proxy), une écriture reste en file d'attente aussi longtemps qu'il le faut, même après un rechargement. Elle est réessayée avec une attente croissante, d'une minute au plus, ou au moment qu'indique `Retry-After`. Tout ce qui est en file derrière elle attend avec elle. Si un hook serveur de l'écriture utilise une transaction à lui, [ce hook peut s'exécuter deux fois](/docs/backend/writes/#idempotency).
+
+Une écriture que le navigateur n'a pas la place de mettre en file est rejetée avec un `QuotaExceededError`, et rien n'a été enregistré. Si elle avait déjà été envoyée et que sa réponse s'est perdue, l'erreur est `NETWORK_ERROR` : le serveur a pu l'enregistrer. Renvoyez-la avec la clé de `details.idempotencyKey`, et elle est appliquée une fois au plus.
 
 Si un `deleteMany` en file nomme une ligne qui a déjà disparu, les autres lignes sont supprimées une par une.
 

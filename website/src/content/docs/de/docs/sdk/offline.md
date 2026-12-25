@@ -1,5 +1,5 @@
 ---
-sourceHash: e856df5c18d17718
+sourceHash: 1a4eefddcbe2d2ab
 title: Offline- & Local-First-Synchronisation
 sidebar_label: Offline
 description: Aktivieren Sie die Local-First-Sync-Engine des typisierten Corabase SDKs – eine lokale Zeilen-Datenbank, sofortige Offline-Schreibvorgänge mit Rollback und reaktive Live-Queries.
@@ -193,6 +193,8 @@ Die Version, auf deren Basis eine Bearbeitung erfolgt, ist diejenige, die beim l
 ### Wenn der Server es nicht sagen kann
 
 Ein Server, der nicht verfügbar ist, hat nicht Nein gesagt. Nach einer unterbrochenen Verbindung, einem 408, 425, 429, 502, 503 oder 504, einer Datenbank, die eine Zeit lang schreibgeschützt ist, oder einer Seite, die nicht von der API stammt (die Anmeldeseite eines Hotels, der Fehler eines Proxys), bleibt ein Schreibvorgang so lange in der Warteschlange, wie es dauert, auch über ein Neuladen hinweg. Er wird mit wachsender Wartezeit von bis zu einer Minute erneut versucht, oder dann, wenn `Retry-After` es vorgibt. Alles, was dahinter in der Warteschlange steht, wartet mit. Verwendet ein Server-Hook des Schreibvorgangs eine eigene Transaktion, [kann dieser Hook zweimal laufen](/docs/backend/writes/#idempotency).
+
+Ein Schreibvorgang, für dessen Einreihung im Browser kein Platz ist, wird mit einem `QuotaExceededError` abgelehnt, und nichts wurde gespeichert. War er schon gesendet und ging seine Antwort verloren, ist der Fehler stattdessen `NETWORK_ERROR`: Der Server kann ihn gespeichert haben. Senden Sie ihn mit dem Schlüssel in `details.idempotencyKey` erneut, und er wird höchstens einmal angewendet.
 
 Nennt ein eingereihtes `deleteMany` eine Zeile, die bereits weg ist, werden die übrigen Zeilen einzeln gelöscht.
 

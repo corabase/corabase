@@ -58,9 +58,13 @@ A file exported from a collection imports back into the same values, CSV or JSON
 
 ### Values that cannot be imported
 
+A CSV file with a line that cannot be read whole is refused, and the message names the line: one with a quote that is never closed, or with more cells than the header.
+
 The preview lists every cell that does not convert, per column, with how many there are and the first few by row and reason. Those cells are left empty in the imported rows; nothing is turned into `0`, `false` or an empty value without being listed. Go back to map the column to another property, or correct the file and upload it again.
 
 The collection's own rules — required fields, enum options, unique values — are checked by the server as the rows are written, in batches of up to 500 rows (fewer when the rows are wide, so a request stays under about 1 MB). A batch is saved whole or not at all. If a row is refused, the import stops and names it; the batches before it are already saved, and **Retry** resumes from the first row of the refused row's batch.
+
+When the connection is lost and no answer comes for a batch, its rows may have been written. The dialog names them. Look for them before you press **Retry**: rows without an id could otherwise be there twice.
 
 A row whose id is already in the collection updates that record: the columns the file carries are written, and the others keep their stored values, so a file of `id,price` reprices existing products without repeating their required fields. A new row still needs every required field. A batch that mixes updates and new rows is written as two requests, so a refused new row can leave that batch's updates saved; **Retry** writes them again with the same values.
 

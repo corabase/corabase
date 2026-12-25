@@ -439,7 +439,9 @@ When the schema is compiled, the table is refused for:
   values;
 - two keys that resolve to the same SQL column, including once Postgres
   truncates the names to 63 bytes;
-- a named enum type given two different lists of values.
+- a named enum type given two different lists of values;
+- a key that every JavaScript object has, such as `constructor`. Give the column
+  another key and keep its name: `constructorValue: col.text("constructor")`.
 
 Each refusal names the table, the column and what to write instead.
 

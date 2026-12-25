@@ -1,5 +1,5 @@
 ---
-sourceHash: 824f22e5dd2ed864
+sourceHash: b56352fde064421a
 title: Datenimport & -export
 sidebar_label: Datenimport & -export
 description: Importieren Sie Daten aus CSV-, JSON- und Excel-Dateien in Ihre Collections und exportieren Sie Collection-Daten nach CSV oder JSON mit optionalen berechneten Feldern.
@@ -59,9 +59,13 @@ Eine aus einer Collection exportierte Datei wird wieder in dieselben Werte impor
 
 ### Werte, die nicht importiert werden können
 
+Eine CSV-Datei mit einer Zeile, die sich nicht vollständig lesen lässt, wird abgelehnt, und die Meldung nennt die Zeile: eine mit einem Anführungszeichen, das nie geschlossen wird, oder mit mehr Zellen als die Kopfzeile.
+
 Die Vorschau listet pro Spalte jede Zelle auf, die nicht konvertiert werden kann, einschließlich der Anzahl sowie der ersten Vorkommnisse nach Zeile und Grund. Diese Zellen bleiben in den importierten Zeilen leer; nichts wird in `0`, `false` oder einen leeren Wert umgewandelt, ohne aufgeführt zu werden. Gehen Sie zurück, um die Spalte einer anderen Eigenschaft zuzuordnen, oder korrigieren Sie die Datei und laden Sie sie erneut hoch.
 
 Die organisationsinternen Regeln der Collection – Pflichtfelder, Enum-Optionen, eindeutige Werte – werden vom Server beim Schreiben der Zeilen in Batches von bis zu 500 Zeilen überprüft (weniger bei breiten Zeilen, damit ein Request unter etwa 1 MB bleibt). Ein Batch wird vollständig oder gar nicht gespeichert. Wird eine Zeile abgelehnt, stoppt der Import und benennt diese Zeile; die vorherigen Batches sind bereits gespeichert, und mit **Retry** wird ab der ersten Zeile des Batches der abgelehnten Zeile fortgefahren.
+
+Wenn die Verbindung abbricht und für einen Batch keine Antwort kommt, können seine Zeilen geschrieben worden sein. Der Dialog nennt sie. Suchen Sie nach ihnen, bevor Sie **Retry** drücken: Zeilen ohne ID könnten sonst doppelt vorhanden sein.
 
 Eine Zeile, deren ID bereits in der Collection vorhanden ist, aktualisiert diesen Datensatz: Die in der Datei enthaltenen Spalten werden geschrieben, während die anderen ihre gespeicherten Werte behalten. So kann eine Datei mit `id,price` bestehende Produkte neu bepreisen, ohne deren Pflichtfelder wiederholen zu müssen. Eine neue Zeile erfordert weiterhin jedes Pflichtfeld. Ein Batch, der Aktualisierungen und neue Zeilen mischt, wird in zwei Anfragen geschrieben, sodass eine abgelehnte neue Zeile die Aktualisierungen dieses Batches gespeichert lassen kann; **Retry** schreibt sie erneut mit denselben Werten.
 

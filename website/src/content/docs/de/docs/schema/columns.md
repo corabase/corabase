@@ -1,5 +1,5 @@
 ---
-sourceHash: 9a5963ffce47262d
+sourceHash: d9d70d1764cc7cda
 title: Spalten
 sidebar_label: Spalten
 description: "Jeder col.*-Builder und Modifikator: der Postgres-Typ, den jeder erzeugt, der Typ, den ein Client liest und schreibt, und was die API erzwingt – Nullable-Status, Standardwerte, Stamps, Validierung, geschlossene Wertemengen, Zugriff und Speicher."
@@ -316,7 +316,8 @@ Beim Kompilieren des Schemas wird die Tabelle abgelehnt bei:
 - `.oneOf([])` sowie `.oneOf()` auf einer Spalte, die weder Text noch numerisch ist;
 - einem Enum mit einem leeren oder mehrfachen Wert oder einem Standardwert, der nicht zu seinen Werten gehört;
 - zwei Schlüsseln, die zum selben SQL-Spaltennamen aufgelöst werden, einschließlich des Falls, dass Postgres die Namen auf 63 Bytes kürzt;
-- einem benannten Enum-Typ, dem zwei unterschiedliche Wertelisten übergeben wurden.
+- einem benannten Enum-Typ, dem zwei unterschiedliche Wertelisten übergeben wurden;
+- einem Schlüssel, den jedes JavaScript-Objekt hat, etwa `constructor`. Geben Sie der Spalte einen anderen Schlüssel und behalten Sie ihren Namen: `constructorValue: col.text("constructor")`.
 
 Jede Ablehnung nennt die Tabelle, die Spalte und was stattdessen geschrieben werden muss.
 
