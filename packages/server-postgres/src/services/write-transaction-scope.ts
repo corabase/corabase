@@ -37,6 +37,12 @@ export class WriteTransactionScope implements AmbientTransaction {
     private readonly committedHooks: Array<(context: TableHookContext) => Promise<void>> = [];
     /** Whether application code (a hook) has run on this transaction. See {@link noteApplicationCode}. */
     private applicationCodeRan = false;
+    /**
+     * Whether SQL of the application's own ran on this transaction: it may
+     * have written the rows the transaction's writes name, so what those say
+     * of their rows is no longer all that happened to them.
+     */
+    rawSqlRan = false;
     private settledContext?: TableHookContext;
 
     constructor(

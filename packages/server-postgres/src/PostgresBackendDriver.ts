@@ -583,7 +583,7 @@ async function announcingCommit<T>(
                 notification.databaseId,
                 true,
                 "app",
-                notification.image
+                scope?.rawSqlRan ? undefined : notification.image
             );
         } catch (error) {
             logger.error("[DataDriver] Error flushing deferred notification", { error });
@@ -3742,6 +3742,8 @@ export class PostgresBackendDriver implements DataDriver {
                 options.maxResultBytes
             );
         }
+        const scope = this._deferNotifications && currentWriteScope();
+        if (scope) scope.rawSqlRan = true;
         const rows = !options?.database && !options?.role
             ? await this.dataService.executeSql(sqlText, options?.params)
             : await this.executeSqlOn(await this.getTargetDb(options?.database), sqlText, options);

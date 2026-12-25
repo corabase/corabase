@@ -8,7 +8,7 @@
  * of those lists was read for every edit.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { type AnyTableDef, col, defineTable, rel } from "@corabase/types";
+import { type AnyTableDef, col, defineTable, isSQLAdmin, rel } from "@corabase/types";
 import { PG_NOTIFY_CHANNEL, RealtimeService } from "../src/services/realtimeService";
 import { pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
 import { fakeRealtimeSocket } from "./helpers/spg-c-socket";
@@ -33,6 +33,17 @@ const back: AnyTableDef = defineTable("back", { columns, relations: { there: rel
 const slugged = defineTable("slugged", { columns: { ...columns, slug: col.text().unique() }, rls: [...RLS] });
 /** Called what an update by filter calls the rows it replaces. */
 const replaced = defineTable("replaced", { columns, rls: [...RLS] });
+/** Whose hook writes the row once more, with SQL of its own on the write's transaction. */
+const rewritten = defineTable("rewritten", {
+    columns,
+    rls: [...RLS],
+    hooks: {
+        afterSave: async ({ id, values, context }) => {
+            const admin = context.driver.admin;
+            if (values.title === "give away" && isSQLAdmin(admin)) await admin.executeSql("UPDATE rewritten SET owner_id = 'u7' WHERE id = $1", { params: [id] });
+        }
+    }
+});
 const TREES = [tree("cascading", "cascade"), tree("emptied"), tree("restricted", "restrict")];
 
 const LISTS = 30;
@@ -65,7 +76,7 @@ const readersOn = (on: RealtimeService) => [...read.get(on) ?? []].sort();
 
 beforeEach(async () => {
     read = new Map();
-    s = await pgliteStand([plain, kept, binned, boards, cards, there, back, slugged, replaced, ...TREES], [...TABLES, "cards", "there", "back", "slugged", "replaced", "cascading", "emptied", "restricted"].map(table =>
+    s = await pgliteStand([plain, kept, binned, boards, cards, there, back, slugged, replaced, rewritten, ...TREES], [...TABLES, "cards", "there", "back", "slugged", "replaced", "rewritten", "cascading", "emptied", "restricted"].map(table =>
         `INSERT INTO ${table} (id, owner_id, title) SELECT i, 'u' || (i % ${LISTS}), 't' FROM generate_series(1, 60) i;`).join("\n")
         + "INSERT INTO boards (id) VALUES (1); UPDATE cards SET board_id = 1;", { policies: true });
 }, 60_000);
@@ -145,6 +156,17 @@ it("a row restored from the trash reads the list it comes back to", async () => 
     expect((await s.rest(u1, "binned/1", "PATCH", { deletedAt: null })).status).toBe(200);
     await settle();
     expect(readersOn(s.realtime)).toEqual(["u1"]);
+}, 60_000);
+
+// Trigger capture does not tell the second write from the first: Postgres sends one of two equal notifications.
+it("a write whose hook writes the row again with SQL of its own reads every list, and one whose hook does not only its own", async () => {
+    await openLists(s.realtime, "rewritten");
+    expect((await s.rest(u1, "rewritten/1", "PATCH", { title: "keep" })).status).toBe(200);
+    await settle();
+    expect(readersOn(s.realtime)).toEqual(["u1"]);
+    expect((await s.rest(u1, "rewritten/1", "PATCH", { title: "give away" })).status).toBe(200);
+    await settle();
+    expect(readersOn(s.realtime)).toContain("u7");
 }, 60_000);
 
 describe("the statements a write of several rows sends", () => {
