@@ -1642,7 +1642,8 @@ export class PersistService {
         const keys = new Set(requirePrimaryKeys(runtime, this.registry).map(info => info.fieldName));
         // Named apart from the table's own columns, which the SET may name.
         const was = Object.entries(asked.columns).map(([field, column], i) => ({ field, column, name: `replaced:${i}` }));
-        const found = this.db.$with("replaced").as(
+        // Not `replaced` alone, which a project's own table may be called.
+        const found = this.db.$with("cora:replaced").as(
             this.db.select(Object.fromEntries(was.map(({ name, column }) => [name, sql`${column}`.mapWith(column).as(name)])))
                 .from(table).where(and(...conditions)).for(updateLock(runtime, Object.keys(set)))
         );

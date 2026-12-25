@@ -31,6 +31,8 @@ const tree = (slug: string, onDelete?: "cascade" | "restrict"): AnyTableDef => {
 const there: AnyTableDef = defineTable("there", { columns, relations: { back: rel.belongsTo(() => back, { localKey: "back_id", onDelete: "cascade" }) }, rls: [...RLS] });
 const back: AnyTableDef = defineTable("back", { columns, relations: { there: rel.belongsTo(() => there, { localKey: "there_id" }) }, rls: [...RLS] });
 const slugged = defineTable("slugged", { columns: { ...columns, slug: col.text().unique() }, rls: [...RLS] });
+/** Called what an update by filter calls the rows it replaces. */
+const replaced = defineTable("replaced", { columns, rls: [...RLS] });
 const TREES = [tree("cascading", "cascade"), tree("emptied"), tree("restricted", "restrict")];
 
 const LISTS = 30;
@@ -63,7 +65,7 @@ const readersOn = (on: RealtimeService) => [...read.get(on) ?? []].sort();
 
 beforeEach(async () => {
     read = new Map();
-    s = await pgliteStand([plain, kept, binned, boards, cards, there, back, slugged, ...TREES], [...TABLES, "cards", "there", "back", "slugged", "cascading", "emptied", "restricted"].map(table =>
+    s = await pgliteStand([plain, kept, binned, boards, cards, there, back, slugged, replaced, ...TREES], [...TABLES, "cards", "there", "back", "slugged", "replaced", "cascading", "emptied", "restricted"].map(table =>
         `INSERT INTO ${table} (id, owner_id, title) SELECT i, 'u' || (i % ${LISTS}), 't' FROM generate_series(1, 60) i;`).join("\n")
         + "INSERT INTO boards (id) VALUES (1); UPDATE cards SET board_id = 1;", { policies: true });
 }, 60_000);
@@ -203,6 +205,13 @@ it("a table whose related table masks its rows on read still narrows the lists t
     s.registry.setTableHooks("boards", { afterRead: ({ values }) => values });
     await openLists(s.realtime, "cards");
     await s.rest(u1, "cards/1", "PATCH", { title: "new" });
+    await settle();
+    expect(readersOn(s.realtime)).toEqual(["u1"]);
+}, 60_000);
+
+it("an update by filter works on a table called `replaced` too", async () => {
+    await openLists(s.realtime, "replaced");
+    expect((await s.rest(u1, "replaced/bulk", "PATCH", { where: { ownerId: ["==", "u1"] }, data: { title: "new" } })).status).toBe(200);
     await settle();
     expect(readersOn(s.realtime)).toEqual(["u1"]);
 }, 60_000);
