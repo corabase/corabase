@@ -4,7 +4,7 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useEnTranslation } from "./en-translation";
+import { lookupEn, useEnTranslation } from "./en-translation";
 
 /**
  * "Direct Policies (DB)" opened on the first table of the database whatever
@@ -24,6 +24,18 @@ jest.mock("@corabase/app", () => ({
     }) => open ? <div role="alertdialog"><h2>{title}</h2><p>{body}</p><button onClick={onCancel}>Keep</button><button onClick={onAccept}>Go on</button></div> : null
 }));
 
+jest.mock("@corabase/ui", () => {
+    const stub = jest.requireActual<Record<string, unknown>>("@corabase/ui");
+    const overrides: Record<string, unknown> = {
+        BooleanSwitchWithLabel: ({ label, value, onValueChange }: { label: string, value: boolean, onValueChange: (value: boolean) => void }) =>
+            <button aria-label={label} onClick={() => onValueChange(!value)}/>
+    };
+    return new Proxy(overrides, {
+        get: (target, key: string | symbol) => typeof key === "string" && key in target ? target[key] : stub[key as string],
+        has: () => true
+    });
+});
+
 import { DirectRlsPoliciesPanel } from "../src/components/RLSEditor/DirectRlsPoliciesPanel";
 
 const table = (schema: string, name: string, policy: string) => ({
@@ -31,14 +43,17 @@ const table = (schema: string, name: string, policy: string) => ({
 });
 const originalFetch = globalThis.fetch;
 let deleted: string[] = [];
+let patched: unknown[] = [];
 
 beforeEach(() => {
     deleted = [];
+    patched = [];
     Object.defineProperty(globalThis, "fetch", {
         configurable: true,
         writable: true,
         value: async (input: RequestInfo | URL, init?: RequestInit) => {
             if (init?.method === "DELETE") deleted.push(String(input));
+            if (init?.method === "PATCH") patched.push([String(input), JSON.parse(String(init.body))]);
             const body = { tables: [table("public", "invoices", "invoices_read"), table("public", "notes", "notes_read")] };
             return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body), json: async () => body };
         }
@@ -78,5 +93,18 @@ describe("the policies of the database itself", () => {
         fireEvent.click(screen.getByRole("button", { name: "Drop policy invoices_read" }));
         fireEvent.click(screen.getByRole("button", { name: "Go on" }));
         await waitFor(() => expect(deleted).toEqual(["/api/admin/db/tables/invoices/policies/invoices_read"]));
+    });
+
+    it("asks before it switches row-level security off", async () => {
+        render(<DirectRlsPoliciesPanel/>);
+        await screen.findByText("invoices_read");
+        fireEvent.click(screen.getByLabelText(lookupEn("studio_rls_direct_enabled_label") ?? ""));
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(patched).toEqual([]);
+        expect(screen.getByRole("alertdialog").textContent).toContain("Every policy on invoices stops being enforced");
+
+        fireEvent.click(screen.getByRole("button", { name: "Go on" }));
+        await waitFor(() => expect(patched).toEqual([["/api/admin/db/tables/invoices", { rlsEnabled: false }]]));
+        expect(screen.queryByRole("alertdialog")).toBeNull();
     });
 });

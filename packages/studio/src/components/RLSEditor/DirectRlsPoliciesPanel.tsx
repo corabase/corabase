@@ -106,6 +106,8 @@ export function DirectRlsPoliciesPanel({ initialTable = null, onTableChange }: {
     const [error, setError] = useState<string | null>(null);
     const [selectedKey, setSelectedKey] = useState<string | null>(initialTable);
     const [confirmDrop, setConfirmDrop] = useState<string | null>(null);
+    /** Row-level security waiting to be switched, to this. */
+    const [confirmRls, setConfirmRls] = useState<boolean | null>(null);
 
     const [dialogOpen, setDialogOpen] = useState(false);
     const [policyName, setPolicyName] = useState("");
@@ -254,7 +256,7 @@ export function DirectRlsPoliciesPanel({ initialTable = null, onTableChange }: {
                             <BooleanSwitchWithLabel
                                 label={t("studio_rls_direct_enabled_label")}
                                 value={selected.rlsEnabled}
-                                onValueChange={(v) => void handleToggleRls(v)}
+                                onValueChange={setConfirmRls}
                             />
                         </Card>
 
@@ -303,6 +305,22 @@ export function DirectRlsPoliciesPanel({ initialTable = null, onTableChange }: {
                     </>
                 )}
             </main>
+
+            {confirmRls !== null && selected && (
+                <ConfirmationDialog
+                    open
+                    onAccept={() => {
+                        void handleToggleRls(confirmRls);
+                        setConfirmRls(null);
+                    }}
+                    acceptLabel={confirmRls ? t("studio_rls_enable_rls") : t("studio_rls_disable_rls")}
+                    onCancel={() => setConfirmRls(null)}
+                    title={confirmRls ? t("studio_rls_enable_confirm_title") : t("studio_rls_disable_confirm_title")}
+                    body={confirmRls
+                        ? t("studio_rls_enable_confirm_body", { table: selected.name })
+                        : t("studio_rls_disable_confirm_body", { table: selected.name })}
+                />
+            )}
 
             <ConfirmationDialog
                 open={confirmDrop !== null}
