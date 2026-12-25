@@ -319,7 +319,7 @@ function FilterForm<M>({
                 className={cls(defaultBorderMixin, "py-4 px-6 typography-label border-b")}>
                 {column.title ?? id}
             </div>
-            {filterField && <div className="m-4 w-[400px]">
+            {filterField && <div className="m-4 w-[400px] max-w-[calc(100vw-3rem)]">
                 {filterField}
             </div>}
             <div className="flex justify-end m-4">
