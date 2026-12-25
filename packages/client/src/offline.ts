@@ -1376,8 +1376,14 @@ export class OfflineManager {
      * {@link inTurn}.
      */
     private queueTurn: Promise<unknown> = Promise.resolve();
-    /** Writes that were sent and may still be in the store, by mutation id: {@link dropSent}. */
+    /**
+     * Writes that were sent, or refused, and may still be in the store, by
+     * mutation id: {@link dropSent}. Until they are gone from it, reading the
+     * queue again does not put them back in this tab's.
+     */
     private readonly sent = new Map<string, ScopeTicket>();
+    /** Refusals reported here whose record the store fails to remove. */
+    private readonly told = new Set<string>();
     private sentTimer?: ReturnType<typeof setTimeout>;
     private sentWait = SENT_RETRY_MS;
     private queueTimer?: ReturnType<typeof setTimeout>;
@@ -3970,10 +3976,10 @@ data: u.data as AnyRow })),
                 // A scope switch during the load must not graft the old
                 // user's queue onto the new one.
                 if (this.scope !== scope) return;
-                this.queue = queue;
+                this.queue = this.notSent(queue);
                 this.queueReady = true;
                 this.queueWait = SENT_RETRY_MS;
-                this.patchStatus({ pending: queue.length });
+                this.patchStatus({ pending: this.queue.length });
                 this.notifyQueue();
                 // Left by an earlier visit: nothing was set in this one to send it.
                 void this.resume();
@@ -4039,8 +4045,8 @@ data: u.data as AnyRow })),
         let entries: PendingMutation[] = [];
         let step: QueueStep<T> | undefined;
         const take = (read: PendingMutation[]): QueueStep<T> => {
-            entries = read;
-            return step = decide(read);
+            entries = this.notSent(read);
+            return step = decide(entries);
         };
         if (this.shared) {
             const inMemory = added && this.isCurrent(ticket)
@@ -4085,8 +4091,14 @@ data: u.data as AnyRow })),
             const entries = all.filter((op) => !ids || ids.includes(op.mutationId));
             const step = decide(entries);
             if (this.isCurrent(ticket)) this.mirror(entries, step, ids);
+            for (const id of step.remove ?? []) this.sent.set(id, ticket);
+            if (step.remove?.length) this.dropSentLater();
             return step.result;
         }));
+    }
+
+    private notSent(queue: PendingMutation[]): PendingMutation[] {
+        return this.sent.size === 0 ? queue : queue.filter((op) => !this.sent.has(op.mutationId));
     }
 
     /** Bring the queue in memory up to what one step read (`entries`) and did. */
@@ -5770,7 +5782,7 @@ data: u.data as AnyRow })),
         for (const { refusal, ...op } of left) {
             // Still queued, in a store that could not do both at once: the
             // server is about to judge it again.
-            if (!queued.has(op.mutationId)) callSafely(() => this.onSyncError?.(refusalError(refusal), forApp(op)));
+            if (!queued.has(op.mutationId) && !this.told.has(op.mutationId)) callSafely(() => this.onSyncError?.(refusalError(refusal), forApp(op)));
         }
         await this.forgetRefused(left, ticket);
     }
@@ -5785,8 +5797,11 @@ data: u.data as AnyRow })),
     private async forgetRefused(ops: PendingMutation[], ticket: ScopeTicket): Promise<void> {
         if (!this.onSyncError) return;
         for (const op of ops) {
-            // Kept, it is reported once more, which is better than never.
-            await this.store.dequeue(refusedPrefix(ticket.scope) + op.mutationId).catch(() => undefined);
+            // Kept, it is reported once more by a later visit, which is better than never.
+            await this.store.dequeue(refusedPrefix(ticket.scope) + op.mutationId).then(
+                () => this.told.delete(op.mutationId),
+                () => this.told.add(op.mutationId)
+            );
         }
     }
 
@@ -5940,7 +5955,7 @@ data: u.data as AnyRow })),
     }
 
     /**
-     * Take what was sent out of the queue. What the store fails to remove is
+     * Take what was sent, or refused, out of the queue. What the store fails to remove is
      * gone from the queue in memory, and tried again here until it is gone
      * there too: a later visit would send it once more, over whatever was
      * written since.
@@ -6173,7 +6188,7 @@ data: u.data as AnyRow })),
         return this.inTurn(async () => {
             if (this.scopeHold) return;
             const scope = this.scope;
-            const queue = await this.readQueue(`${scope}|`).catch(() => undefined);
+            const queue = await this.readQueue(`${scope}|`).then((stored) => this.notSent(stored), () => undefined);
             if (!queue || this.scope !== scope) return;
             // Created by another tab since: under which ids has to be known
             // before anything asks the server about those rows.
