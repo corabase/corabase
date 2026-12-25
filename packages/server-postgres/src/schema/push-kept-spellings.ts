@@ -311,7 +311,8 @@ export function withLiveSpellings(desiredSql: string, plan: SchemaPlan, live: Li
             replace(`"${column.column}" ${renderColumnDefinition(column)}`, `"${column.column}" ${definition}`);
         }
         for (const { column, comment } of columns.values()) {
-            if (comment !== null && (table.kind === "junction" || table.columns.some(each => each.column === column))) {
+            // Of the columns this file makes: `search.sql` and `vector.sql` make the others, after it.
+            if (comment !== null && (table.kind === "junction" || body.includes(`\n  ${ident(column)} `))) {
                 comments.push(`COMMENT ON COLUMN ${target}.${ident(column)} IS ${literal(comment)};`);
             }
         }

@@ -128,6 +128,27 @@ import { teams } from "./teams";`
         expect(desired).toMatch(/ADD CONSTRAINT "fk_people_team" FOREIGN KEY .* ON DELETE CASCADE/);
     });
 
+    // `search.sql` and `vector.sql` make these two, and the first is stamped with a comment by every push.
+    it("states no comment on a search or vector column, which `schema.sql` does not make", async () => {
+        const live = await database(`
+            CREATE TABLE people (id int PRIMARY KEY, name text, face text, search_vector tsvector);
+            COMMENT ON COLUMN people.name IS 'as in the passport';
+            COMMENT ON COLUMN people.face IS 'from the camera';
+            COMMENT ON COLUMN people.search_vector IS 'rebase:search:v1:04dc66b71d49f6f6';`);
+        const compiled = compileSchema(evaluateSchemaModules([
+            `import { col, defineTable } from "@corabase/server/schema";
+export const people = defineTable("people", {
+    columns: { id: col.integer().primaryKey(), name: col.text(), face: col.vector({ dimensions: 3 }) },
+    search: { fields: ["name"] },
+    rls: "admin-only"
+});`
+        ]));
+        const schemaSql = generatePostgresDdl(compiled, { includePolicies: false, includeSearch: false, includeVector: false });
+        const desired = withLiveSpellings(schemaSql, planSchema(compiled), await readLiveSpellings(queryable(live)));
+        await database(desired);
+        expect(desired.match(/^COMMENT .*/gm)).toEqual(["COMMENT ON COLUMN \"public\".\"people\".\"name\" IS 'as in the passport';"]);
+    });
+
     it("leaves a table the database does not have as it was generated", async () => {
         const made = await database("CREATE TABLE notes (id int PRIMARY KEY, body character varying)");
         const { compiled } = await introspectAndPlan(made);
