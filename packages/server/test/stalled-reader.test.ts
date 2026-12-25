@@ -5,6 +5,7 @@
 import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { getRequestListener } from "@hono/node-server";
 import { createRuntimeHttpServer, STALLED_READER_MS } from "../src/boot/http-server";
 import { logger } from "../src/utils/logger";
 
@@ -13,6 +14,7 @@ const BIG = Buffer.alloc(8_000_000, "a");
 
 let server: http.Server;
 let clients: net.Socket[];
+let others: http.Server[];
 /** The server's end of the connection each path was asked on. */
 let served: Map<string, net.Socket>;
 
@@ -27,11 +29,19 @@ async function ask(path: string) {
     for (const end = Date.now() + 5000; !served.has(path) && Date.now() < end;) await sleep(5);
     return { client, served: served.get(path)! };
 }
+/** The port of a server of the test's own, which answers as the runtime does. */
+async function answering(answer: (request: Request) => Response): Promise<number> {
+    const own = createRuntimeHttpServer(getRequestListener(answer), MS);
+    others.push(own);
+    await new Promise<void>((resolve) => own.listen(0, "127.0.0.1", resolve));
+    return (own.address() as AddressInfo).port;
+}
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 beforeEach(async () => {
     jest.spyOn(logger, "info").mockImplementation(() => undefined);
     clients = [];
+    others = [];
     served = new Map();
     server = createRuntimeHttpServer((request, response) => {
         served.set(request.url!, request.socket);
@@ -45,8 +55,10 @@ beforeEach(async () => {
 
 afterEach(async () => {
     for (const client of clients) client.destroy();
-    server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
+    for (const each of [server, ...others]) {
+        each.closeAllConnections();
+        await new Promise((resolve) => each.close(resolve));
+    }
     jest.restoreAllMocks();
 });
 
@@ -94,6 +106,49 @@ describe("an answer nobody reads", () => {
         await sleep(MS * 5);
         expect(answers).toMatch(/ok.*late/s);
         expect(served.destroyed).toBe(false);
+    });
+
+    it("is not one still being made for the second of two requests sent at once", async () => {
+        const { client, served } = await ask("/ok");
+        let answers = "";
+        client.on("data", (chunk) => { answers += String(chunk); }).resume();
+        client.write("GET /ok HTTP/1.1\r\nHost: x\r\n\r\nGET /late HTTP/1.1\r\nHost: x\r\n\r\n");
+        await sleep(MS * 6);
+        expect(served.destroyed).toBe(false);
+        expect(answers).toContain("late");
+    });
+
+    it("lets go of the store it came from, and tells the request that its client has gone", async () => {
+        const cancelled = jest.fn();
+        const aborted = jest.fn();
+        const port = await answering((request) => {
+            request.signal.addEventListener("abort", aborted);
+            return new Response(new ReadableStream({
+                pull: (controller) => controller.enqueue(new Uint8Array(1_000_000)),
+                cancel: cancelled
+            }));
+        });
+        const client = net.connect(port, "127.0.0.1");
+        clients.push(client);
+        client.on("error", () => undefined);
+        client.pause();
+        client.write("GET / HTTP/1.1\r\nHost: x\r\n\r\n");
+        for (const end = Date.now() + 10_000; cancelled.mock.calls.length === 0 && Date.now() < end;) await sleep(20);
+        expect(cancelled).toHaveBeenCalledTimes(1);
+        expect(aborted).toHaveBeenCalledTimes(1);
+    });
+
+    it("is not one whose store has stopped sending", async () => {
+        const port = await answering(() => new Response(new ReadableStream({
+            async start(controller) {
+                controller.enqueue(new TextEncoder().encode("first"));
+                await sleep(MS * 4);
+                controller.enqueue(new TextEncoder().encode("last"));
+                controller.close();
+            }
+        })));
+        const answer = await fetch(`http://127.0.0.1:${port}/`);
+        expect(await answer.text()).toBe("firstlast");
     });
 
     it("has a quarter of an hour", () => {

@@ -43,7 +43,11 @@ export const STALLED_READER_MS = 15 * 60 * 1000;
  */
 function endWhenNobodyReads(response: ServerResponse, ms: number): void {
     const { socket } = response;
-    if (!socket) return;
+    if (!socket) {
+        // Asked for while the answer before it was being made: it gets the connection after that one.
+        response.once("socket", () => endWhenNobodyReads(response, ms));
+        return;
+    }
     response.setTimeout(ms, () => {
         if (socket.writableLength === 0) {
             socket.setTimeout(ms);
