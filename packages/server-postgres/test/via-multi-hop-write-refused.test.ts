@@ -21,6 +21,8 @@ import { unusedDb } from "./helpers/spg-c-db";
 const tags: LegacyCollectionConfig = { slug: "tags", name: "Tags", table: "tags", properties: { id: { type: "string", isId: true } } };
 const badges: LegacyCollectionConfig = { slug: "badges", name: "Badges", table: "badges", properties: { id: { type: "string", isId: true } } };
 
+const teams: LegacyCollectionConfig = { slug: "crews", name: "Crews", table: "teams", properties: { id: { type: "string", isId: true } } };
+
 const users: LegacyCollectionConfig = {
     slug: "users",
     name: "Users",
@@ -79,7 +81,7 @@ const users: LegacyCollectionConfig = {
 
 function service(): PersistService {
     const registry = new FixtureTableRegistry();
-    registry.registerMultiple([users, tags, badges]);
+    registry.registerMultiple([users, tags, badges, teams]);
     return new PersistService(unusedDb(), registry);
 }
 
@@ -109,6 +111,11 @@ describe("a create or update naming a via relation", () => {
             .toBe("RELATION_NOT_WRITABLE");
         expect((await refusal(service().save("users", { teamBadge: null }, "u-1"))).code)
             .toBe("RELATION_NOT_WRITABLE");
+    });
+
+    it("names the rows to write instead as a request does, not by their table", async () => {
+        expect((await refusal(service().save("users", { teamBadge: "b-1" }, "u-1"))).message).toContain("Write the rows of 'crews' directly.");
+        expect((await refusal(service().save("users", { permissions: ["t-3"] }, "u-1"))).message).toContain("Write the rows of 'user_roles', 'role_tags' directly.");
     });
 
     it("lets a single-hop via through, to-one and to-many, as it shipped", async () => {

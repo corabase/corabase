@@ -113,13 +113,14 @@ export function isJunctionBackedRelation(relation: RelationDescriptor): boolean 
 }
 
 /** The tables that hold the links of the `via` relations `named`, for the refusal below. */
-function joinedTables(named: readonly string[], table: RuntimeTable): string {
+function joinedTables(named: readonly string[], table: RuntimeTable, registry: PostgresTableRegistry): string {
     const held = named.flatMap(key => {
         const relation = table.relations.get(key);
         // The last step is the target, which holds the link only when it is the only one.
         return relation?.kind === "via" ? relation.steps.slice(0, Math.max(1, relation.steps.length - 1)).map(step => step.table) : [];
     });
-    return [...new Set(held)].map(name => `'${name}'`).join(", ");
+    // By the name a write addresses them with; one no route serves has only its own.
+    return [...new Set(held)].map(name => `'${registry.getTableBySqlName(name)?.slug ?? name}'`).join(", ");
 }
 
 /**
@@ -138,7 +139,7 @@ function joinedTables(named: readonly string[], table: RuntimeTable): string {
  * under. An `undefined` value is no value — the transformer skips it — so it
  * is not a write; `null` is, since it would unlink.
  */
-export function assertNoReadOnlyRelationValues(values: Record<string, unknown>, table: RuntimeTable): void {
+export function assertNoReadOnlyRelationValues(values: Record<string, unknown>, table: RuntimeTable, registry: PostgresTableRegistry): void {
     const named: string[] = [];
     for (const [key, value] of Object.entries(values)) {
         if (value === undefined) continue;
@@ -152,7 +153,7 @@ export function assertNoReadOnlyRelationValues(values: Record<string, unknown>, 
         `${list} on '${table.slug}' ${named.length > 1 ? "are read-only `via` relations" : "is a read-only `via` relation"}: ` +
         "only single-hop via relations are writable — a to-many chain through one declared table that holds the key to " +
         "both ends and no content of its own, or a to-one chain of one step to a column of the target other than its " +
-        `primary key. Write the rows of ${joinedTables(named, table)} directly.`,
+        `primary key. Write the rows of ${joinedTables(named, table, registry)} directly.`,
         "RELATION_NOT_WRITABLE",
         { collection: table.slug, fields: named }
     );

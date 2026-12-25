@@ -736,7 +736,7 @@ export class PersistService {
 
         const runtime = requireTableAt(effectiveCollectionPath, this.registry);
         // Before anything is written or even planned: see the function.
-        assertNoReadOnlyRelationValues(effectiveValues as Record<string, unknown>, runtime);
+        assertNoReadOnlyRelationValues(effectiveValues as Record<string, unknown>, runtime, this.registry);
         const table = tableToWrite(pgTableOf(runtime, this.registry), [effectiveValues]);
         const idInfoArray = getPrimaryKeys(runtime, this.registry);
         const primaryKeyFields = idInfoArray.map(info => info.fieldName);
@@ -1277,7 +1277,7 @@ export class PersistService {
         // Each row as `save` would write it, or `undefined` for the batch.
         const prepared: { data: Record<string, unknown>; set: string[]; key: string }[] = [];
         for (const row of rows) {
-            assertNoReadOnlyRelationValues(row.values, runtime);
+            assertNoReadOnlyRelationValues(row.values, runtime, this.registry);
             const { values: plainValues, fieldOps } = splitFieldOps(row.values, runtime.descriptor);
             if (Object.keys(fieldOps).length > 0) return undefined;
             if (manyRelationKeys.some(key => Object.prototype.hasOwnProperty.call(plainValues, key))) return undefined;
@@ -1444,7 +1444,7 @@ export class PersistService {
 
         const prepared: { key: Record<string, unknown>; data: Record<string, unknown>; columns: string; id: string }[] = [];
         for (const { id, values } of updates) {
-            assertNoReadOnlyRelationValues(values, runtime);
+            assertNoReadOnlyRelationValues(values, runtime, this.registry);
             const { values: plainValues, fieldOps } = splitFieldOps(values, runtime.descriptor);
             if (Object.keys(fieldOps).length > 0) return undefined;
             if (manyRelationKeys.some(key => Object.prototype.hasOwnProperty.call(plainValues, key))) return undefined;
@@ -1559,7 +1559,7 @@ export class PersistService {
         const runtime = requireTableAt(collectionPath, this.registry);
         const returning = this.fetchService.insertReturning(runtime.slug);
         if (!returning) return undefined;
-        assertNoReadOnlyRelationValues(values, runtime);
+        assertNoReadOnlyRelationValues(values, runtime, this.registry);
         const table = tableToWrite(pgTableOf(runtime, this.registry), [values]);
         const { values: plainValues, fieldOps } = splitFieldOps(values, runtime.descriptor);
         if ([...runtime.relations.values()].some(relation => relation.cardinality === "many"
