@@ -404,7 +404,7 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
         const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
             // The same: Escape in a list a cell opened closes the list.
             if (event.key !== "Escape" || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-            // The message under the cell takes the key too, as any tooltip that
+            // The message under the cell takes the key too, like every tooltip that
             // is open does. It stays for as long as the cell is edited, so the
             // cell could be neither cancelled nor left.
             const taken = event.defaultPrevented;
