@@ -159,7 +159,8 @@ export function DataTab({ table }: DataTabProps) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<Error | null>(null);
     const [selected, setSelected] = useState<Set<string>>(new Set());
-    const [editingCell, setEditingCell] = useState<{ rowIndex: number; column: string; initialValue: string } | null>(null);
+    /** The cell being edited. `row` is the row it was opened on: a reload can put another one at `rowIndex` meanwhile. */
+    const [editingCell, setEditingCell] = useState<{ rowIndex: number; row: TableRow; column: string; initialValue: string } | null>(null);
     const [viewing, setViewing] = useState<{ column: string; value: string } | null>(null);
     const [rowDialog, setRowDialog] = useState<{ mode: "insert" } | { mode: "edit"; row: TableRow } | null>(null);
     const [confirmDelete, setConfirmDelete] = useState<TableRow[] | null>(null);
@@ -256,24 +257,23 @@ export function DataTab({ table }: DataTabProps) {
         navigate(tablesLink(`${fk.toSchema}.${fk.toTable}`, "data", [{ column: fk.toColumns[0], op: "eq", value }]));
     }, [navigate]);
 
-    const saveCell = useCallback(async (text: string, row: TableRow, column: CatalogColumn, rowIndex: number) => {
+    const saveCell = useCallback(async (text: string, column: CatalogColumn) => {
         const editing = editingCell;
         setEditingCell(null);
         if (!editing || text === editing.initialValue) return;
+        const { row } = editing;
         // An emptied box stores NULL where the column allows it.
         const value = text === "" && !column.notNull ? null : text;
         try {
-            const saved = await requestJson(`/admin/db/tables/${encodeURIComponent(table.name)}/rows`, {
+            const answer = await requestJson(`/admin/db/tables/${encodeURIComponent(table.name)}/rows`, {
                 method: "PATCH",
                 body: { schema: table.schema, key: rowKey(row, primaryKey), values: { [column.name]: value } }
             });
-            const savedRow = isRecord(saved) && isRecord(saved.row) ? parseRowsPage({ rows: [saved.row] }).rows[0] : null;
+            const savedRow = isRecord(answer) && isRecord(answer.row) ? parseRowsPage({ rows: [answer.row] }).rows[0] : null;
             setPage(prev => {
                 if (!prev || !savedRow) return prev;
-                const nextRows = [...prev.rows];
-                if (rowKeyString(nextRows[rowIndex] ?? {}, primaryKey) !== rowKeyString(row, primaryKey)) return prev;
-                nextRows[rowIndex] = savedRow;
-                return { ...prev, rows: nextRows };
+                const savedKey = rowKeyString(row, primaryKey);
+                return { ...prev, rows: prev.rows.map(other => rowKeyString(other, primaryKey) === savedKey ? savedRow : other) };
             });
             snackbar.open({ type: "success", message: t("studio_tables_row_updated") });
         } catch (err: unknown) {
@@ -390,7 +390,7 @@ export function DataTab({ table }: DataTabProps) {
                 <FixedEditorOverlay
                     column={column.key}
                     displayValue={editingCell.initialValue}
-                    onSave={(text) => void saveCell(text, rowData, catalogColumn, rowIndex)}
+                    onSave={(text) => void saveCell(text, catalogColumn)}
                     onCancel={() => setEditingCell(null)}
                 />
             );
@@ -404,7 +404,7 @@ export function DataTab({ table }: DataTabProps) {
                 title={value ?? "NULL"}
                 onDoubleClick={() => {
                     if (!editable) return;
-                    setEditingCell({ rowIndex, column: column.key, initialValue: value ?? "" });
+                    setEditingCell({ rowIndex, row: rowData, column: column.key, initialValue: value ?? "" });
                 }}
             >
                 <div className="min-w-0 flex-1 truncate">
