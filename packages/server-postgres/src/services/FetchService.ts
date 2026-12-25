@@ -30,7 +30,7 @@ import {
 import { RelationService } from "./RelationService";
 import { DrizzleClient } from "../interfaces";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
-import { toRestRow, canReadRelation } from "./row-pipeline";
+import { toRestRow, toRestScalar, canReadRelation } from "./row-pipeline";
 import { visibleColumnProjection } from "./hidden-columns";
 import { serializeBytes } from "../data-transformer";
 import { storedTableOf, undeclaredColumnsOf } from "../schema/undeclared-columns";
@@ -46,7 +46,7 @@ import { hasAfterRead, resolveTableHooks } from "./table-hooks";
 import { isViewTable } from "./view-access";
 import { ApiError, base64Of, logger } from "@corabase/server";
 import { parseJsonKeepingIntegers } from "../utils/exact-json";
-import { int8AsNumber } from "../utils/result-rows";
+import { parsePgArrayLiteral } from "../utils/pg-array-null-patch";
 
 
 /**
@@ -2099,34 +2099,48 @@ target });
             options.aggregates,
             runtime.columnsByKey
         );
-        // One of a `bigint` column's own values, as its row serves it.
-        const bigints = new Set(options.aggregates
-            .filter(a => (a.fn === "min" || a.fn === "max" || a.fn === "mode") && holdsBigints(a.field))
-            .map(a => a.alias));
-        const distincts = options.aggregates.filter(a => a.fn === "distinct" && holdsBigints(a.field)).map(a => a.alias);
-        const holdsBytes = (field: string | undefined) => field !== undefined && runtime.columnsByKey.get(field)?.type.kind === "bytea";
-        const bytes = [
-            ...options.aggregates.filter(a => holdsBytes(a.field)).map(a => a.alias),
-            ...groupColumns.map(group => group.field).filter(holdsBytes)
-        ];
+        // The functions that answer a column's own values, and the groups: each
+        // value as the row serves it, not as Postgres wrote it.
+        const valued = new Map<string, ColumnDescriptor>();
+        for (const { fn, field, alias } of options.aggregates) {
+            const column = field === undefined ? undefined : runtime.columnsByKey.get(field);
+            if (column && (fn === "min" || fn === "max" || fn === "mode")) valued.set(alias, column);
+        }
+        for (const group of options.groupBy ?? []) {
+            const column = runtime.columnsByKey.get(typeof group === "string" ? group : group.field);
+            if (!column) continue;
+            if (typeof group === "string") valued.set(group, column);
+            else if (group.transform === "unnest") {
+                const element = arrayElementType(column.type);
+                if (element) valued.set(group.key, { ...column, type: element });
+            }
+        }
+        const distincts = new Map(options.aggregates.flatMap(({ fn, field, alias }) => {
+            const column = field === undefined ? undefined : runtime.columnsByKey.get(field);
+            return fn === "distinct" && column ? [[alias, column] as const] : [];
+        }));
+        const isBytes = (column: ColumnDescriptor) => (arrayElementType(column.type) ?? column.type).kind === "bytea";
+        // JSON holds a `bytea` as `\\x` and its hex.
+        const bytesOfHex = (value: unknown): unknown => Array.isArray(value) ? value.map(bytesOfHex)
+            : typeof value === "string" ? Buffer.from(value.slice(2), "hex") : value;
         return rows.map(row => {
             const out: Record<string, unknown> = { ...row };
-            for (const alias of distincts) {
-                if (typeof out[alias] === "string") out[alias] = parseJsonKeepingIntegers(out[alias]);
+            for (const [alias, column] of distincts) {
+                const list = typeof out[alias] === "string" ? parseJsonKeepingIntegers(out[alias]) : out[alias];
+                out[alias] = Array.isArray(list)
+                    ? list.map(item => toRestScalar(isBytes(column) ? bytesOfHex(item) : item, column))
+                    : list;
+            }
+            for (const [alias, column] of valued) {
+                const value = out[alias];
+                // An array of some types arrives as Postgres's literal.
+                const read = typeof value === "string" && arrayElementType(column.type) ? parsePgArrayLiteral(value) : value;
+                out[alias] = toRestScalar(read, column);
             }
             for (const alias of numericAliases) {
-                if (out[alias] === null || out[alias] === undefined) continue;
-                if (bigints.has(alias)) {
-                    out[alias] = int8AsNumber(out[alias]);
-                    continue;
-                }
+                if (valued.has(alias) || out[alias] === null || out[alias] === undefined) continue;
                 const parsed = Number(out[alias]);
                 if (!Number.isNaN(parsed)) out[alias] = parsed;
-            }
-            for (const alias of bytes) {
-                const value = out[alias];
-                // A list of them is JSON, which holds each as `\\x` and its hex.
-                out[alias] = Array.isArray(value) ? value.map(item => base64Of(Buffer.from(String(item).slice(2), "hex"))) : base64Of(value);
             }
             return out;
         });
