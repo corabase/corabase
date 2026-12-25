@@ -136,6 +136,23 @@ describe("the plan", () => {
         expect(planCheckConstraintActions(planCheckConstraints([descriptor]), await existing(), TABLES)).toEqual([]);
     });
 
+    it("adds none a CHECK of the adopted database already holds, whoever named it", async () => {
+        const rated = defineTable("rated", {
+            columns: {
+                id: col.integer().primaryKey(),
+                stars: col.integer().validate({ min: 1, max: 5 }),
+                delta: col.integer().validate({ min: -5 }),
+                title: col.text().validate({ max: 20 }),
+                votes: col.integer().validate({ min: 1 })
+            },
+            rls: "admin-only"
+        });
+        await db.exec(`CREATE TABLE rated (id int PRIMARY KEY, stars int CHECK (stars BETWEEN 1 AND 5), delta int, title text CHECK (char_length(title) < 21),
+            votes int, CONSTRAINT low CHECK (delta >= -5), CONSTRAINT some_votes CHECK (votes >= 1 OR stars = 1))`);
+        const actions = planCheckConstraintActions(planCheckConstraints(compileSchema([rated]).map(t => t.descriptor)), await existing(), [{ schema: "public", table: "rated" }]);
+        expect(actions.map(action => action.kind === "drop" ? action.constraint.name : action.plan.name)).toEqual(["rated_votes_min_check"]);
+    });
+
     it("replaces a constraint whose bound changed, under the same name, and drops one no rule declares", async () => {
         await applyPlan();
         const changed = defineTable("items", {

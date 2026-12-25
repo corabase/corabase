@@ -306,6 +306,8 @@ export interface ExistingCheckConstraint {
     comment: string | null;
     /** `false` while it is `NOT VALID`. */
     validated: boolean;
+    /** `pg_get_constraintdef`: `CHECK ((quantity > 0))`. */
+    definition?: string;
 }
 
 /** Every CHECK constraint on an ordinary or partitioned table outside the system schemas. */
@@ -314,7 +316,8 @@ export const EXISTING_CHECKS_SQL = `
            t.relname AS "table",
            c.conname AS "name",
            obj_description(c.oid, 'pg_constraint') AS "comment",
-           c.convalidated AS "validated"
+           c.convalidated AS "validated",
+           pg_get_constraintdef(c.oid) AS "definition"
     FROM pg_constraint c
     JOIN pg_class t     ON t.oid = c.conrelid
     JOIN pg_namespace n ON n.oid = t.relnamespace
@@ -335,6 +338,35 @@ const isOwned = (constraint: ExistingCheckConstraint): boolean =>
     constraint.comment !== null && constraint.comment.startsWith(CHECK_COMMENT_PREFIX);
 
 /**
+ * What a condition says, clause by clause, whoever wrote it down: no quotes,
+ * parentheses, casts or spaces, and one name for a text's length, for the two
+ * count alike but beyond U+FFFF. Empty for one with an OR, a NOT or a CASE,
+ * where the parentheses are part of the meaning. With `whole`, over whole
+ * numbers, where `> 3` is `>= 4`.
+ */
+function clausesOf(condition: string, whole: boolean): string[] {
+    const plain = condition.replace(/^CHECK\b/i, "").replace(/\bNOT VALID$/i, "").replace(/'(-?\d+)'/g, "$1");
+    if (/'|\b(?:OR|NOT|CASE)\b/i.test(plain)) return [];
+    return plain.split(/\sAND\s/i).map(clause => clause
+        .replace(/::[a-z ]+(?:\(\d+(?:,\d+)?\))?/gi, "")
+        .replace(/[()"\s]/g, " ")
+        .replace(/\b(?:cora\.utf16_length|char_length|character_length|length)\b/g, "length")
+        .replace(/\s+/g, " ").trim()
+        .replace(/ ([<>]) (-?\d+)$/, (said, operator: string, bound: string) =>
+            whole ? ` ${operator}= ${operator === ">" ? Number(bound) + 1 : Number(bound) - 1}` : said));
+}
+
+/** Whether a CHECK somebody else put on the table already holds what `plan` asks. */
+function heldByAnother(plan: CheckConstraintPlan, existing: readonly ExistingCheckConstraint[]): boolean {
+    // A column's own rule is over a whole number: the value, or how long it is.
+    const whole = plan.violation.code !== "check";
+    const wanted = clausesOf(plan.expression, whole);
+    return wanted.length > 0 && existing.some(constraint => constraint.schema === plan.schema && constraint.table === plan.table
+        && !isOwned(constraint) && constraint.definition !== undefined
+        && wanted.every(clause => clausesOf(constraint.definition ?? "", whole).includes(clause)));
+}
+
+/**
  * What brings `existing` to `plans`: add the missing, replace the owned ones
  * whose expression changed, drop the owned ones nothing declares on a table
  * the schema declares (`tables`, `schema.table`). Empty when the database
@@ -353,6 +385,9 @@ export function planCheckConstraintActions(
         wanted.add(key(plan));
         const found = byKey.get(key(plan));
         if (!found) {
+            // The database an adopted schema was read from: its own CHECK is
+            // where the rule came from.
+            if (heldByAnother(plan, existing)) continue;
             actions.push({ kind: "add", plan, statements: addCheckStatements(plan) });
         } else if (!isOwned(found)) {
             actions.push({ kind: "conflict", plan, statements: [] });
