@@ -420,7 +420,7 @@ export function UserSettingsView() {
                                                 {session.userAgent || t("unknown_device")}
                                             </Typography>
                                             {session.isCurrentSession && (
-                                                <Chip colorScheme="blue" size="small">
+                                                <Chip colorScheme="blue" size="small" className="shrink-0">
                                                     {t("current")}
                                                 </Chip>
                                             )}
