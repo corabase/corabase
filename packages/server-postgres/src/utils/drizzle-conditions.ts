@@ -2997,7 +2997,16 @@ whereConditions };
             vectorSearch.vector.length === 0 ||
             !vectorSearch.vector.every((n) => typeof n === "number" && Number.isFinite(n))
         ) {
-            throw new Error("Vector search requires a non-empty array of finite numbers");
+            throw ApiError.badRequest("A vector search takes the vector as a list of finite numbers, with at least one.", "INVALID_VECTOR");
+        }
+        // Postgres says "different vector dimensions" and names no column.
+        const dimensions = /\((\d+)\)$/.exec(columnSqlType(column))?.[1];
+        if (dimensions !== undefined && Number(dimensions) !== vectorSearch.vector.length) {
+            throw ApiError.badRequest(
+                `"${vectorSearch.property}" has ${dimensions} dimensions, and the vector sent has ${vectorSearch.vector.length} numbers. ` +
+                "Send one made by the same model as the stored ones.",
+                "INVALID_FILTER_VALUE"
+            );
         }
 
         const vectorLiteral = `'[${vectorSearch.vector.join(",")}]'::vector`;
