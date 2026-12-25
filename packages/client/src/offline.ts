@@ -3517,16 +3517,22 @@ data: u.data as AnyRow })),
     /**
      * Whether a frame lacks a row written here that would be in it: it was
      * overtaken on its way, or somebody else has taken the row out again. A
-     * full page does not say, for the row may be on a later one.
+     * full page says so of a row that its order puts before the last one it
+     * has; any other may be on a later page.
      */
     private lacksWrite(slug: string, params: FindParams | undefined, snapshot: QuerySnapshot): boolean {
         const state = this.collections.get(slug);
-        if (!state || !isExactlyEvaluable(params) || !isFirstPage(params, snapshot) || snapshot.ids.length >= snapshot.limit) return false;
+        if (!state || !isExactlyEvaluable(params) || !isFirstPage(params, snapshot)) return false;
         const has = new Set(snapshot.ids.map(String));
+        const full = snapshot.ids.length >= snapshot.limit;
+        const last = full ? state.rows.get(String(snapshot.ids.at(-1)))?.row : undefined;
+        /** Rows that tie are the server's to order, and so are texts. */
+        const isBeforeLast = (row: AnyRow) => last !== undefined && params?.orderBy !== undefined
+            && isLocallySortable([row, last], params.orderBy) && !isInOrder([last, row], params.orderBy);
         return [...state.confirmed.keys()].some((key) => {
             const row = state.rows.get(key)?.row;
             return row !== undefined && !has.has(key) && !this.hasPending(slug, key)
-                && this.joinsPage(slug, key, params, snapshot) && matchesParams(row, params);
+                && this.joinsPage(slug, key, params, snapshot) && matchesParams(row, params) && (!full || isBeforeLast(row));
         });
     }
 
