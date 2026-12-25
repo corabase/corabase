@@ -2678,6 +2678,8 @@ export const en: CorabaseTranslations = {
     import_rows_done: "{{done}} of {{total}} rows were imported.",
     import_stopped_at_row: "The import stopped on row {{row}}, which was not written.",
     import_stopped_at_rows: "The import stopped on rows {{from}}–{{to}}, which were not written.",
+    import_unanswered_row: "No answer came for row {{row}}: it may have been written. Look for it before you retry, or it may be there twice.",
+    import_unanswered_rows: "No answer came for rows {{from}}–{{to}}: they may have been written. Look for them before you retry, or they may be there twice.",
     import_failed_row: "Row {{row}} is the one that failed.",
     import_retry_from_row: "Retry from row {{row}}",
     import_download_rows_left: "Download the rows not imported",

@@ -2670,6 +2670,8 @@ export const de: CorabaseTranslations = {
     import_rows_done: "{{done}} von {{total}} Zeilen wurden importiert.",
     import_stopped_at_row: "Der Import wurde bei Zeile {{row}} abgebrochen; sie wurde nicht geschrieben.",
     import_stopped_at_rows: "Der Import wurde bei den Zeilen {{from}}–{{to}} abgebrochen; sie wurden nicht geschrieben.",
+    import_unanswered_row: "Für Zeile {{row}} kam keine Antwort: Sie wurde vielleicht geschrieben. Prüfen Sie das vor einem neuen Versuch, sonst ist sie womöglich doppelt vorhanden.",
+    import_unanswered_rows: "Für die Zeilen {{from}}–{{to}} kam keine Antwort: Sie wurden vielleicht geschrieben. Prüfen Sie das vor einem neuen Versuch, sonst sind sie womöglich doppelt vorhanden.",
     import_failed_row: "Fehlgeschlagen ist Zeile {{row}}.",
     import_retry_from_row: "Ab Zeile {{row}} erneut versuchen",
     import_download_rows_left: "Nicht importierte Zeilen herunterladen",

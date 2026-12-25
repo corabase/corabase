@@ -6,6 +6,9 @@ import type { AdminCollection } from "@corabase/cms-types";
 import { downloadDataAsCsv } from "../../data_export/export/export";
 import { IMPORT_BATCH_SIZE, ImportSaveError, saveImportedRows } from "../utils/save_entities";
 
+/** Codes of a write that may be stored: no answer to it came, or the server could not say. */
+const UNANSWERED = new Set<unknown>(["NETWORK_ERROR", "REQUEST_TIMEOUT", "WRITE_OUTCOME_UNKNOWN"]);
+
 export function ImportSaveInProgress<C extends AdminCollection<any>>
     ({
         path,
@@ -44,6 +47,14 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
         };
     }, []);
     const rowsDone = () => t("import_rows_done", { done: committedRef.current, total: importConfig.entities.length });
+
+    /** That the rows an import stopped on may be stored all the same, when nobody knows. */
+    const unanswered = (error: ImportSaveError): string | undefined => {
+        if (!("code" in error) || !UNANSWERED.has(error.code)) return undefined;
+        return error.failedTo - error.failedFrom > 1
+            ? t("import_unanswered_rows", { from: error.failedFrom + 1, to: error.failedTo })
+            : t("import_unanswered_row", { row: error.failedFrom + 1 });
+    };
 
     function save() {
 
@@ -88,7 +99,7 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
                 snackbarController.open({
                     type: "error",
                     title: t("error_saving_data"),
-                    message: `${error.message} ${rowsDone()}`
+                    message: [error.message, rowsDone(), unanswered(error)].filter(Boolean).join(" ")
                 });
             }
         });
@@ -100,9 +111,9 @@ export function ImportSaveInProgress<C extends AdminCollection<any>>
 
     if (errorSaving) {
         const total = importConfig.entities.length;
-        const stopped = errorSaving.failedTo - errorSaving.failedFrom > 1
+        const stopped = unanswered(errorSaving) ?? (errorSaving.failedTo - errorSaving.failedFrom > 1
             ? t("import_stopped_at_rows", { from: errorSaving.failedFrom + 1, to: errorSaving.failedTo })
-            : t("import_stopped_at_row", { row: errorSaving.failedFrom + 1 });
+            : t("import_stopped_at_row", { row: errorSaving.failedFrom + 1 }));
         // A batch is written whole or not at all, so the server's naming of
         // the one row that failed is what says what to fix.
         const causeRow = errorSaving.failedRow !== undefined

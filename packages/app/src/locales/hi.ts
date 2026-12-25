@@ -2670,6 +2670,8 @@ export const hi: CorabaseTranslations = {
     import_rows_done: "{{total}} में से {{done}} पंक्तियाँ आयात हुईं।",
     import_stopped_at_row: "आयात पंक्ति {{row}} पर रुक गया, जो लिखी नहीं गई।",
     import_stopped_at_rows: "आयात पंक्तियाँ {{from}}–{{to}} पर रुक गया, जो लिखी नहीं गईं।",
+    import_unanswered_row: "पंक्ति {{row}} के लिए कोई उत्तर नहीं आया: हो सकता है वह लिखी जा चुकी हो। फिर कोशिश करने से पहले जाँच लें, नहीं तो वह दो बार हो सकती है।",
+    import_unanswered_rows: "पंक्तियाँ {{from}}–{{to}} के लिए कोई उत्तर नहीं आया: हो सकता है वे लिखी जा चुकी हों। फिर कोशिश करने से पहले जाँच लें, नहीं तो वे दो बार हो सकती हैं।",
     import_failed_row: "पंक्ति {{row}} विफल हुई।",
     import_retry_from_row: "पंक्ति {{row}} से फिर कोशिश करें",
     import_download_rows_left: "आयात न हुई पंक्तियाँ डाउनलोड करें",

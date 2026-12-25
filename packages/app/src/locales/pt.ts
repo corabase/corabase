@@ -2675,6 +2675,8 @@ export const pt: CorabaseTranslations = {
     import_rows_done: "{{done}} de {{total}} linhas foram importadas.",
     import_stopped_at_row: "A importação parou na linha {{row}}, que não foi gravada.",
     import_stopped_at_rows: "A importação parou nas linhas {{from}}–{{to}}, que não foram gravadas.",
+    import_unanswered_row: "Não chegou resposta para a linha {{row}}: pode ter sido gravada. Verifique antes de tentar novamente, ou ela pode ficar duplicada.",
+    import_unanswered_rows: "Não chegou resposta para as linhas {{from}}–{{to}}: podem ter sido gravadas. Verifique antes de tentar novamente, ou elas podem ficar duplicadas.",
     import_failed_row: "A linha {{row}} foi a que falhou.",
     import_retry_from_row: "Tentar novamente a partir da linha {{row}}",
     import_download_rows_left: "Descarregar as linhas não importadas",

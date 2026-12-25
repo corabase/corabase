@@ -2670,6 +2670,8 @@ export const fr: CorabaseTranslations = {
     import_rows_done: "{{done}} lignes sur {{total}} ont été importées.",
     import_stopped_at_row: "L'import s'est arrêté à la ligne {{row}}, qui n'a pas été écrite.",
     import_stopped_at_rows: "L'import s'est arrêté aux lignes {{from}}–{{to}}, qui n'ont pas été écrites.",
+    import_unanswered_row: "Aucune réponse pour la ligne {{row}} : elle a peut-être été écrite. Vérifiez avant de réessayer, sinon elle risque d'être en double.",
+    import_unanswered_rows: "Aucune réponse pour les lignes {{from}}–{{to}} : elles ont peut-être été écrites. Vérifiez avant de réessayer, sinon elles risquent d'être en double.",
     import_failed_row: "C'est la ligne {{row}} qui a échoué.",
     import_retry_from_row: "Réessayer à partir de la ligne {{row}}",
     import_download_rows_left: "Télécharger les lignes non importées",

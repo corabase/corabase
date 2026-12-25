@@ -2678,6 +2678,8 @@ export const es: CorabaseTranslations = {
     import_rows_done: "Se importaron {{done}} de {{total}} filas.",
     import_stopped_at_row: "La importación se detuvo en la fila {{row}}, que no se escribió.",
     import_stopped_at_rows: "La importación se detuvo en las filas {{from}}–{{to}}, que no se escribieron.",
+    import_unanswered_row: "No llegó respuesta para la fila {{row}}: puede que se haya escrito. Compruébalo antes de reintentar, o podría quedar duplicada.",
+    import_unanswered_rows: "No llegó respuesta para las filas {{from}}–{{to}}: puede que se hayan escrito. Compruébalo antes de reintentar, o podrían quedar duplicadas.",
     import_failed_row: "La que falló es la fila {{row}}.",
     import_retry_from_row: "Reintentar desde la fila {{row}}",
     import_download_rows_left: "Descargar las filas no importadas",

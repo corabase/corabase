@@ -2670,6 +2670,8 @@ export const it: CorabaseTranslations = {
     import_rows_done: "{{done}} righe su {{total}} sono state importate.",
     import_stopped_at_row: "L'importazione si è fermata alla riga {{row}}, che non è stata scritta.",
     import_stopped_at_rows: "L'importazione si è fermata alle righe {{from}}–{{to}}, che non sono state scritte.",
+    import_unanswered_row: "Nessuna risposta per la riga {{row}}: potrebbe essere stata scritta. Controlla prima di riprovare, o potrebbe risultare doppia.",
+    import_unanswered_rows: "Nessuna risposta per le righe {{from}}–{{to}}: potrebbero essere state scritte. Controlla prima di riprovare, o potrebbero risultare doppie.",
     import_failed_row: "È la riga {{row}} ad aver causato l'errore.",
     import_retry_from_row: "Riprova dalla riga {{row}}",
     import_download_rows_left: "Scarica le righe non importate",

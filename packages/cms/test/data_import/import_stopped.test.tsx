@@ -14,13 +14,13 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
  */
 
 const toasts: { type?: string; title?: string; message: React.ReactNode }[] = [];
-const batches: { rows: Record<string, unknown>[]; land: () => void; refuse: (message: string) => void }[] = [];
+const batches: { rows: Record<string, unknown>[]; land: () => void; refuse: (message: string, code?: string) => void }[] = [];
 const downloads: { rows: object[]; name: string }[] = [];
 
 const mockAccessor = {
     find: async () => ({ data: [], meta: { total: 0, limit: 0, offset: 0, hasMore: false } }),
     createMany: (rows: Record<string, unknown>[]) => new Promise<void>((resolve, reject) => {
-        batches.push({ rows, land: () => resolve(), refuse: (message) => reject(new Error(message)) });
+        batches.push({ rows, land: () => resolve(), refuse: (message, code) => reject(Object.assign(new Error(message), { code })) });
     })
 };
 
@@ -128,6 +128,34 @@ describe("an import that stops", () => {
         expect(toasts[0].type).toBe("error");
         expect(String(toasts[0].message)).toContain("no such kind");
         expect(String(toasts[0].message)).toContain("0 of 1100 rows were imported.");
+    });
+
+    // The batch may be stored: only its answer is missing. Said to be "not
+    // written", it was sent again, and its rows were there twice.
+    it("says that rows without an answer may have been written", async () => {
+        await startImport();
+        await act(async () => { batches[0].land(); });
+        await settle();
+        await act(async () => { batches[1].refuse("Could not reach the server", "NETWORK_ERROR"); });
+        await settle();
+        const said = document.body.textContent;
+        expect(said).toContain("No answer came for rows 501–1000: they may have been written.");
+        expect(said).not.toContain("not written");
+    });
+
+    it("says so after Cancel too", async () => {
+        await startImport();
+        await cancel();
+        await act(async () => { batches[0].refuse("The outcome is not known", "WRITE_OUTCOME_UNKNOWN"); });
+        await settle();
+        expect(String(toasts[0].message)).toContain("No answer came for rows 1–500: they may have been written.");
+    });
+
+    it("still says that refused rows were not written", async () => {
+        await startImport();
+        await act(async () => { batches[0].refuse("Row 3: no such kind", "WRITE_DENIED"); });
+        await settle();
+        expect(document.body.textContent).toContain("The import stopped on rows 1–500, which were not written.");
     });
 
     it("gives back the rows that were not imported, as the file had them", async () => {

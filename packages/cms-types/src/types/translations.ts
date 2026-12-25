@@ -2875,6 +2875,8 @@ export interface CorabaseTranslations {
     import_rows_done?: string;
     import_stopped_at_row?: string;
     import_stopped_at_rows?: string;
+    import_unanswered_row?: string;
+    import_unanswered_rows?: string;
     import_failed_row?: string;
     import_retry_from_row?: string;
     import_download_rows_left?: string;
