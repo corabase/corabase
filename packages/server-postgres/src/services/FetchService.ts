@@ -2577,8 +2577,11 @@ target });
         return this.writtenRowShape(collectionPath);
     }
 
-    /** The columns a read of one row selects, and how it renders them. See {@link insertReturning}. */
-    writtenRowShape(collectionPath: string): WrittenRowShape | undefined {
+    /**
+     * The columns a read of one row selects, and how it renders them. See
+     * {@link insertReturning}. `fields`: only those, and the key.
+     */
+    writtenRowShape(collectionPath: string, fields?: string[]): WrittenRowShape | undefined {
         const runtime = requireTableAt(collectionPath, this.registry);
         const table = pgTableOf(runtime, this.registry);
         // Not a real drizzle table (a stub in a test): nothing to return, so
@@ -2588,7 +2591,7 @@ target });
         const idInfoArray = requirePrimaryKeys(runtime, this.registry);
         // The read's projection, kept in the table's column order, so the
         // rendered row has its keys in the order the read gives them.
-        const visible = this.columnProjection(table, runtime, undefined, idInfoArray);
+        const visible = this.columnProjection(table, runtime, fields, idInfoArray);
         const columns: Record<string, AnyPgColumn> = {};
         for (const [name, column] of Object.entries(tableColumns)) {
             if (!visible || name in visible) columns[name] = column;

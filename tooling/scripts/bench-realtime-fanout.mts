@@ -35,8 +35,8 @@
  *
  * - `own-rows/api`: N users, each `listen({ where: owner == me })`; Alice
  *   creates one of her rows through the driver.
- * - `own-rows/patch`, `/delete`, `/upsert`, `/bulk`, `/bulk-patch`,
- *   `/bulk-delete`, `/patch-where`, `/delete-where`, `/batch`: the same lists;
+ * - `own-rows/patch`, `/delete`, `/upsert`, `/bulk`, `/bulk-upsert`,
+ *   `/bulk-patch`, `/bulk-delete`, `/patch-where`, `/delete-where`, `/batch`: the same lists;
  *   Alice sends that write of her rows through the REST routes. A create says
  *   there was no row before it. These have to find out, which is where a
  *   write can lose the pre-filter.
@@ -168,6 +168,7 @@ const REST_WRITES: Record<string, (marker: string) => ReturnType<typeof restRequ
     "own-rows/delete": () => restRequest("DELETE", `/notes/${STORED[0]}`),
     "own-rows/upsert": (body) => restRequest("POST", "/notes?on_conflict=id", { id: STORED[0], owner: "alice", body }),
     "own-rows/bulk": (body) => restRequest("POST", "/notes/bulk", { rows: ["new-1", "new-2"].map((id) => ({ id, owner: "alice", body })) }),
+    "own-rows/bulk-upsert": (body) => restRequest("POST", "/notes/bulk", { upsert: true, rows: STORED.map((id) => ({ id, owner: "alice", body })) }),
     "own-rows/bulk-patch": (body) => restRequest("PATCH", "/notes/bulk", { updates: STORED.map((id) => ({ id, data: { body } })) }),
     "own-rows/bulk-delete": () => restRequest("POST", "/notes/bulk/delete", { ids: STORED }),
     "own-rows/patch-where": (body) => restRequest("PATCH", "/notes/bulk", { where: { owner: ["==", "alice"] }, data: { body } }),

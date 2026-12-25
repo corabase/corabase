@@ -1,6 +1,6 @@
 import { DataService } from "./services/dataService";
 import { rememberStoredSortValues, sortValuesOf } from "./services/FetchService";
-import { filterRequired, RowLeftFilterError, type ConflictRule, type RowFilter } from "./services/PersistService";
+import { filterRequired, RowLeftFilterError, type ConflictRule, type ReplacedRows, type RowFilter } from "./services/PersistService";
 import { BranchService } from "./services/BranchService";
 import { RealtimeService, type SubscriptionAuthContext } from "./services/realtimeService";
 import type { RowChangeImage } from "./services/realtime-prefilter";
@@ -2060,12 +2060,12 @@ export class PostgresBackendDriver implements DataDriver {
             outcome = "existing";
             previousValuesForHistory = locked.row as Partial<M>;
         } : undefined;
-        const replaced: { row?: Record<string, unknown> } = {};
+        const replaced: { row?: Record<string, unknown> | null } = {};
         try {
             const persistOptions = {
                 returning,
-                onReplaced: status === "existing" && this.realtimeService.narrowsListsOn(path)
-                    ? (row: Record<string, unknown>) => { replaced.row = row; }
+                onReplaced: (status === "existing" || upserting) && this.realtimeService.narrowsListsOn(path)
+                    ? (row: Record<string, unknown> | null) => { replaced.row = row; }
                     : undefined,
                 onUnreadable: () => { unreadable = true; },
                 upsert: upserting,
@@ -2193,13 +2193,14 @@ export class PostgresBackendDriver implements DataDriver {
             // Notify real-time subscribers (deferred if inside a transaction)
             // Which list subscriptions this write can reach: the stored row
             // after, and before it the row the UPDATE replaced, read only while
-            // a list here is narrowed by it — nothing for a create, unknown
-            // for an upsert. Raw stored values, never `savedRow` (an `afterRead` view)
+            // a list here is narrowed by it — nothing for a create, or for an
+            // upsert that made one. Raw stored values, never `savedRow` (an `afterRead` view)
             // nor the writer's masked or withheld columns: a list filtered on
             // one was judged by its mask, and kept a row that had changed.
             const image: RowChangeImage = {
-                before: upserting ? undefined
-                    : status === "existing" ? storedRowOf(replaced.row ?? previousValuesForHistory as Record<string, unknown> | undefined) : null,
+                before: replaced.row !== undefined ? replaced.row && storedRowOf(replaced.row)
+                    : upserting ? undefined
+                        : status === "existing" ? storedRowOf(previousValuesForHistory as Record<string, unknown> | undefined) : null,
                 // Unknown where the row could not be read: a trigger may have
                 // changed the columns a list filters on.
                 after: unreadable ? undefined : storedRowOf(storedRow as Record<string, unknown>)
@@ -2585,7 +2586,9 @@ export class PostgresBackendDriver implements DataDriver {
         if (!stored) return undefined;
         // The rows a conflict rule kept were not written, and are not answered.
         const written = stored.flatMap((row, i) => row ? [{ row, values: prepared[i].values }] : []);
-        return this.answerRowsWritten(written.map(entry => entry.row), written.map(entry => entry.values), resolved, path, hooks, unreadable);
+        // Of an upsert the statement does not say which rows were there.
+        const before = () => upsert ? undefined : null;
+        return this.answerRowsWritten(written.map(entry => entry.row), written.map(entry => entry.values), resolved, path, hooks, before, unreadable);
     }
 
     /**
@@ -2607,15 +2610,36 @@ export class PostgresBackendDriver implements DataDriver {
             const normalized = this.normalizeWrite(resolved, values, "existing");
             return { id, values: this.stampWrite(resolved, normalized, "existing", path) as Record<string, unknown> };
         });
-        const stored = await this.dataService.getPersistService().updateRows(path, prepared);
+        const replaced = this.replacedRows(resolved, path);
+        const stored = await this.dataService.getPersistService().updateRows(path, prepared, replaced);
         if (!stored) return undefined;
-        return this.answerRowsWritten(stored, prepared.map(row => row.values), resolved, path, this.hooksAt(path));
+        return this.answerRowsWritten(stored, prepared.map(row => row.values), resolved, path, this.hooksAt(path), address => replaced?.rows.get(address));
+    }
+
+    /**
+     * Asks a write of many rows what it replaces, for the lists open here that
+     * a filter narrows, and keeps the answers by address. `undefined` with no
+     * such list, and the write then costs what it always did.
+     */
+    private replacedRows(table: RuntimeTable, path: string): (ReplacedRows & { rows: Map<string, Record<string, unknown>> }) | undefined {
+        const fields = this.realtimeService.listFilterFields(path);
+        if (!fields) return undefined;
+        const rows = new Map<string, Record<string, unknown>>();
+        return {
+            fields,
+            rows,
+            onReplaced: row => {
+                const stored = storedRowOf(row);
+                rows.set(deriveRowAddress(stored, table, this.registry), stored);
+            }
+        };
     }
 
     /**
      * Rows a batch wrote, answered as {@link save} answers one: each through
      * `afterRead`, and a realtime event per row, joining the transaction's
-     * only once every row is answered.
+     * only once every row is answered. `before` says what a row replaced: see
+     * the image in {@link saveInFrame}.
      */
     private async answerRowsWritten(
         stored: Record<string, unknown>[],
@@ -2623,6 +2647,7 @@ export class PostgresBackendDriver implements DataDriver {
         table: RuntimeTable,
         path: string,
         hooks: TableHookSet,
+        before: (address: string) => RowChangeImage["before"],
         unreadable = false
     ): Promise<Record<string, unknown>[]> {
         const context = this.buildCallContext();
@@ -2636,7 +2661,13 @@ export class PostgresBackendDriver implements DataDriver {
                 : await this.viewOfSavedRow(storedRow, path, hooks, context);
             const savedId = deriveRowAddress(storedRow, table, this.registry, primaryKeys);
             notifications.push(
-                { path, id: savedId, row: savedRow, databaseId: undefined },
+                {
+                    path,
+                    id: savedId,
+                    row: savedRow,
+                    databaseId: undefined,
+                    image: { before: before(savedId), after: unreadable ? undefined : storedRowOf(storedRow) }
+                },
                 ...this.childListNotifications(table, savedId, written[i])
             );
             saved.push(savedRow);
@@ -2644,8 +2675,8 @@ export class PostgresBackendDriver implements DataDriver {
         if (this._deferNotifications) {
             this._pendingNotifications.push(...notifications);
         } else {
-            for (const notification of notifications) {
-                await this.realtimeService.notifyUpdate(notification.path, notification.id, notification.row, notification.databaseId);
+            for (const { path: at, id, row, databaseId, image } of notifications) {
+                await this.realtimeService.notifyUpdate(at, id, row, databaseId, true, "app", image);
             }
         }
         return saved;
@@ -2798,10 +2829,14 @@ export class PostgresBackendDriver implements DataDriver {
         if (!this.writeReadsStoredRow(resolved, path, hooks)) {
             const normalized = this.normalizeWrite(resolved, values, "existing");
             const stamped = this.stampWrite(resolved, normalized, "existing", path) as Record<string, unknown>;
+            const replaced = this.replacedRows(resolved, path);
             const stored = await this.dataService.getPersistService().updateWhere(path, filter, logical, stamped, {
-                commitsTransaction: this.lastWriteCommits(resolved, hooks)
+                commitsTransaction: this.lastWriteCommits(resolved, hooks),
+                replaced
             });
-            if (stored) return this.answerRowsWritten(stored, stored.map(() => stamped), resolved, path, hooks);
+            if (stored) {
+                return this.answerRowsWritten(stored, stored.map(() => stamped), resolved, path, hooks, address => replaced?.rows.get(address));
+            }
         }
         return this.onLockedMatches(resolved, path, filter, logical, async (driver, ids, locked) => {
             const updatable = locked ? ids.filter(id => locked.has(id)) : ids;
@@ -2824,20 +2859,20 @@ export class PostgresBackendDriver implements DataDriver {
         const resolved = this.assertFilteredWrite(this.tableAt(path), path, filter, logical);
         const softDeleting = !hard && resolveSoftDelete(resolved) !== undefined;
         if (!softDeleting && !resolved.descriptor.history && !declaresAnyHook(this.hooksAt(path))) {
+            const replaced = this.replacedRows(resolved, path);
             const deleted = await this.dataService.getPersistService().deleteWhere(path, filter, logical, {
-                commitsTransaction: this.lastWriteCommits(resolved)
+                commitsTransaction: this.lastWriteCommits(resolved),
+                replaced
             });
-            const notifications = deleted.map(row => ({
-                path,
-                id: deriveRowAddress(row, resolved, this.registry),
-                row: null,
-                databaseId: undefined
-            }));
+            const notifications = deleted.map(row => {
+                const id = deriveRowAddress(row, resolved, this.registry);
+                return { path, id, row: null, databaseId: undefined, image: { before: replaced?.rows.get(id), after: null } };
+            });
             if (this._deferNotifications) {
                 this._pendingNotifications.push(...notifications);
             } else {
                 for (const notification of notifications) {
-                    await this.realtimeService.notifyUpdate(notification.path, notification.id, null, notification.databaseId);
+                    await this.realtimeService.notifyUpdate(notification.path, notification.id, null, notification.databaseId, true, "app", notification.image);
                 }
             }
             return deleted.length;
@@ -3292,7 +3327,7 @@ export class PostgresBackendDriver implements DataDriver {
         // removes it: see the image in `saveInFrame`.
         const removed: { image?: RowChangeImage } = {};
         const onReplaced = this.realtimeService.narrowsListsOn(targetPath)
-            ? (row: Record<string, unknown>) => { removed.image = { before: storedRowOf(row), after: null }; }
+            ? (row: Record<string, unknown> | null) => { removed.image = { before: row && storedRowOf(row), after: null }; }
             : undefined;
         if (!judged && !isNestedPath(targetPath) && !softDeleting && !runtime?.descriptor.history
             && !declaresAnyHook(hooks)) {

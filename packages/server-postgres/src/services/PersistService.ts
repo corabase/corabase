@@ -23,7 +23,7 @@ import { RelationService } from "./RelationService";
 import { beforeQueryCondition, type ReadCallContextProvider } from "./read-scope";
 import { RelationWriteService } from "./RelationWriteService";
 import { columnKeyOf, joinsOnNaturalKey, pointsBack } from "./relation-tables";
-import { assertRelationReadable, FetchService } from "./FetchService";
+import { assertRelationReadable, FetchService, type WrittenRowShape } from "./FetchService";
 import { DrizzleClient } from "../interfaces";
 import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import type { RuntimeTable } from "../model/runtime-table";
@@ -99,8 +99,12 @@ export interface PersistSaveOptions {
      * version that UPDATE replaces: a read without the lock may be of one
      * another write has replaced since. Not called when the caller's policies
      * hide the row from an update, which then changes nothing.
+     *
+     * An upsert that would update looks for its row the same way first;
+     * finding none, it tries the INSERT alone. `null` says that the row was
+     * added. Not called when another write put it there in between.
      */
-    onReplaced?: (row: Record<string, unknown>) => void;
+    onReplaced?: (row: Record<string, unknown> | null) => void;
     /**
      * An upsert's caller that must know whether it inserted. The INSERT then
      * runs alone first, and this is called when a stored row holds the key,
@@ -162,6 +166,15 @@ function inOwnTransactionUnlessUndoneWhole<T>(db: DrizzleClient, write: (tx: Dri
     // `rollback` is what a transaction handle has and the pool does not.
     if ("rollback" in db && writeIsUndoneWhole()) return write(db);
     return inTransaction(db, write);
+}
+
+/**
+ * Asks a write of many rows for the rows it replaces: of each its key and the
+ * columns `fields` names, as they were when the write locked them.
+ */
+export interface ReplacedRows {
+    fields: string[];
+    onReplaced: (row: Record<string, unknown>) => void;
 }
 
 /** What a filtered write matches rows on. */
@@ -382,15 +395,16 @@ export class PersistService {
      * policies let them update: Postgres locks no other. `undefined` when it
      * refuses the lock to a role with no UPDATE privilege, which may be
      * allowed to delete all the same. An id the key cannot hold names no row,
-     * and is left for the write to refuse.
+     * and is left for the write to refuse. `replaced` is told each row locked.
      */
-    async lockRows(collectionPath: string, ids: readonly string[]): Promise<Set<string> | undefined> {
+    async lockRows(collectionPath: string, ids: readonly string[], replaced?: ReplacedRows): Promise<Set<string> | undefined> {
         const hop = isNestedPath(collectionPath) ? resolveNestedPath(collectionPath, this.registry) : undefined;
         const runtime = hop ? hop.target : requireTableAt(collectionPath, this.registry);
         const table = pgTableOf(runtime, this.registry);
         const idInfoArray = requirePrimaryKeys(runtime, this.registry);
         const keyColumns = idInfoArray.map(info => table[info.fieldName as keyof typeof table] as AnyPgColumn);
         const keys: Record<string, AnyPgColumn> = Object.fromEntries(idInfoArray.map((info, i) => [info.fieldName, keyColumns[i]]));
+        const asked = replaced && this.fetchService.writtenRowShape(runtime.slug, replaced.fields);
         const ordered = ids.filter(id => idCanAddressTable(id, table, idInfoArray)).sort();
         const locked = new Set<string>();
         try {
@@ -399,8 +413,11 @@ export class PersistService {
                 for (let start = 0; start < ordered.length; start += BATCH_MAX_ROWS) {
                     const named = ordered.slice(start, start + BATCH_MAX_ROWS)
                         .map(id => rowIdentityCondition(table, idInfoArray, id, collectionPath));
-                    const rows = await tx.select(keys).from(table).where(or(...named)).orderBy(...keyColumns).for("no key update");
-                    for (const row of rows) locked.add(deriveRowAddress(row, runtime, this.registry, idInfoArray));
+                    const rows = await tx.select({ ...asked?.columns, ...keys }).from(table).where(or(...named)).orderBy(...keyColumns).for("no key update");
+                    for (const row of rows) {
+                        locked.add(deriveRowAddress(row, runtime, this.registry, idInfoArray));
+                        if (asked) replaced?.onReplaced(asked.render(row));
+                    }
                 }
             });
         } catch (error) {
@@ -1006,8 +1023,15 @@ export class PersistService {
                         const columns = returning?.columns ?? returningKeys;
                         const insertOnly = () => tx.insert(table).values(dataForInsert).onConflictDoNothing({ target }).returning(columns);
                         const { onStoredRow } = options.ignoreDuplicates ? {} : options;
-                        const inserted = onStoredRow ? await insertOnly() : [];
+                        const whole = updating && options.onReplaced ? this.fetchService.writtenRowShape(runtime.slug) : undefined;
+                        const [replaced] = whole
+                            ? await tx.select(whole.columns).from(table)
+                                .where(and(...target.map((column, i) => eq(column, dataForInsert[targetFields[i]])))).for("no key update")
+                            : [];
+                        if (whole && replaced) options.onReplaced?.(whole.render(replaced));
+                        const inserted = onStoredRow || (whole && !replaced) ? await insertOnly() : [];
                         if (inserted.length > 0) {
+                            options.onReplaced?.(null);
                             result = inserted;
                         } else {
                             await onStoredRow?.(async () => updating
@@ -1018,6 +1042,7 @@ export class PersistService {
                                 : insertOnly();
                             lastStatement();
                             result = await statement;
+                            if (!updating && result.length > 0) options.onReplaced?.(null);
                         }
                         if (returning && result[0]) returnedRow = returning.render(result[0]);
 
@@ -1078,6 +1103,7 @@ export class PersistService {
                             }
                         }
                         if (returning && result[0] && !unreadableRow) returnedRow = returning.render(result[0]);
+                        options?.onReplaced?.(null);
                     }
 
                     // DO NOTHING returns no row when it skipped, and an upsert whose
@@ -1398,11 +1424,13 @@ export class PersistService {
      *
      * An id the statement did not update — not there, or not the caller's to
      * update — fails the call: the caller replays the updates one by one to say
-     * which, and why.
+     * which, and why. `replaced` is told the rows as they were, which takes the
+     * lock below in a statement of its own.
      */
     async updateRows(
         collectionPath: string,
-        updates: readonly { id: string | number; values: Record<string, unknown> }[]
+        updates: readonly { id: string | number; values: Record<string, unknown> }[],
+        replaced?: ReplacedRows
     ): Promise<Record<string, unknown>[] | undefined> {
         if (isNestedPath(collectionPath)) return undefined;
         const runtime = requireTableAt(collectionPath, this.registry);
@@ -1453,8 +1481,8 @@ export class PersistService {
         // its rows in whatever order its plan finds them, and the runs follow
         // the order of the batch. The first statement does it, which costs no
         // round trip; more rows than one statement names take their own.
-        const lockFirst = updates.length > 1 && updates.length <= BATCH_MAX_ROWS;
-        if (updates.length > BATCH_MAX_ROWS) await this.lockRows(collectionPath, updates.map(update => String(update.id)));
+        const lockFirst = !replaced && updates.length > 1 && updates.length <= BATCH_MAX_ROWS;
+        if (replaced || updates.length > BATCH_MAX_ROWS) await this.lockRows(collectionPath, updates.map(update => String(update.id)), replaced);
         const lockRows = () => sql`WITH locked AS MATERIALIZED (SELECT 1 FROM ${table} WHERE ${
             or(...updates.map(({ id }) => rowIdentityCondition(table, idInfoArray, id, collectionPath)))
         } ORDER BY ${sql.join(idInfoArray.map(info => sql`${columnOf(info.fieldName)}`), sql`, `)} FOR NO KEY UPDATE) `;
@@ -1518,14 +1546,15 @@ export class PersistService {
      * collection whose rows the statement cannot return (`beforeQuery`,
      * per-field read access). `options.commitsTransaction`: see
      * {@link PersistSaveOptions.commitsTransaction}; not honoured when bounds
-     * are checked, which takes a statement after the update.
+     * are checked, which takes a statement after the update. `options.replaced`
+     * is told the rows as they were.
      */
     async updateWhere(
         collectionPath: string,
         filter: FilterValues<string> | undefined,
         logical: LogicalCondition | undefined,
         values: Record<string, unknown>,
-        options?: { commitsTransaction?: boolean }
+        options?: { commitsTransaction?: boolean; replaced?: ReplacedRows }
     ): Promise<Record<string, unknown>[] | undefined> {
         const runtime = requireTableAt(collectionPath, this.registry);
         const returning = this.fetchService.insertReturning(runtime.slug);
@@ -1556,12 +1585,15 @@ export class PersistService {
         const conditions = await this.fetchService.buildWriteConditions(filter, logical, table, collectionPath);
         if (conditions.length === 0) throw filterRequired(collectionPath);
         try {
-            const statement = this.db.update(table)
-                .set({ ...data, ...compiledOps })
-                .where(and(...conditions, ...bounds.map(bound => bound.holds)))
-                .returning(returning.columns);
-            if (options?.commitsTransaction && bounds.length === 0) commitWithNextStatement();
-            const updated = await statement;
+            const set = { ...data, ...compiledOps };
+            const holds = bounds.map(bound => bound.holds);
+            const send = <T>(statement: PromiseLike<T>): PromiseLike<T> => {
+                if (options?.commitsTransaction && bounds.length === 0) commitWithNextStatement();
+                return statement;
+            };
+            const updated = options?.replaced
+                ? await this.updateTelling(options.replaced, runtime, table, set, conditions, holds, returning, send)
+                : await send(this.db.update(table).set(set).where(and(...conditions, ...holds)).returning(returning.columns));
             if (bounds.length > 0) {
                 const broken = await brokenFieldOpBounds(this.db, table, conditions, bounds);
                 if (broken.length > 0) throw fieldOpBoundsError(runtime.slug, broken);
@@ -1573,16 +1605,55 @@ export class PersistService {
     }
 
     /**
+     * The statement of {@link updateWhere}, which also tells `replaced` each
+     * row as it was. It reads the row as it locks it: in the order its plan
+     * finds the rows, which is the order an UPDATE alone locks them in.
+     */
+    private async updateTelling(
+        replaced: ReplacedRows,
+        runtime: RuntimeTable,
+        table: PgTable,
+        set: Record<string, unknown>,
+        conditions: SQL[],
+        holds: SQL[],
+        returning: WrittenRowShape,
+        send: <T>(statement: PromiseLike<T>) => PromiseLike<T>
+    ): Promise<Record<string, unknown>[]> {
+        const asked = this.fetchService.writtenRowShape(runtime.slug, replaced.fields) ?? returning;
+        const keys = new Set(requirePrimaryKeys(runtime, this.registry).map(info => info.fieldName));
+        // Named apart from the table's own columns, which the SET may name.
+        const was = Object.entries(asked.columns).map(([field, column], i) => ({ field, column, name: `replaced:${i}` }));
+        const found = this.db.$with("replaced").as(
+            this.db.select(Object.fromEntries(was.map(({ name, column }) => [name, sql`${column}`.mapWith(column).as(name)])))
+                .from(table).where(and(...conditions)).for("no key update")
+        );
+        const updated: Record<string, unknown>[] = await send(this.db.with(found).update(table).set(set).from(found)
+            .where(and(...was.filter(({ field }) => keys.has(field)).map(({ name, column }) => eq(column, found[name])), ...holds))
+            .returning({ ...returning.columns, ...Object.fromEntries(was.map(({ name }) => [name, found[name]])) }));
+        return updated.map(row => {
+            const before: Record<string, unknown> = {};
+            const after = { ...row };
+            for (const { field, name } of was) {
+                before[field] = row[name];
+                delete after[name];
+            }
+            replaced.onReplaced(asked.render(before));
+            return after;
+        });
+    }
+
+    /**
      * Delete every row the conditions match, in one `DELETE … WHERE …
      * RETURNING` statement, and return each deleted row's key columns. A row
      * in the trash goes only when the filter asks for it ({@link filterNamesTrash}).
      * `options.commitsTransaction`: see {@link PersistSaveOptions.commitsTransaction}.
+     * `options.replaced` is told the rows deleted.
      */
     async deleteWhere(
         collectionPath: string,
         filter: FilterValues<string> | undefined,
         logical: LogicalCondition | undefined,
-        options?: { commitsTransaction?: boolean }
+        options?: { commitsTransaction?: boolean; replaced?: ReplacedRows }
     ): Promise<Record<string, unknown>[]> {
         const runtime = requireTableAt(collectionPath, this.registry);
         const table = pgTableOf(runtime, this.registry);
@@ -1593,9 +1664,13 @@ export class PersistService {
         if (conditions.length === 0) throw filterRequired(collectionPath);
         withSoftDelete(conditions, runtime, table, filterNamesTrash(runtime, filter, logical));
         try {
-            const statement = this.db.delete(table).where(and(...conditions)).returning(keyColumns);
+            const { replaced } = options ?? {};
+            const asked = replaced && this.fetchService.writtenRowShape(runtime.slug, replaced.fields);
+            const statement = this.db.delete(table).where(and(...conditions)).returning({ ...asked?.columns, ...keyColumns });
             if (options?.commitsTransaction) commitWithNextStatement();
-            return await statement;
+            const deleted = await statement;
+            if (asked) for (const row of deleted) replaced?.onReplaced(asked.render(row));
+            return deleted;
         } catch (error: unknown) {
             throw this.toUserFriendlyError(error, runtime.slug, runtime, "delete");
         }

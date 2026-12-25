@@ -1246,7 +1246,25 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * image is: the others are told the row's address.
      */
     narrowsListsOn(path: string): boolean {
-        return this.prefilterIndex.has(path);
+        return this.prefilterIndex.has(isNestedPath(path) ? this.collectionSlugAt(path) ?? path : path);
+    }
+
+    /**
+     * The columns the filters of those lists compare, or `undefined` with none
+     * open: all that a write of many rows keeps of each row it replaces.
+     */
+    listFilterFields(path: string): string[] | undefined {
+        const index = this.prefilterIndex.get(path);
+        if (!index) return undefined;
+        const fields = new Set<string>();
+        for (const { buckets } of index.values()) {
+            for (const groups of buckets.values()) {
+                for (const { prefilter } of groups) {
+                    for (const { field } of prefilter?.conjuncts ?? []) fields.add(field);
+                }
+            }
+        }
+        return [...fields];
     }
 
     /**
@@ -2338,7 +2356,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 // The aliases below have already delivered it there.
                 if (isNestedPath(path)) {
                     const root = aliases.find(alias => !isNestedPath(alias));
-                    if (root) this.markAppEmit(this.dedupKey(root, id, databaseId));
+                    if (root) this.markAppEmit(this.dedupKey(root, id, databaseId), image);
                 }
             }
         }
@@ -2361,7 +2379,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         // Each alias is an address of this very row, so its single-row
         // subscribers match by id exactly as the written path's do.
         for (const alias of aliases) {
-            this.notifyPathUpdate(alias, alias, id, undefined, echoOf);
+            this.notifyPathUpdate(alias, alias, id, image, echoOf);
         }
         this.notifyUnderRow(path, id, echoOf);
         // Change capture reports a link written at the junction table's own
