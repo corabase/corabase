@@ -16,6 +16,7 @@ import { inferColumnHints } from "./introspect-db-inference";
 import { mapPgType } from "./introspect-db-types";
 import { printCustomizationModule, type CustomizationValue } from "./introspect-db-customization";
 import { describeTables } from "./introspect-tables";
+import { isSafeIdentifier } from "./plan/diff-plan";
 import { NOT_GRANTED } from "./catalogue-columns";
 import type { CheckFactsByTable } from "./introspect-db-constraints";
 import type { TableClassification } from "./introspect-db-structure";
@@ -874,11 +875,12 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
     // A table with no primary key cannot be declared: a row is addressed by
     // its key in every URL, filter and foreign key.
     const inaccessible = metadata.tables.filter(row => row.accessible === false && !joinTables.has(row.table_name) && !(input.leaveOut?.has(row.table_name) ?? false)).map(row => row.table_name);
-    const keyless = [...tablesMap.values()].filter(meta => meta.pks.length === 0 && !inaccessible.includes(meta.name) && !joinTables.has(meta.name) && !(input.leaveOut?.has(meta.name) ?? false));
+    const unsayable = [...tablesMap.keys()].filter(name => !isSafeIdentifier(name) && !inaccessible.includes(name) && !(input.leaveOut?.has(name) ?? false));
+    const keyless = [...tablesMap.values()].filter(meta => meta.pks.length === 0 && !unsayable.includes(meta.name) && !inaccessible.includes(meta.name) && !joinTables.has(meta.name) && !(input.leaveOut?.has(meta.name) ?? false));
     const describe = (leaveOut: ReadonlySet<string>) => describeTables(metadata, {
         purpose: "generate",
         joinTables,
-        leaveOut: new Set([...(input.leaveOut ?? []), ...inaccessible, ...keyless.map(meta => meta.name), ...leaveOut]),
+        leaveOut: new Set([...(input.leaveOut ?? []), ...inaccessible, ...unsayable, ...keyless.map(meta => meta.name), ...leaveOut]),
         checkFacts: input.checkFacts,
         ...(input.from ? { from: input.from } : {})
     });
@@ -907,6 +909,7 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
         tables: [],
         failed: [
             ...inaccessible.map(table => ({ table, reason: NOT_GRANTED })),
+            ...unsayable.map(table => ({ table, reason: "the server does not run statements on a table with such a name. Rename it to letters, digits, spaces, `_`, `$` and `-`, and introspect again." })),
             ...keyless.map(meta => ({
                 table: meta.name,
                 reason: "it has no primary key, and a table is declared with the column (or columns) that identify a row. Add one (`ALTER TABLE … ADD PRIMARY KEY (…)`) and introspect again."
