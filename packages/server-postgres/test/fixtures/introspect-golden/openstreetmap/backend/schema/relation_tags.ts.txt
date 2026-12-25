@@ -7,9 +7,9 @@ import { defineTable, col } from "@corabase/server/schema";
 export const relationTags = defineTable("relation_tags", {
     columns: {
         relationId: col.bigint({ mode: "number" }).primaryKey(),
-        k: col.text().primaryKey().default(""),
+        version: col.bigint({ mode: "number" }).primaryKey(),
         v: col.text().notNull().default(""),
-        version: col.bigint({ mode: "number" }).primaryKey()
+        k: col.text().primaryKey().default("")
     },
     rls: "admin-only"
 });

@@ -7,9 +7,9 @@ import { defineTable, col } from "@corabase/server/schema";
 export const wayTags = defineTable("way_tags", {
     columns: {
         wayId: col.bigint({ mode: "number" }).primaryKey(),
-        k: col.text().primaryKey(),
+        version: col.bigint({ mode: "number" }).primaryKey(),
         v: col.text().notNull(),
-        version: col.bigint({ mode: "number" }).primaryKey()
+        k: col.text().primaryKey()
     },
     rls: "admin-only"
 });

@@ -212,6 +212,7 @@ export const FOREIGN_KEYS_QUERY = `
                con.conkey,
                con.confkey,
                con.confdeltype,
+               con.confupdtype,
                COALESCE(pg_partition_root(con.conrelid), con.conrelid) AS root_oid,
                row_number() OVER (
                    PARTITION BY COALESCE(pg_partition_root(con.conrelid), con.conrelid),
@@ -236,6 +237,13 @@ export const FOREIGN_KEYS_QUERY = `
                WHEN 'n' THEN 'SET NULL'
                WHEN 'd' THEN 'SET DEFAULT'
            END AS delete_rule,
+           CASE fk.confupdtype
+               WHEN 'a' THEN 'NO ACTION'
+               WHEN 'r' THEN 'RESTRICT'
+               WHEN 'c' THEN 'CASCADE'
+               WHEN 'n' THEN 'SET NULL'
+               WHEN 'd' THEN 'SET DEFAULT'
+           END AS update_rule,
            tn.nspname AS foreign_schema
     FROM fk
     JOIN pg_class root ON root.oid = fk.root_oid

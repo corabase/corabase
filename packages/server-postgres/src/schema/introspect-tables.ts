@@ -587,6 +587,8 @@ function shapeTable(meta: TableMeta, context: TableContext): TableShape {
         }));
     }
 
+    if (generate) inKeyOrder(columns, meta);
+
     let search: SearchConfig | undefined;
     if (generate && searchColumns.size > 0) {
         const read = reconstructSearchBlock({ schema: context.schema, table: meta.name, columns: meta.columns, comments, keyByColumn });
@@ -594,6 +596,21 @@ function shapeTable(meta: TableMeta, context: TableContext): TableShape {
         search = read.search;
     }
     return { meta, columns, keyByColumn, links: named, taken, search };
+}
+
+/**
+ * Puts the columns of a composite key in the key's order, in the places they
+ * take together: a definition's key is its `.primaryKey()` columns as they are
+ * written, and `PRIMARY KEY (user_id, post_id)` on a table that has `post_id`
+ * first was keyed again the other way round by the next push.
+ */
+function inKeyOrder(columns: ColumnDescriptor[], meta: TableMeta): void {
+    const places = columns.flatMap((column, at) => column.primaryKey ? [at] : []);
+    const ordered = meta.pks.map(name => columns.find(column => column.column === name));
+    places.forEach((place, at) => {
+        const column = ordered[at];
+        if (column) columns[place] = column;
+    });
 }
 
 /** What a column's description needs besides the catalogue row. */
@@ -738,14 +755,18 @@ function elementTypeOf(udt: string, typmod: number | null, enumMap: Map<string, 
         case "int8": return { kind: "bigint" };
         case "float4": return { kind: "real" };
         case "float8": return { kind: "doublePrecision" };
-        case "numeric": return { kind: "numeric" };
+        case "numeric":
+            // Precision and scale, packed as Postgres packs them (`numerictypmodin`).
+            return typmod !== null && typmod > 4
+                ? { kind: "numeric", precision: ((typmod - 4) >> 16) & 0xffff, scale: (((typmod - 4) & 0x7ff) ^ 1024) - 1024 }
+                : { kind: "numeric" };
         case "bool": return { kind: "boolean" };
         case "timestamptz": return { kind: "timestamptz" };
         case "date": return { kind: "date" };
         case "time": return { kind: "time" };
         default: {
             const labels = enumMap.get(udt);
-            return labels ? { kind: "enum", values: labels, name: udt } : undefined;
+            return labels && !labels.includes("") ? { kind: "enum", values: labels, name: udt } : undefined;
         }
     }
 }
@@ -791,7 +812,10 @@ function columnTypeOf(col: TableColumn, context: TableContext, table: string): C
         case "bytea": return { kind: "bytea" };
         case "user-defined": {
             const labels = context.enumMap.get(col.udt_name);
-            if (labels) return { kind: "enum", values: labels, name: col.udt_name };
+            if (labels?.includes("")) {
+                context.note(table, `"${col.column_name}" is of the enum ${col.udt_name}, one of whose values is the empty string, which a definition's enum cannot hold; ` +
+                    "it is declared as a `col.custom()` of that type, so the API reads and writes its values as they are and does not check them.");
+            } else if (labels) return { kind: "enum", values: labels, name: col.udt_name };
             if (col.udt_name === "vector" && typeof col.atttypmod === "number" && col.atttypmod > 0) {
                 return { kind: "vector", dimensions: col.atttypmod };
             }
@@ -799,7 +823,9 @@ function columnTypeOf(col: TableColumn, context: TableContext, table: string): C
         }
         case "array": {
             const element = col.udt_name.replace(/^_/, "");
-            const of = elementTypeOf(element, col.atttypmod, context.enumMap);
+            // `timestamptz(3)[]` is no array a builder writes; `numeric(8,2)[]` is.
+            const precise = /^(timestamptz|time)$/.test(element) && typeof col.atttypmod === "number" && col.atttypmod >= 0;
+            const of = precise ? undefined : elementTypeOf(element, col.atttypmod, context.enumMap);
             return of ? { kind: "array", of } : { kind: "other", sqlType: col.formatted_type ?? `${element}[]` };
         }
         // A `col.custom()` type, as `format_type` prints it where the read has
@@ -842,6 +868,15 @@ function defaultOf(col: TableColumn, type: ColumnType): ColumnDefault | undefine
     return { kind: "sql", expression: raw };
 }
 
+/** Whether two plain decimals are one number: `0.00` and `0` are. */
+export function sameDecimal(a: string, b: string): boolean {
+    const plain = (value: string): string => {
+        const [, sign, whole, fraction] = /^(-?)0*(\d*?)(?:\.(\d*?)0*)?$/.exec(value) ?? [value, "?", value];
+        return !whole && !fraction ? "0" : `${sign}${whole || "0"}.${fraction ?? ""}`;
+    };
+    return plain(a) === plain(b);
+}
+
 /** A DEFAULT that is a literal of the column's type, as the value; `undefined` when it is an expression. */
 function literalOf(raw: string, type: ColumnType): unknown {
     const quoted = QUOTED_LITERAL.exec(raw);
@@ -859,7 +894,9 @@ function literalOf(raw: string, type: ColumnType): unknown {
         case "doublePrecision":
         case "numeric": {
             const value = text ?? raw.replace(/^\((.*)\)$/, "$1").replace(/::[\w\s]+$/, "");
-            return /^-?\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value)) ? Number(value) : undefined;
+            // Only a number a JavaScript number holds to the last digit: a
+            // longer one, read as a literal, was rewritten to its neighbour.
+            return /^-?\d+(\.\d+)?$/.test(value) && sameDecimal(value, String(Number(value))) ? Number(value) : undefined;
         }
         // `true` as a column's default; `t`, quoted, as an array's item.
         case "boolean":
@@ -948,8 +985,16 @@ function arrayLiteralItems(literal: string): (string | null)[] | undefined {
 /** `ON DELETE`, when it is not the default a relation gets (`RESTRICT` for a required link, `SET NULL` otherwise). */
 function onDeleteOf(fk: ForeignKeyRow, required: boolean): OnAction | undefined {
     const rule = fk.delete_rule?.toLowerCase();
-    if (!rule) return undefined;
-    if (rule === (required ? "restrict" : "set null")) return undefined;
+    return rule === (required ? "restrict" : "set null") ? undefined : actionOf(rule);
+}
+
+/** `ON UPDATE`, when it is not the `NO ACTION` a relation gets. */
+function onUpdateOf(fk: ForeignKeyRow): OnAction | undefined {
+    const rule = fk.update_rule?.toLowerCase();
+    return rule === "no action" ? undefined : actionOf(rule);
+}
+
+function actionOf(rule: string | undefined): OnAction | undefined {
     switch (rule) {
         case "cascade":
         case "restrict":
@@ -970,6 +1015,7 @@ function describeTable(row: TableRow, shape: TableShape, shapes: ReadonlyMap<str
         const col = meta.columns.find(column => column.column_name === link.fk.column_name);
         const required = col ? isNotNull(col) : false;
         const onDelete = onDeleteOf(link.fk, required);
+        const onUpdate = onUpdateOf(link.fk);
         relations.push({
             name: link.name,
             kind: "belongsTo",
@@ -978,6 +1024,7 @@ function describeTable(row: TableRow, shape: TableShape, shapes: ReadonlyMap<str
             localKey: link.fk.column_name,
             localField: shape.keyByColumn.get(link.fk.column_name) ?? toWireKey(link.fk.column_name),
             ...(onDelete !== undefined ? { onDelete } : {}),
+            ...(context.generate && onUpdate !== undefined ? { onUpdate } : {}),
             index: foreignKeyIndexed(name, link.fk.column_name, meta, context),
             constraint: true
         });

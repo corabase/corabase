@@ -297,7 +297,9 @@ const INTENDED: { pattern: RegExp; reason: string }[] = [
     { pattern: /^public\.(nodes|ways|relations): table only in the new generation$/, reason: "a composite key pointed at by another table is declared (legacy left it out); the links into it stay plain columns" },
     { pattern: /: type \{[^}]*\} → \{"kind":"custom","sqlType":"[^"]+"\}$/, reason: "a type no other builder names is planned as the type the database holds, `col.custom()` (legacy mapped `timestamp without time zone` to timestamptz, `inet`/`tsvector` to text, and asked for a conversion)" },
     { pattern: /^public\.film\.fulltext: nullable true → false$/, reason: "the tsvector column is NOT NULL, as the database holds it (legacy declared its stand-in text column nullable)" },
-    { pattern: /^public\.gps_points: table only in the legacy generation$/, reason: "a table with no primary key is not generated (legacy gave it an implicit `id`, which the push would have added)" }
+    { pattern: /^public\.gps_points: table only in the legacy generation$/, reason: "a table with no primary key is not generated (legacy gave it an implicit `id`, which the push would have added)" },
+    { pattern: /^public\.(relation_tags|way_tags): primary key \["(relation|way)_id","k","version"\] → \["\2_id","version","k"\]$/, reason: "a composite key is in the order the database has it (legacy wrote it in the order of the columns, and the push keyed the table again)" },
+    { pattern: /: foreignKey (\{"targetTable":"[^"]+","targetColumn":"[^"]+",)"onDelete":"CASCADE",(.*\}) → \1"onDelete":"(no action|restrict)",\2$/, reason: "a junction's foreign keys keep what the database does on a delete (legacy left it unsaid, and the push made it CASCADE)" }
 ];
 
 describe("the generated project plans what the database holds", () => {

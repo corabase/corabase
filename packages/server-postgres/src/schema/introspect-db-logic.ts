@@ -95,6 +95,8 @@ export interface ForeignKeyRow {
     ordinal?: number;
     /** `"CASCADE"`, `"RESTRICT"`, `"SET NULL"`, `"SET DEFAULT"`, `"NO ACTION"`. */
     delete_rule?: string;
+    /** The `ON UPDATE`, spelled as `delete_rule`. Absent from rows read before this was asked. */
+    update_rule?: string;
     /** The schema the referenced table is in. Absent from rows read before this was asked. */
     foreign_schema?: string;
 }

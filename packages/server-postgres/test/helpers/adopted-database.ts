@@ -4,7 +4,7 @@
  * and what it wrote evaluated, compiled and planned.
  */
 import { PGlite } from "@electric-sql/pglite";
-import { compileSchema, type CompiledSchema } from "@corabase/common";
+import { compileSchema } from "@corabase/common";
 
 import { parseCheckConstraints } from "../../src/schema/introspect-db-constraints";
 import { buildTablesMap, generateSchemaModules, type SchemaGeneration, type SchemaMetadata } from "../../src/schema/introspect-db-logic";
@@ -24,7 +24,7 @@ export interface AdoptedDatabase {
     /** The file written for a table; throws when there is none. */
     file: (table: string) => string;
     /** The files compiled, as `db push` and the boot read them. */
-    compiled: CompiledSchema;
+    compiled: ReturnType<typeof compileSchema>;
     plan: SchemaPlan;
 }
 

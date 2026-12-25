@@ -11,5 +11,5 @@ export const relationTagsCms = customizeTable<typeof relationTags>("relation_tag
             multiline: true
         }
     },
-    fieldOrder: ["relationId", "k", "version", "v"]
+    fieldOrder: ["relationId", "version", "k", "v"]
 });

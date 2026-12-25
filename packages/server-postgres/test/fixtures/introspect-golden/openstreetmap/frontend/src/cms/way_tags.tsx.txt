@@ -11,5 +11,5 @@ export const wayTagsCms = customizeTable<typeof wayTags>("way_tags", {
             multiline: true
         }
     },
-    fieldOrder: ["wayId", "k", "version", "v"]
+    fieldOrder: ["wayId", "version", "k", "v"]
 });
