@@ -35,7 +35,7 @@ import {
     resolveNestedPath,
     type NestedPathHop
 } from "./nested-path";
-import { ApiError, logger, splitFieldOps } from "@corabase/server";
+import { ApiError, declaredUniqueTargets, logger, splitFieldOps } from "@corabase/server";
 import { brokenFieldOpBounds, compileFieldOpBounds, compileFieldOps, fieldOpBoundsError } from "./field-op-sql";
 import { extractPgError, extractCauseMessage, pgErrorToFriendlyMessage, isRowLevelSecurityDenial } from "../utils/pg-error-utils";
 import { dataRefusal } from "../utils/data-refusal";
@@ -175,6 +175,16 @@ function inOwnTransactionUnlessUndoneWhole<T>(db: DrizzleClient, write: (tx: Dri
 export interface ReplacedRows {
     fields: string[];
     onReplaced: (row: Record<string, unknown>) => void;
+}
+
+/**
+ * The lock an UPDATE that sets `fields` takes on its row, for a statement that
+ * takes it first. A new value for a column under a unique index is the
+ * stronger one, which a row pointing here being inserted waits for; asked for
+ * only at the UPDATE, each of the two waited for the other.
+ */
+function updateLock(runtime: RuntimeTable, fields: readonly string[]): "update" | "no key update" {
+    return declaredUniqueTargets(runtime.descriptor).some(target => target.some(field => fields.includes(field))) ? "update" : "no key update";
 }
 
 /** What a filtered write matches rows on. */
@@ -396,8 +406,9 @@ export class PersistService {
      * refuses the lock to a role with no UPDATE privilege, which may be
      * allowed to delete all the same. An id the key cannot hold names no row,
      * and is left for the write to refuse. `replaced` is told each row locked.
+     * `setting`: the fields the update after this sets ({@link updateLock}).
      */
-    async lockRows(collectionPath: string, ids: readonly string[], replaced?: ReplacedRows): Promise<Set<string> | undefined> {
+    async lockRows(collectionPath: string, ids: readonly string[], replaced?: ReplacedRows, setting: readonly string[] = []): Promise<Set<string> | undefined> {
         const hop = isNestedPath(collectionPath) ? resolveNestedPath(collectionPath, this.registry) : undefined;
         const runtime = hop ? hop.target : requireTableAt(collectionPath, this.registry);
         const table = pgTableOf(runtime, this.registry);
@@ -413,7 +424,8 @@ export class PersistService {
                 for (let start = 0; start < ordered.length; start += BATCH_MAX_ROWS) {
                     const named = ordered.slice(start, start + BATCH_MAX_ROWS)
                         .map(id => rowIdentityCondition(table, idInfoArray, id, collectionPath));
-                    const rows = await tx.select({ ...asked?.columns, ...keys }).from(table).where(or(...named)).orderBy(...keyColumns).for("no key update");
+                    const rows = await tx.select({ ...asked?.columns, ...keys }).from(table).where(or(...named)).orderBy(...keyColumns)
+                        .for(updateLock(runtime, setting));
                     for (const row of rows) {
                         locked.add(deriveRowAddress(row, runtime, this.registry, idInfoArray));
                         if (asked) replaced?.onReplaced(asked.render(row));
@@ -885,7 +897,8 @@ export class PersistService {
                     const whole = options?.onReplaced && this.fetchService.writtenRowShape(runtime.slug);
                     if (scalarKeys.length > 0 || compiledOps) {
                         if (whole) {
-                            const [replaced] = await tx.select(whole.columns).from(table).where(condition).for("no key update");
+                            const [replaced] = await tx.select(whole.columns).from(table).where(condition)
+                                .for(updateLock(runtime, [...scalarKeys, ...fieldOpKeys]));
                             if (replaced) options?.onReplaced?.(whole.render(replaced));
                         }
                         const updateQuery = tx.update(table).set({
@@ -1026,7 +1039,7 @@ export class PersistService {
                         const whole = updating && options.onReplaced ? this.fetchService.writtenRowShape(runtime.slug) : undefined;
                         const [replaced] = whole
                             ? await tx.select(whole.columns).from(table)
-                                .where(and(...target.map((column, i) => eq(column, dataForInsert[targetFields[i]])))).for("no key update")
+                                .where(and(...target.map((column, i) => eq(column, dataForInsert[targetFields[i]])))).for(updateLock(runtime, Object.keys(set)))
                             : [];
                         if (whole && replaced) options.onReplaced?.(whole.render(replaced));
                         const inserted = onStoredRow || (whole && !replaced) ? await insertOnly() : [];
@@ -1486,11 +1499,12 @@ export class PersistService {
         // its rows in whatever order its plan finds them, and the runs follow
         // the order of the batch. The first statement does it, which costs no
         // round trip; more rows than one statement names take their own.
+        const setting = [...new Set(prepared.flatMap(row => Object.keys(row.data)))];
         const lockFirst = !replaced && updates.length > 1 && updates.length <= BATCH_MAX_ROWS;
-        if (replaced || updates.length > BATCH_MAX_ROWS) await this.lockRows(collectionPath, updates.map(update => String(update.id)), replaced);
+        if (replaced || updates.length > BATCH_MAX_ROWS) await this.lockRows(collectionPath, updates.map(update => String(update.id)), replaced, setting);
         const lockRows = () => sql`WITH locked AS MATERIALIZED (SELECT 1 FROM ${table} WHERE ${
             or(...updates.map(({ id }) => rowIdentityCondition(table, idInfoArray, id, collectionPath)))
-        } ORDER BY ${sql.join(idInfoArray.map(info => sql`${columnOf(info.fieldName)}`), sql`, `)} FOR NO KEY UPDATE) `;
+        } ORDER BY ${sql.join(idInfoArray.map(info => sql`${columnOf(info.fieldName)}`), sql`, `)} FOR ${sql.raw(updateLock(runtime, setting))}) `;
 
         const written: Record<string, unknown>[] = new Array(prepared.length);
         for (const run of runs) {
@@ -1630,7 +1644,7 @@ export class PersistService {
         const was = Object.entries(asked.columns).map(([field, column], i) => ({ field, column, name: `replaced:${i}` }));
         const found = this.db.$with("replaced").as(
             this.db.select(Object.fromEntries(was.map(({ name, column }) => [name, sql`${column}`.mapWith(column).as(name)])))
-                .from(table).where(and(...conditions)).for("no key update")
+                .from(table).where(and(...conditions)).for(updateLock(runtime, Object.keys(set)))
         );
         const updated: Record<string, unknown>[] = await send(this.db.with(found).update(table).set(set).from(found)
             .where(and(...was.filter(({ field }) => keys.has(field)).map(({ name, column }) => eq(column, found[name])), ...holds))

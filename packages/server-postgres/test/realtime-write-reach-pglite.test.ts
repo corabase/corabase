@@ -27,6 +27,7 @@ const tree = (slug: string, onDelete?: "cascade" | "restrict"): AnyTableDef => {
     const def: AnyTableDef = defineTable(slug, { columns, relations: { parent: rel.belongsTo(() => def, { localKey: "parent_id", onDelete }) }, rls: [...RLS] });
     return def;
 };
+const slugged = defineTable("slugged", { columns: { ...columns, slug: col.text().unique() }, rls: [...RLS] });
 const TREES = [tree("cascading", "cascade"), tree("emptied"), tree("restricted", "restrict")];
 
 const LISTS = 30;
@@ -59,7 +60,7 @@ const readersOn = (on: RealtimeService) => [...read.get(on) ?? []].sort();
 
 beforeEach(async () => {
     read = new Map();
-    s = await pgliteStand([plain, kept, binned, boards, cards, ...TREES], [...TABLES, "cards", "cascading", "emptied", "restricted"].map(table =>
+    s = await pgliteStand([plain, kept, binned, boards, cards, slugged, ...TREES], [...TABLES, "cards", "slugged", "cascading", "emptied", "restricted"].map(table =>
         `INSERT INTO ${table} (id, owner_id, title) SELECT i, 'u' || (i % ${LISTS}), 't' FROM generate_series(1, 60) i;`).join("\n")
         + "INSERT INTO boards (id) VALUES (1); UPDATE cards SET board_id = 1;", { policies: true });
 }, 60_000);
@@ -193,6 +194,33 @@ it("a table whose related table masks its rows on read still narrows the lists t
     await settle();
     expect(readersOn(s.realtime)).toEqual(["u1"]);
 }, 60_000);
+
+describe("the lock a write takes before its UPDATE", () => {
+    const locks = async (data: Record<string, unknown>) => {
+        const taken: string[] = [];
+        const query = s.db.query.bind(s.db);
+        const spy = jest.spyOn(s.db, "query").mockImplementation((text, ...rest) => { taken.push(...text.toLowerCase().match(/for (no key )?update/g) ?? []); return query(text, ...rest); });
+        const statuses = [
+            await s.rest(u1, "slugged/1", "PATCH", data),
+            await s.rest(u1, "slugged/bulk", "PATCH", { where: { id: ["==", 1] }, data }),
+            await s.rest(u1, "slugged/bulk", "PATCH", { updates: [{ id: 1, data }, { id: 2, data: { title: "b" } }] }),
+            await s.rest(u1, "slugged?onConflict=id", "POST", { id: 1, ownerId: "u1", ...data })
+        ].map(({ status }) => Math.floor(status / 100));
+        spy.mockRestore();
+        expect(statuses).toEqual([2, 2, 2, 2]);
+        return taken;
+    };
+
+    // The weaker lock lets in the key-share lock of a row that points here
+    // being added, and an UPDATE of a unique column then waits for that row's
+    // transaction: a deadlock when it goes on to update this row (a rollup).
+    it("is the UPDATE's own: the stronger one where it sets a unique column", async () => {
+        await openLists(s.realtime, "slugged");
+        expect(new Set(await locks({ slug: "new" }))).toEqual(new Set(["for update"]));
+        expect(new Set(await locks({ title: "new" }))).toEqual(new Set(["for no key update"]));
+        await settle();
+    }, 60_000);
+});
 
 describe("with change capture on", () => {
     it.each([["PATCH", "UPDATE"], ["DELETE", "DELETE"]] as const)("a %s and its echo from a capture trigger, which names the key alone, read one list", async (method, op) => {
