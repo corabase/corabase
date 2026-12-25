@@ -63,6 +63,8 @@ interface DatabaseFailure {
     message: string;
     detail?: string;
     hint?: string;
+    constraint?: string;
+    column?: string;
 }
 
 function databaseFailure(error: unknown, depth = 0): DatabaseFailure | undefined {
@@ -72,11 +74,15 @@ function databaseFailure(error: unknown, depth = 0): DatabaseFailure | undefined
         const message: unknown = Reflect.get(error, "message");
         const detail: unknown = Reflect.get(error, "detail");
         const hint: unknown = Reflect.get(error, "hint");
+        const constraint: unknown = Reflect.get(error, "constraint");
+        const column: unknown = Reflect.get(error, "column");
         return {
             code,
             message: typeof message === "string" ? message : "",
             ...(typeof detail === "string" && detail ? { detail } : {}),
-            ...(typeof hint === "string" && hint ? { hint } : {})
+            ...(typeof hint === "string" && hint ? { hint } : {}),
+            ...(typeof constraint === "string" && constraint ? { constraint } : {}),
+            ...(typeof column === "string" && column ? { column } : {})
         };
     }
     return databaseFailure(Reflect.get(error, "cause"), depth + 1);
@@ -84,6 +90,27 @@ function databaseFailure(error: unknown, depth = 0): DatabaseFailure | undefined
 
 /** SQLSTATEs that say the cached signature no longer describes the function. */
 const STALE_SIGNATURE_CODES = new Set(["42883", "42804", "42P13", "42725"]);
+
+/**
+ * What a write in the function broke, without the values Postgres's `DETAIL`
+ * repeats: they may be of a row the caller cannot read. A function that raises
+ * such a code itself names no constraint, and wrote its sentence for the caller.
+ */
+function constraintRefusal({ code, message, constraint, column }: DatabaseFailure): string {
+    if (!constraint && !column && message) return message;
+    const named = constraint ? ` (${constraint})` : "";
+    switch (code) {
+        case "23502": return `A required value is missing${column ? `: "${column}" cannot be empty` : ""}.`;
+        case "23503": return `A foreign key${named} does not allow this: the row it points at does not exist, or other rows still reference this one.`;
+        case "23505": return `A row with the same value exists already: the unique constraint${named} was violated.`;
+        case "23514": return `A value is not allowed by the check constraint${named}.`;
+        default: return `A constraint${named} does not allow this.`;
+    }
+}
+
+/** Class 23 codes that say other rows are in the way, a 409 as on the data API. */
+const isConflict = ({ code, message }: DatabaseFailure): boolean =>
+    code === "23505" || code === "23001" || code === "23P01" || (code === "23503" && /^update or delete on table/i.test(message));
 
 /**
  * A database failure as the caller should see it, or `undefined` to leave it
@@ -120,6 +147,10 @@ function rpcFailure(def: AnyRpcDef, failure: DatabaseFailure): ApiError | undefi
                 ? `"${enumValue[2]}" is not one of the values of ${enumValue[1]}.`
                 : `A value passed to or computed by ${def.name} is not valid for its type (SQLSTATE ${failure.code}).`;
         return new ApiError(400, "RPC_INVALID_ARGUMENT", message, { rpc: def.name, sqlState: failure.code }, true);
+    }
+    if (failure.code.startsWith("23")) {
+        return new ApiError(isConflict(failure) ? 409 : 400, `PG_${failure.code}`, constraintRefusal(failure),
+            { rpc: def.name, sqlState: failure.code }, true);
     }
     return undefined;
 }
