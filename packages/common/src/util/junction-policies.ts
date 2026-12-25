@@ -6,7 +6,7 @@ import {
     policy
 } from "@corabase/types";
 import type { ColumnDescriptor, RelationDescriptor, TableDescriptor } from "@corabase/types";
-import { getPolicyOperations } from "@corabase/utils";
+import { getPolicyNamesForRule, getPolicyOperations, toPostgresIdentifier } from "@corabase/utils";
 import { securityRuleToConditions } from "./policy/securityRuleToConditions";
 import { requiresServerOrAdmin } from "./policy/compileRulePolicies";
 import { tableDefaultPoliciesDisabled } from "./auth-default-policies";
@@ -210,6 +210,19 @@ export interface PolicyJunction {
 }
 
 /**
+ * The name of the grant that reads a junction's links. On a table name of 54
+ * bytes or more, Postgres would store `<table>_default_edge_read` as it stores
+ * the admin's read grant, and the schema was refused; there, it is named as a
+ * rule whose operations collide is. `isDerivedJunctionPolicyName` in
+ * `@corabase/server-postgres` knows both.
+ */
+function junctionReadPolicyName(table: string): string {
+    const name = `${table}_default_edge_read`;
+    if (toPostgresIdentifier(name) !== toPostgresIdentifier(`${table}_default_admin_read`)) return name;
+    return getPolicyNamesForRule({ name, operations: ["select", "insert"] }, table)[0];
+}
+
+/**
  * The full derived policy set for a junction table: the locked server/admin
  * baseline, the endpoint-visibility read grant, inherited write grants, and
  * inherited restrictive gates. Returns `[]` when every declaring collection set
@@ -240,7 +253,7 @@ export function junctionRules(spec: PolicyJunction): SecurityRule[] {
     // The EXISTS subqueries run under the caller's role, so each endpoint's
     // own RLS applies inside them — visibility is delegated, not copied.
     rules.push({
-        name: `${spec.table}_default_edge_read`,
+        name: junctionReadPolicyName(spec.table),
         operations: ["select"],
         condition: policy.and(
             existsEndpoint(spec.endpoints[0]),

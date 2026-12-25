@@ -14,7 +14,7 @@
  * against exactly what would be applied rather than a reimplementation.
  */
 import { RLS_UID_SQL, type CompiledTable } from "@corabase/types";
-import { ADMIN_REQUEST_POLICY_SUFFIX, toPostgresIdentifier } from "@corabase/utils";
+import { ADMIN_REQUEST_POLICY_SUFFIX, getPolicyNamesForRule, toPostgresIdentifier } from "@corabase/utils";
 
 import { generatePostgresPoliciesDdl, planTablePolicies } from "../schema/generate-postgres-ddl-logic";
 import { planSchema } from "../schema/plan/plan-schema";
@@ -615,6 +615,7 @@ export function isGeneratedPolicyName(name: string, table: string): boolean {
 export function isDerivedJunctionPolicyName(name: string, table: string): boolean {
     // Compared as Postgres stores them: a long table name leaves room for only
     // part of the suffix. A name cut down to the table's own says nothing.
+    if (name === getPolicyNamesForRule({ name: `${table}_default_edge_read`, operations: ["select", "insert"] }, table)[0]) return true;
     return name.length > table.length + 1
         && DERIVED_JUNCTION_SUFFIXES.some(suffix => toPostgresIdentifier(`${table}_default_edge_${suffix}`) === name);
 }

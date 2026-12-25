@@ -3,6 +3,7 @@
  */
 import { PGlite } from "@electric-sql/pglite";
 import { tableModuleNames } from "../src/schema/introspect-db-logic";
+import { isDerivedJunctionPolicyName } from "../src/security/policy-drift";
 import { introspectAndPlan } from "./helpers/adopted-database";
 
 let db: PGlite;
@@ -39,5 +40,19 @@ describe("tables whose names make one file or one export", () => {
         expect(file("visit")).toContain("import { userProfile } from \"./userProfile\";");
         expect(file("visit")).toContain("import { userProfile2 } from \"./user_profile\";");
         expect(file("visit")).toMatch(/b: rel\.belongsTo\(\(\) => userProfile2/);
+    });
+});
+
+describe("a join table with a name as long as Postgres takes", () => {
+    it("has a policy under a name of its own for each rule", async () => {
+        const name = "x".repeat(63);
+        const { plan } = await adopt(`
+            CREATE TABLE a (id int PRIMARY KEY); CREATE TABLE b (id int PRIMARY KEY);
+            CREATE TABLE ${name} (a_id int REFERENCES a, b_id int REFERENCES b, PRIMARY KEY (a_id, b_id));`);
+        const policies = plan.tables.find(table => table.table === name)?.policies.map(policy => policy.name.slice(0, 63)) ?? [];
+        expect(policies.length).toBeGreaterThan(4);
+        expect(new Set(policies).size).toBe(policies.length);
+        // Those of the links are known as such, for a table declared since to drop.
+        expect(policies.filter(policy => isDerivedJunctionPolicyName(policy, name))).toHaveLength(1);
     });
 });
