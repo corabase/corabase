@@ -458,6 +458,11 @@ function parseOperand(str: string) {
     if (/^false$/i.test(str)) return policy.literal(false);
     if (/^null$/i.test(str)) return policy.literal(null);
 
+    // A value Postgres spells as a bare word. Reserved, so a column of the name
+    // is quoted; read as one, `owner = CURRENT_USER` was written back as
+    // `owner = c_u_r_r_e_n_t_user`, which no policy can be made with.
+    if (SQL_VALUE_WORD.test(str)) return null;
+
     // Bare field name — but only one that survives the snake-casing the
     // compiler will apply to it. `toSnakeCase("_")` is the empty string, and a
     // field that compiles to an empty column reference emits `= 'x'`, which is
@@ -470,6 +475,9 @@ function parseOperand(str: string) {
 
     return null;
 }
+
+/** The words that are values, not names, in SQL. */
+const SQL_VALUE_WORD = /^(?:current_(?:user|role|date|time|timestamp|catalog|schema)|session_user|system_user|user|localtime|localtimestamp|default)$/i;
 
 /**
  * Whether the decimal numeral `str` survives a trip through a JS `number` and
