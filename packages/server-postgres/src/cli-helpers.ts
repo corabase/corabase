@@ -1125,6 +1125,12 @@ export async function getTriggerExcludes(schemaDir: string): Promise<string[]> {
     return triggerExcludePatterns(await tablesIn(schemaDir));
 }
 
+/** The declared CHECKs the migrations already carry unchanged. @see migratedCheckPatterns */
+export async function getMigratedCheckPatterns(schemaDir: string, migrations: string): Promise<string[]> {
+    const { migratedCheckPatterns } = await import("./schema/plan/check-constraints");
+    return migratedCheckPatterns(await tablesIn(schemaDir), migrations);
+}
+
 /**
  * Query the live database for every user table/view outside the system
  * catalogs. Separated from {@link getTableExcludes} so its failure mode can

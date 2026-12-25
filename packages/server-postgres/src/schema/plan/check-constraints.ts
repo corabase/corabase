@@ -68,6 +68,8 @@ import { CORABASE_SCHEMA, type ColumnDescriptor, type CompiledTable, type TableC
 import { compilePolicyExpression, isIntegerFamilyType, policyTableFromDescriptor, tableCheckColumnKeys } from "@corabase/common";
 import { toPostgresIdentifier, truncateToBytes } from "@corabase/utils";
 
+import { atlasExcludePattern } from "../atlas-exclude";
+
 /** The UTF-16 length function, qualified. A frozen derived name. */
 export const UTF16_LENGTH_FN = `${CORABASE_SCHEMA}.utf16_length`;
 
@@ -253,6 +255,22 @@ export function planTableCheckConstraints(table: TableDescriptor): CheckConstrai
 /** Every table's CHECK constraints, in table order. */
 export function planCheckConstraints(tables: readonly TableDescriptor[]): CheckConstraintPlan[] {
     return tables.flatMap(planTableCheckConstraints);
+}
+
+/**
+ * The constraints `migrations` (the directory's files, in order) already leave
+ * as the schema declares them, as the `schema.table.object` patterns whose
+ * drop is taken out of a new migration (`carved-out-migration.ts`). A changed
+ * rule is not among them: its drop is what makes the migration that carries it.
+ */
+export function migratedCheckPatterns(tables: readonly CompiledTable[], migrations: string): string[] {
+    return planCheckConstraints(tables.map(table => table.descriptor))
+        .filter(check => {
+            const comment = addCheckStatements(check)[1];
+            const last = migrations.lastIndexOf(comment.slice(0, comment.indexOf(" IS ") + " IS ".length));
+            return last !== -1 && migrations.startsWith(comment, last);
+        })
+        .map(check => atlasExcludePattern(check.schema, check.table, check.name));
 }
 
 /** The planned constraint of `table` named `name`, if the schema declares one: what a `23514` is mapped back by. */

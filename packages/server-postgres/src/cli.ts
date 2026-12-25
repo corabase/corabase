@@ -32,6 +32,7 @@ import {
     applyViewsDdl,
     readViewsDdl,
     getTriggerExcludes,
+    getMigratedCheckPatterns,
     readTriggersDdl,
     getTableExcludes,
     getUnusedTypeExcludes,
@@ -461,7 +462,9 @@ async function stripCarvedOutFromNewestMigration(schemaDir: string): Promise<boo
     const patterns = [
         ...await getSearchExcludes(schemaDir),
         ...await getVectorExcludes(schemaDir),
-        ...await getTriggerExcludes(schemaDir)
+        ...await getTriggerExcludes(schemaDir),
+        ...await getMigratedCheckPatterns(schemaDir, listMigrationFiles().map(name =>
+            fs.readFileSync(path.resolve(process.cwd(), migrationsDir(), name), "utf-8")).join("\n"))
     ];
     if (patterns.length === 0) return true;
 
@@ -498,12 +501,12 @@ async function stripCarvedOutFromNewestMigration(schemaDir: string): Promise<boo
     if (result.empty) {
         fs.rmSync(file);
         out(chalk.gray(
-            `  ✓ Dropped ${newest} — it planned nothing but the removal of columns\n` +
+            `  ✓ Dropped ${newest} — it planned nothing but the removal of columns and checks\n` +
             "    Atlas cannot see and Corabase applies itself."
         ));
     } else {
         fs.writeFileSync(file, result.sql, "utf-8");
-        out(chalk.gray(`  ✓ Kept Corabase's own columns out of ${newest} (${result.removed.length} statement(s))`));
+        out(chalk.gray(`  ✓ Kept Corabase's own columns and checks out of ${newest} (${result.removed.length} statement(s))`));
     }
 
     await runAtlas("migrate", ["hash", "--dir", migrationsDirArg()], schemaDir);
