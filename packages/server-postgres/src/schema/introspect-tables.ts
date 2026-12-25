@@ -284,7 +284,8 @@ export async function describeUnmappedTables(
                 : undefined;
         const descriptor: TableDescriptor = {
             ...found,
-            relations: found.relations.filter(relation => relation.kind === "belongsTo"),
+            // A rollup over the table's own rows keeps the relation it counts.
+            relations: found.relations.filter(relation => relation.kind === "belongsTo" || found.columns.some(column => column.rollup?.relation === relation.name)),
             ...(rlsRaised ? { rls: { posture: "admin-only", rules: [], defaultPolicies: true } } : {})
         };
         out.push({
@@ -990,8 +991,13 @@ function describeTable(row: TableRow, shape: TableShape, shapes: ReadonlyMap<str
         schema: context.schema,
         kind: "table",
         ...(description !== undefined ? { description } : {}),
-        columns: applyIntrospectedRollups(context.schema, name, shape.columns, relations, context.metadata.rollups ?? [],
-            (child, column) => shapes.get(child)?.keyByColumn.get(column)),
+        columns: applyIntrospectedRollups(context.schema, name, shape.columns, relations, context.metadata.rollups ?? [], {
+            childKey: (child, column) => shapes.get(child)?.keyByColumn.get(column),
+            referencedColumn: (child, foreignKey) => context.tablesMap.get(child)?.fks
+                .find(fk => fk.column_name === foreignKey && fk.foreign_table_name === name && !meta.pks.includes(fk.foreign_column_name))?.foreign_column_name,
+            taken: shape.taken,
+            note: text => context.note(name, text)
+        }, context.generate),
         primaryKey: meta.pks.map(pk => shape.keyByColumn.get(pk) ?? toWireKey(pk)),
         relations,
         rls: rlsOf(row, name, context)

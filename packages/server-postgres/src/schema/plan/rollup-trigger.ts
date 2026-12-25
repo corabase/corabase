@@ -106,6 +106,8 @@ export interface RollupComment {
     child: string;
     /** The child's column pointing at the parent. */
     foreignKey: string;
+    /** The parent's column the children point at, by SQL name, when it is not its key. */
+    sourceKey?: string;
     /** The aggregated child column, by SQL name, for every aggregate but `count`. */
     value?: string;
     /**
@@ -262,6 +264,7 @@ export function planRollups(
                 column: column.column,
                 child: `${childPlan.schema}.${childPlan.table}`,
                 foreignKey: foreignKey.column,
+                ...(relation.sourceKey !== undefined ? { sourceKey: parentKey } : {}),
                 ...(value ? { value: value.column } : {}),
                 ...recordedWhereColumns(expression, child),
                 rollup,
@@ -544,6 +547,7 @@ export function parseRollupComment(comment: string | null | undefined): RollupCo
         const column: unknown = Reflect.get(parsed, "column");
         const child: unknown = Reflect.get(parsed, "child");
         const foreignKey: unknown = Reflect.get(parsed, "foreignKey");
+        const sourceKey: unknown = Reflect.get(parsed, "sourceKey");
         const value: unknown = Reflect.get(parsed, "value");
         const named: unknown = Reflect.get(parsed, "where");
         const hash: unknown = Reflect.get(parsed, "hash");
@@ -565,6 +569,7 @@ export function parseRollupComment(comment: string | null | undefined): RollupCo
             : undefined;
         return {
             table, column, child, foreignKey,
+            ...(typeof sourceKey === "string" ? { sourceKey } : {}),
             ...(typeof value === "string" ? { value } : {}),
             ...(columns ? { where: columns } : {}),
             rollup: descriptor, hash

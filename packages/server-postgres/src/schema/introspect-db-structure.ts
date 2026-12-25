@@ -42,6 +42,7 @@ import type {
 } from "./introspect-db-logic";
 import { mapPgType } from "./introspect-db-types";
 import type { CheckFactsByTable } from "./introspect-db-constraints";
+import { parseRollupComment } from "./plan/rollup-trigger";
 
 // ── Thresholds ────────────────────────────────────────────────────────
 
@@ -282,6 +283,8 @@ interface AnalysisContext {
     inboundByTable: Map<string, ForeignKeyConstraint[]>;
     uniques: UniqueConstraintRow[];
     rowCounts: Record<string, number>;
+    /** The tables a `.rollup()` column aggregates. */
+    rolledUp: Set<string>;
 }
 
 function buildContext(metadata: SchemaMetadata, tables: Map<string, TableMeta>): AnalysisContext {
@@ -305,7 +308,11 @@ function buildContext(metadata: SchemaMetadata, tables: Map<string, TableMeta>):
         constraintsByTable,
         inboundByTable,
         uniques: metadata.uniques,
-        rowCounts: metadata.rowCounts
+        rowCounts: metadata.rowCounts,
+        rolledUp: new Set((metadata.rollups ?? []).flatMap(comment => {
+            const child = parseRollupComment(comment)?.child;
+            return child?.startsWith(`${metadata.schema}.`) ? [child.slice(metadata.schema.length + 1)] : [];
+        }))
     };
 }
 
@@ -322,6 +329,8 @@ function buildContext(metadata: SchemaMetadata, tables: Map<string, TableMeta>):
  *   attributes from the UI entirely;
  * - nothing references it. A junction with its own dependents is something rows
  *   point *at*, so it needs an identity of its own;
+ * - no `.rollup()` counts its rows: a rollup names a `hasMany` to the table it
+ *   counts, so that table has to be one;
  * - it is in `public`. That is the only schema Corabase reads and creates
  *   junction tables in (`resolveTableJunctions`), so a `manyToMany` folded from
  *   `crm.contacts_tags` would read and write an empty `public.contacts_tags`
@@ -340,6 +349,7 @@ function classifyJunction(table: string, context: AnalysisContext): TableClassif
     if (first.columns[0] === second.columns[0]) return null;
 
     if ((context.inboundByTable.get(table) ?? []).length > 0) return null;
+    if (context.rolledUp.has(table)) return null;
 
     const pair = [first.columns[0], second.columns[0]];
     const uniqueSets = uniqueColumnSets(table, meta.pks, context.uniques);
