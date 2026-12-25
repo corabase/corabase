@@ -87,6 +87,25 @@ describe("the types Atlas's scratch database is given", () => {
         await Promise.all([db.close(), scratch.close()]);
     });
 
+    // `db generate` replays the migrations, and the first one of a project has its policies.
+    it("are a function only a policy or a view calls, made before the statement that calls it", async () => {
+        const db = new PGlite();
+        await db.exec("CREATE FUNCTION owns(id text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;");
+        const { rows } = await db.query<ScratchType>(SCRATCH_TYPES_SQL, [["public"]]);
+        const migration = [
+            `CREATE TABLE "public"."items" ("id" int);`,
+            `CREATE POLICY "mine" ON "public"."items" FOR DELETE USING (owns("id"::text));`,
+            `CREATE VIEW "public"."my_items" AS SELECT "id" FROM "public"."items" WHERE owns("id"::text);`
+        ];
+        const scratch = new PGlite();
+        await scratch.exec(scratchTypesSetupSql(neededScratchTypes(rows.map(row => ({ ...row, usedBy: row.usedBy ?? [] })), migration.join("\n"), []), false));
+        for (const statement of migration) {
+            await scratch.exec("DROP FUNCTION IF EXISTS owns(text) CASCADE");
+            await scratch.exec(statement);
+        }
+        await Promise.all([db.close(), scratch.close()]);
+    });
+
     it("stay quoted, whatever they are called", () => {
         const sql = scratchTypesSetupSql([type("domain", "it's", { schema: "a\"b" })], false);
         expect(sql).toContain(`'CREATE SCHEMA IF NOT EXISTS "a""b"'`);

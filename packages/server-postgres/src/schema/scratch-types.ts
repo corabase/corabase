@@ -3,7 +3,7 @@
  * extension (`citext`, `uuid_generate_v4()`), a domain, a range or composite
  * type, an enum in a schema the project does not declare, a function or a
  * sequence of the database's own that a DEFAULT, a generated column or an index
- * calls.
+ * calls, or, in a migration a diff replays, a policy or a view.
  *
  * Atlas plans in an empty scratch database, twice: it replays the declared
  * tables there, clears it, and replays the live ones. A type it has no model of
@@ -278,7 +278,7 @@ BEGIN
 END
 $corabase_scratch$;
 CREATE EVENT TRIGGER corabase_scratch_types ON ddl_command_start
-    WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE', 'CREATE INDEX') EXECUTE FUNCTION crdb_internal.corabase_scratch_types();`;
+    WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE', 'CREATE INDEX', 'CREATE POLICY', 'ALTER POLICY', 'CREATE VIEW') EXECUTE FUNCTION crdb_internal.corabase_scratch_types();`;
 }
 
 /**
