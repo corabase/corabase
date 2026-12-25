@@ -1,5 +1,5 @@
 ---
-sourceHash: 9a070434de40119d
+sourceHash: 2c5e92682ef61993
 title: Relations
 sidebar_label: Relations
 description: "Vincule tabelas com rel.belongsTo, hasOne, hasMany, manyToMany e via: chaves estrangeiras vinculadas ou derivadas, tabelas de junção com colunas _pivot, regras de exclusão, regras de nomenclatura e joins multi-hop."
@@ -330,9 +330,9 @@ operações de escrita, da mesma forma que o tipo correspondente aceita:
 - uma cadeia **to-many** de **duas etapas através de uma tabela que contém somente vínculos**,
   como em `manyToMany` (sem `_pivot`). Essa tabela precisa estar declarada, conter a chave para
   as duas pontas e, além delas, somente colunas que o banco de dados preenche, como um id ou um
-  timestamp com valor padrão. Conta um valor padrão de qualquer tipo, portanto também uma
-  `quantity` com o padrão `1`: quando uma gravação deixa um vínculo de fora, a linha é excluída
-  com a quantidade que contém.
+  timestamp com valor padrão. Uma constante como valor padrão não conta: uma
+  `quantity` com o padrão `1` pode conter o que alguém informou, e a cadeia é então somente
+  leitura.
 
 Qualquer outra cadeia opera em modo somente leitura: gravar vínculos remove e insere linhas da
 tabela intermediária, o que levaria o conteúdo junto. O mesmo vale para uma cadeia que faz o join

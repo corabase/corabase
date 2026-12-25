@@ -1,5 +1,5 @@
 ---
-sourceHash: 9a070434de40119d
+sourceHash: 2c5e92682ef61993
 title: Relationen
 sidebar_label: Relationen
 description: "Tabellen verknüpfen mit rel.belongsTo, hasOne, hasMany, manyToMany und via: gebundene oder abgeleitete Fremdschlüssel, Junction-Tabellen mit _pivot-Spalten, Löschregeln, Benennungsregeln und Multi-Hop-Joins."
@@ -260,7 +260,7 @@ Jeder Schritt verknüpft `table`, wobei `from` eine Spalte der vorherigen Tabell
 `cardinality` ist `"many"`, sofern Sie nicht `"one"` angeben. Über zwei Arten von Ketten kann geschrieben werden, und zwar genau so, wie über die Art geschrieben wird, die sie vertreten:
 
 - eine **To-One**-Kette aus **einem Schritt** zu einer Spalte des Ziels, die nicht dessen Primärschlüssel ist: Die Zielzeile enthält den Schlüssel, wie bei `hasOne`;
-- eine **To-Many**-Kette aus **zwei Schritten über eine Tabelle, die nur Verknüpfungen enthält**, wie bei `manyToMany` (ohne `_pivot`). Diese Tabelle muss deklariert sein, den Schlüssel zu beiden Enden enthalten und daneben nur Spalten, die die Datenbank füllt, etwa eine ID oder einen Zeitstempel mit Standardwert. Ein Standardwert jeder Art zählt, eine `quantity` mit dem Standardwert `1` also auch: Lässt ein Schreibvorgang eine Verknüpfung weg, wird die Zeile samt ihrer Menge gelöscht.
+- eine **To-Many**-Kette aus **zwei Schritten über eine Tabelle, die nur Verknüpfungen enthält**, wie bei `manyToMany` (ohne `_pivot`). Diese Tabelle muss deklariert sein, den Schlüssel zu beiden Enden enthalten und daneben nur Spalten, die die Datenbank füllt, etwa eine ID oder einen Zeitstempel mit Standardwert. Eine Konstante als Standardwert zählt nicht: Eine `quantity` mit dem Standardwert `1` kann enthalten, was jemand eingegeben hat, und die Kette ist dann schreibgeschützt.
 
 Jede andere Kette ist schreibgeschützt: Das Schreiben von Verknüpfungen löscht und erstellt Zeilen der mittleren Tabelle, und deren Inhalt ginge damit verloren. Das gilt auch für eine Kette, die über einen zusammengesetzten Schlüssel oder eine Liste von Bedingungen verknüpft. Schreiben Sie stattdessen die Zeilen der mittleren Tabelle direkt. Ein Erstell- oder Aktualisierungsvorgang, der sie benennt, wird mit `400 RELATION_NOT_WRITABLE` abgelehnt, ebenso wie ein verschachtelter Schreibvorgang über ein beliebiges `via`.
 

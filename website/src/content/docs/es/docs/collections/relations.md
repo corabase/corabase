@@ -1,5 +1,5 @@
 ---
-sourceHash: 9a070434de40119d
+sourceHash: 2c5e92682ef61993
 title: Relaciones
 sidebar_label: Relaciones
 description: "Vincula tablas con rel.belongsTo, hasOne, hasMany, manyToMany y via: claves foráneas vinculadas o derivadas, tablas de unión con columnas _pivot, reglas de eliminación, reglas de nomenclatura y uniones de múltiples saltos."
@@ -260,7 +260,7 @@ Cada paso une `table`, donde `from` nombra una columna de la tabla anterior (est
 `cardinality` es `"many"` a menos que indiques `"one"`. Se puede escribir a través de dos cadenas, de la misma forma en que se escribe para el tipo al que sustituyen:
 
 - una cadena **to-one** de **un paso** hacia una columna del destino que no sea su clave primaria: la fila de destino contiene la clave, como ocurre con `hasOne`;
-- una cadena **to-many** de **dos pasos a través de una tabla que solo contiene enlaces**, como ocurre con `manyToMany` (sin `_pivot`). Esa tabla debe estar declarada, tener la clave hacia ambos extremos y, aparte de ellas, solo columnas que rellena la base de datos, como un id o una marca de tiempo con valor por defecto. Cuenta un valor por defecto de cualquier tipo, así que también una `quantity` con el valor por defecto `1`: cuando una escritura deja fuera un enlace, la fila se elimina con la cantidad que contiene.
+- una cadena **to-many** de **dos pasos a través de una tabla que solo contiene enlaces**, como ocurre con `manyToMany` (sin `_pivot`). Esa tabla debe estar declarada, tener la clave hacia ambos extremos y, aparte de ellas, solo columnas que rellena la base de datos, como un id o una marca de tiempo con valor por defecto. Una constante como valor por defecto no cuenta: una `quantity` con el valor por defecto `1` puede contener lo que alguien introdujo, y la cadena es entonces de solo lectura.
 
 Cualquier otra cadena es de solo lectura: escribir enlaces elimina e inserta filas de la tabla intermedia, y se llevaría su contenido. También lo es la que une por una clave compuesta o por una lista de condiciones. En su lugar, escribe directamente las filas de la tabla intermedia. Una creación o actualización que la especifique se rechaza con `400 RELATION_NOT_WRITABLE`, al igual que una escritura anidada a través de cualquier `via`.
 

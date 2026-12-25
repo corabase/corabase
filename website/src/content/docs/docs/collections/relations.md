@@ -333,9 +333,9 @@ through, the way the kind they stand in for is written:
 - a **to-many** chain of **two steps through one table that holds only links**, as
   with `manyToMany` (with no `_pivot`). That table must be declared, hold the
   key to both ends, and beside them only columns the database fills, such as an
-  id or a timestamp with a default. A default of any kind counts, so a `quantity`
-  with the default `1` does too: when a write leaves a link out, the row is deleted
-  with the quantity it holds.
+  id or a timestamp with a default. A constant default does not count: a
+  `quantity` with the default `1` may hold what somebody entered, and the chain is then
+  read-only.
 
 Every other chain is read-only: writing links deletes and inserts the middle
 table's rows, which would take content with it. So is one that joins on a

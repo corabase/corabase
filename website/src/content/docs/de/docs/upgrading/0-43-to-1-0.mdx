@@ -1,5 +1,5 @@
 ---
-sourceHash: a837f4eab6ccc5da
+sourceHash: 98234f1da9bcc4bf
 slug: de/docs/upgrading/0-43-to-1-0
 title: Upgrade von 0.43 auf 1.0
 sidebar_label: 0.43 → 1.0
@@ -310,17 +310,16 @@ mittleren Tabelle für jede weggelassene Verknüpfung: `products.orders` über `
 Bestellpositionen samt ihren Mengen. Ein `via` über eine deklarierte Tabelle, die den Schlüssel zu beiden
 Enden hat und daneben nur Spalten, die die Datenbank füllt, wird wie bisher geschrieben.
 
-Eine Spalte mit einem Standardwert jeder Art gilt als von der Datenbank gefüllt, auch bei einer Konstante
-wie `.default(1)`. Hat jede andere Spalte von `order_items` einen, wird das `via` weiterhin geschrieben, und
-`PATCH products/4 { orders: [] }` löscht weiterhin die Bestellpositionen dieses Produkts. Suchen Sie unter
-Ihren Tabellen nach solchen: Weder der Server noch die Typprüfung nennen sie.
+Eine Spalte mit einer Konstante als Standardwert, etwa `.default(1)`, gilt nicht als von der Datenbank
+gefüllt: Sie kann enthalten, was jemand eingegeben hat. Die ID, eine serielle Nummer, eine zufällige UUID,
+ein von der Datenbank gesetzter Zeitstempel und jeder andere berechnete Standardwert zählen.
 
 **Das Symptom, das Sie sehen würden:** `400 RELATION_NOT_WRITABLE`, und nichts ist geschrieben. In den
 generierten Typen verschwindet das Feld aus `Insert` und `Update`, sodass die Typprüfung die Stellen findet.
 
 **Was zu tun ist:** Generieren Sie das SDK neu, und tun Sie dann eines davon:
 
-- die Zeilen der mittleren Tabelle direkt schreiben, bei einer Tabelle mit Inhalt, auch wo das `via` noch geschrieben werden kann
+- die Zeilen der mittleren Tabelle direkt schreiben, bei einer Tabelle mit Inhalt
 - die Verknüpfungstabelle mit `defineTable` deklarieren, wenn sie nur Verknüpfungen enthält
 - [`rel.manyToMany`](/docs/collections/relations/) verwenden, mit `pivot` für Spalten der Verknüpfung
 

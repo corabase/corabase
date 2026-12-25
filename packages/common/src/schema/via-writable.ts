@@ -14,9 +14,29 @@ function stepColumn(step: JoinStep, side: "from" | "to", table: string): string 
     return columns[0].slice(dot + 1);
 }
 
-/** Whether the database gives the column its value when a row is inserted without it. */
+/**
+ * Whether a default's SQL calls a function or reads the clock. Text and casts
+ * are left out first, which may hold a parenthesis of their own.
+ */
+function isComputed(expression: string): boolean {
+    const bare = expression
+        .replace(/'(?:[^']|'')*'/g, "")
+        .replace(/::\s*"?\w+"?(?:\."?\w+"?)?(?:\s+varying)?\s*(?:\([\d,\s]*\))?/gi, "");
+    return /[\w"]\s*\(|\b(?:current_(?:date|time|timestamp|user)|localtime(?:stamp)?)\b/i.test(bare);
+}
+
+/**
+ * Whether the column holds only what the database put there, so a link deleted
+ * and made again loses nothing by it: a number, a random id, the time. A
+ * constant default is no such value. `quantity` with a default of 1 is what
+ * somebody ordered. Nor is one the schema does not state, except for the row's
+ * own id.
+ */
 function filledByDatabase(column: ColumnDescriptor): boolean {
-    return (column.default !== undefined && column.default.kind !== "server")
+    const given = column.default;
+    return given?.kind === "random-uuid" || given?.kind === "identity"
+        || (given?.kind === "sql" && isComputed(given.expression))
+        || (given?.kind === "database" && column.primaryKey === true)
         || column.generated !== undefined
         || column.rollup !== undefined
         || column.stamp?.value === "now"
@@ -41,7 +61,7 @@ const pointsAt = (table: TableDescriptor, column: string, to: string): boolean =
  * their quantities, `authors.reviews` over `posts` took the posts.
  *
  * So the middle table must be one the schema knows, hold the key to both ends,
- * and beside them only columns the database fills. A to-one `via` writes the
+ * and beside them only columns the database computes. A to-one `via` writes the
  * column its step joins to on the target, which must not be the target's own
  * primary key.
  */

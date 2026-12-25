@@ -1,5 +1,5 @@
 ---
-sourceHash: a837f4eab6ccc5da
+sourceHash: 98234f1da9bcc4bf
 slug: es/docs/upgrading/0-43-to-1-0
 title: Actualizar de 0.43 a 1.0
 sidebar_label: 0.43 → 1.0
@@ -314,17 +314,16 @@ cada enlace que faltaba: asignar `products.orders` a través de `order_items` el
 sus cantidades. Un `via` a través de una tabla declarada que tiene la clave hacia ambos extremos y, aparte
 de ellas, solo columnas que rellena la base de datos, se escribe como antes.
 
-Una columna con un valor por defecto de cualquier tipo cuenta como rellenada por la base de datos, también
-una constante como `.default(1)`. Si todas las demás columnas de `order_items` tienen uno, el `via` se sigue
-escribiendo, y `PATCH products/4 { orders: [] }` sigue eliminando las líneas de pedido de ese producto. Busca
-tablas así entre las tuyas: ni el servidor ni la comprobación de tipos las nombran.
+Una columna con una constante como valor por defecto, como `.default(1)`, no cuenta como rellenada por la
+base de datos: puede contener lo que alguien introdujo. Sí cuentan el id, un número de serie, un UUID
+aleatorio, una marca de tiempo que pone la base de datos y cualquier otro valor por defecto calculado.
 
 **El síntoma que verías:** `400 RELATION_NOT_WRITABLE`, sin nada escrito. En los tipos generados el campo
 desaparece de `Insert` y `Update`, así que la comprobación de tipos encuentra los sitios.
 
 **Qué hacer:** genera de nuevo el SDK y haz después una de estas cosas:
 
-- escribe directamente las filas de la tabla intermedia, si es una tabla con contenido, también donde el `via` aún se puede escribir
+- escribe directamente las filas de la tabla intermedia, si es una tabla con contenido
 - declara la tabla de enlaces con `defineTable`, si solo contiene enlaces
 - usa [`rel.manyToMany`](/docs/collections/relations/), con `pivot` para las columnas del enlace
 

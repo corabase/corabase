@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { col, defineTable, defineView, rel, type AnyTableDef, type ColumnsShape, type JoinStep, type RelationsShape } from "@corabase/types";
+import { col, defineTable, defineView, rel, sql, type AnyTableDef, type ColumnsShape, type JoinStep, type RelationsShape } from "@corabase/types";
 
 import { compileTables, type AnySchemaDef } from "../../src/schema/compile-tables";
 
@@ -41,7 +41,7 @@ describe("a to-many via through one table", () => {
         expect(writable([table("links", { id: col.serial().primaryKey(), ...keys })])).toBe(true);
         expect(writable([table("links", {
             id: col.uuid().primaryKey().defaultRandom(), ...keys,
-            created_at: col.timestamp({ withTimezone: true }).onCreateNow(), weight: col.integer().default(1)
+            created_at: col.timestamp({ withTimezone: true }).onCreateNow(), linked_on: col.date().default(sql`CURRENT_DATE`)
         })])).toBe(true);
     });
 
@@ -52,7 +52,10 @@ describe("a to-many via through one table", () => {
     });
 
     it("is read-only over a table with content", () => {
-        const contents: ColumnsShape[] = [{ note: col.text() }, { quantity: col.integer().notNull() }, { added_by: col.text().onCreateUser() }];
+        const contents: ColumnsShape[] = [{ note: col.text() }, { quantity: col.integer().notNull() }, { added_by: col.text().onCreateUser() },
+            // A constant stands for what somebody may have set since.
+            { quantity: col.integer().default(1) }, { quantity: col.integer().default(sql`1`) }, { role: col.text().default(sql`'viewer (own)'::text`) },
+            { code: col.varchar({ length: 20 }).default(sql`'new'::character varying(20)`) }, { price: col.numeric().default(sql`(0)::numeric(10,2)`) }];
         for (const content of contents) {
             expect(writable([table("links", { id: col.serial().primaryKey(), ...keys, ...content })])).toBe(false);
         }
@@ -86,7 +89,8 @@ describe("a to-many via through one table", () => {
             tags: rel.manyToMany(() => tags, { through: "links", sourceKey: "post_id", targetKey: "tag_id", pivot })
         });
         expect(writable([linking({})])).toBe(true);
-        expect(writable([linking({ position: col.integer().default(0) })])).toBe(true);
+        expect(writable([linking({ added_at: col.timestamp({ withTimezone: true }).defaultNow() })])).toBe(true);
+        expect(writable([linking({ position: col.integer().default(0) })])).toBe(false);
         expect(writable([linking({ role: col.text() })])).toBe(false);
     });
 

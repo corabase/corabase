@@ -1,5 +1,5 @@
 ---
-sourceHash: a837f4eab6ccc5da
+sourceHash: 98234f1da9bcc4bf
 slug: pt/docs/upgrading/0-43-to-1-0
 title: Atualizando da 0.43 para a 1.0
 sidebar_label: 0.43 → 1.0
@@ -313,17 +313,16 @@ cada vínculo deixado de fora: definir `products.orders` através de `order_item
 as suas quantidades. Um `via` através de uma tabela declarada que tem a chave para as duas pontas e, além
 delas, somente colunas que o banco de dados preenche, é gravado como antes.
 
-Uma coluna com um valor padrão de qualquer tipo conta como preenchida pelo banco de dados, inclusive uma
-constante como `.default(1)`. Se todas as outras colunas de `order_items` tiverem um, o `via` continua sendo
-gravado, e `PATCH products/4 { orders: [] }` continua removendo os itens de pedido daquele produto. Procure
-tabelas assim entre as suas: nem o servidor nem a verificação de tipos as apontam.
+Uma coluna com uma constante como valor padrão, como `.default(1)`, não conta como preenchida pelo banco de
+dados: ela pode conter o que alguém informou. Contam o id, um número serial, um UUID aleatório, um timestamp
+definido pelo banco de dados e qualquer outro valor padrão calculado.
 
 **O sintoma que você veria:** `400 RELATION_NOT_WRITABLE`, sem nada gravado. Nos tipos gerados o campo sai de
 `Insert` e `Update`, então a verificação de tipos encontra os lugares.
 
 **O que fazer:** gere o SDK de novo e depois faça uma destas coisas:
 
-- grave diretamente as linhas da tabela intermediária, para uma tabela com conteúdo, também onde o `via` ainda pode ser gravado
+- grave diretamente as linhas da tabela intermediária, para uma tabela com conteúdo
 - declare a tabela de vínculos com `defineTable`, se ela contém somente vínculos
 - use [`rel.manyToMany`](/docs/collections/relations/), com `pivot` para as colunas do vínculo
 

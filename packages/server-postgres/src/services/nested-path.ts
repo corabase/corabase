@@ -152,7 +152,7 @@ export function assertNoReadOnlyRelationValues(values: Record<string, unknown>, 
     throw ApiError.badRequest(
         `${list} on '${table.slug}' ${named.length > 1 ? "are read-only `via` relations" : "is a read-only `via` relation"}: ` +
         "only single-hop via relations are writable — a to-many chain through one declared table that holds the key to " +
-        "both ends and no content of its own, or a to-one chain of one step to a column of the target other than its " +
+        "both ends and no content of its own (a column with a constant default is content), or a to-one chain of one step to a column of the target other than its " +
         `primary key. Write the rows of ${joinedTables(named, table, registry)} directly.`,
         "RELATION_NOT_WRITABLE",
         { collection: table.slug, fields: named }
