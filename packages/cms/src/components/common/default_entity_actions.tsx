@@ -24,7 +24,7 @@ import {
     lazyChunk
 } from "@corabase/ui";
 import type { User } from "@corabase/types";
-import type { RowAction, UserCreationResult } from "@corabase/cms-types";
+import type { CorabaseContext, RowAction, UserCreationResult } from "@corabase/cms-types";
 import {
     apiBaseOf,
     populateFetchCache,
@@ -43,7 +43,14 @@ import { callerHoldsScope, callerMayLackScope } from "../../util/caller_scopes";
 import { resolveDefaultSelectedView } from "@corabase/app";
 import { CreationResultDialog } from "../admin/CreationResultDialog";
 import { adminRowOfRow, useAdminUserRequest } from "@corabase/app";
-import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import {
+    CollectionRegistryContext,
+    NavigationStateContext,
+    UrlContext
+} from "../../hooks/navigation/contexts";
+import { SidePanelControllerContext } from "../../hooks/useSidePanel";
+import { SideDialogsControllerContext } from "../../contexts/SideDialogsControllerContext";
+import React, { Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 export const editRowAction: RowAction = {
     icon: <PencilIcon size={iconSize.smallest}/>,
@@ -169,6 +176,32 @@ export const copyRowAction: RowAction = {
 }
 
 /**
+ * The controllers an action was run with, for a dialog it opens. The dialogs
+ * controller draws at `<Corabase>`, outside the admin, where a relation of the
+ * record being deleted found no table ("Collection not found: customers").
+ */
+function WithControllersOf({ context, children }: { context: CorabaseContext; children: React.ReactNode }) {
+    const registry = useContext(CollectionRegistryContext);
+    const urls = useContext(UrlContext);
+    const navigation = useContext(NavigationStateContext);
+    const sidePanel = useContext(SidePanelControllerContext);
+    const sideDialogs = useContext(SideDialogsControllerContext);
+    return (
+        <CollectionRegistryContext.Provider value={context.collectionRegistryController ?? registry}>
+            <UrlContext.Provider value={context.urlController ?? urls}>
+                <NavigationStateContext.Provider value={context.navigationStateController ?? navigation}>
+                    <SideDialogsControllerContext.Provider value={context.sideDialogsController ?? sideDialogs}>
+                        <SidePanelControllerContext.Provider value={context.sidePanelController ?? sidePanel}>
+                            {children}
+                        </SidePanelControllerContext.Provider>
+                    </SideDialogsControllerContext.Provider>
+                </NavigationStateContext.Provider>
+            </UrlContext.Provider>
+        </CollectionRegistryContext.Provider>
+    );
+}
+
+/**
  * The destructive row action, in its two readings.
  *
  * The mechanics are identical — both issue a DELETE at the row's path — but
@@ -219,7 +252,7 @@ function buildRemoveEntityAction({
                     if (!collection || !path)
                         throw new Error(`${key}RowAction: Collection is undefined`);
                     const entity = adminRowOfRow(row, id, path, collection);
-                    return <Suspense fallback={null}><DeleteEntityDialog
+                    return <Suspense fallback={null}><WithControllersOf context={context}><DeleteEntityDialog
                         target={entity}
                         path={path}
                         collection={collection}
@@ -240,7 +273,7 @@ function buildRemoveEntityAction({
                                 navigateBack?.();
                             }
                         }}
-                        onClose={closeDialog}/></Suspense>;
+                        onClose={closeDialog}/></WithControllersOf></Suspense>;
                 }
             });
             return Promise.resolve(undefined);

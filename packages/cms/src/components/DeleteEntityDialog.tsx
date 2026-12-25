@@ -286,7 +286,6 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
     return (
         <Dialog
             maxWidth={singleEntity ? "2xl" : "lg"}
-            aria-labelledby="delete-dialog"
             open={open}
             // Escape and a click outside are a cancel, not just a close: the
             // abort flag is what stops a bulk delete's queue, and a dialog that
@@ -295,7 +294,7 @@ export function DeleteEntityDialog<M extends Record<string, unknown>>({
                 if (!open) handleCancel();
             }}
         >
-            <DialogTitle id="delete-dialog-title">
+            <DialogTitle>
                 {dialogTitle}
             </DialogTitle>
             <DialogContent fullHeight={true}>
