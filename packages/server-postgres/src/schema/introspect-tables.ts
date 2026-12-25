@@ -523,7 +523,9 @@ function shapeTable(meta: TableMeta, context: TableContext): TableShape {
     // Wire keys, in the order the runtime has always taken them: the columns
     // that are not a link's first, in physical order, then the relation names,
     // then the link columns.
-    const taken = new Set<string>();
+    // Nor what every JavaScript object has: a write that does not name the
+    // column `constructor` stored the text of that function in it.
+    const taken = new Set<string>(Object.getOwnPropertyNames(Object.prototype));
     const keyByColumn = new Map<string, string>();
     const isFolded = (col: TableColumn): boolean => linkColumns.has(col.column_name) && !meta.pks.includes(col.column_name);
     for (const col of meta.columns) {
