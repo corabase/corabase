@@ -1,5 +1,5 @@
 ---
-sourceHash: 951042fcf7b63754
+sourceHash: 4c44ae3d943574fd
 title: Acquisizione delle modifiche al database (CDC)
 sidebar_label: Acquisizione delle modifiche al database
 description: "Eventi in tempo reale per ogni scrittura confermata, indipendentemente da come è stata eseguita: i trigger di acquisizione, l'impostazione REALTIME_CDC e i relativi requisiti."
@@ -18,7 +18,7 @@ Il CDC è controllato dalla variabile d'ambiente `REALTIME_CDC`:
 | `auto` *(predefinito)* | Legge le modifiche dal WAL dove il database lo consente, altrimenti usa i trigger di acquisizione, altrimenti ripiega sul realtime a livello di applicazione. Ogni fallback produce una riga di log informativa, non un avviso. Zero configurazione. Consulta [Acquisizione dal WAL](#acquisizione-dal-wal). |
 | `trigger` | Forza l'acquisizione basata su trigger. Funziona su qualsiasi PostgreSQL, comprese le istanze gestite senza replica logica. Emette un avviso (invece di eseguire un fallback silenzioso) se non riesce a effettuare il provisioning. |
 | `wal` | Legge le modifiche dal write-ahead log tramite replica logica invece dei trigger, in modo che una scrittura non esegua alcun trigger e non invii alcun `NOTIFY`. Richiede `wal_level=logical` e un ruolo abilitato alla replica; ripiega su `trigger`, con un avviso, quando manca uno dei due requisiti. Consulta [Acquisizione dal WAL](#acquisizione-dal-wal). |
-| `off` | Solo realtime a livello di applicazione. Utilizzalo per evitare l'overhead dei trigger per singola scrittura su carichi di lavoro ad alta intensità di scrittura. Un avvio con `off` che possiede lo schema **rimuove** anche i trigger di acquisizione e le funzioni installati da un avvio precedente, registrando quanti ne ha eliminati; disattivando l'impostazione, l'avvio successivo li installerà nuovamente. |
+| `off` | Solo realtime a livello di applicazione. Utilizzalo per evitare l'overhead dei trigger per singola scrittura su carichi di lavoro ad alta intensità di scrittura. Le righe che il database modifica da sé (un trigger, un rollup, un'eliminazione a cascata o un `SET NULL` da un'altra tabella) non vengono allora annunciate agli elenchi aperti. Un avvio con `off` che possiede lo schema **rimuove** anche i trigger di acquisizione e le funzioni installati da un avvio precedente, registrando quanti ne ha eliminati; disattivando l'impostazione, l'avvio successivo li installerà nuovamente. |
 
 La stessa configurazione corrisponde
 all'opzione `realtime.cdc` dell'adapter Postgres, per un server che la configura da

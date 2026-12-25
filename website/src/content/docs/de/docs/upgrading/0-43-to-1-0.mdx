@@ -1,5 +1,5 @@
 ---
-sourceHash: 7861d76c8a1fc6ef
+sourceHash: e3824c47720806e9
 slug: de/docs/upgrading/0-43-to-1-0
 title: Upgrade von 0.43 auf 1.0
 sidebar_label: 0.43 → 1.0
@@ -262,7 +262,7 @@ an einer Zahl scheitert.
 **Was zu tun ist:** Entfernen Sie das Parsen. Wo jede Ziffer zählt, casten Sie im eigenen SQL der
 Funktion nach `text`.
 
-## 208. --field ist typisiert, und --raw-field ist ein String
+## 208. `--field` ist typisiert, und `--raw-field` ist ein String
 
 **Wen das betrifft:** Skripte, die `cora api` oder `cora functions invoke` mit den langen
 Flags `--field` oder `--raw-field` aufrufen.
@@ -281,7 +281,7 @@ auf stderr eine Zeile aus, die mit `!` beginnt.
 cora functions invoke create-order --field quantity=2 --raw-field sku=00123
 ```
 
-## 209. cora db push --yes genehmigt keine destruktiven Änderungen mehr
+## 209. `cora db push --yes` genehmigt keine destruktiven Änderungen mehr
 
 **Wen das betrifft:** CI und Skripte, die `cora db push --yes` ausführen, auch mit `--prune-policies`.
 

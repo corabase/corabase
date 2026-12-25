@@ -1,5 +1,5 @@
 ---
-sourceHash: 63e5682d6b90a0c6
+sourceHash: 824f22e5dd2ed864
 title: Importazione ed esportazione dati
 sidebar_label: Importazione ed esportazione dati
 description: Importa dati da file CSV, JSON ed Excel nelle tue collezioni ed esporta i dati delle collezioni in formato CSV o JSON con campi calcolati opzionali.
@@ -53,9 +53,9 @@ Una cella viene convertita solo se il tipo della proprietà può contenere esatt
 
 Una data priva di orario corrisponde a quel giorno in UTC. Per le date scritte nel formato `05/01/2024`, l'ordine viene stabilito dalla colonna: un primo numero superiore a 12 imposta la colonna con il giorno per primo, mentre un secondo numero superiore a 12 imposta il mese per primo. Se la colonna non fornisce indicazioni univoche, la scelta si basa sulle impostazioni internazionali del browser; se contiene entrambi gli ordini, una data interpretabile in entrambi i modi non viene convertita.
 
-Una cella vuota equivale all'assenza di valore: non imposta nulla e viene applicato il valore predefinito specificato per tale proprietà.
+Una cella vuota equivale all'assenza di valore: non imposta nulla. In una riga nuova viene applicato il valore predefinito specificato per tale proprietà; una riga esistente mantiene ciò che ha.
 
-Un file esportato da una collezione viene reimportato mantenendo gli stessi valori, sia in formato CSV che JSON. Una mappa con campi dichiarati viene letta allocando una colonna per campo (`address.street`), esattamente come viene scritta dall'esportazione; qualsiasi altro valore, compresi geopoint o mappe chiave-valore, occupa una sola colonna. Un numero epoch compreso tra -10.000.000.000 e 10.000.000.000 viene interpretato in secondi, pertanto una data tra il 7 settembre 1969 e il 26 aprile 1970 esportata come timestamp non viene ripristinata: esporta tali date come testo. Un campo relativo all'ora del giorno interpreta un numero inferiore a un giorno (86.400.000) come i millisecondi trascorsi dalla mezzanotte generati dall'esportazione.
+Un file esportato da una collezione viene reimportato mantenendo gli stessi valori, sia in formato CSV che JSON. Una mappa con campi dichiarati viene letta allocando una colonna per campo (`address.street`), esattamente come viene scritta dall'esportazione; qualsiasi altro valore, compresi geopoint o mappe chiave-valore, occupa una sola colonna. Un numero epoch compreso tra -10.000.000.000 e 10.000.000.000 viene interpretato in secondi, a meno che la colonna non contenga almeno due numeri diversi fuori da quell'intervallo, che sono millisecondi: allora lo è tutta la colonna. Una data tra il 7 settembre 1969 e il 26 aprile 1970 esportata come timestamp viene quindi ripristinata quando altre date della colonna rivelano l'unità. Esporta come testo una colonna che contiene solo date simili. Un campo relativo all'ora del giorno interpreta un numero inferiore a un giorno (86.400.000) come i millisecondi trascorsi dalla mezzanotte generati dall'esportazione.
 
 ### Valori che non possono essere importati
 

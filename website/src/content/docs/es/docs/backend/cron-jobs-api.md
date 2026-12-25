@@ -2,6 +2,7 @@
 sourceHash: b631df6bbb6bcfe6
 title: "API de Cron Jobs"
 sidebar_label: "API de Cron Jobs"
+description: "Lista, ejecuta, pausa y reanuda cron jobs mediante la API REST, o con el `client.cron` tipado del SDK."
 ---
 
 ## API REST

@@ -1,5 +1,5 @@
 ---
-sourceHash: b3968ea20b37f651
+sourceHash: c0ecddb7e8019e92
 title: Schema-Generierung
 sidebar_label: Schema-Generierung
 description: Generieren Sie Drizzle-ORM-Schemas aus den Tabellen in backend/schema, erstellen Sie SQL-Migrationen, introspektieren Sie eine bestehende Datenbank in defineTable-Dateien und halten Sie Ihre Datenbank mit der Corabase-CLI synchron.
@@ -135,8 +135,7 @@ cora schema introspect
   `col.vector({ dimensions })`, Identity- und Serial-Schlüssel, Standardwerte — genau so
   geschrieben, wie Drizzle sie schreibt. Ein Typ, den kein Builder benennt, wird zu
   `col.custom({ dataType: "<sql type>" })`, was Corabase so ausliefert, wie der
-  Treiber es zurückgibt; `db generate` und `db push` verweigern ihn, bis der Planer
-  ihn verarbeiten kann
+  Treiber es zurückgibt, und nicht prüft
 - Deklariert die Fremdschlüsselspalte, das dazugehörige `belongsTo` und das umgekehrte
   `hasMany` auf dem Ziel; eine Zwischentabelle (Junction Table) wird zu einem `manyToMany`, deren eigene
   Spalten zum `pivot`
@@ -151,7 +150,7 @@ cora schema introspect
 - Wandelt ein lesbares CHECK (`total >= 0`) in das `.validate()` der Spalte um und belässt das Constraint selbst in der Datenbank, wo der nachfolgende Push es beibehält. Jedes CHECK wird außerdem unter "Not carried over" mit seinem SQL aufgeführt: Ein Push in eine *neue* Datenbank erstellt die Validierung, nicht das Constraint
 - Deklariert jeden einfachen Index (nur Spalten, btree, gin oder brin, kein Prädikat) in den `indexes` der Tabelle. Ein Index nur auf einer Fremdschlüsselspalte wird der Relation überlassen, die einen erstellt
 - Mit `--from supabase` übersetzt es die Konventionen von Supabase für eine Datenbank, von der Sie migrieren: Ein Spaltenstandardwert von `auth.uid()` wird zu `.onCreateUser()` (der Server schreibt die ID des Aufrufers), eine Spalte, die eine Supabase-Benutzer-ID enthält (dieser Standardwert oder ein Fremdschlüssel auf `auth.users`), wird zu `col.text().userId()`, da `cora.users.id` und `cora.uid()` Text sind, und eine Policy `TO authenticated` / `TO anon` verliert die Rolle (eine Corabase-Datenbank hat keines von beidem) und erfordert stattdessen einen angemeldeten / abgemeldeten Aufrufer; eine Policy nur für `service_role` wird verworfen. Jede Änderung wird oben in der Tabellendatei vermerkt. Ohne das Flag bleiben diese unverändert (Corabase, das auf derselben Datenbank neben Supabase läuft, benötigt sie weiterhin), und der Durchlauf gibt an, wann er sie gefunden hat
-- Endet mit dem, was **nicht** übernommen wurde: Funktionen, Trigger, Extensions, CHECKs, Indizes, die `indexes` nicht ausdrücken kann, Fremdschlüssel über mehrere Spalten oder in ein anderes Schema. Das SQL zur Wiederherstellung jedes Elements, das Postgres ausgeben kann, wird in `backend/sql/_introspected-left-behind.sql` geschrieben, ein Entwurf: Prüfen Sie ihn, machen Sie ihn wiederholbar ausführbar und benennen Sie ihn ohne das führende `_` um; `cora db push` und jedes Deploy wenden ihn an, wann immer er sich geändert hat
+- Endet mit dem, was **nicht** übernommen wurde: Funktionen, Trigger, Extensions, CHECKs, Indizes, die `indexes` nicht ausdrücken kann, Fremdschlüssel über mehrere Spalten oder in ein anderes Schema sowie Einstellungen, für die eine Tabellendatei kein Wort hat: Vererbung, `UNLOGGED`, eine Collation, die Regeln einer Domain, ein aufgeschobenes oder ein `NOT VALID`-Constraint, `GENERATED ALWAYS`. Zu jedem Punkt steht dabei, was `db push` damit macht. Das SQL zur Wiederherstellung jedes Elements, das Postgres ausgeben kann, wird in `backend/sql/_introspected-left-behind.sql` geschrieben, ein Entwurf: Prüfen Sie ihn, machen Sie ihn wiederholbar ausführbar und benennen Sie ihn ohne das führende `_` um; `cora db push` und jedes Deploy wenden ihn an, wann immer er sich geändert hat
 - Erinnert Sie daran, dass `DATABASE_URL` weiterhin die gelesene Datenbank benennt: Bei einer Migration ist das die Quelle, und ein `db push` würde jetzt hineinschreiben
 - Ersetzt in einem Headless-Projekt die `ai-instructions.md` des Scaffolds ("the database is the schema") durch die Backend-only-Schema-in-Code-Regeln, sofern die Datei exakt so vorliegt, wie das Scaffold sie geschrieben hat; eine bearbeitete Datei bleibt unangetastet, und der Befehl gibt an, welche ihrer Regeln nicht mehr gelten
 - Schreibt Dinge, die nicht exakt abgebildet werden konnten, in einen Kommentar oben in der Tabellendatei und ins Terminal — eine geschlossene Menge von Strings auf einer Textspalte, eine generierte Spalte, deren Ausdruck nicht gelesen werden konnte, ein benutzerdefinierter Typ — zusammen mit den Auswirkungen, die ein Push darauf hätte

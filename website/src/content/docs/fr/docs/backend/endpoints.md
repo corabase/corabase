@@ -1,5 +1,5 @@
 ---
-sourceHash: dba6d8614221e848
+sourceHash: bcf503db4ac1e480
 title: Index des points de terminaison
 sidebar_label: Index des points de terminaison
 description: Toutes les routes HTTP montées par un backend Corabase — données, authentification, stockage, administration, méta — avec les conditions d'accès (gates) de chacune et la page associée.
@@ -71,7 +71,7 @@ Un projet qui ne déclare aucune table et n'en inspecte aucune sert ce préfixe 
 | `POST` | `/api/auth/register` | none | [Authentification](/docs/backend/authentication/) |
 | `POST` | `/api/auth/login` | none | [Points de terminaison d'authentification](/docs/backend/auth-endpoints/) |
 | `POST` | `/api/auth/refresh` | none (un jeton de rafraîchissement) | [Points de terminaison d'authentification](/docs/backend/auth-endpoints/) |
-| `POST` | `/api/auth/logout` | session | [Points de terminaison d'authentification](/docs/backend/auth-endpoints/) |
+| `POST` | `/api/auth/logout` | none (met fin à la session du jeton d'actualisation reçu) | [Points de terminaison d'authentification](/docs/backend/auth-endpoints/) |
 | `GET` | `/api/auth/me` | session | [Points de terminaison d'authentification](/docs/backend/auth-endpoints/) |
 | `PATCH` | `/api/auth/me` | session | [Points de terminaison d'authentification](/docs/backend/auth-endpoints/) |
 | `GET` | `/api/auth/sessions` | session | [Points de terminaison d'authentification](/docs/backend/auth-endpoints/) |
@@ -105,12 +105,14 @@ Un projet qui ne déclare aucune table et n'en inspecte aucune sert ce préfixe 
 | `GET` | `/api/auth/mfa/factors` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `DELETE` | `/api/auth/mfa/unenroll` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `POST` | `/api/auth/mfa/recovery-codes` | session (`aal2`) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
-| `POST` | `/api/auth/mfa/challenge` | none (une connexion en cours) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
-| `POST` | `/api/auth/mfa/challenge/verify` | none (un identifiant de challenge) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
+| `POST` | `/api/auth/mfa/challenge` | session, ou le jeton d'une connexion en cours | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
+| `POST` | `/api/auth/mfa/challenge/verify` | session, ou le jeton d'une connexion en cours | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `GET` | `/api/auth/scopes` | session | Tous les scopes connus de ce backend, et ceux détenus par l'appelant — [Rôles et scopes](/docs/backend/roles-and-scopes/) |
 | `GET` | `/api/auth/keys` | session (un compte) | Les [clés personnelles](/docs/backend/api-keys/#personal-keys) de l'appelant |
 | `POST` | `/api/auth/keys` | session (un compte) | Demande une connexion datant de moins de 10 minutes, ou le `password` actuel. La clé en clair n'est retournée qu'une seule fois. `403 PERSONAL_KEYS_DISABLED` sauf si la table d'authentification définit `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | session (un compte) | Révoque l'une des clés personnelles de l'appelant |
+| `POST` | `/api/auth/platform-signin` | none (un jeton signé par la plateforme d'hébergement) | C'est ainsi que Corabase Cloud connecte le propriétaire d'un projet à son panneau. Monté uniquement quand la clé de la plateforme est configurée |
+| `POST` | `/api/auth/platform-revoke` | none (un jeton signé par la plateforme d'hébergement) | Reprend le rôle que cette connexion a donné |
 | `GET` | `/.well-known/jwks.json` | none | Le JWKS public, lorsque la [signature asymétrique](/docs/backend/auth-endpoints/#asymmetric-tokens-and-jwks) est configurée |
 
 ## Administration
@@ -119,7 +121,7 @@ Tout ce qui se trouve sous `/api/admin` nécessite un scope du plan d'administra
 
 | Méthode | Chemin | Gate | En savoir plus |
 |---|---|---|---|
-| `POST` | `/api/admin/bootstrap` | none, et seulement tant qu'aucun administrateur n'existe | Refusé en production — voir [Amorçage du premier utilisateur](/docs/backend/authentication/#first-user-bootstrap) |
+| `POST` | `/api/admin/bootstrap` | session, et seulement tant qu'aucun administrateur n'existe | Refusé en production — voir [Amorçage du premier utilisateur](/docs/backend/authentication/#first-user-bootstrap) |
 | `GET` | `/api/admin/users` | `users:read` | Gestion des utilisateurs |
 | `POST` | `/api/admin/users` | `users:write` | Gestion des utilisateurs. Les rôles supérieurs à ceux de l'appelant sont refusés |
 | `POST` | `/api/admin/users/import` | `users:write` | [Importe des comptes](/docs/backend/auth-endpoints/#importing-accounts) en conservant leurs identifiants : pas d'e-mail, pas de mot de passe à moins que son hachage bcrypt ne soit fourni, un identifiant ou un e-mail déjà pris est ignoré. Au maximum 100 par requête. Les rôles supérieurs à ceux de l'appelant sont refusés |
@@ -168,9 +170,9 @@ Tout ce qui se trouve sous `/api/admin` nécessite un scope du plan d'administra
 | `POST` | `/api/admin/branches/:name/merge` | `database:write` | Écrit les lignes de la branche dans son parent, `{ expectedFingerprint, onConflict?, skipBlocked? }` ; `409` si l'un des deux côtés a changé depuis le diff, ou si des lignes sont en conflit |
 | `GET` | `/api/admin/schema/status` | `schema:read` | [Édition de schéma en direct](/docs/backend/live-schema-editing/) |
 | `POST` | `/api/admin/schema/plan` | `schema:read` | Planifie une modification ; n'en applique jamais |
-| `POST` | `/api/admin/schema/apply` | `schema:write` | Une personne uniquement, sauf si `CORABASE_LIVE_SCHEMA_ALLOW_MACHINE_APPLY` |
+| `POST` | `/api/admin/schema/apply` | `schema:read` et `schema:write` | Une personne uniquement, sauf si `CORABASE_LIVE_SCHEMA_ALLOW_MACHINE_APPLY` |
 | `POST` | `/api/admin/schema/reconcile/plan` | `schema:read` | Planifie l'assouplissement de `NOT NULL` et la suppression des colonnes non déclarées nommées dans `drop`, pour la [réconciliation de schéma](/docs/cli/schema/#cora-schema-reconcile) ; n'en applique jamais |
-| `POST` | `/api/admin/schema/reconcile/apply` | `schema:write` | Applique un plan de réconciliation, uniquement si son `digest` correspond au `confirm` envoyé |
+| `POST` | `/api/admin/schema/reconcile/apply` | `schema:read` et `schema:write` | Applique un plan de réconciliation, uniquement si son `digest` correspond au `confirm` envoyé |
 | `POST` | `/api/admin/schema/reload` | `schema:write` | Ré-inspecte PostgreSQL et recharge REST, Realtime, OpenAPI, les politiques de stockage, les webhooks, les rôles et les tâches planifiées à chaud, sans redémarrage |
 | `GET` | `/api/admin/db/tables` | `database:read` | Liste les tables PostgreSQL utilisateur avec colonnes, index, politiques RLS et surcharges `cora.table_meta` |
 | `POST` | `/api/admin/db/tables` | `database:write` | Crée une table PostgreSQL avec d'éventuelles politiques RLS et métadonnées initiales (`dryRun: true` prévisualise le SQL), puis recharge à chaud. Dans un projet qui déclare ses tables dans le code, `meta` donne `409` |
@@ -282,7 +284,7 @@ Les réponses comportent `ETag: W/"<schema version>-<view>"`, `Cache-Control: pr
 | `POST` | `/api/storage/metadata` | session + `storageAuthorize`, par clé | [Stockage](/docs/backend/storage/#storage-endpoints) : métadonnées pour jusqu'à 100 objets |
 | `GET` | `/api/storage/list` | session + `storageAuthorize` | [Stockage](/docs/backend/storage/) |
 | `POST` | `/api/storage/folder` | session + `storageAuthorize` | [Stockage](/docs/backend/storage/) |
-| `GET` | `/api/storage/sources` | session | Les sources de stockage nommées servies par ce backend |
+| `GET` | `/api/storage/sources` | none | Les sources de stockage nommées servies par ce backend |
 | `OPTIONS` | `/api/storage/tus` | none | Téléversements reprenables : versions de TUS et extensions prises en charge par ce serveur |
 | `POST` | `/api/storage/tus` | session + `storageAuthorize` | Téléversements reprenables : création |
 | `GET` | `/api/storage/tus/:id` | le propriétaire du téléversement | Téléversements reprenables : décalage (offset) |
@@ -343,6 +345,7 @@ Les documents `.well-known` se trouvent à la **racine (origin)**, et non sous `
 | Méthode | Chemin | Gate | En savoir plus |
 |---|---|---|---|
 | `GET` | `/.well-known/oauth-protected-resource` | none | Métadonnées RFC 9728 désignant cette ressource et son serveur d'autorisation. Servies également sous la forme avec suffixe de chemin |
+| `GET` | `/.well-known/oauth-protected-resource/mcp` | none | Le même document, au chemin que la RFC 9728 donne à une ressource avec chemin |
 | `GET` | `/.well-known/oauth-authorization-server` | none | Métadonnées RFC 8414 : les points de terminaison, types d'octroi (grant types) et méthodes PKCE pris en charge par ce déploiement |
 | `POST` | `/mcp` | Porteur OAuth (bearer), ou une clé d'API | Le point de terminaison du protocole MCP. Agit **en tant que l'utilisateur connecté** (ou en tant que l'entité représentée par la clé), de sorte que chaque lecture et écriture est soumise aux mêmes RLS. Les scopes `data:*` déterminent les outils proposés |
 | `GET` | `/mcp` | Porteur OAuth (bearer), ou une clé d'API | Répond `405` avec `Allow: POST, DELETE` : ce serveur n'ouvre aucun flux initié par le serveur. Le jeton est vérifié en premier, de sorte qu'un jeton manquant ou expiré reçoit plutôt le challenge `401` |
@@ -359,7 +362,8 @@ Le propre point de terminaison MCP du panneau d'administration ne fait pas parti
 
 | Méthode | Chemin | Gate | En savoir plus |
 |---|---|---|---|
-| `POST` | `/api/admin/apps/mcp` | session, jamais anonyme | **Expérimental.** Les mêmes outils que `/mcp`, pour la personne connectée, avec `data:read`, `data:write` et `data:delete`, selon son RLS. La vue `savedAppsView` du panneau d'administration ouvre les [applications enregistrées](/docs/ai/remote-mcp/) par son intermédiaire |
+| `POST` | `/api/admin/apps/mcp` | session, jamais anonyme | **Expérimental.** Les mêmes outils que `/mcp`, pour la personne connectée, avec `data:read`, `data:write` et `data:delete`, selon son RLS. La vue `savedAppsView` du panneau d'administration ouvre les [applications enregistrées](/docs/ai/remote-mcp/) par son intermédiaire. `GET` répond `405` et `DELETE` `204`, comme sur `/mcp` |
+| `POST` | `/api/admin/mcp` | un jeton signé par la plateforme d'hébergement | Les outils de données pour le connecteur Corabase hébergé. Monté uniquement quand la clé de la plateforme est configurée. `GET` et `DELETE` répondent comme sur `/mcp` |
 
 ## Voir aussi
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: a3a41afb9952a160
+sourceHash: b8b0ce53ece5b24c
 title: Hooks Backend Globaux
 sidebar_label: Hooks globaux
 description: "Appliquez des hooks de cycle de vie transversaux à chaque table au niveau du serveur : exportez les hooks depuis backend/hooks.ts, selon la même structure TableHooks que celle utilisée par les hooks propres à une table."
@@ -262,7 +262,7 @@ export const hooks: TableHooks = {
 };
 ```
 
-Notez ce que cela apporte et ce que cela implique : si la ligne d'audit ne peut pas être écrite, la suppression n'a pas lieu non plus. Pour un journal d'audit, c'est généralement ce qui est recherché. Si ce n'est pas le cas, interceptez l'erreur dans le hook et indiquez-le dans un commentaire.
+Notez ce que cela apporte et ce que cela implique : si la ligne d'audit ne peut pas être écrite, la suppression n'a pas lieu non plus. Pour un journal d'audit, c'est généralement ce qui est recherché. Si ce n'est pas le cas, interceptez l'erreur dans le hook et indiquez-le dans un commentaire. Une écriture qu'un hook fait via `context.data` est entièrement annulée quand elle échoue, avec le travail, les tâches, les webhooks et les événements de ses hooks ; un hook peut donc intercepter l'échec et continuer.
 
 ### Logique spécifique à une table
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 951042fcf7b63754
+sourceHash: 4c44ae3d943574fd
 title: Captura de alterações do banco de dados
 sidebar_label: Captura de alterações do banco de dados
 description: "Eventos em tempo real para cada gravação confirmada, independentemente de como foi feita: os gatilhos de captura, a configuração REALTIME_CDC e o que eles precisam."
@@ -18,7 +18,7 @@ O CDC é controlado pela variável de ambiente `REALTIME_CDC`:
 | `auto` *(padrão)* | Lê as alterações do WAL quando o banco de dados permitir; caso contrário, usa os triggers de captura; se não, recorre ao realtime em nível de aplicação como fallback. Cada fallback é uma linha de log informativa, não um aviso. Zero configuração. Consulte [Captura a partir do WAL](#captura-a-partir-do-wal). |
 | `trigger` | Força a captura baseada em triggers. Funciona em qualquer PostgreSQL, incluindo instâncias gerenciadas sem replicação lógica. Emite um aviso (em vez de fazer fallback silencioso) se não conseguir provisionar. |
 | `wal` | Lê as alterações do write-ahead log por meio de replicação lógica em vez de triggers, para que uma gravação não execute nenhum trigger e não envie nenhum `NOTIFY`. Requer `wal_level=logical` e uma role com permissão de replicação; recorre a `trigger`, com um aviso, caso algum deles esteja ausente. Consulte [Captura a partir do WAL](#captura-a-partir-do-wal). |
-| `off` | Apenas realtime em nível de aplicação. Use isso para evitar a sobrecarga de triggers por gravação em cargas de trabalho com muitas gravações. Uma inicialização com `off` que seja proprietária do schema também **remove** os triggers e funções de captura instalados por uma inicialização anterior e registra quantos removeu; remova a definição da variável e a próxima inicialização os instalará novamente. |
+| `off` | Apenas realtime em nível de aplicação. Use isso para evitar a sobrecarga de triggers por gravação em cargas de trabalho com muitas gravações. As linhas que o próprio banco de dados altera (um trigger, um rollup, uma cascata ou um `SET NULL` vindo de outra tabela) não são então anunciadas às listas abertas. Uma inicialização com `off` que seja proprietária do schema também **remove** os triggers e funções de captura instalados por uma inicialização anterior e registra quantos removeu; remova a definição da variável e a próxima inicialização os instalará novamente. |
 
 A mesma configuração é a opção `realtime.cdc` do adaptador Postgres, para um servidor que a configura em código. `REALTIME_CDC`, quando definida, tem precedência.
 

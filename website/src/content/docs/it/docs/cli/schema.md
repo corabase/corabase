@@ -1,5 +1,5 @@
 ---
-sourceHash: b3968ea20b37f651
+sourceHash: c0ecddb7e8019e92
 title: Generazione dello Schema
 sidebar_label: Generazione dello Schema
 description: Genera schemi Drizzle ORM dalle tabelle in backend/schema, crea migrazioni SQL, esegui l'introspezione di un database esistente in file defineTable e mantieni il tuo database sincronizzato con la CLI di Corabase.
@@ -137,8 +137,7 @@ cora schema introspect
   `col.vector({ dimensions })`, chiavi identity e serial, valori predefiniti — formulati secondo la sintassi
   di Drizzle. Un tipo non supportato da alcun builder diventa
   `col.custom({ dataType: "<sql type>" })`, che Corabase restituisce così come
-  fornito dal driver; `db generate` e `db push` lo rifiutano fino a quando il planner
-  non è in grado di gestirlo
+  fornito dal driver e non controlla
 - Dichiara la colonna foreign-key, la relazione `belongsTo` su di essa e la corrispondente
   `hasMany` sull'entità di destinazione; una tabella di giunzione diventa una `manyToMany`, le cui
   colonne costituiscono il `pivot`
@@ -153,7 +152,7 @@ cora schema introspect
 - Converte i vincoli CHECK interpretabili (`total >= 0`) nel metodo `.validate()` della colonna, mantenendo il vincolo effettivo nel database, dove il push successivo continuerà a preservarlo. Ciascun CHECK viene inoltre elencato in "Not carried over" con il relativo SQL: un push su un *nuovo* database creerà la validazione, non il vincolo
 - Dichiara ogni indice semplice (solo colonne, btree, gin o brin, senza predicati) negli `indexes` della tabella. Un indice presente sulla sola colonna foreign key viene delegato alla relazione, che provvede a crearne uno
 - Con `--from supabase`, adatta le convenzioni di Supabase per un database in fase di migrazione: un valore predefinito di colonna pari ad `auth.uid()` diventa `.onCreateUser()` (il server registra l'ID del chiamante), una colonna contenente un ID utente di Supabase (tale valore predefinito o una foreign key verso `auth.users`) diventa `col.text().userId()`, poiché `cora.users.id` e `cora.uid()` sono di tipo text, e una policy `TO authenticated` / `TO anon` perde il ruolo (un database Corabase non prevede né l'uno né l'altro) richiedendo invece un chiamante autenticato / non autenticato; le policy destinate esclusivamente a `service_role` vengono rimosse. Ciascuna modifica viene annotata all'inizio del file della tabella. Senza questo flag, tali elementi vengono lasciati invariati (Corabase in esecuzione sullo stesso database in parallelo con Supabase ne ha ancora bisogno), e l'esecuzione segnala dove sono stati riscontrati
-- Conclude indicando ciò che **non** è stato riportato: funzioni, trigger, estensioni, CHECK, indici non esprimibili tramite `indexes`, foreign key composte da più colonne o rivolte verso un altro schema. L'SQL in grado di ricreare ciascuno di questi elementi supportati da Postgres viene scritto in `backend/sql/_introspected-left-behind.sql`, una bozza: esaminalo, rendilo idempotente per esecuzioni ripetute e rinominalo rimuovendo il carattere iniziale `_`; `cora db push` e ogni successivo deploy lo applicheranno ogni volta che risulterà modificato
+- Conclude indicando ciò che **non** è stato riportato: funzioni, trigger, estensioni, CHECK, indici non esprimibili tramite `indexes`, foreign key composte da più colonne o rivolte verso un altro schema, e impostazioni per cui un file di tabella non ha una parola: ereditarietà, `UNLOGGED`, una collation, le regole di un dominio, un vincolo differito o `NOT VALID`, `GENERATED ALWAYS`. Per ognuna dice che cosa ne fa `db push`. L'SQL in grado di ricreare ciascuno di questi elementi supportati da Postgres viene scritto in `backend/sql/_introspected-left-behind.sql`, una bozza: esaminalo, rendilo idempotente per esecuzioni ripetute e rinominalo rimuovendo il carattere iniziale `_`; `cora db push` e ogni successivo deploy lo applicheranno ogni volta che risulterà modificato
 - Ricorda che `DATABASE_URL` punta ancora al database analizzato: in una migrazione questo rappresenta l'origine, e un `db push` eseguito a questo punto scriverebbe direttamente al suo interno
 - In un progetto headless, sostituisce le istruzioni `ai-instructions.md` dello scaffold ("the database is the schema") con le regole di schema-in-code specifiche per il backend, a patto che il file sia identico a come generato dallo scaffold; un file modificato non viene toccato, e il comando segnala quali regole non sono più valide
 - Inserisce ciò che non è stato possibile determinare con certezza in un commento in cima al file della tabella e nel terminale — un set chiuso di stringhe su una colonna di testo, una colonna generata la cui espressione non è stata analizzata, un tipo personalizzato — descrivendo come verrebbe trattato da un push

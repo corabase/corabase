@@ -1,5 +1,5 @@
 ---
-sourceHash: dba6d8614221e848
+sourceHash: bcf503db4ac1e480
 title: Endpunkt-Index
 sidebar_label: Endpunkt-Index
 description: Jede HTTP-Route, die ein Corabase-Backend bereitstellt – Daten, Auth, Speicher, Admin, Meta – mit dem jeweiligen Gate und der Seite, die sie erklärt.
@@ -84,7 +84,7 @@ Präfix ein einziges `404 NO_TABLES` aus. Siehe [Nur Backend](/docs/getting-star
 | `POST` | `/api/auth/register` | none | [Authentifizierung](/docs/backend/authentication/) |
 | `POST` | `/api/auth/login` | none | [Auth-Endpunkte](/docs/backend/auth-endpoints/) |
 | `POST` | `/api/auth/refresh` | none (ein Refresh-Token) | [Auth-Endpunkte](/docs/backend/auth-endpoints/) |
-| `POST` | `/api/auth/logout` | session | [Auth-Endpunkte](/docs/backend/auth-endpoints/) |
+| `POST` | `/api/auth/logout` | none (beendet die Sitzung des gesendeten Refresh-Tokens) | [Auth-Endpunkte](/docs/backend/auth-endpoints/) |
 | `GET` | `/api/auth/me` | session | [Auth-Endpunkte](/docs/backend/auth-endpoints/) |
 | `PATCH` | `/api/auth/me` | session | [Auth-Endpunkte](/docs/backend/auth-endpoints/) |
 | `GET` | `/api/auth/sessions` | session | [Auth-Endpunkte](/docs/backend/auth-endpoints/) |
@@ -118,12 +118,14 @@ Präfix ein einziges `404 NO_TABLES` aus. Siehe [Nur Backend](/docs/getting-star
 | `GET` | `/api/auth/mfa/factors` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `DELETE` | `/api/auth/mfa/unenroll` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `POST` | `/api/auth/mfa/recovery-codes` | session (`aal2`) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
-| `POST` | `/api/auth/mfa/challenge` | none (eine laufende Anmeldung) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
-| `POST` | `/api/auth/mfa/challenge/verify` | none (eine Challenge-ID) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
+| `POST` | `/api/auth/mfa/challenge` | session oder das Token einer laufenden Anmeldung | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
+| `POST` | `/api/auth/mfa/challenge/verify` | session oder das Token einer laufenden Anmeldung | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `GET` | `/api/auth/scopes` | session | Jeder Scope, den dieses Backend kennt, und diejenigen, über die der Aufrufer verfügt – [Rollen und Scopes](/docs/backend/roles-and-scopes/) |
 | `GET` | `/api/auth/keys` | session (ein Konto) | Die eigenen [persönlichen Schlüssel](/docs/backend/api-keys/#personal-keys) des Aufrufers |
 | `POST` | `/api/auth/keys` | session (ein Konto) | Erfordert eine Anmeldung innerhalb der letzten 10 Minuten oder das aktuelle `password`. Der Klartextschlüssel wird nur einmal zurückgegeben. `403 PERSONAL_KEYS_DISABLED`, es sei denn, die Auth-Tabelle setzt `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | session (ein Konto) | Widerruft einen der eigenen Schlüssel des Aufrufers |
+| `POST` | `/api/auth/platform-signin` | none (ein von der Hosting-Plattform signiertes Token) | So meldet Corabase Cloud den Eigentümer eines Projekts in dessen Panel an. Nur eingebunden, wenn der Schlüssel der Plattform konfiguriert ist |
+| `POST` | `/api/auth/platform-revoke` | none (ein von der Hosting-Plattform signiertes Token) | Nimmt die Rolle zurück, die diese Anmeldung vergeben hat |
 | `GET` | `/.well-known/jwks.json` | none | Das öffentliche JWKS, wenn [asymmetrisches Signieren](/docs/backend/auth-endpoints/#asymmetric-tokens-and-jwks) konfiguriert ist |
 
 ## Admin
@@ -136,7 +138,7 @@ eine Tabelle beschränkter Schlüssel erreicht hiervon nichts. Siehe [Rollen und
 
 | Methode | Pfad | Gate | Mehr |
 |---|---|---|---|
-| `POST` | `/api/admin/bootstrap` | none, und nur solange kein Admin existiert | In der Produktionsumgebung abgelehnt – siehe [First User Bootstrap](/docs/backend/authentication/#first-user-bootstrap) |
+| `POST` | `/api/admin/bootstrap` | session, und nur solange kein Admin existiert | In der Produktionsumgebung abgelehnt – siehe [First User Bootstrap](/docs/backend/authentication/#first-user-bootstrap) |
 | `GET` | `/api/admin/users` | `users:read` | Benutzerverwaltung |
 | `POST` | `/api/admin/users` | `users:write` | Benutzerverwaltung. Rollen, die über die eigenen des Aufrufers hinausgehen, werden abgelehnt |
 | `POST` | `/api/admin/users/import` | `users:write` | [Importiert Konten](/docs/backend/auth-endpoints/#importing-accounts) unter Beibehaltung ihrer IDs: keine E-Mail, kein Passwort, es sei denn, dessen bcrypt-Hash wird mitgeliefert, bereits vergebene IDs oder E-Mails werden übersprungen. Maximal 100 pro Anfrage. Rollen, die über die eigenen des Aufrufers hinausgehen, werden abgelehnt |
@@ -185,9 +187,9 @@ eine Tabelle beschränkter Schlüssel erreicht hiervon nichts. Siehe [Rollen und
 | `POST` | `/api/admin/branches/:name/merge` | `database:write` | Schreibt die Zeilen des Branches in sein übergeordnetes Element, `{ expectedFingerprint, onConflict?, skipBlocked? }`; `409`, wenn sich eine der beiden Seiten seit dem Diff geändert hat oder Zeilen in Konflikt stehen |
 | `GET` | `/api/admin/schema/status` | `schema:read` | [Live-Schema-Bearbeitung](/docs/backend/live-schema-editing/) |
 | `POST` | `/api/admin/schema/plan` | `schema:read` | Plant eine Änderung; wendet niemals eine an |
-| `POST` | `/api/admin/schema/apply` | `schema:write` | Nur eine Person, es sei denn, `CORABASE_LIVE_SCHEMA_ALLOW_MACHINE_APPLY` ist gesetzt |
+| `POST` | `/api/admin/schema/apply` | `schema:read` und `schema:write` | Nur eine Person, es sei denn, `CORABASE_LIVE_SCHEMA_ALLOW_MACHINE_APPLY` ist gesetzt |
 | `POST` | `/api/admin/schema/reconcile/plan` | `schema:read` | Plant die Lockerung von `NOT NULL` und das Löschen der in `drop` genannten, nicht deklarierten Spalten für [schema reconcile](/docs/cli/schema/#cora-schema-reconcile); wendet niemals Änderungen an |
-| `POST` | `/api/admin/schema/reconcile/apply` | `schema:write` | Wendet einen Reconcile-Plan nur an, wenn dessen `digest` mit dem gesendeten `confirm` übereinstimmt |
+| `POST` | `/api/admin/schema/reconcile/apply` | `schema:read` und `schema:write` | Wendet einen Reconcile-Plan nur an, wenn dessen `digest` mit dem gesendeten `confirm` übereinstimmt |
 | `POST` | `/api/admin/schema/reload` | `schema:write` | Introspektiert PostgreSQL erneut und lädt REST, Realtime, OpenAPI, Speicherrichtlinien, Webhooks, Rollen und geplante Jobs direkt ohne Neustart neu |
 | `GET` | `/api/admin/db/tables` | `database:read` | Listet Benutzer-PostgreSQL-Tabellen mit Spalten, Indizes, RLS-Policies und `cora.table_meta`-Overlays auf |
 | `POST` | `/api/admin/db/tables` | `database:write` | Erstellt eine PostgreSQL-Tabelle mit optionalen anfänglichen RLS-Policies und Metadaten (`dryRun: true` liefert eine SQL-Vorschau), lädt anschließend live neu. In einem Projekt, das seine Tabellen im Code deklariert, ergibt `meta` `409` |
@@ -320,7 +322,7 @@ Ein per Scaffolding erstelltes Projekt erreicht sie durch Ejecten.
 | `POST` | `/api/storage/metadata` | session + `storageAuthorize`, pro Schlüssel | [Speicher](/docs/backend/storage/#storage-endpoints): Metadaten für bis zu 100 Objekte |
 | `GET` | `/api/storage/list` | session + `storageAuthorize` | [Speicher](/docs/backend/storage/) |
 | `POST` | `/api/storage/folder` | session + `storageAuthorize` | [Speicher](/docs/backend/storage/) |
-| `GET` | `/api/storage/sources` | session | Die benannten Speicherquellen (Storage Sources), die dieses Backend bereitstellt |
+| `GET` | `/api/storage/sources` | none | Die benannten Speicherquellen (Storage Sources), die dieses Backend bereitstellt |
 | `OPTIONS` | `/api/storage/tus` | none | Fortsetzbare Uploads: die TUS-Versionen und -Erweiterungen, die dieser Server unterstützt |
 | `POST` | `/api/storage/tus` | session + `storageAuthorize` | Fortsetzbare Uploads: Erstellung |
 | `GET` | `/api/storage/tus/:id` | der Besitzer des Uploads | Fortsetzbare Uploads: Offset |
@@ -397,6 +399,7 @@ bevor er ein Token besitzt.
 | Methode | Pfad | Gate | Mehr |
 |---|---|---|---|
 | `GET` | `/.well-known/oauth-protected-resource` | none | RFC 9728-Metadaten, die diese Ressource und ihren Autorisierungsserver benennen. Wird auch in der pfad-suffigierten Form bereitgestellt |
+| `GET` | `/.well-known/oauth-protected-resource/mcp` | none | Dasselbe Dokument unter dem Pfad, den RFC 9728 einer Ressource mit Pfad gibt |
 | `GET` | `/.well-known/oauth-authorization-server` | none | RFC 8414-Metadaten: die Endpunkte, Grant-Typen und PKCE-Methoden, die dieses Deployment unterstützt |
 | `POST` | `/mcp` | OAuth-Bearer oder ein API-Schlüssel | Der MCP-Protokoll-Endpunkt. Agiert **als der angemeldete Benutzer** (oder als die Identität des Schlüssels), sodass jeder Lese- und Schreibvorgang demselben RLS unterliegt. Die `data:*`-Scopes bestimmen, welche Tools angeboten werden |
 | `GET` | `/mcp` | OAuth-Bearer oder ein API-Schlüssel | Antwortet mit `405` und `Allow: POST, DELETE`: Dieser Server öffnet keinen serverinitiierten Stream. Das Token wird zuerst geprüft, sodass ein fehlendes oder abgelaufenes Token stattdessen die `401`-Challenge erhält |
@@ -416,7 +419,8 @@ jeden Aufruf auf RLS beschränkt.
 
 | Methode | Pfad | Gate | Mehr |
 |---|---|---|---|
-| `POST` | `/api/admin/apps/mcp` | session, niemals anonym | **Experimentell.** Dieselben Tools wie `/mcp` für die angemeldete Person, mit `data:read`, `data:write` und `data:delete` unter deren RLS. Die `savedAppsView` des Admin-Panels öffnet [gespeicherte Apps](/docs/ai/remote-mcp/) darüber |
+| `POST` | `/api/admin/apps/mcp` | session, niemals anonym | **Experimentell.** Dieselben Tools wie `/mcp` für die angemeldete Person, mit `data:read`, `data:write` und `data:delete` unter deren RLS. Die `savedAppsView` des Admin-Panels öffnet [gespeicherte Apps](/docs/ai/remote-mcp/) darüber. `GET` antwortet mit `405` und `DELETE` mit `204`, wie bei `/mcp` |
+| `POST` | `/api/admin/mcp` | ein von der Hosting-Plattform signiertes Token | Die Datentools für den gehosteten Corabase-Connector. Nur eingebunden, wenn der Schlüssel der Plattform konfiguriert ist. `GET` und `DELETE` antworten wie bei `/mcp` |
 
 ## Verwandte Themen
 

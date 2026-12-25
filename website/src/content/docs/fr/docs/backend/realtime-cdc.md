@@ -1,5 +1,5 @@
 ---
-sourceHash: 951042fcf7b63754
+sourceHash: 4c44ae3d943574fd
 title: Capture des modifications de base de données
 sidebar_label: Capture des modifications de base de données
 description: "Des événements en temps réel pour chaque écriture validée, peu importe son origine : les déclencheurs de capture, le paramètre REALTIME_CDC et leurs prérequis."
@@ -18,7 +18,7 @@ Le CDC est contrôlé par la variable d'environnement `REALTIME_CDC` :
 | `auto` *(par défaut)* | Lit les modifications depuis le WAL lorsque la base de données le permet, sinon utilise les déclencheurs de capture, sinon bascule sur le temps réel au niveau applicatif. Chaque basculement génère une ligne de log d'information, et non un avertissement. Zéro configuration. Voir [Capture depuis le WAL](#capture-depuis-le-wal). |
 | `trigger` | Force la capture basée sur les déclencheurs. Fonctionne sur n'importe quel PostgreSQL, y compris les instances managées sans réplication logique. Avertit (plutôt que de basculer silencieusement) s'il ne peut pas être provisionné. |
 | `wal` | Lit les modifications depuis le journal de transactions (write-ahead log) via la réplication logique au lieu des déclencheurs, de sorte qu'une écriture n'exécute aucun déclencheur et n'envoie aucun `NOTIFY`. Nécessite `wal_level=logical` et un rôle autorisé à répliquer ; bascule sur `trigger`, avec un avertissement, si l'un d'eux est manquant. Voir [Capture depuis le WAL](#capture-depuis-le-wal). |
-| `off` | Temps réel au niveau applicatif uniquement. Utilisez ceci pour éviter la surcharge des déclencheurs par écriture sur les charges de travail intensives en écriture. Un démarrage avec `off` qui possède le schéma **supprime** également les déclencheurs et fonctions de capture installés par un démarrage antérieur, et consigne le nombre d'éléments retirés ; retirez cette variable et le démarrage suivant les réinstallera. |
+| `off` | Temps réel au niveau applicatif uniquement. Utilisez ceci pour éviter la surcharge des déclencheurs par écriture sur les charges de travail intensives en écriture. Les lignes que la base de données change elle-même (un déclencheur, un rollup, une cascade ou un `SET NULL` depuis une autre table) ne sont alors pas annoncées aux listes ouvertes. Un démarrage avec `off` qui possède le schéma **supprime** également les déclencheurs et fonctions de capture installés par un démarrage antérieur, et consigne le nombre d'éléments retirés ; retirez cette variable et le démarrage suivant les réinstallera. |
 
 Ce même paramètre correspond à l'option `realtime.cdc` de l'adaptateur Postgres, pour un serveur qui le configure dans le code. `REALTIME_CDC`, lorsqu'il est défini, est prioritaire.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 2f554fb52399a973
+sourceHash: 1fc510e8ebd37944
 title: "Receta: Integración de webhooks"
 sidebar_label: Webhooks
 description: Usa hooks de tabla para enviar webhooks a servicios externos cuando cambien los datos, sin mantener abierta la transacción de escritura.
@@ -76,6 +76,10 @@ export function sendOrderWebhooks(backend: CorabaseBackendInstance): void {
 Solo el id del webhook se almacena en el trabajo, por lo que su secreto de firma nunca se guarda en `cora.jobs`. Un destino que el dispatcher rechace, o un receptor que responda con una redirección, se envía a dead-letter tras un intento junto con el motivo. Cualquier otra cosa recibe 15 intentos a lo largo de cerca de un día, y después queda en `failed`. Consulta [Webhooks duraderos](/docs/backend/jobs#durable-webhooks).
 
 `setTableHooks` **reemplaza** los hooks que declara la tabla `orders`. Si declara alguno, consérvalos: pasa `composeTableHooks(declared, { afterSave })`, con `composeTableHooks` de `@corabase/server/schema` y `declared` como los propios `hooks` de la tabla (`orders.config.hooks`). Consulta [Combinar conjuntos de hooks](/docs/collections/callbacks/#combining-hook-sets).
+
+### Orden de llegada
+
+Las entregas pueden llegar en un orden distinto al de los cambios: se envían varias a la vez, y una que falló se intenta de nuevo más tarde. Si el orden importa, compara un valor de la fila, como su `updated_at`, con el último que procesaste.
 
 ### Sin una cola de trabajos
 

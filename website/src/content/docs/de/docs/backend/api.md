@@ -1,5 +1,5 @@
 ---
-sourceHash: 2cbce0f0d0dcd740
+sourceHash: f3bebd76507c2ae8
 title: REST API
 sidebar_label: REST API
 description: Automatisch generierte REST-API-Endpunkte für jede Tabelle mit Filterung, Sortierung, Paginierung und Einbindung von Relationen.
@@ -360,7 +360,7 @@ Auf jeden Hook wird gewartet (awaited), und ein Fehler (throw) in einem von ihne
 
 ## OpenAPI / Swagger
 
-Die OpenAPI-Spezifikation wird automatisch aus Ihren Tabellen generiert: Sie beschreibt die Endpunkte für List, Query, Count, Aggregate, Read, Create, Update, Delete und Bulk jeder vom Backend bereitgestellten Tabelle, deren verschachtelte Routen sowie `_batch` samt ihren Query-Parametern und Antwortschemata. Sie ist keine vollständige Abbildung der gesamten HTTP-Oberfläche — die Routen für Auth, Storage, Functions und Cron sind ausschließlich auf dieser Website dokumentiert — und Spalten, die als `.private()` markiert sind, werden darin ausgelassen. Die `description` einer Tabelle und das `.describe()` einer Spalte dienen als deren Beschreibungen.
+Die OpenAPI-Spezifikation wird automatisch aus Ihren Tabellen generiert: Sie beschreibt die Endpunkte für List, Query, Count, Aggregate, Read, Create, Update, Delete und Bulk jeder vom Backend bereitgestellten Tabelle, deren verschachtelte Routen, die Historie und `_batch` sowie die [RPCs](/docs/backend/rpc/), die der Aufrufer aufrufen darf, samt ihren Query-Parametern und Antwortschemata. Sie ist keine vollständige Abbildung der gesamten HTTP-Oberfläche — die Routen für Auth, Storage, Functions und Cron sind ausschließlich auf dieser Website dokumentiert — und Spalten, die als `.private()` markiert sind, werden darin ausgelassen. Die `description` einer Tabelle und das `.describe()` einer Spalte dienen als deren Beschreibungen.
 
 Für eine [`softDelete`](/docs/collections/soft-delete/)-Tabelle gibt die Spezifikation an, dass ein Löschvorgang (einzeln oder per Bulk) die Zeile in den Papierkorb verschiebt, und dokumentiert `?hard=true` für beide Löschvorgänge sowie `?deleted=include|only` für die Liste, das einzelne Lesen, das Zählen und das Aggregieren. Der API-Explorer des Studios sendet nur die in der Spezifikation genannten Parameter; dies ermöglicht es ihm, Zeilen endgültig zu löschen (purge) oder den Papierkorb aufzulisten.
 

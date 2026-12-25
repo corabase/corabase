@@ -1,5 +1,5 @@
 ---
-sourceHash: 951042fcf7b63754
+sourceHash: 4c44ae3d943574fd
 title: Erfassung von Datenbankänderungen
 sidebar_label: Erfassung von Datenbankänderungen
 description: "Echtzeit-Events für jeden bestätigten Schreibvorgang, egal wie er erfolgte: die Erfassungs-Trigger, die Einstellung REALTIME_CDC und deren Voraussetzungen."
@@ -18,7 +18,7 @@ CDC wird über die Umgebungsvariable `REALTIME_CDC` gesteuert:
 | `auto` *(Standard)* | Liest Änderungen aus dem WAL, sofern die Datenbank dies zulässt, nutzt andernfalls die Erfassungs-Trigger und fällt ansonsten auf Echtzeit auf Anwendungsebene zurück. Jeder Fallback ist ein informativer Log-Eintrag, keine Warnung. Zero-Config. Siehe [Erfassung aus dem WAL](#erfassung-aus-dem-wal). |
 | `trigger` | Erzwingt die Trigger-basierte Erfassung. Funktioniert auf jedem PostgreSQL, einschließlich verwalteter Instanzen ohne logische Replikation. Gibt eine Warnung aus (anstatt stillschweigend zurückzufallen), falls die Einrichtung fehlschlägt. |
 | `wal` | Liest Änderungen aus dem Write-Ahead-Log über logische Replikation anstelle von Triggern, sodass ein Schreibvorgang keinen Trigger ausführt und kein `NOTIFY` sendet. Erfordert `wal_level=logical` und eine Rolle mit Replikationsberechtigung; fällt mit einer Warnung auf `trigger` zurück, wenn eines davon fehlt. Siehe [Erfassung aus dem WAL](#erfassung-aus-dem-wal). |
-| `off` | Nur Echtzeit auf Anwendungsebene. Nutzen Sie dies, um den Trigger-Overhead pro Schreibvorgang bei schreibintensiven Workloads zu vermeiden. Ein Start mit `off`, der Eigentümer des Schemas ist, **entfernt** auch die von einem früheren Start installierten Erfassungs-Trigger und -Funktionen und protokolliert, wie viele entfernt wurden; wird die Variable entfernt, installiert der nächste Start sie wieder. |
+| `off` | Nur Echtzeit auf Anwendungsebene. Nutzen Sie dies, um den Trigger-Overhead pro Schreibvorgang bei schreibintensiven Workloads zu vermeiden. Zeilen, die die Datenbank selbst ändert (ein Trigger, ein Rollup, ein Cascade oder `SET NULL` aus einer anderen Tabelle), werden offenen Listen dann nicht gemeldet. Ein Start mit `off`, der Eigentümer des Schemas ist, **entfernt** auch die von einem früheren Start installierten Erfassungs-Trigger und -Funktionen und protokolliert, wie viele entfernt wurden; wird die Variable entfernt, installiert der nächste Start sie wieder. |
 
 Dieselbe Einstellung entspricht
 der Option `realtime.cdc` des Postgres-Adapters für einen Server, der dies im

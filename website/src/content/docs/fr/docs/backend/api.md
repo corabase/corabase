@@ -1,5 +1,5 @@
 ---
-sourceHash: 2cbce0f0d0dcd740
+sourceHash: f3bebd76507c2ae8
 title: API REST
 sidebar_label: API REST
 description: Points de terminaison d'API REST générés automatiquement pour chaque table, avec filtrage, tri, pagination et inclusion des relations.
@@ -360,7 +360,7 @@ Chaque hook est attendu (awaited), et une exception levée par l'un d'eux annule
 
 ## OpenAPI / Swagger
 
-La spécification OpenAPI est générée automatiquement à partir de vos tables : elle décrit les points de terminaison de liste, query, count, aggregate, lecture, création, mise à jour, suppression et opérations en masse (bulk) de chaque table servie par le backend, ses routes imbriquées et `_batch`, avec leurs paramètres de requête et schémas de réponse. Il ne s'agit pas d'une cartographie complète de l'ensemble de la surface HTTP — les routes d'authentification, de stockage, de fonctions et de cron sont documentées uniquement sur ce site — et les colonnes marquées `.private()` en sont exclues. La `description` d'une table et le `.describe()` d'une colonne constituent ses descriptions.
+La spécification OpenAPI est générée automatiquement à partir de vos tables : elle décrit les points de terminaison de liste, query, count, aggregate, lecture, création, mise à jour, suppression et opérations en masse (bulk) de chaque table servie par le backend, ses routes imbriquées, l'historique et `_batch`, ainsi que les [RPC](/docs/backend/rpc/) que l'appelant peut appeler, avec leurs paramètres de requête et schémas de réponse. Il ne s'agit pas d'une cartographie complète de l'ensemble de la surface HTTP — les routes d'authentification, de stockage, de fonctions et de cron sont documentées uniquement sur ce site — et les colonnes marquées `.private()` en sont exclues. La `description` d'une table et le `.describe()` d'une colonne constituent ses descriptions.
 
 Pour une table avec [`softDelete`](/docs/collections/soft-delete/), la spécification indique qu'une suppression, individuelle ou en masse, déplace la ligne dans la corbeille, et documente `?hard=true` pour les deux types de suppression ainsi que `?deleted=include|only` pour la liste, la lecture unique, le comptage et l'agrégation. L'explorateur d'API de Studio n'envoie que les paramètres mentionnés dans la spécification, c'est donc ce qui lui permet de purger une ligne ou de lister la corbeille.
 

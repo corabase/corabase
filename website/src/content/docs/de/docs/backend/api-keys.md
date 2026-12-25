@@ -1,5 +1,5 @@
 ---
-sourceHash: 5417db563ca6ea07
+sourceHash: 7024e5d59b1ae0cb
 title: API-Schlüssel
 sidebar_label: API-Schlüssel
 description: "Langlebige Schlüssel für Skripte, CI, Agenten und Integrationen: Service-Schlüssel und persönliche Schlüssel, die Scopes, die sie besitzen, wie sie mit Row-Level Security zusammenspielen und die Routen, die sie verwalten."
@@ -332,6 +332,7 @@ beiden Routen auf dieselbe Weise:
 |---|---|
 | `400 INVALID_SCOPES` | Ein Scope ist fehlerhaft, unbekannt oder enthält ein Ziel, das er nicht unterstützt. `details.validScopes` listet die Scopes auf, die ein Schlüssel besitzen darf. `keys:*` ist ausgenommen, da kein Schlüssel diesen besitzen darf |
 | `400 UNKNOWN_SCOPE_TARGET` | Ein Ziel benennt eine Tabelle, eine Storage-Quelle oder eine Funktion, die von diesem Backend nicht bereitgestellt wird |
+| `400 INVALID_INPUT` | Ein Feld, das ein neuer Schlüssel nicht hat, etwa ein falsch geschriebenes `expires_at`; die Meldung nennt es. Auch ein fehlender Name oder ein Feld vom falschen Typ |
 | `400 KEY_MANAGEMENT_SCOPE` | `keys:read` oder `keys:write` wurde angefordert |
 | `403 SCOPE_EXCEEDS_CREATOR` | Ein Scope, den der Ersteller nicht besitzt. Ein Schlüssel besitzt niemals mehr Rechte als das Konto, das ihn erstellt hat |
 | `403 ROLE_EXCEEDS_CREATOR` | Eine Service-Schlüssel-Rolle, die der Ersteller nicht besitzt, wenn der Ersteller kein Administrator ist |

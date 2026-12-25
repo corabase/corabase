@@ -1,5 +1,5 @@
 ---
-sourceHash: f92b41f7014e6068
+sourceHash: 37c1e17395340e0a
 title: Descripción general del Backend
 sidebar_label: Backend
 description: El backend de Corabase proporciona un servidor completo con API REST, autenticación, almacenamiento, tiempo real mediante WebSockets e historial de entidades — todo inicializado con una única llamada a función.
@@ -395,7 +395,8 @@ cliente instanciado fuera del navegador sin `baseUrl` falla con
 `BASE_URL_REQUIRED` en lugar de un error de red.
 Una lectura que devuelve éxito
 sin la estructura esperada — un código `204`, un cuerpo vacío, una página sin lista de `data` —
-falla con `UNEXPECTED_RESPONSE` en lugar de interpretarse como "cero filas", y llamadas a
+falla con `UNEXPECTED_RESPONSE` en lugar de interpretarse como "cero filas", una
+escritura que recibe un éxito sin su fila falla igual, salvo que haya renunciado a ella con `returning: false`, y llamadas a
 `createMany`, `updateMany`, `deleteMany` o `batch` que reciban algo distinto a
 un array fallan con `INVALID_BULK_BODY`, el mismo código de error que emite el servidor ante esa situación.
 De este modo, el código de la aplicación puede capturar una sola clase de excepción:

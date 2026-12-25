@@ -1,5 +1,5 @@
 ---
-sourceHash: 5417db563ca6ea07
+sourceHash: 7024e5d59b1ae0cb
 title: Chiavi API
 sidebar_label: Chiavi API
 description: "Chiavi a lunga durata per script, CI, agenti e integrazioni: chiavi di servizio e chiavi personali, gli scope che detengono, come si integrano con la row-level security e le route che le gestiscono."
@@ -230,6 +230,7 @@ Ogni chiave viene verificata rispetto a chi la crea, nello stesso modo su entram
 |---|---|
 | `400 INVALID_SCOPES` | Uno scope non è valido, è sconosciuto o contiene una destinazione non consentita. `details.validScopes` elenca gli scope che una chiave può detenere. Omette `keys:*`, che nessuna chiave può possedere |
 | `400 UNKNOWN_SCOPE_TARGET` | Una destinazione indica una tabella, una sorgente di storage o una funzione che questo backend non gestisce |
+| `400 INVALID_INPUT` | Un campo che una nuova chiave non ha, come un `expires_at` scritto male; il messaggio lo nomina. Anche un nome mancante o un campo del tipo sbagliato |
 | `400 KEY_MANAGEMENT_SCOPE` | È stato richiesto `keys:read` o `keys:write` |
 | `403 SCOPE_EXCEEDS_CREATOR` | Uno scope che il creatore non possiede. Una chiave non ha mai più permessi dell'account che l'ha creata |
 | `403 ROLE_EXCEEDS_CREATOR` | Un ruolo per la chiave di servizio che il creatore non possiede, quando il creatore non è un amministratore |

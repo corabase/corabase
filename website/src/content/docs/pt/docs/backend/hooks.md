@@ -1,5 +1,5 @@
 ---
-sourceHash: a3a41afb9952a160
+sourceHash: b8b0ce53ece5b24c
 title: Hooks Globais de Backend
 sidebar_label: Hooks Globais
 description: "Aplique hooks de ciclo de vida transversais a todas as tabelas no nível do servidor: exporte hooks de backend/hooks.ts, no mesmo formato TableHooks que os hooks da própria tabela usam."
@@ -304,7 +304,9 @@ export const hooks: TableHooks = {
 
 Observe os prós e contras: se a linha de auditoria não puder ser gravada, a
 exclusão também não acontece. Para uma trilha de auditoria, geralmente é isso que se deseja.
-Caso contrário, capture o erro dentro do hook e explicite isso em um comentário.
+Caso contrário, capture o erro dentro do hook e explicite isso em um comentário. Uma gravação
+que um hook faz por meio de `context.data` é desfeita por inteiro quando falha, com o trabalho, os jobs,
+os webhooks e os eventos dos hooks dela, então um hook pode capturar a falha e continuar.
 
 ### Lógica Específica por Tabela
 

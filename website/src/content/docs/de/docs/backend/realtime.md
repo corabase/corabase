@@ -1,5 +1,5 @@
 ---
-sourceHash: fa2f761b3f1c32f7
+sourceHash: f06053ad3fe13081
 title: Realtime & WebSocket
 sidebar_label: Realtime
 description: Echtzeit-Datensynchronisierung, Broadcast-Kanäle und Presence-Tracking über WebSocket.
@@ -177,7 +177,7 @@ in dessen Kontext ausgeführte Abfrage mitgeteilt, was *er* sehen darf:
    nur den Lesevorgang, keinen Frame an jeden Betrachter. Nach einem Fehler-Frame werden die nächsten Zeilen
    erneut gesendet, selbst wenn sie unverändert sind.
 
-   Ein Lesevorgang, der aus einem vorübergehenden Grund fehlschlug, wird nach 1 bis 30 Sekunden erneut versucht, oder später, wenn er selbst länger als 30 Sekunden braucht, um fehlzuschlagen. Eine Tabelle, die nicht vorhanden ist, wird einige Male versucht. `onError` wird einmal pro Ausfall aufgerufen. Eine Änderung an einer Tabelle, die nur eine Policy liest, aktualisiert eine Liste nicht; das tut der nächste Schreibvorgang der Liste.
+   Ein Lesevorgang, der aus einem vorübergehenden Grund fehlschlug, wird nach 1 bis 30 Sekunden erneut versucht, oder später, wenn er selbst länger als 30 Sekunden braucht, um fehlzuschlagen. Eine Tabelle, die nicht vorhanden ist, wird einige Male versucht. `onError` wird einmal pro Ausfall aufgerufen. Eine Änderung an einer Tabelle, die nur eine Policy liest (etwa eine Mitgliedschaftszeile), an einer Funktion, die eine Policy aufruft, oder ein `GRANT` oder `REVOKE` aktualisiert eine offene Liste nicht: Sie behält die gezeigten Zeilen bis zu ihrem nächsten Lesevorgang, der die neuen Rechte anwendet. Ein Schreibvorgang auf ihre Tabelle löst diesen Lesevorgang aus. Eine Liste unter einem Datensatz (`projects/1/notes`) wird auch dann neu gelesen, wenn sich ein Datensatz auf ihrem Pfad ändert, gelöscht wird oder nicht mehr sichtbar ist.
 
 Frühere Versionen sendeten vor diesem Refetch einen sofortigen `collection_patch` mit der geschriebenen Zeile,
 für ein tab-übergreifendes Feedback im Sub-Millisekundenbereich. Diese Zeile war jedoch
@@ -261,18 +261,22 @@ ausgeschlossen werden kann, dass eine Liste unberührt bleibt:
 - Er wertet `==` und `in` auf Text-, `varchar`-, UUID-, Enum-, Integer- und Boolean-Spalten
   aus. Andere Bedingungen (Bereiche, Muster, JSON-Pfade, Relationen, `or(...)`-Gruppen,
   Suche) bleiben außen vor, was die Treffermenge lediglich erweitert. Eine Liste,
-  die Relationen lädt (`include`), eine Tabelle mit einem `afterRead`-Hook und eine Spalte
+  die Relationen lädt (`include`), eine Tabelle mit einem eigenen `afterRead`-Hook und eine Spalte
   mit einem Hook auf Feldebene werden niemals vorgefiltert.
 - Er benötigt die Werte der Zeile vor und nach dem Schreibvorgang. Ein Schreibvorgang über die
-  API liefert diese bei einem Create sowie bei einem Update, das die Zeile zuvor gelesen hat:
-  eines mit `If-Match` oder auf einer Tabelle mit Historie, Hooks, Soft Delete, einem Mandanten
-  oder Zugriffsregeln pro Spalte. Jedes andere Update fragt jede Liste an. Eine aus dem WAL gelesene Änderung (`REALTIME_CDC=wal` oder
+  API liefert sie auf der Instanz, die ihn ausgeführt hat, ob er eine Zeile, viele oder einen
+  Filter nennt. Drei fragen jede Liste an: ein Bulk-Upsert von zwei oder mehr Zeilen; ein
+  endgültiges Löschen auf einer Tabelle, deren Zeilen direkt oder über eine andere Tabelle auf
+  ihre eigenen verweisen, es sei denn, das `onDelete` dieser Verknüpfung ist `restrict` oder
+  `no action` oder Änderungen werden erfasst; und ein Create, dessen Zeile der Schreibende nicht
+  lesen darf. Ohne Änderungserfassung erfährt jede andere Instanz nur den Schlüssel der Zeile
+  und fragt jede Liste an. Eine aus dem WAL gelesene Änderung (`REALTIME_CDC=wal` oder
   `auto`, sofern das WAL verfügbar ist) liefert die gesamte neue Zeile, die alte
   jedoch nur als Schlüssel, es sei denn, die Tabelle hat `REPLICA IDENTITY FULL` – ein
   externes `UPDATE` oder `DELETE` einer Nicht-Schlüsselspalte fragt daher jede Liste an. Der
   Erfassungs-Trigger (`REALTIME_CDC=trigger`) sendet ausschließlich den Schlüssel; er kann daher nur
-  Listen ausschließen, die nach dem Schlüssel gefiltert sind. Ein Löschvorgang über die API sowie ein Schlüssel,
-  der zu groß für eine Notification ist, fragen jede Liste an.
+  Listen ausschließen, die nach dem Schlüssel gefiltert sind. Ein Schlüssel,
+  der zu groß für eine Notification ist, fragt jede Liste an.
 
 Gemessen auf einem Laptop gegen PostgreSQL 18 in Docker mit einem Verbindungspool von 20 Verbindungen
 (`tooling/scripts/bench-realtime-fanout.mts`) bei einem Schreibvorgang auf eine Tabelle, deren

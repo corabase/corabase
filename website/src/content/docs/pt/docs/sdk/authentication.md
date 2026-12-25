@@ -1,6 +1,6 @@
 ---
-sourceHash: 38e91e57b8698ed0
-title: Autenticação
+sourceHash: 16e91aec1ec21ec0
+title: Autenticação no SDK
 sidebar_label: Autenticação
 description: Autenticação no lado do cliente com o Corabase SDK — login com e-mail/senha, provedores OAuth, gerenciamento de sessão e listeners de estado de autenticação.
 ---

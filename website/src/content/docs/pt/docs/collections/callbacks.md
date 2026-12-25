@@ -1,5 +1,5 @@
 ---
-sourceHash: ee51b9083c6a6f0a
+sourceHash: 9e713e16dd274a26
 title: Hooks de tabela
 sidebar_label: Hooks de tabela
 description: "Execute código no servidor em cada etapa do ciclo de vida de uma tabela com hooks: restrinja leituras, mascare campos, valide e complete gravações, reaja a salvamentos e exclusões e transforme colunas individuais."
@@ -124,7 +124,11 @@ export const tickets = defineTable("tickets", {
   descartada.
 - **Uma gravação em uma linha que ele exclui resulta em 404.** Uma atualização ou
   exclusão direcionada a uma linha fora do escopo é recusada antes da gravação.
-  Recusar uma gravação com base em seu conteúdo é função do `beforeSave`.
+- **Uma gravação que deixaria uma linha fora do escopo é recusada** com 403
+  `WRITE_DENIED`, exceto em dois casos: um vínculo editado pelo outro lado
+  (`PATCH /projects/2 { tasks: [1] }`), e uma criação com `Prefer: return=minimal` em uma tabela cujo `rls`
+  permite que quem chama adicione linhas, mas não as leia. Use `rls` para um limite
+  que também precise valer ali.
 
 A verificação de unicidade por trás de `.unique()` não é restringida: se fosse
 restringida, ela responderia "único" para um valor que uma linha oculta já possui.

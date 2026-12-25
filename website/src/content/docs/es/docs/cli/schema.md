@@ -1,5 +1,5 @@
 ---
-sourceHash: b3968ea20b37f651
+sourceHash: c0ecddb7e8019e92
 title: Generación de esquemas
 sidebar_label: Generación de esquemas
 description: Genera esquemas de Drizzle ORM a partir de las tablas en backend/schema, crea migraciones SQL, realiza introspección de una base de datos existente en archivos defineTable y mantén tu base de datos sincronizada con la CLI de Corabase.
@@ -137,8 +137,7 @@ cora schema introspect
   `col.vector({ dimensions })`, claves identity y serial, valores predeterminados, tal como
   los escribe Drizzle. Un tipo que ningún generador reconoce se convierte en
   `col.custom({ dataType: "<sql type>" })`, el cual Corabase sirve tal como lo
-  devuelve el controlador; `db generate` y `db push` lo rechazan hasta que el planificador
-  pueda procesarlo
+  devuelve el controlador y no comprueba
 - Declara la columna de clave foránea, el `belongsTo` en ella y el
   `hasMany` inverso en el destino; una tabla de unión (junction table) se convierte en un `manyToMany`, con sus
   propias columnas como `pivot`
@@ -153,7 +152,7 @@ cora schema introspect
 - Convierte un CHECK que puede interpretar (`total >= 0`) en el `.validate()` de la columna, y deja la restricción en la base de datos, donde el push posterior la conserva. Cada CHECK también se lista bajo "Not carried over" con su SQL: un push a una base de datos *nueva* crea la validación, no la restricción
 - Declara cada índice simple (solo columnas, btree, gin o brin, sin predicado) en los `indexes` de la tabla. Un índice exclusivo sobre una columna de clave foránea se delega a la relación, que crea uno automáticamente
 - Con `--from supabase`, traduce las convenciones de Supabase para una base de datos de la que estás migrando: un valor predeterminado de columna con `auth.uid()` se convierte en `.onCreateUser()` (el servidor escribe el id del emisor), una columna que almacena un id de usuario de Supabase (ese valor por defecto, o una clave foránea a `auth.users`) se convierte en `col.text().userId()`, ya que `cora.users.id` y `cora.uid()` son de tipo texto, y una política `TO authenticated` / `TO anon` pierde el rol (una base de datos de Corabase no tiene ninguno de los dos) y en su lugar exige un emisor autenticado / no autenticado; las políticas exclusivas para `service_role` se descartan. Cada cambio se anota al principio del archivo de la tabla. Sin este flag, se dejan tal como están (Corabase ejecutándose en la misma base de datos junto a Supabase aún las necesita) y la ejecución indica cuándo las detectó
-- Concluye con lo que **no** transfirió: funciones, disparadores (triggers), extensiones, CHECKs, índices que `indexes` no puede expresar, claves foráneas compuestas por varias columnas o que apuntan a otro esquema. El SQL que recrea cada elemento que Postgres puede imprimir se escribe en `backend/sql/_introspected-left-behind.sql`, un borrador: revísalo, hazlo seguro para reejecutar y renómbralo quitando el `_` inicial; `cora db push` y cada despliegue lo aplicarán siempre que haya cambiado
+- Concluye con lo que **no** transfirió: funciones, disparadores (triggers), extensiones, CHECKs, índices que `indexes` no puede expresar, claves foráneas compuestas por varias columnas o que apuntan a otro esquema, y ajustes para los que un archivo de tabla no tiene palabra: herencia, `UNLOGGED`, una intercalación, las reglas de un dominio, una restricción diferida o `NOT VALID`, `GENERATED ALWAYS`. De cada uno dice qué hace `db push` con él. El SQL que recrea cada elemento que Postgres puede imprimir se escribe en `backend/sql/_introspected-left-behind.sql`, un borrador: revísalo, hazlo seguro para reejecutar y renómbralo quitando el `_` inicial; `cora db push` y cada despliegue lo aplicarán siempre que haya cambiado
 - Te recuerda que `DATABASE_URL` aún apunta a la base de datos que leyó: en una migración esa es la fuente, y ejecutar `db push` ahora escribiría sobre ella
 - En un proyecto headless, reemplaza el archivo `ai-instructions.md` del scaffold ("la base de datos es el esquema") con las reglas de esquema en código exclusivas de backend siempre que el archivo esté exactamente como lo generó el scaffold; si ha sido editado, no se modifica y el comando indica cuáles de sus reglas ya no son válidas
 - Coloca lo que no pudo determinar con exactitud en un comentario al principio del archivo de la tabla y en la terminal —un conjunto cerrado de cadenas en una columna de texto, una columna generada cuya expresión no leyó, un tipo personalizado— junto con lo que un push le haría

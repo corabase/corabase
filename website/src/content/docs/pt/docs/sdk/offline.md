@@ -1,5 +1,5 @@
 ---
-sourceHash: 08a9ad258a3a277c
+sourceHash: e856df5c18d17718
 title: Sincronização Offline e Local-First
 sidebar_label: Offline
 description: Ative o motor de sincronização local-first do SDK tipado do Corabase — um banco de dados local de linhas, gravações offline instantâneas com reversão e consultas reativas em tempo real.
@@ -317,8 +317,8 @@ createCorabaseClient({
     baseUrl: API_URL,
     offline: {
         store: myCustomStore,                 // padrão: IndexedDB no navegador, memória nos demais
-        maxCachedRowsPerTable: 5000,          // linhas com gravações pendentes nunca são descartadas
-        maxCachedQueriesPerTable: 50,         // composições de páginas do servidor memorizadas
+        maxCachedRowsPerTable: 5000,          // linhas na tela ou com gravações pendentes ficam, mesmo além do limite
+        maxCachedQueriesPerTable: 50,         // composições de páginas do servidor memorizadas; as que estão na tela ficam
         syncIntervalMs: 60_000,               // limite máximo para o recuo de repetição; 0 desativa a repetição automática
         maxRetries: 5,                        // erros 500 de uma mesma gravação, com o servidor respondendo a outras, antes de desistir dela
         crossTab: true,                       // padrão: ativado para IndexedDB, desativado para memória

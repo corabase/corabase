@@ -1,6 +1,6 @@
 ---
-sourceHash: 69e8b612110b72b1
-title: Déploiement
+sourceHash: c12f4179900b70b1
+title: Options de déploiement
 sidebar_label: Vue d'ensemble
 description: Où un projet Corabase peut s'exécuter — Corabase Cloud, votre propre serveur, Kubernetes ou une plateforme de conteneurs managée — et quel guide consulter pour chacun.
 ---

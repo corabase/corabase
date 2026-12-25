@@ -1,6 +1,6 @@
 ---
-sourceHash: 69e8b612110b72b1
-title: Deployment
+sourceHash: c12f4179900b70b1
+title: Deployment-Optionen
 sidebar_label: Übersicht
 description: Wo ein Corabase-Projekt ausgeführt werden kann – Corabase Cloud, Ihr eigener Server, Kubernetes oder eine verwaltete Container-Plattform – und welcher Leitfaden für welchen Fall geeignet ist.
 ---

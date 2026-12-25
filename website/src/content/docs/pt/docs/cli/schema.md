@@ -1,5 +1,5 @@
 ---
-sourceHash: b3968ea20b37f651
+sourceHash: c0ecddb7e8019e92
 title: Geração de Schema
 sidebar_label: Geração de Schema
 description: Gere schemas Drizzle ORM a partir das tabelas em backend/schema, crie migrações SQL, faça introspecção de um banco de dados existente em arquivos defineTable e mantenha seu banco de dados sincronizado com a Corabase CLI.
@@ -135,8 +135,7 @@ cora schema introspect
   `col.vector({ dimensions })`, chaves identity e serial, valores padrão — nomeados conforme
   a convenção do Drizzle. Um tipo não reconhecido por nenhum builder torna-se
   `col.custom({ dataType: "<sql type>" })`, que o Corabase serve da mesma forma que o
-  driver o retorna; `db generate` e `db push` o recusam até que o planejador
-  possa interpretá-lo
+  driver o retorna e não verifica
 - Declara a coluna de chave estrangeira, o `belongsTo` correspondente e o `hasMany`
   inverso no destino; uma tabela de junção se torna um `manyToMany`, com suas próprias
   colunas atuando como `pivot`
@@ -151,7 +150,7 @@ cora schema introspect
 - Converte uma restrição CHECK legível (`total >= 0`) no `.validate()` da coluna, mantendo a restrição original no banco de dados, onde o próximo push a preserva. Cada CHECK também é listado na seção "Not carried over" com seu respectivo SQL: um push em um banco de dados *novo* criará a validação, não a restrição
 - Declara cada índice simples (apenas colunas, btree, gin ou brin, sem predicado) no array `indexes` da tabela. Um índice exclusivo em uma coluna de chave estrangeira é delegado à relação, que o cria automaticamente
 - Com `--from supabase`, converte as convenções do Supabase para um banco que você está migrando: o padrão de coluna `auth.uid()` torna-se `.onCreateUser()` (o servidor grava o ID de quem chamou), uma coluna que armazena um ID de usuário Supabase (aquele padrão ou uma chave estrangeira para `auth.users`) torna-se `col.text().userId()`, já que `cora.users.id` e `cora.uid()` são do tipo text, e uma política `TO authenticated` / `TO anon` perde o papel (um banco Corabase não tem nenhum dos dois) e passa a exigir um chamador autenticado/anônimo; políticas exclusivas para `service_role` são descartadas. Cada alteração é comentada no topo do arquivo da tabela. Sem a flag, esses itens são mantidos como estão (caso o Corabase opere no mesmo banco paralelamente ao Supabase), e a execução avisa quando os encontra
-- Conclui listando o que **não** foi importado: funções, triggers, extensões, CHECKs, índices que a propriedade `indexes` não consegue expressar, chaves estrangeiras compostas por várias colunas ou que apontam para outro schema. O SQL que recria cada elemento que o Postgres consegue exibir é gravado em `backend/sql/_introspected-left-behind.sql` como rascunho: revise-o, garanta que seja seguro para reexecuções e renomeie-o removendo o `_` inicial para que o `cora db push` e cada deploy o executem sempre que houver alterações
+- Conclui listando o que **não** foi importado: funções, triggers, extensões, CHECKs, índices que a propriedade `indexes` não consegue expressar, chaves estrangeiras compostas por várias colunas ou que apontam para outro schema, e configurações para as quais um arquivo de tabela não tem palavra: herança, `UNLOGGED`, uma collation, as regras de um domínio, uma constraint adiada ou `NOT VALID`, `GENERATED ALWAYS`. De cada uma, diz o que o `db push` faz com ela. O SQL que recria cada elemento que o Postgres consegue exibir é gravado em `backend/sql/_introspected-left-behind.sql` como rascunho: revise-o, garanta que seja seguro para reexecuções e renomeie-o removendo o `_` inicial para que o `cora db push` e cada deploy o executem sempre que houver alterações
 - Lembra que `DATABASE_URL` ainda aponta para o banco lido: em uma migração essa seria a origem, e um `db push` imediato gravaria diretamente nele
 - Em projetos headless, substitui o arquivo `ai-instructions.md` gerado pelo scaffold ("o banco de dados é o schema") pelas regras de schema-in-code apenas do backend, desde que o arquivo permaneça exatamente como gerado; caso tenha sido editado, ele não é modificado e o comando informa quais regras não são mais válidas
 - Registra detalhes não mapeáveis com precisão em um comentário no início do arquivo da tabela e no terminal — conjuntos fechados de strings em colunas de texto, colunas geradas cuja expressão não pôde ser lida, tipos customizados — juntamente com o efeito que um push teria sobre eles

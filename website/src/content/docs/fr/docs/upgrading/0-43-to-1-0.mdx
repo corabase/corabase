@@ -1,5 +1,5 @@
 ---
-sourceHash: 7861d76c8a1fc6ef
+sourceHash: e3824c47720806e9
 slug: fr/docs/upgrading/0-43-to-1-0
 title: Passer de la 0.43 à la 1.0
 sidebar_label: 0.43 → 1.0
@@ -272,7 +272,7 @@ chaîne qui échoue sur un nombre.
 **Ce qu'il faut faire :** retirez l'analyse du texte. Là où chaque chiffre compte, convertissez
 en `text` dans le SQL de la fonction elle-même.
 
-## 208. --field est typé et --raw-field est une chaîne
+## 208. `--field` est typé et `--raw-field` est une chaîne
 
 **Qui est concerné :** les scripts qui appellent `cora api` ou `cora functions invoke` avec les
 options longues `--field` ou `--raw-field`.
@@ -291,7 +291,7 @@ commande affiche sur stderr une ligne qui commence par `!`.
 cora functions invoke create-order --field quantity=2 --raw-field sku=00123
 ```
 
-## 209. cora db push --yes n'approuve plus les changements destructeurs
+## 209. `cora db push --yes` n'approuve plus les changements destructeurs
 
 **Qui est concerné :** la CI et les scripts qui exécutent `cora db push --yes`, aussi avec
 `--prune-policies`.

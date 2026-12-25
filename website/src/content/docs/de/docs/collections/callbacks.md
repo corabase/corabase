@@ -1,5 +1,5 @@
 ---
-sourceHash: ee51b9083c6a6f0a
+sourceHash: 9e713e16dd274a26
 title: Tabellen-Hooks
 sidebar_label: Tabellen-Hooks
 description: "Führen Sie mit Hooks serverseitigen Code bei jedem Schritt des Lebenszyklus einer Tabelle aus: Lesevorgänge einschränken, Felder maskieren, Schreibvorgänge validieren und vervollständigen, auf Speicher- und Löschvorgänge reagieren und einzelne Spalten transformieren."
@@ -98,7 +98,8 @@ export const tickets = defineTable("tickets", {
 - **Es kann nur eingrenzen.** `filter` akzeptiert dieselben Feldfilter wie eine Abfrage; `logical` akzeptiert eine `or`/`and`-Gruppe für einen Gültigkeitsbereich wie „meine oder mit mir geteilte“, wird aber als Ganzes dennoch per AND verknüpft.
 - **Es wird bei jedem Lesepfad ausgeführt**: beim Auflisten, einem einzelnen Abruf (Get), beim Zählen (Count), beim Aggregieren, bei der Suche, beim Vektor-Lesevorgang, beim Auflisten verschachtelter Pfade, beim Realtime-Refetch hinter einem `.listen()` sowie bei Zeilen, die für eine Relation oder ein `?include=` geladen werden, wobei hier der Hook der **Ziel**tabelle greift. Auf einem verschachtelten Pfad (`/tickets/2/labels`) läuft auch der Hook der übergeordneten Zeile: Verbirgt er Ticket 2, antwortet der Pfad, als gäbe es das Ticket nicht, beim Lesen wie beim Schreiben.
 - **Ein Filter, der nicht kompiliert werden kann, lehnt die Anfrage ab.** Das Benennen einer Spalte, die die Tabelle nicht besitzt, führt zu einem 400-Fehler, niemals zu einer ignorierten Bedingung.
-- **Ein Schreibvorgang auf eine Zeile, die ausgeschlossen wird, führt zu einem 404.** Ein Update oder Delete, das an eine Zeile außerhalb des Gültigkeitsbereichs adressiert ist, wird vor dem Schreiben abgelehnt. Das Ablehnen eines Schreibvorgangs basierend auf seinen Inhalten ist Aufgabe von `beforeSave`.
+- **Ein Schreibvorgang auf eine Zeile, die ausgeschlossen wird, führt zu einem 404.** Ein Update oder Delete, das an eine Zeile außerhalb des Gültigkeitsbereichs adressiert ist, wird vor dem Schreiben abgelehnt.
+- **Ein Schreibvorgang, der eine Zeile aus dem Gültigkeitsbereich hinausbringen würde, wird abgelehnt**, mit 403 `WRITE_DENIED`, außer in zwei Fällen: bei einer Verknüpfung, die von der anderen Seite bearbeitet wird (`PATCH /projects/2 { tasks: [1] }`), und bei einem Create mit `Prefer: return=minimal` auf einer Tabelle, deren `rls` den Aufrufer Zeilen hinzufügen, aber nicht lesen lässt. Verwenden Sie `rls` für eine Grenze, die auch dort gelten muss.
 
 Die Eindeutigkeitsprüfung hinter `.unique()` wird nicht eingegrenzt: Wäre sie eingegrenzt, würde sie für einen Wert, den eine verborgene Zeile bereits besitzt, fälschlicherweise „eindeutig“ zurückgeben.
 

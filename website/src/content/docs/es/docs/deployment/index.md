@@ -1,6 +1,6 @@
 ---
-sourceHash: 69e8b612110b72b1
-title: Despliegue
+sourceHash: c12f4179900b70b1
+title: Opciones de despliegue
 sidebar_label: Visión general
 description: Dónde se puede ejecutar un proyecto de Corabase — Corabase Cloud, tu propio servidor, Kubernetes o una plataforma de contenedores administrada — y qué guía abrir para cada caso.
 ---

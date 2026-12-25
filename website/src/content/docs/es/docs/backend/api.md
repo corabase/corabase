@@ -1,5 +1,5 @@
 ---
-sourceHash: 2cbce0f0d0dcd740
+sourceHash: f3bebd76507c2ae8
 title: API REST
 sidebar_label: API REST
 description: Endpoints de API REST autogenerados para cada tabla, con filtrado, ordenación, paginación e inclusión de relaciones.
@@ -359,7 +359,7 @@ Cada hook se espera con `await`, y cualquier excepción lanzada por alguno de el
 
 ## OpenAPI / Swagger
 
-La especificación OpenAPI se genera automáticamente a partir de tus tablas: describe los endpoints list, query, count, aggregate, read, create, update, delete y bulk de cada tabla servida por el backend, sus rutas anidadas y `_batch`, con sus parámetros de consulta y esquemas de respuesta. No es un mapa completo de toda la superficie HTTP —las rutas de autenticación, almacenamiento, funciones y tareas cron se documentan únicamente en este sitio web— y las columnas marcadas como `.private()` se excluyen de ella. El atributo `description` de una tabla y `.describe()` de una columna constituyen sus descripciones.
+La especificación OpenAPI se genera automáticamente a partir de tus tablas: describe los endpoints list, query, count, aggregate, read, create, update, delete y bulk de cada tabla servida por el backend, sus rutas anidadas, el historial y `_batch`, y las [RPC](/docs/backend/rpc/) que quien llama puede invocar, con sus parámetros de consulta y esquemas de respuesta. No es un mapa completo de toda la superficie HTTP —las rutas de autenticación, almacenamiento, funciones y tareas cron se documentan únicamente en este sitio web— y las columnas marcadas como `.private()` se excluyen de ella. El atributo `description` de una tabla y `.describe()` de una columna constituyen sus descripciones.
 
 Para una tabla con [`softDelete`](/docs/collections/soft-delete/), la especificación indica que una eliminación (individual o masiva) mueve la fila a la papelera, y documenta `?hard=true` en ambas eliminaciones, así como `?deleted=include|only` en el listado, la lectura individual, el recuento y la agregación. El explorador de API de Studio solo envía los parámetros indicados en la especificación, por lo que esto es lo que le permite purgar una fila o listar la papelera.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: b3968ea20b37f651
+sourceHash: c0ecddb7e8019e92
 title: Génération de schéma
 sidebar_label: Génération de schéma
 description: Générez des schémas Drizzle ORM à partir des tables dans backend/schema, créez des migrations SQL, introspectez une base de données existante dans des fichiers defineTable, et maintenez votre base de données synchronisée avec la CLI Corabase.
@@ -137,8 +137,7 @@ cora schema introspect
   `col.vector({ dimensions })`, les clés d'identité et de série, les valeurs par défaut — formulés comme
   Drizzle les formule. Un type qu'aucun constructeur ne nomme devient
   `col.custom({ dataType: "<sql type>" })`, que Corabase transmet tel que le
-  pilote le renvoie ; `db generate` et `db push` le refusent tant que le planificateur
-  ne peut pas le planifier
+  pilote le renvoie et ne vérifie pas
 - Déclare la colonne de clé étrangère, le `belongsTo` associé et le
   `hasMany` inverse sur la cible ; une table de jointure devient un `manyToMany`, ses
   propres colonnes devenant le `pivot`
@@ -153,7 +152,7 @@ cora schema introspect
 - Convertit un CHECK lisible (`total >= 0`) en `.validate()` sur la colonne, et conserve la contrainte elle-même dans la base de données, où le push suivant la maintiendra. Chaque CHECK est également listé sous « Not carried over » avec son code SQL : un push vers une *nouvelle* base de données crée la validation, pas la contrainte
 - Déclare chaque index simple (colonnes uniquement, btree, gin ou brin, sans prédicat) dans les `indexes` de la table. Un index sur une colonne de clé étrangère seule est laissé à la charge de la relation, qui en crée un
 - Avec `--from supabase`, convertit les conventions de Supabase pour une base de données que vous quittez : une valeur par défaut de colonne `auth.uid()` devient `.onCreateUser()` (le serveur écrit l'identifiant de l'appelant), une colonne contenant un identifiant utilisateur Supabase (cette valeur par défaut ou une clé étrangère vers `auth.users`) devient `col.text().userId()`, car `cora.users.id` et `cora.uid()` sont du texte, et une politique `TO authenticated` / `TO anon` perd le rôle (une base de données Corabase n'a ni l'un ni l'autre) et exige à la place un appelant connecté / non connecté ; une politique réservée à `service_role` est supprimée. Chaque modification est indiquée en haut du fichier de la table. Sans ce flag, ces éléments sont laissés tels quels (Corabase fonctionnant sur la même base de données aux côtés de Supabase en a toujours besoin), et l'exécution indique quand elle les a détectés
-- Se termine par ce qu'elle n'a **pas** repris : fonctions, déclencheurs (triggers), extensions, CHECKs, index que `indexes` ne peut formuler, clés étrangères sur plusieurs colonnes ou vers un autre schéma. Le SQL permettant de recréer chaque élément que Postgres peut afficher est écrit dans `backend/sql/_introspected-left-behind.sql`, un brouillon : examinez-le, rendez-le réexécutable en toute sécurité et renommez-le sans le `_` initial, et `cora db push` ainsi que chaque déploiement l'appliqueront dès qu'il sera modifié
+- Se termine par ce qu'elle n'a **pas** repris : fonctions, déclencheurs (triggers), extensions, CHECKs, index que `indexes` ne peut formuler, clés étrangères sur plusieurs colonnes ou vers un autre schéma, et réglages pour lesquels un fichier de table n'a pas de mot : héritage, `UNLOGGED`, une collation, les règles d'un domaine, une contrainte différée ou `NOT VALID`, `GENERATED ALWAYS`. Pour chacun, elle dit ce qu'en fait `db push`. Le SQL permettant de recréer chaque élément que Postgres peut afficher est écrit dans `backend/sql/_introspected-left-behind.sql`, un brouillon : examinez-le, rendez-le réexécutable en toute sécurité et renommez-le sans le `_` initial, et `cora db push` ainsi que chaque déploiement l'appliqueront dès qu'il sera modifié
 - Vous rappelle que `DATABASE_URL` désigne toujours la base de données qui a été lue : lors d'une migration, c'est la source, et un `db push` exécuté à ce stade écrirait dedans
 - Dans un projet headless, remplace le fichier `ai-instructions.md` du scaffold (« the database is the schema ») par les règles schema-in-code réservées au backend tant que le fichier est exactement tel que le scaffold l'a écrit ; un fichier modifié n'est pas touché, et la commande indique lesquelles de ses règles ne s'appliquent plus
 - Place ce qu'elle n'a pas pu déclarer avec exactitude dans un commentaire en haut du fichier de la table et sur le terminal — un ensemble fermé de chaînes sur une colonne texte, une colonne générée dont l'expression n'a pas pu être lue, un type personnalisé — avec ce qu'un push lui ferait subir

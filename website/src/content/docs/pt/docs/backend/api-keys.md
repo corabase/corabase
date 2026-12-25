@@ -1,5 +1,5 @@
 ---
-sourceHash: 5417db563ca6ea07
+sourceHash: 7024e5d59b1ae0cb
 title: Chaves de API
 sidebar_label: Chaves de API
 description: "Chaves de longa duração para scripts, CI, agentes e integrações: chaves de serviço e chaves pessoais, os escopos que elas possuem, como elas se compõem com a segurança em nível de linha (RLS) e as rotas que as gerenciam."
@@ -325,6 +325,7 @@ Cada chave é verificada em relação a quem a cria, da mesma forma em ambas as 
 |---|---|
 | `400 INVALID_SCOPES` | Um escopo está malformado, é desconhecido ou contém um alvo que não aceita. `details.validScopes` lista os escopos que uma chave pode possuir. Ela exclui `keys:*`, que nenhuma chave pode ter |
 | `400 UNKNOWN_SCOPE_TARGET` | Um alvo especifica uma tabela, fonte de storage ou função que este backend não fornece |
+| `400 INVALID_INPUT` | Um campo que uma chave nova não tem, como um `expires_at` escrito errado; a mensagem o nomeia. Também um nome ausente ou um campo do tipo errado |
 | `400 KEY_MANAGEMENT_SCOPE` | `keys:read` ou `keys:write` foi solicitado |
 | `403 SCOPE_EXCEEDS_CREATOR` | Um escopo que o criador não possui. Uma chave nunca possui mais privilégios do que a conta que a criou |
 | `403 ROLE_EXCEEDS_CREATOR` | Um papel de chave de serviço que o criador não possui, quando o criador não é um administrador |

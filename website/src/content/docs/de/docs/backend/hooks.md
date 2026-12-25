@@ -1,5 +1,5 @@
 ---
-sourceHash: a3a41afb9952a160
+sourceHash: b8b0ce53ece5b24c
 title: Globale Backend-Hooks
 sidebar_label: Globale Hooks
 description: "Wenden Sie übergreifende Lifecycle-Hooks auf Serverebene auf jede Tabelle an: Exportieren Sie Hooks aus backend/hooks.ts in derselben TableHooks-Struktur, die auch die tabelleneigenen Hooks verwenden."
@@ -261,7 +261,7 @@ export const hooks: TableHooks = {
 };
 ```
 
-Beachten Sie die Vor- und Nachteile: Kann der Audit-Eintrag nicht geschrieben werden, findet auch der Löschvorgang nicht statt. Für einen Audit-Trail ist dies normalerweise das gewünschte Verhalten. Sollte dies nicht der Fall sein, fangen Sie den Fehler im Hook ab und vermerken Sie dies in einem Kommentar.
+Beachten Sie die Vor- und Nachteile: Kann der Audit-Eintrag nicht geschrieben werden, findet auch der Löschvorgang nicht statt. Für einen Audit-Trail ist dies normalerweise das gewünschte Verhalten. Sollte dies nicht der Fall sein, fangen Sie den Fehler im Hook ab und vermerken Sie dies in einem Kommentar. Ein Schreibvorgang, den ein Hook über `context.data` ausführt, wird bei einem Fehler vollständig zurückgenommen, samt der Arbeit, den Jobs, Webhooks und Events seiner Hooks. Ein Hook kann den Fehler also abfangen und weitermachen.
 
 ### Tabellenspezifische Logik
 

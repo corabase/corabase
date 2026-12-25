@@ -1,5 +1,5 @@
 ---
-sourceHash: 5417db563ca6ea07
+sourceHash: 7024e5d59b1ae0cb
 title: Clés API
 sidebar_label: Clés API
 description: "Clés longue durée pour les scripts, la CI, les agents et les intégrations : clés de service et clés personnelles, leurs scopes, leur composition avec la sécurité au niveau des lignes (RLS), et les routes qui les gèrent."
@@ -230,6 +230,7 @@ Chaque clé est vérifiée par rapport à l'entité qui la crée, de la même ma
 |---|---|
 | `400 INVALID_SCOPES` | Un scope est malformé, inconnu, ou comporte une cible qu'il n'accepte pas. `details.validScopes` liste les scopes qu'une clé peut détenir. Il omet `keys:*`, qu'aucune clé ne peut détenir |
 | `400 UNKNOWN_SCOPE_TARGET` | Une cible désigne une table, une source de stockage ou une fonction que ce backend ne dessert pas |
+| `400 INVALID_INPUT` | Un champ qu'une nouvelle clé n'a pas, comme un `expires_at` mal orthographié ; le message le nomme. Aussi un nom manquant, ou un champ du mauvais type |
 | `400 KEY_MANAGEMENT_SCOPE` | `keys:read` ou `keys:write` a été demandé |
 | `403 SCOPE_EXCEEDS_CREATOR` | Un scope que le créateur ne détient pas. Une clé ne détient jamais plus que le compte qui l'a créée |
 | `403 ROLE_EXCEEDS_CREATOR` | Un rôle de clé de service que le créateur ne détient pas, lorsque le créateur n'est pas un administrateur |

@@ -1,5 +1,5 @@
 ---
-sourceHash: a3a41afb9952a160
+sourceHash: b8b0ce53ece5b24c
 title: Hook di backend globali
 sidebar_label: Hook globali
 description: "Applica hook del ciclo di vita trasversali a ogni tabella a livello di server: esporta gli hook da backend/hooks.ts, con la stessa struttura TableHooks utilizzata dagli hook della tabella stessa."
@@ -303,7 +303,9 @@ export const hooks: TableHooks = {
 
 Nota i vantaggi e gli svantaggi di questo approccio: se la riga di audit non può essere scritta, non
 viene eseguita nemmeno l'eliminazione. Per una traccia di audit, questo è solitamente ciò che si desidera.
-Se non è così, intercetta l'errore nell'hook e indicalo in un commento.
+Se non è così, intercetta l'errore nell'hook e indicalo in un commento. Una scrittura
+che un hook fa tramite `context.data` viene annullata per intero quando fallisce, con il lavoro, i job, i webhook
+e gli eventi dei suoi hook, quindi un hook può intercettare l'errore e proseguire.
 
 ### Logica specifica per tabella
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: 951042fcf7b63754
+sourceHash: 4c44ae3d943574fd
 title: Captura de cambios en la base de datos
 sidebar_label: Captura de cambios en la base de datos
 description: "Eventos en tiempo real para cada escritura confirmada, sin importar cómo se haya realizado: los triggers de captura, la configuración REALTIME_CDC y lo que necesitan."
@@ -18,7 +18,7 @@ CDC se controla mediante la variable de entorno `REALTIME_CDC`:
 | `auto` *(por defecto)* | Lee los cambios del WAL cuando la base de datos lo permite; de lo contrario, usa los triggers de captura; de lo contrario, recurre al tiempo real a nivel de aplicación. Cada alternativa (fallback) es una línea de log informativa, no una advertencia. Configuración cero. Consulta [Captura desde el WAL](#captura-desde-el-wal). |
 | `trigger` | Fuerza la captura basada en triggers. Funciona en cualquier PostgreSQL, incluidas instancias administradas sin replicación lógica. Advierte (en lugar de recurrir silenciosamente a una alternativa) si no se puede aprovisionar. |
 | `wal` | Lee los cambios del write-ahead log a través de replicación lógica en lugar de triggers, por lo que una escritura no ejecuta ningún trigger ni envía ningún `NOTIFY`. Requiere `wal_level=logical` y un rol con permisos de replicación; recurre a `trigger`, con una advertencia, cuando falta alguno de ellos. Consulta [Captura desde el WAL](#captura-desde-el-wal). |
-| `off` | Solo tiempo real a nivel de aplicación. Usa esto para evitar la sobrecarga del trigger por escritura en cargas de trabajo con muchas escrituras. Un arranque con `off` que sea propietario del esquema también **elimina** los triggers y funciones de captura que un arranque anterior instaló, y registra cuántos eliminó; desactiva esta variable y el siguiente arranque los instalará de nuevo. |
+| `off` | Solo tiempo real a nivel de aplicación. Usa esto para evitar la sobrecarga del trigger por escritura en cargas de trabajo con muchas escrituras. Las filas que la propia base de datos cambia (un trigger, un rollup, un borrado en cascada o un `SET NULL` desde otra tabla) no se anuncian entonces a las listas abiertas. Un arranque con `off` que sea propietario del esquema también **elimina** los triggers y funciones de captura que un arranque anterior instaló, y registra cuántos eliminó; desactiva esta variable y el siguiente arranque los instalará de nuevo. |
 
 La misma configuración es la opción `realtime.cdc` del adaptador de Postgres, para un servidor que lo configura en el código. `REALTIME_CDC`, cuando está definida, tiene prioridad.
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: ee51b9083c6a6f0a
+sourceHash: 9e713e16dd274a26
 title: Hook di tabella
 sidebar_label: Hook di tabella
 description: "Esegui codice lato server in ogni fase del ciclo di vita di una tabella con gli hook: restringi le letture, maschera campi, convalida e completa le scritture, reagisci a salvataggi ed eliminazioni e trasforma singole colonne."
@@ -120,8 +120,12 @@ export const tickets = defineTable("tickets", {
 - **Un filtro che non può essere compilato rifiuta la richiesta.** Indicare una colonna che la tabella
   non possiede produce un 400, mai una condizione ignorata.
 - **Una scrittura su una riga da esso esclusa è un 404.** Un aggiornamento o un'eliminazione indirizzati a
-  una riga al di fuori dell'ambito vengono rifiutati prima della scrittura. Il rifiuto di una scrittura in base al suo
-  contenuto spetta a `beforeSave`.
+  una riga al di fuori dell'ambito vengono rifiutati prima della scrittura.
+- **Una scrittura che porterebbe una riga fuori dall'ambito viene rifiutata** con 403
+  `WRITE_DENIED`, tranne in due casi: un collegamento modificato dall'altro lato
+  (`PATCH /projects/2 { tasks: [1] }`) e una creazione con `Prefer: return=minimal` su una tabella il cui `rls`
+  permette al chiamante di aggiungere righe ma non di leggerle. Usa `rls` per un confine
+  che deve valere anche lì.
 
 Il controllo di univocità alla base di `.unique()` non viene ristretto: se ristretto,
 risponderebbe "univoco" per un valore che una riga nascosta possiede già.

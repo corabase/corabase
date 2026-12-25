@@ -1,5 +1,5 @@
 ---
-sourceHash: 08a9ad258a3a277c
+sourceHash: e856df5c18d17718
 title: Synchronisation hors ligne et « Local-First »
 sidebar_label: Hors ligne
 description: Activez le moteur de synchronisation local-first du SDK typé Corabase — une base de données locale de lignes, des écritures hors ligne instantanées avec rollback et des requêtes réactives en direct.
@@ -317,8 +317,8 @@ createCorabaseClient({
     baseUrl: API_URL,
     offline: {
         store: myCustomStore,                 // default: IndexedDB in the browser, memory elsewhere
-        maxCachedRowsPerTable: 5000,          // rows with unsent writes are never evicted
-        maxCachedQueriesPerTable: 50,         // remembered server page compositions
+        maxCachedRowsPerTable: 5000,          // rows on screen or with unsent writes stay, beyond the cap too
+        maxCachedQueriesPerTable: 50,         // remembered server page compositions; those on screen stay
         syncIntervalMs: 60_000,               // ceiling for the retry backoff; 0 disables auto-retry
         maxRetries: 5,                        // 500s for one write, while the server answers others, before it is given up on
         crossTab: true,                       // default: on for IndexedDB, off for memory

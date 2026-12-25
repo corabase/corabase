@@ -1,5 +1,5 @@
 ---
-sourceHash: 2cbce0f0d0dcd740
+sourceHash: f3bebd76507c2ae8
 title: API REST
 sidebar_label: API REST
 description: Endpoints de API REST gerados automaticamente para cada tabela, com filtragem, ordenação, paginação e inclusão de relações.
@@ -360,7 +360,7 @@ Cada hook é aguardado com await, e uma exceção (throw) em qualquer um deles d
 
 ## OpenAPI / Swagger
 
-A especificação OpenAPI é gerada automaticamente a partir das suas tabelas: ela descreve os endpoints list, query, count, aggregate, read, create, update, delete e bulk de cada tabela que o backend serve, suas rotas aninhadas e `_batch`, com seus parâmetros de consulta e esquemas de resposta. Não se trata de um mapa completo de toda a superfície HTTP — as rotas de auth, storage, functions e cron estão documentadas apenas neste site — e colunas marcadas como `.private()` são omitidas. A `description` de uma tabela e o `.describe()` de uma coluna são suas descrições.
+A especificação OpenAPI é gerada automaticamente a partir das suas tabelas: ela descreve os endpoints list, query, count, aggregate, read, create, update, delete e bulk de cada tabela que o backend serve, suas rotas aninhadas, o histórico e `_batch`, e as [RPCs](/docs/backend/rpc/) que quem chama pode invocar, com seus parâmetros de consulta e esquemas de resposta. Não se trata de um mapa completo de toda a superfície HTTP — as rotas de auth, storage, functions e cron estão documentadas apenas neste site — e colunas marcadas como `.private()` são omitidas. A `description` de uma tabela e o `.describe()` de uma coluna são suas descrições.
 
 Para uma tabela com [`softDelete`](/docs/collections/soft-delete/), a especificação indica que uma exclusão, individual ou em lote, move a linha para a lixeira, e documenta `?hard=true` em ambas as exclusões e `?deleted=include|only` na listagem, na leitura individual, na contagem e na agregação. O explorador de API do Studio envia apenas os parâmetros nomeados na especificação; portanto, é isso que permite a ele expurgar uma linha ou listar a lixeira.
 

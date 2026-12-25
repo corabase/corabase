@@ -1,5 +1,5 @@
 ---
-sourceHash: a3a41afb9952a160
+sourceHash: b8b0ce53ece5b24c
 title: Hooks globales del backend
 sidebar_label: Hooks globales
 description: "Aplica hooks de ciclo de vida transversales a cada tabla a nivel de servidor: exporta hooks desde backend/hooks.ts, con la misma estructura TableHooks que usan los propios hooks de una tabla."
@@ -260,7 +260,7 @@ export const hooks: TableHooks = {
 };
 ```
 
-Ten en cuenta lo que esto aporta y lo que cuesta: si la fila de auditoría no se puede escribir, la eliminación tampoco ocurre. Para un registro de auditoría, generalmente esto es lo deseado. Si no es así, captura el error en el hook y acláralo en un comentario.
+Ten en cuenta lo que esto aporta y lo que cuesta: si la fila de auditoría no se puede escribir, la eliminación tampoco ocurre. Para un registro de auditoría, generalmente esto es lo deseado. Si no es así, captura el error en el hook y acláralo en un comentario. Una escritura que un hook hace mediante `context.data` se deshace entera cuando falla, con el trabajo, los trabajos en cola, los webhooks y los eventos de sus hooks, así que un hook puede capturar el fallo y seguir.
 
 ### Lógica específica de tabla
 

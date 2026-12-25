@@ -1,6 +1,6 @@
 ---
-sourceHash: 69e8b612110b72b1
-title: Implantação
+sourceHash: c12f4179900b70b1
+title: Opções de implantação
 sidebar_label: Visão geral
 description: Onde um projeto Corabase pode ser executado — Corabase Cloud, seu próprio servidor, Kubernetes ou uma plataforma gerenciada de contêineres — e qual guia abrir para cada um.
 ---

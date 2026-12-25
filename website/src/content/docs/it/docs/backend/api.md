@@ -1,5 +1,5 @@
 ---
-sourceHash: 2cbce0f0d0dcd740
+sourceHash: f3bebd76507c2ae8
 title: REST API
 sidebar_label: REST API
 description: Endpoint API REST generati automaticamente per ogni tabella, con filtri, ordinamento, paginazione e inclusione delle relazioni.
@@ -358,7 +358,7 @@ Ogni hook viene atteso in modo asincrono (`await`), e qualsiasi eccezione genera
 
 ## OpenAPI / Swagger
 
-La specifica OpenAPI viene generata automaticamente dalle tabelle: descrive gli endpoint di elenco, query, conteggio, aggregazione, lettura, creazione, aggiornamento, eliminazione e operazioni bulk per ogni tabella gestita dal backend, le relative route annidate e `_batch`, con i parametri di query e gli schemi di risposta associati. Non rappresenta una mappa esaustiva dell'intera superficie HTTP — le route di autenticazione, storage, funzioni e cron sono documentate esclusivamente su questo sito — e le colonne contrassegnate con `.private()` ne vengono escluse. Il campo `description` della tabella e il metodo `.describe()` della colonna ne costituiscono le descrizioni.
+La specifica OpenAPI viene generata automaticamente dalle tabelle: descrive gli endpoint di elenco, query, conteggio, aggregazione, lettura, creazione, aggiornamento, eliminazione e operazioni bulk per ogni tabella gestita dal backend, le relative route annidate, la cronologia e `_batch`, e le [RPC](/docs/backend/rpc/) che il chiamante può invocare, con i parametri di query e gli schemi di risposta associati. Non rappresenta una mappa esaustiva dell'intera superficie HTTP — le route di autenticazione, storage, funzioni e cron sono documentate esclusivamente su questo sito — e le colonne contrassegnate con `.private()` ne vengono escluse. Il campo `description` della tabella e il metodo `.describe()` della colonna ne costituiscono le descrizioni.
 
 Per una tabella con [`softDelete`](/docs/collections/soft-delete/), la specifica indica che l'eliminazione, singola o massiva, sposta la riga nel cestino, e documenta `?hard=true` su entrambe le operazioni di eliminazione e `?deleted=include|only` per l'elenco, la lettura singola, il conteggio e l'aggregazione. L'API explorer di Studio invia esclusivamente i parametri dichiarati nella specifica: è questo meccanismo che gli consente di eliminare definitivamente una riga o visualizzare il cestino.
 

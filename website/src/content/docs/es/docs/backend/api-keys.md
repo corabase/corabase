@@ -1,5 +1,5 @@
 ---
-sourceHash: 5417db563ca6ea07
+sourceHash: 7024e5d59b1ae0cb
 title: Claves de API
 sidebar_label: Claves de API
 description: "Claves de larga duración para scripts, CI, agentes e integraciones: claves de servicio y claves personales, los scopes que poseen, cómo se combinan con la seguridad a nivel de fila y las rutas que las gestionan."
@@ -230,6 +230,7 @@ Cada clave se comprueba contra quien la crea, de la misma forma en ambas rutas:
 |---|---|
 | `400 INVALID_SCOPES` | Un scope está mal formado, es desconocido o incluye un destino que no admite. `details.validScopes` enumera los scopes que una clave puede poseer. Excluye `keys:*`, el cual ninguna clave puede poseer |
 | `400 UNKNOWN_SCOPE_TARGET` | Un destino hace referencia a una tabla, fuente de almacenamiento o función que este backend no proporciona |
+| `400 INVALID_INPUT` | Un campo que una clave nueva no tiene, como un `expires_at` mal escrito; el mensaje lo nombra. También un nombre que falta o un campo del tipo equivocado |
 | `400 KEY_MANAGEMENT_SCOPE` | Se solicitó `keys:read` o `keys:write` |
 | `403 SCOPE_EXCEEDS_CREATOR` | Un scope que el creador no posee. Una clave nunca puede poseer más privilegios que la cuenta que la creó |
 | `403 ROLE_EXCEEDS_CREATOR` | Un rol de clave de servicio que el creador no posee, cuando el creador no es un administrador |

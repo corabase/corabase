@@ -1,5 +1,5 @@
 ---
-sourceHash: 7861d76c8a1fc6ef
+sourceHash: e3824c47720806e9
 slug: es/docs/upgrading/0-43-to-1-0
 title: Actualizar de 0.43 a 1.0
 sidebar_label: 0.43 → 1.0
@@ -265,7 +265,7 @@ falla sobre un número.
 **Qué hacer:** quita la conversión. Donde importe cada dígito, convierte a `text` en el
 propio SQL de la función.
 
-## 208. --field lleva tipo y --raw-field es una cadena
+## 208. `--field` lleva tipo y `--raw-field` es una cadena
 
 **A quién afecta:** a los scripts que llaman a `cora api` o `cora functions invoke` con las
 opciones largas `--field` o `--raw-field`.
@@ -284,7 +284,7 @@ en stderr una línea que empieza por `!`.
 cora functions invoke create-order --field quantity=2 --raw-field sku=00123
 ```
 
-## 209. cora db push --yes ya no aprueba cambios destructivos
+## 209. `cora db push --yes` ya no aprueba cambios destructivos
 
 **A quién afecta:** a la CI y a los scripts que ejecutan `cora db push --yes`, también con
 `--prune-policies`.
