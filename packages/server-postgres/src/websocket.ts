@@ -1057,12 +1057,22 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
         });
     }
 
+    /**
+     * Its timer is put back as one the process waits for, only to be cleared:
+     * Node keeps the list an unref'd timer was in until the instant it was set
+     * for, one for each socket that ever signed in within a token's lifetime.
+     */
+    function stopExpiry(session: Pick<ClientSession, "expiryTimer">): void {
+        session.expiryTimer?.ref?.();
+        clearTimeout(session.expiryTimer);
+        session.expiryTimer = undefined;
+    }
+
     /** Stop honouring the session at the instant its token expires. */
     function scheduleExpiry(clientId: string, token: string): void {
         const session = clientSessions.get(clientId);
         if (!session) return;
-        if (session.expiryTimer) clearTimeout(session.expiryTimer);
-        session.expiryTimer = undefined;
+        stopExpiry(session);
         const expiresAt = jwtExpiryMs(token);
         if (expiresAt === undefined) return;
         // `setTimeout` overflows past 2^31-1 ms (~24.8 days) and fires at once;
@@ -1088,8 +1098,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
     function endSession(clientId: string, code: string, message: string): void {
         const session = clientSessions.get(clientId);
         if (!session) return;
-        if (session.expiryTimer) clearTimeout(session.expiryTimer);
-        session.expiryTimer = undefined;
+        stopExpiry(session);
         session.user = undefined;
         session.credential = undefined;
         session.authenticated = !requireAuth;
@@ -1333,7 +1342,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
             });
             wsDebug(`WebSocket client disconnected: ${clientId}`);
             const session = clientSessions.get(clientId);
-            if (session?.expiryTimer) clearTimeout(session.expiryTimer);
+            if (session) stopExpiry(session);
             clientSessions.delete(clientId);
             gone.abort();
         });
