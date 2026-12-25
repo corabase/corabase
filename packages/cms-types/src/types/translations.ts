@@ -1216,6 +1216,8 @@ export interface CorabaseTranslations {
     /** Accessible name for the ✕ on a query tab. */
     studio_sql_close_tab?: string;
     studio_editor_aria?: string;
+    studio_editor_plain?: string;
+    studio_editor_plain_aria?: string;
     studio_tab_closed?: string;
     /** Accessible name for the + beside the query tabs. */
     studio_sql_new_tab?: string;

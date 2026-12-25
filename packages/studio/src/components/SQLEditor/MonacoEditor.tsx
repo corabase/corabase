@@ -1,9 +1,10 @@
 import React, { useEffect, useImperativeHandle, useRef } from "react";
 import Editor, { Monaco, OnMount } from "@monaco-editor/react";
 import type { editor, Position, IRange } from "monaco-editor";
-import { cls, defaultBorderMixin } from "@corabase/ui";
+import { CircularProgressCenter, cls, defaultBorderMixin } from "@corabase/ui";
 import { useModeController, useTranslation } from "@corabase/app";
 import { letEscapeLeave } from "../../utils/leave_editor";
+import { PlainCodeEditor, useCodeEditorMissing } from "./PlainCodeEditor";
 
 /**
  * What a host can ask of the editor outside its own key bindings.
@@ -48,7 +49,13 @@ export type MonacoEditorProps = {
     schemas?: Record<string, { schemaName: string, tableName: string, columns: { name: string, dataType: string }[] }[]>;
 };
 
-export const MonacoEditor = ({
+/** The code editor, or a text field in its place where its script cannot be fetched. */
+export const MonacoEditor = ({ schemas, ...props }: MonacoEditorProps) =>
+    useCodeEditorMissing()
+        ? <PlainCodeEditor {...props}/>
+        : <LoadedMonacoEditor schemas={schemas} {...props}/>;
+
+const LoadedMonacoEditor = ({
     ref,
     value,
     onChange,
@@ -233,6 +240,7 @@ export const MonacoEditor = ({
         <div className={cls("relative w-full h-full overflow-hidden", className)}>
             <Editor
                 height="100%"
+                loading={<CircularProgressCenter/>}
                 defaultLanguage="pgsql"
                 value={value}
                 onChange={onChange}

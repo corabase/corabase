@@ -1043,6 +1043,8 @@ export const fr: CorabaseTranslations = {
     studio_sql_sidebar_delete_snippet: "Supprimer l'extrait",
     studio_sql_close_tab: "Fermer cet onglet de requête",
     studio_editor_aria: "Éditeur de code. Appuyez sur Échap, puis sur Tab, pour en sortir.",
+    studio_editor_plain: "L’éditeur de code n’a pas pu être chargé. Vous pouvez écrire dans ce champ simple, ou recharger la page pour réessayer.",
+    studio_editor_plain_aria: "Code, en texte brut",
     studio_tab_closed: "{{name}} fermée.",
     studio_sql_new_tab: "Nouvel onglet de requête",
     studio_sql_snippet_failed: "Impossible d'enregistrer l'extrait : {{message}}",

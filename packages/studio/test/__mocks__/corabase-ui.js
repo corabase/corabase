@@ -62,6 +62,8 @@ large: 32 },
     // The real table: the fallback div would drop the row's ref (the storage
     // list's lazy-metadata observer), its handlers and `th scope="col"`.
     ...require("../../../ui/src/components/Table"),
+    // The real one: the console without its code editor types into it.
+    ...require("../../../ui/src/components/TextareaAutosize"),
     ResizablePanels: ({ firstPanel, secondPanel }) =>
         React.createElement("div", { "data-testid": "resizable-panels" }, firstPanel, secondPanel),
     Button: ({ children, startIcon, endIcon, variant: _v, color: _c, size: _s, ...props }) =>

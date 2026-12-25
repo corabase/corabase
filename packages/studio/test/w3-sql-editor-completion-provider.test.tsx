@@ -46,6 +46,7 @@ const fakeEditor = {
 
 jest.mock("@monaco-editor/react", () => ({
     __esModule: true,
+    loader: { init: () => Promise.resolve(fakeMonaco) },
     default: function Editor({ onMount }: { onMount: (editor: unknown, monaco: unknown) => void }) {
         React.useEffect(() => { onMount(fakeEditor, fakeMonaco); }, [onMount]);
         return <div data-testid="editor"/>;

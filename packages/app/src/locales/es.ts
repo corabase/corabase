@@ -1051,6 +1051,8 @@ export const es: CorabaseTranslations = {
     studio_sql_sidebar_delete_snippet: "Eliminar fragmento",
     studio_sql_close_tab: "Cerrar esta pestaña de consulta",
     studio_editor_aria: "Editor de código. Pulsa Escape y luego Tab para salir.",
+    studio_editor_plain: "No se ha podido cargar el editor de código. Puedes escribir en este campo simple, o recargar la página para volver a intentarlo.",
+    studio_editor_plain_aria: "Código, como texto simple",
     studio_tab_closed: "{{name}} cerrada.",
     studio_sql_new_tab: "Nueva pestaña de consulta",
     studio_sql_snippet_failed: "No se pudo guardar el fragmento: {{message}}",

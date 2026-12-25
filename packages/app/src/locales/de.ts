@@ -1043,6 +1043,8 @@ export const de: CorabaseTranslations = {
     studio_sql_sidebar_delete_snippet: "Snippet löschen",
     studio_sql_close_tab: "Diesen Abfrage-Tab schließen",
     studio_editor_aria: "Code-Editor. Mit Escape und dann Tab verlassen Sie ihn.",
+    studio_editor_plain: "Der Code-Editor konnte nicht geladen werden. Sie können in dieses einfache Feld schreiben oder die Seite neu laden, um es noch einmal zu versuchen.",
+    studio_editor_plain_aria: "Code, als einfacher Text",
     studio_tab_closed: "{{name}} geschlossen.",
     studio_sql_new_tab: "Neuer Abfrage-Tab",
     studio_sql_snippet_failed: "Das Snippet konnte nicht gespeichert werden: {{message}}",

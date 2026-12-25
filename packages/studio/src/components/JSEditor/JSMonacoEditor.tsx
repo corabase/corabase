@@ -2,12 +2,13 @@
 import React, { useRef, useEffect, useImperativeHandle, useState } from "react";
 import Editor, { Monaco, OnMount } from "@monaco-editor/react";
 import type { editor } from "monaco-editor";
-import { cls, defaultBorderMixin, FileIcon } from "@corabase/ui";
+import { CircularProgressCenter, cls, defaultBorderMixin, FileIcon } from "@corabase/ui";
 import { useModeController, useTranslation } from "@corabase/app";
 import { ALL_WHERE_FILTER_OPS } from "@corabase/types";
 import type { MonacoEditorHandle } from "../SQLEditor/MonacoEditor";
 import type { TableInfo } from "./table_access";
 import { letEscapeLeave } from "../../utils/leave_editor";
+import { PlainCodeEditor, useCodeEditorMissing } from "../SQLEditor/PlainCodeEditor";
 
 const NO_TABLES: readonly TableInfo[] = [];
 
@@ -316,7 +317,13 @@ export type JSMonacoEditorProps = {
     tables?: readonly TableInfo[];
 };
 
-export const JSMonacoEditor = ({
+/** The script editor, or a text field in its place where its script cannot be fetched. */
+export const JSMonacoEditor = ({ tables, ...props }: JSMonacoEditorProps) =>
+    useCodeEditorMissing()
+        ? <PlainCodeEditor {...props}/>
+        : <LoadedJSMonacoEditor tables={tables} {...props}/>;
+
+const LoadedJSMonacoEditor = ({
     ref,
     value,
     onChange,
@@ -428,6 +435,7 @@ export const JSMonacoEditor = ({
         <div className={cls("relative w-full h-full overflow-hidden", className)}>
             <Editor
                 height="100%"
+                loading={<CircularProgressCenter/>}
                 defaultLanguage="typescript"
                 path="corabase-script.ts"
                 value={value}
