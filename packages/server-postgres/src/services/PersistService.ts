@@ -1,7 +1,7 @@
-import { eq, and, isNotNull, isNull, or, sql, SQL, TransactionRollbackError } from "drizzle-orm";
+import { eq, and, is, isNotNull, isNull, or, sql, SQL, TransactionRollbackError } from "drizzle-orm";
 import { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 // import { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { FilterValues, JUNCTION_PIVOT_KEY, CorabaseApiError, type LogicalCondition, joinConditions } from "@corabase/types";
+import { FilterValues, JUNCTION_PIVOT_KEY, CorabaseApiError, type LogicalCondition, columnTypeLabel, joinConditions } from "@corabase/types";
 import { createStampKeys } from "@corabase/common";
 import { DrizzleConditionBuilder } from "../utils/drizzle-conditions";
 import { deriveRowAddress,
@@ -178,20 +178,81 @@ export interface ReplacedRows {
     onReplaced: (row: Record<string, unknown>) => void;
 }
 
-/**
- * The lock an UPDATE that sets `fields` takes on its row, for a statement that
- * takes it first. A new value for a column under a unique index is the
- * stronger one, which a row pointing here being inserted waits for; asked for
- * only at the UPDATE, each of the two waited for the other.
- */
-function updateLock(runtime: RuntimeTable, fields: readonly string[]): "update" | "no key update" {
-    const { primaryKey, columns, indexes = [] } = runtime.descriptor;
-    const unique = new Set([
+/** The fields under a unique index. */
+function uniqueFields({ descriptor: { primaryKey, columns, indexes = [] } }: RuntimeTable): Set<string> {
+    return new Set([
         ...primaryKey,
         ...columns.filter(column => column.unique).map(column => column.key),
         ...indexes.filter(index => index.unique).flatMap(index => index.columns.map(key => (typeof key === "string" ? key : key.column)))
     ]);
-    return fields.some(field => unique.has(field)) ? "update" : "no key update";
+}
+
+/** One row of a batch, and the columns it sets. */
+interface RowUpdate {
+    id: string;
+    key: Record<string, unknown>;
+    data: Record<string, unknown>;
+}
+
+/**
+ * A SELECT that finds a row when an UPDATE of the rows `where` names, setting
+ * `values`, gives one of them a new value under a unique index; `undefined`
+ * when it names no such column.
+ */
+function newUniqueValue(runtime: RuntimeTable, table: PgTable, where: SQL | undefined, values: Record<string, unknown>): SQL | undefined {
+    const unique = uniqueFields(runtime);
+    const changes = Object.entries(values).filter(([field, value]) => value !== undefined && unique.has(field)).map(([field, value]) =>
+        differs(table[field as keyof typeof table] as AnyPgColumn, is(value, SQL) ? value : asStored(runtime, table, field, value)));
+    return changes.length > 0 ? sql`SELECT 1 FROM ${table} WHERE ${and(where, or(...changes))}` : undefined;
+}
+
+/** {@link newUniqueValue}, for a batch that gives each row its own values. */
+function newUniqueValues(runtime: RuntimeTable, table: PgTable, updates: readonly RowUpdate[]): SQL | undefined {
+    const unique = uniqueFields(runtime);
+    const fields = [...new Set(updates.flatMap(({ data }) => Object.keys(data)))].filter(field => unique.has(field));
+    const selects = fields.map(field => {
+        const rows = updates.filter(({ data }) => field in data);
+        const keys = Object.keys(rows[0].key);
+        const sent = rows.map(({ key, data }) => sql`(${sql.join([...keys.map(name => asStored(runtime, table, name, key[name])), asStored(runtime, table, field, data[field])], sql`, `)})`);
+        const named = keys.map((name, i) => sql`${table[name as keyof typeof table]} = "cora:sent".${sql.identifier(`k${i}`)}`);
+        return sql`SELECT 1 FROM ${table}, (VALUES ${sql.join(sent, sql`, `)}) AS "cora:sent"(${sql.join([...keys.map((_, i) => sql.identifier(`k${i}`)), sql.identifier("value")], sql`, `)}) WHERE ${
+            and(...named, differs(table[field as keyof typeof table] as AnyPgColumn, sql`"cora:sent"."value"`))}`;
+    });
+    return selects.length > 0 ? sql.join(selects, sql` UNION ALL `) : undefined;
+}
+
+/** By the text, since Postgres goes by the bytes: `A` for a citext `a` is a new value. */
+function differs(column: AnyPgColumn, value: SQL): SQL {
+    return sql`${column}::text COLLATE "C" IS DISTINCT FROM (${value})::text`;
+}
+
+/**
+ * A value sent, as the column holds it, in its own length and scale; the table
+ * as read from the catalogue leaves a numeric's out. One too long for it is
+ * refused by the UPDATE, whichever lock that holds.
+ */
+function asStored(runtime: RuntimeTable, table: PgTable, field: string, value: unknown): SQL {
+    const column = table[field as keyof typeof table] as AnyPgColumn;
+    const declared = runtime.columnsByKey.get(field)?.type;
+    return sql`${sql.param(value ?? null, column)}::${sql.raw(declared?.kind === "numeric" ? columnTypeLabel(declared) : castName(column.getSQLType()))}`;
+}
+
+/**
+ * What a statement that locks the rows `where` names FOR NO KEY UPDATE, ahead
+ * of their UPDATE, takes along when `changed` finds a row ({@link newUniqueValue}).
+ * That UPDATE then needs the stronger lock, which waits for every transaction
+ * that has added a row pointing here; asked for only at the UPDATE, one of
+ * those that goes on to write this row waited for this in turn. For an
+ * unchanged value sent back, as a form sends the whole row, the UPDATE takes
+ * the weaker one and waits for none of them. All the rows or none, so they are
+ * still locked in one `order`.
+ */
+function strongerWhen(changed: SQL | undefined, db: DrizzleClient, table: PgTable, where: SQL, order: AnyPgColumn[] = []) {
+    if (!changed) return { ctes: [], where };
+    const found = db.$with("cora:changed", {}).as(sql`${changed} LIMIT 1`);
+    const strong = db.$with("cora:strong").as(db.select({ one: sql`1`.as("one") }).from(table)
+        .where(and(where, sql`EXISTS (SELECT 1 FROM ${found})`)).orderBy(...order).for("update"));
+    return { ctes: [found, strong], where: and(where, sql`(SELECT count(*) FROM ${strong}) >= 0`) ?? where };
 }
 
 /** What a filtered write matches rows on. */
@@ -233,7 +294,11 @@ const CAST_NAMES: Record<string, string> = { smallserial: "smallint", serial: "i
  * holds the value to its own length when it is assigned.
  */
 function castableType(sqlType: string): string {
-    return sqlType.replace(/\s*\([^()]*\)/g, "").replace(/^\w+/, name => CAST_NAMES[name.toLowerCase()] ?? name);
+    return castName(sqlType.replace(/\s*\([^()]*\)/g, ""));
+}
+
+function castName(sqlType: string): string {
+    return sqlType.replace(/^\w+/, name => CAST_NAMES[name.toLowerCase()] ?? name);
 }
 
 /**
@@ -413,9 +478,9 @@ export class PersistService {
      * refuses the lock to a role with no UPDATE privilege, which may be
      * allowed to delete all the same. An id the key cannot hold names no row,
      * and is left for the write to refuse. `replaced` is told each row locked.
-     * `setting`: the fields the update after this sets ({@link updateLock}).
+     * `updates`: what the update after this sets ({@link strongerWhen}).
      */
-    async lockRows(collectionPath: string, ids: readonly string[], replaced?: ReplacedRows, setting: readonly string[] = []): Promise<Set<string> | undefined> {
+    async lockRows(collectionPath: string, ids: readonly string[], replaced?: ReplacedRows, updates: readonly RowUpdate[] = []): Promise<Set<string> | undefined> {
         const hop = isNestedPath(collectionPath) ? resolveNestedPath(collectionPath, this.registry) : undefined;
         const runtime = hop ? hop.target : requireTableAt(collectionPath, this.registry);
         const table = pgTableOf(runtime, this.registry);
@@ -429,10 +494,13 @@ export class PersistService {
             // A savepoint inside a transaction, so a refused lock does not abort it.
             await this.db.transaction(async tx => {
                 for (let start = 0; start < ordered.length; start += BATCH_MAX_ROWS) {
-                    const named = ordered.slice(start, start + BATCH_MAX_ROWS)
-                        .map(id => rowIdentityCondition(table, idInfoArray, id, collectionPath));
-                    const rows = await tx.select({ ...asked?.columns, ...keys }).from(table).where(or(...named)).orderBy(...keyColumns)
-                        .for(updateLock(runtime, setting));
+                    const chunk = ordered.slice(start, start + BATCH_MAX_ROWS);
+                    const named = new Set(chunk);
+                    const { ctes, where } = strongerWhen(
+                        newUniqueValues(runtime, table, updates.filter(({ id }) => named.has(id))), tx, table,
+                        or(...chunk.map(id => rowIdentityCondition(table, idInfoArray, id, collectionPath))) ?? sql`false`, keyColumns);
+                    const rows = await tx.with(...ctes).select({ ...asked?.columns, ...keys }).from(table).where(where).orderBy(...keyColumns)
+                        .for("no key update");
                     for (const row of rows) {
                         locked.add(deriveRowAddress(row, runtime, this.registry, idInfoArray));
                         if (asked) replaced?.onReplaced(asked.render(row));
@@ -904,8 +972,9 @@ export class PersistService {
                     const whole = options?.onReplaced && this.fetchService.writtenRowShape(runtime.slug);
                     if (scalarKeys.length > 0 || compiledOps) {
                         if (whole) {
-                            const [replaced] = await tx.select(whole.columns).from(table).where(condition)
-                                .for(updateLock(runtime, [...scalarKeys, ...fieldOpKeys]));
+                            const { ctes, where } = strongerWhen(
+                                newUniqueValue(runtime, table, condition, { ...entityData, ...compiledOps }), tx, table, condition);
+                            const [replaced] = await tx.with(...ctes).select(whole.columns).from(table).where(where).for("no key update");
                             if (replaced) options?.onReplaced?.(whole.render(replaced));
                         }
                         const updateQuery = tx.update(table).set({
@@ -1044,9 +1113,13 @@ export class PersistService {
                         const insertOnly = () => tx.insert(table).values(dataForInsert).onConflictDoNothing({ target }).returning(columns);
                         const { onStoredRow } = options.ignoreDuplicates ? {} : options;
                         const whole = updating && options.onReplaced ? this.fetchService.writtenRowShape(runtime.slug) : undefined;
+                        // As strong as the statement's own: ON CONFLICT goes by
+                        // the columns it sets, whatever their values.
+                        const unique = uniqueFields(runtime);
+                        const lock = Object.keys(set).some(field => unique.has(field)) ? "update" : "no key update";
                         const [replaced] = whole
                             ? await tx.select(whole.columns).from(table)
-                                .where(and(...target.map((column, i) => eq(column, dataForInsert[targetFields[i]])))).for(updateLock(runtime, Object.keys(set)))
+                                .where(and(...target.map((column, i) => eq(column, dataForInsert[targetFields[i]])))).for(lock)
                             : [];
                         if (whole && replaced) options.onReplaced?.(whole.render(replaced));
                         const inserted = onStoredRow || (whole && !replaced) ? await insertOnly() : [];
@@ -1513,12 +1586,20 @@ export class PersistService {
         // its rows in whatever order its plan finds them, and the runs follow
         // the order of the batch. The first statement does it, which costs no
         // round trip; more rows than one statement names take their own.
-        const setting = [...new Set(prepared.flatMap(row => Object.keys(row.data)))];
+        const sent = prepared.map(({ key, data }, i): RowUpdate => ({ id: String(updates[i].id), key, data }));
         const lockFirst = !replaced && updates.length > 1 && updates.length <= BATCH_MAX_ROWS;
-        if (replaced || updates.length > BATCH_MAX_ROWS) await this.lockRows(collectionPath, updates.map(update => String(update.id)), replaced, setting);
-        const lockRows = () => sql`WITH locked AS MATERIALIZED (SELECT 1 FROM ${table} WHERE ${
-            or(...updates.map(({ id }) => rowIdentityCondition(table, idInfoArray, id, collectionPath)))
-        } ORDER BY ${sql.join(idInfoArray.map(info => sql`${columnOf(info.fieldName)}`), sql`, `)} FOR ${sql.raw(updateLock(runtime, setting))}) `;
+        if (replaced || updates.length > BATCH_MAX_ROWS) await this.lockRows(collectionPath, sent.map(({ id }) => id), replaced, sent);
+        const lockRows = () => {
+            const order = idInfoArray.map(info => columnOf(info.fieldName));
+            const { ctes, where } = strongerWhen(
+                newUniqueValues(runtime, table, sent), this.db, table,
+                or(...sent.map(({ id }) => rowIdentityCondition(table, idInfoArray, id, collectionPath))) ?? sql`false`, order);
+            const locked = this.db.select({ one: sql`1`.as("one") }).from(table).where(where).orderBy(...order).for("no key update");
+            return sql`WITH ${sql.join([
+                ...ctes.map(cte => sql`${sql.identifier(cte._.alias)} AS (${cte._.sql})`),
+                sql`"cora:locked" AS MATERIALIZED (${locked.getSQL()})`
+            ], sql`, `)} `;
+        };
 
         const written: Record<string, unknown>[] = new Array(prepared.length);
         for (const run of runs) {
@@ -1544,7 +1625,7 @@ export class PersistService {
             )} FROM (VALUES ${sql.join(rows, sql`, `)}) AS ${sql.identifier("v")}(${sql.raw(names.map(name => `"${name}"`).join(", "))}) WHERE ${sql.join(
                 keyFields.map((field, i) => sql`${columnOf(field)} = ${sql.identifier("v")}.${sql.identifier(`k${i}`)}`),
                 sql` AND `
-            )}${locks ? sql` AND (SELECT count(*) FROM locked) > 0` : sql.empty()} RETURNING ${sql.join(returnedColumns.map(([, column]) => sql`${column}`), sql`, `)}`);
+            )}${locks ? sql` AND (SELECT count(*) FROM "cora:locked") > 0` : sql.empty()} RETURNING ${sql.join(returnedColumns.map(([, column]) => sql`${column}`), sql`, `)}`);
 
             // Decoded as a select decodes them, keyed by field.
             const byId = new Map<string, Record<string, unknown>>();
@@ -1657,11 +1738,13 @@ export class PersistService {
         // Named apart from the table's own columns, which the SET may name.
         const was = Object.entries(asked.columns).map(([field, column], i) => ({ field, column, name: `replaced:${i}` }));
         // Not `replaced` alone, which a project's own table may be called.
+        const matched = and(...conditions) ?? sql`true`;
+        const { ctes, where } = strongerWhen(newUniqueValue(runtime, table, matched, set), this.db, table, matched);
         const found = this.db.$with("cora:replaced").as(
             this.db.select(Object.fromEntries(was.map(({ name, column }) => [name, sql`${column}`.mapWith(column).as(name)])))
-                .from(table).where(and(...conditions)).for(updateLock(runtime, Object.keys(set)))
+                .from(table).where(where).for("no key update")
         );
-        const updated: Record<string, unknown>[] = await send(this.db.with(found).update(table).set(set).from(found)
+        const updated: Record<string, unknown>[] = await send(this.db.with(...ctes, found).update(table).set(set).from(found)
             .where(and(...was.filter(({ field }) => keys.has(field)).map(({ name, column }) => eq(column, found[name])), ...holds))
             .returning({ ...returning.columns, ...Object.fromEntries(was.map(({ name }) => [name, found[name]])) }));
         return updated.map(row => {
