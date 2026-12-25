@@ -56,7 +56,7 @@ test.describe("collection views", () => {
         // A column per status, in the enum's order, each with its count.
         await switchViewMode(page, "Board");
         for (const status of ORDER_STATUSES) {
-            await expect(page.getByRole("heading", { name: `${status} item list` })).toBeVisible();
+            await expect(page.getByRole("heading", { name: status, exact: true })).toBeVisible();
         }
         await expect(items(page).filter({ hasText: firstNumber })).toBeVisible();
     });

@@ -32,7 +32,7 @@ async function openNewOrder(page: Page) {
 /** Picks `customer` in the order form's Customer field, through its search. */
 async function pickCustomer(page: Page, customer: Row) {
     const field = page.locator("[data-form-field=customer]");
-    await field.getByRole("button", { name: "Select…" }).click();
+    await field.getByText("Select…").click();
     const picker = page.getByRole("dialog").filter({ has: page.getByRole("listbox") });
     await expect(picker).toBeVisible();
     await picker.getByRole("combobox").fill(String(customer.email));

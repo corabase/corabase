@@ -100,9 +100,9 @@ test.describe("side panel", () => {
         await expect(panel.getByRole("textbox", { name: "Subject" })).toHaveValue(subject, { timeout: 30_000 });
         // The collection is drawn behind it (hidden from the accessibility
         // tree while the modal panel is open), and is there once it closes.
-        await expect(page.getByRole("heading", { name: "Open item list", includeHidden: true })).toBeAttached();
+        await expect(page.getByRole("heading", { name: "Open", exact: true, includeHidden: true })).toBeAttached();
         await panel.getByRole("button", { name: "Close", exact: true }).first().click();
-        await expect(page.getByRole("heading", { name: "Open item list" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Open", exact: true })).toBeVisible();
     });
 
     test("a subcollection record opens at its nested path, and reopens there", async ({ page, request }) => {

@@ -29,7 +29,9 @@ export const E2E_PASSWORD = "DemoRebase2026!";
 
 /** Type the suite's credentials into the visible email form. */
 export async function fillCredentials(page: Page): Promise<void> {
-    await page.locator('input[type="email"]').first().fill(E2E_EMAIL);
+    // Not `input[type="email"]`: the sign-in field is a text one, so that a
+    // browser sends an address with an accent.
+    await page.getByRole("textbox", { name: "Email" }).first().fill(E2E_EMAIL);
     await page.locator('input[type="password"]').first().fill(E2E_PASSWORD);
 }
 
