@@ -299,6 +299,11 @@ describe("UserSettingsView profile", () => {
         expect(await save("https://corp.com/me.png", "")).toHaveBeenCalledWith("Ann", "");
     });
 
+    it("says that a photo's address is none, in the user's language", async () => {
+        expect(await save(null, "me.png")).not.toHaveBeenCalled();
+        expect(screen.getByText("validation_url")).toBeInTheDocument();
+    });
+
     it("says that it saved, until the next change", async () => {
         await save(null);
         expect(screen.getByText("saved_correctly")).toBeInTheDocument();

@@ -42,6 +42,14 @@ interface ExtendedAuthController {
 
 type ActiveTab = "profile" | "security" | "sessions";
 
+function isUrl(text: string): boolean {
+    try {
+        return Boolean(new URL(text));
+    } catch {
+        return false;
+    }
+}
+
 export function UserSettingsView() {
     const authController = useAuthController() as ExtendedAuthController;
     const user = authController.user;
@@ -101,9 +109,14 @@ export function UserSettingsView() {
     }, [activeTab, user]);
 
     const handleSaveProfile = async () => {
-        setSavingProfile(true);
         setProfileError(null);
         setProfileSaved(false);
+        // The server refuses it too, in its own words.
+        if (photoURL && !isUrl(photoURL)) {
+            setProfileError(t("validation_url", { field: t("photo_url") }));
+            return;
+        }
+        setSavingProfile(true);
         try {
             if (authController.updateProfile) {
                 // Omitted when there is none and there was none, which every
