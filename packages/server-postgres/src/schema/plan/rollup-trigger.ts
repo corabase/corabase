@@ -118,7 +118,7 @@ export interface RollupComment {
      */
     where?: Record<string, string>;
     rollup: RollupDescriptor;
-    /** A hash of every statement that installs the rollup: a changed one is re-installed and backfilled. */
+    /** A hash of every statement that installs the rollup: a changed one is re-installed, and backfilled unless only its lock changed. */
     hash: string;
 }
 
@@ -270,7 +270,7 @@ export function planRollups(
                 ...(value ? { value: value.column } : {}),
                 ...recordedWhereColumns(expression, child),
                 rollup,
-                hash: createHash("sha256").update([rollupFunctionSql(plan), ...plan.triggers.map(t => createRollupTriggerSql(plan, t))].join("\n")).digest("hex").slice(0, 16)
+                hash: hashOf(installSql(plan))
             };
             plan.comment = `${ROLLUP_COMMENT_PREFIX}${JSON.stringify(comment)}`;
             // The name joins table and column with `_`, so `order_item.count`
@@ -323,12 +323,26 @@ function touchedKeysSql(plan: RollupPlan, event: RollupTriggerPlan["event"]): st
         `UNION ALL (SELECT ${columns} FROM cora_new EXCEPT ALL SELECT ${columns} FROM cora_old)) AS cora_changed`;
 }
 
+/** The statements a rollup's hash is taken over. */
+function installSql(plan: RollupPlan): string {
+    return [rollupFunctionSql(plan), ...plan.triggers.map(t => createRollupTriggerSql(plan, t))].join("\n");
+}
+
+function hashOf(sql: string): string {
+    return createHash("sha256").update(sql).digest("hex").slice(0, 16);
+}
+
+/** How the recompute locks the parents. */
+const PARENT_LOCK = "FOR NO KEY UPDATE;\n";
+/** How it did up to 0.43, which computed the same totals. */
+const PARENT_LOCK_UNTIL_0_43 = "FOR UPDATE;\n";
+
 /** Lock, then recompute, the parents `keys` selects. */
 function recomputeSql(plan: RollupPlan, keys: string, indent: string): string {
     const parent = qualified(plan.parent.schema, plan.parent.table);
     const key = `p.${q(plan.parent.key)}`;
     const aggregate = aggregateSql(plan);
-    return `${indent}PERFORM 1 FROM ${parent} AS p WHERE ${key} IN (${keys}) ORDER BY ${key} FOR NO KEY UPDATE;\n` +
+    return `${indent}PERFORM 1 FROM ${parent} AS p WHERE ${key} IN (${keys}) ORDER BY ${key} ${PARENT_LOCK}` +
         `${indent}UPDATE ${parent} AS p SET ${q(plan.parent.column)} = ${aggregate}\n` +
         `${indent}    WHERE ${key} IN (${keys}) AND p.${q(plan.parent.column)} IS DISTINCT FROM ${aggregate};\n`;
 }
@@ -488,12 +502,16 @@ export function diffRollupsAgainstCatalogue(plans: readonly RollupPlan[], existi
             // The same statements under another spelling of a key (a child
             // column renamed in the definition only): the function is what it
             // should be, and only what print-back reads is out of date.
-            const sameSql = current !== undefined && parseRollupComment(current)?.hash === parseRollupComment(plan.comment)?.hash;
+            const installed = current === undefined ? undefined : parseRollupComment(current)?.hash;
+            const sameSql = installed !== undefined && installed === hashOf(installSql(plan));
             const statements = rollupFunctionStatements(plan);
             if (sameSql) {
                 actions.push({ kind: "create-function", target: plan.fn, sql: statements[statements.length - 1] });
             } else {
-                changed = true;
+                // Only the lock differs: the totals it kept are right, and
+                // recomputing them would hold up every write to the child
+                // table on the first boot after an upgrade.
+                changed = installed !== hashOf(installSql(plan).replaceAll(PARENT_LOCK, PARENT_LOCK_UNTIL_0_43));
                 for (const sql of statements) actions.push({ kind: "create-function", target: plan.fn, sql });
             }
         }

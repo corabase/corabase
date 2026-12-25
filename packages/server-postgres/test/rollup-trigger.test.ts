@@ -151,6 +151,39 @@ describe("rollups are kept by the database", () => {
         await db.exec("INSERT INTO public.orders (id, customer_id) VALUES (12, 1)");
     });
 
+    // 0.43 locked the parent FOR UPDATE and kept the same totals. Recomputing
+    // them would lock the child table on the first boot after the upgrade.
+    it("replaces the function 0.43 installed without recomputing what it kept", async () => {
+        const client = queryable(db);
+        await ensureTables(client, shop());
+        const { rows } = await db.query<{ name: string; definition: string; comment: string }>(
+            "SELECT p.proname AS name, pg_get_functiondef(p.oid) AS definition, obj_description(p.oid, 'pg_proc') AS comment FROM pg_proc p " +
+            "JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'cora' AND starts_with(p.proname, 'rollup_') ORDER BY 1"
+        );
+        // The hashes 0.43.1 wrote for these three.
+        const hashes: Record<string, string> = {
+            rollup_customers_order_count: "95e01ff4e7d8d7c2",
+            rollup_customers_lifetime_value: "1dfef56b23b01de9",
+            rollup_customers_last_order_at: "946ee20f4c39ff04"
+        };
+        for (const row of rows) {
+            await db.exec(row.definition.replaceAll("FOR NO KEY UPDATE", "FOR UPDATE"));
+            const comment = row.comment.replace(/"hash":"[0-9a-f]+"/, `"hash":"${hashes[row.name]}"`);
+            await db.exec(`COMMENT ON FUNCTION cora.${row.name}() IS '${comment.replaceAll("'", "''")}'`);
+        }
+
+        const upgrade = await ensureTables(client, shop());
+        expect(upgrade.failures).toEqual([]);
+        expect(new Set(upgrade.actions.map(a => a.kind))).toEqual(new Set(["create-function"]));
+        const after = await db.query<{ definition: string }>(
+            "SELECT pg_get_functiondef(p.oid) AS definition FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace " +
+            "WHERE n.nspname = 'cora' AND starts_with(p.proname, 'rollup_')"
+        );
+        expect(after.rows).toHaveLength(3);
+        for (const row of after.rows) expect(row.definition).toContain("FOR NO KEY UPDATE");
+        expect(planTableSchemaEnsure(shop(), await readExistingSchema(client, ["public"])).actions).toEqual([]);
+    });
+
     it("writes the parent for a caller who may only insert the child", async () => {
         await ensureTables(queryable(db), shop());
         await db.exec("INSERT INTO public.customers (id) VALUES (1)");
