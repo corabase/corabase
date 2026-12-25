@@ -46,6 +46,8 @@ export interface WorldOptions {
     references?: Record<string, Record<string, string>>;
     /** Per table, the columns a new row answers as `null` unless it says otherwise, as Postgres does. */
     columns?: Record<string, string[]>;
+    /** Tables a caller may add rows to and not read, as a contact form's: a row is created only by who does not ask for it back. */
+    insertOnly?: string[];
 }
 
 const MAX_INTEGER = 2_147_483_647;
@@ -190,7 +192,24 @@ export function offlineWorld(options: WorldOptions = {}) {
     const matching = (table: string, { where, logical }: FindParams): (string | number)[] =>
         runLocalQuery([...rows(table).values()], { where, logical, limit: rows(table).size }).data.map((row) => row.id as string | number);
 
-    const client = (table: string) => fakeTableClient<Row>({
+    const denied = () => new CorabaseApiError("new row violates row-level security policy", { status: 403, code: "WRITE_DENIED" });
+    const insertOnlyClient = (table: string) => fakeTableClient<Row>({
+        find: (params) => serve({ table, op: "find" }, () => runLocalQuery<Row>([], params), false),
+        findById: (id) => serve({ table, op: "findById", id }, () => undefined, false),
+        create: (data: Row, id?: string | number, o?: WriteOptions) =>
+            serve({ table, op: "create", id: id ?? data.id, data, key: o?.idempotencyKey }, () => {
+                if (o?.returning !== false) throw denied();
+                insert(table, data, id);
+            }),
+        createMany: (data: Row[], o?: BulkOptions) =>
+            serve({ table, op: "createMany", id: data.map((row) => row.id), data, key: o?.idempotencyKey }, () => {
+                if (o?.returning !== false) throw denied();
+                atomically(table, () => data.map((row) => insert(table, row, undefined)));
+                return [];
+            })
+    } as Parameters<typeof fakeTableClient<Row>>[0], table);
+
+    const client = (table: string) => options.insertOnly?.includes(table) ? insertOnlyClient(table) : fakeTableClient<Row>({
         find: (params) => serve({ table, op: "find" }, () => {
             comparable(...valuesIn(params?.where));
             return runLocalQuery([...rows(table).values()], params);

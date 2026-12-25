@@ -5116,7 +5116,8 @@ data: u.data as AnyRow })),
                 row = await this.sendQueuedWrite(
                     op,
                     ticket,
-                    (data, idempotencyKey, id) => inner.create(data as AnyRow, id, { idempotencyKey })
+                    (data, idempotencyKey, id) => this.unlessUnreadable((unread) =>
+                        inner.create(data as AnyRow, id, { idempotencyKey, ...unread }), ticket)
                 );
             } catch (error) {
                 // A lost response, not a rejection. The request reached the
@@ -5178,10 +5179,10 @@ data: u.data as AnyRow })),
                     : await this.sendQueuedWrite(
                         op,
                         ticket,
-                        (data, idempotencyKey) => inner.createMany(data as AnyRow[], {
-                            ...(op.upsert ? { upsert: true } : {}),
-                            idempotencyKey
-                        })
+                        (data, idempotencyKey) => op.upsert
+                            ? inner.createMany(data as AnyRow[], { upsert: true, idempotencyKey })
+                            : this.unlessUnreadable((unread) =>
+                                inner.createMany(data as AnyRow[], { idempotencyKey, ...unread }), ticket)
                     );
             } catch (error) {
                 // As for a single create: the server had carried it out, and
@@ -5199,6 +5200,8 @@ data: u.data as AnyRow })),
             for (let i = 0; i < rows.length; i++) {
                 await this.adoptServerRow(op, queued[i]?.id as string | number | undefined, rows[i], ticket);
             }
+            // Stored, and not theirs to read: see `unlessUnreadable`.
+            if (rows.length === 0) for (const row of queued) this.removeLocalRow(op.collection, row.id as string | number, ticket);
         } else if (op.type === "updateMany") {
             const queued = op.updates ?? [];
             // Keyed like every other replay: an update re-applied in full is
@@ -5263,6 +5266,24 @@ data: u.data as AnyRow })),
                 await this.assertRowGone(op.collection, error, ticket);
             }
             this.removeLocalRow(op.collection, op.id!, ticket, true, undefined, rowBefore(op, op.id!));
+        }
+    }
+
+    /**
+     * Send a create, and if it is refused, once more without asking for the
+     * row. That is how a table takes rows from who may not read them, and the
+     * app may have asked it so (`returning: false`), which the queue does not
+     * say: refused, their message was gone. The refusal stored nothing, so the
+     * key is free. First with the row, for what is queued behind it needs the
+     * id the server gave it.
+     */
+    private async unlessUnreadable<T>(send: (unread: { returning?: false }) => Promise<T>, ticket: ScopeTicket): Promise<T> {
+        try {
+            return await send({});
+        } catch (error) {
+            if (!(error instanceof CorabaseApiError) || error.code !== "WRITE_DENIED") throw error;
+            this.assertStillTheirs(ticket);
+            return send({ returning: false });
         }
     }
 
