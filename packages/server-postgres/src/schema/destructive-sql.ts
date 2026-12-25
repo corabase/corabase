@@ -688,8 +688,11 @@ export function renamedColumnHint(found: readonly DestructiveStatement[], where:
             withoutSpans(item.statement, ["string"]).matchAll(new RegExp(`\\b${verb}\\s+COLUMN\\s+(?:IF\\s+(?:NOT\\s+)?EXISTS\\s+)?("(?:[^"]|"")+"|\\w+)`, "gi")),
             match => match[1]
         );
-        const dropped = columns("DROP");
-        const added = columns("ADD");
+        // One dropped and added under its own name is made anew, as a column
+        // that becomes a generated one is: no rename keeps its values.
+        const remade = columns("DROP").filter(column => columns("ADD").includes(column));
+        const dropped = columns("DROP").filter(column => !remade.includes(column));
+        const added = columns("ADD").filter(column => !remade.includes(column));
         if (added.length === 0) return dropped.map(column => `         UPDATE ${table} SET <new column> = ${column};`);
         const single = dropped.length === 1 && added.length === 1;
         const to = single ? `${added[0]};` : `<new column>; -- one of ${added.join(", ")}`;

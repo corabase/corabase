@@ -341,6 +341,14 @@ describe("the catalogue read the gate compares against", () => {
 describe("renamedColumnHint", () => {
     const hint = (sql: string) => renamedColumnHint(detectDestructiveStatements(sql)).join("\n");
 
+    it("offers no rename for a column that is made anew under its own name", () => {
+        const remade = 'DROP COLUMN "vip", ADD COLUMN "vip" boolean GENERATED ALWAYS AS (total >= 1000) STORED';
+        expect(hint(`ALTER TABLE "public"."customers" ${remade};`)).toBe("");
+        const beside = hint(`ALTER TABLE "public"."customers" ${remade}, DROP COLUMN "note", ADD COLUMN "remarks" text NULL;`);
+        expect(beside).toContain('RENAME COLUMN "note" TO "remarks";');
+        expect(beside).not.toContain('"vip"');
+    });
+
     // The plan adds the column, so the database does not have it yet: the
     // UPDATE this gave for it could only fail, beside a claim that `cora dev`
     // had added the column.
