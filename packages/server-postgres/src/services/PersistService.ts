@@ -1253,10 +1253,10 @@ export class PersistService {
      *
      * `undefined`, before anything is written, for a batch that needs what
      * only the row-by-row save does: a nested path, a relation or field
-     * operation in a row, an upsert row without its whole conflict key, or a
-     * collection whose rows cannot be returned by the write itself (a
-     * `beforeQuery` or per-field read access). The caller then saves the rows
-     * one by one.
+     * operation in a row, upsert rows of which only some have their whole
+     * conflict key (when none has, they are plain inserts), or a collection
+     * whose rows cannot be returned by the write itself (a `beforeQuery` or
+     * per-field read access). The caller then saves the rows one by one.
      *
      * Run inside the caller's transaction, which a statement the database
      * refuses aborts: the caller undoes the batch and replays its rows one by
@@ -1287,7 +1287,6 @@ export class PersistService {
         const table = tableToWrite(pgTableOf(runtime, this.registry), rows.map(({ values }) => values));
         const idInfoArray = getPrimaryKeys(runtime, this.registry);
         const manyRelationKeys = [...runtime.relations.values()].filter(relation => relation.cardinality === "many").map(relation => relation.name);
-        const upsert = options?.upsert === true;
         const targetFields = options?.onConflict && options.onConflict.length > 0
             ? [...options.onConflict]
             : idInfoArray.map(info => info.fieldName);
@@ -1305,6 +1304,7 @@ export class PersistService {
 
         // Each row as `save` would write it, or `undefined` for the batch.
         const prepared: { data: Record<string, unknown>; set: string[]; key: string }[] = [];
+        let keyed = 0;
         for (const row of rows) {
             assertNoReadOnlyRelationValues(row.values, runtime, this.registry);
             const { values: plainValues, fieldOps } = splitFieldOps(row.values, runtime.descriptor);
@@ -1321,14 +1321,17 @@ export class PersistService {
             }
             let set: string[] = [];
             let key = "";
-            if (upsert) {
-                if (targetFields.length === 0 || targetFields.some(field => data[field] === undefined)) return undefined;
+            if (options?.upsert && targetFields.length > 0 && targetFields.every(field => data[field] !== undefined)) {
+                keyed++;
                 const excluded = new Set([...idInfoArray.map(info => info.fieldName), ...targetFields, ...createStamps, ...(row.insertOnlyKeys ?? [])]);
                 set = Object.keys(data).filter(field => !excluded.has(field)).sort();
                 key = keyOf(data);
             }
             prepared.push({ data, set, key });
         }
+        // As in `save`: a row without its conflict key has nothing to meet.
+        const upsert = keyed > 0;
+        if (upsert && keyed < prepared.length) return undefined;
 
         const target = upsert ? targetFields.map(field => {
             const column = table[field as keyof typeof table] as AnyPgColumn | undefined;
