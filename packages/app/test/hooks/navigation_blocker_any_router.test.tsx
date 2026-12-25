@@ -96,4 +96,21 @@ describe("under a data router", () => {
         expect(router.state.location.pathname).toBe("/a");
         view.unmount();
     });
+
+    // The browser's prompt was the other routers' only: a reload or a tab close
+    // lost the edits of a record open on its own page, unasked.
+    it("guards leaving the page too", async () => {
+        const router = createMemoryRouter([{
+            path: "*",
+            element: <NavigationBlockerProvider><Guarded/></NavigationBlockerProvider>
+        }], { initialEntries: ["/a"] });
+        const view = render(<RouterProvider router={router}/>);
+        expect(fireBeforeUnload()).toBe(true);
+
+        blocks = false;
+        expect(fireBeforeUnload()).toBe(false);
+        view.unmount();
+        blocks = true;
+        expect(fireBeforeUnload()).toBe(false);
+    });
 });

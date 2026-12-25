@@ -207,7 +207,8 @@ export function SplitListView<M extends Record<string, unknown> = Record<string,
         const nextHash = nextLocation.hash;
         if (nextHash === "#side" || nextHash === "#new_side") return false;
         const currentHash = currentLocation.hash;
-        if (currentHash === "#side" || currentHash === "#new_side") return false;
+        // Except by leaving the page, which goes to no path of the app.
+        if (nextLocation.pathname && (currentHash === "#side" || currentHash === "#new_side")) return false;
         return true;
     }, []));
 

@@ -42,8 +42,7 @@ const NavigationBlockerContext = createContext<NavigationBlockerContextValue | n
  * Under any **other** router (a plain `<BrowserRouter>`, a `<MemoryRouter>`)
  * there is no `useBlocker` to call — it throws outside a data router — and no
  * way to intercept an in-app navigation. The guards then degrade to the
- * browser's own: leaving the page (reload, tab close, typing a URL) asks for
- * confirmation while any registered guard would block leaving.
+ * browser's own, which both have: see {@link useAskBeforeUnload}.
  *
  * Surfaces register through {@link useNavigationBlocker}.
  */
@@ -78,8 +77,49 @@ function useGuardRegistry() {
     return { predicates, blockedBy, setBlockedBy, register, unregister };
 }
 
+/**
+ * Where a page unload goes, as a guard sees it: somewhere that is not this
+ * app. No path, so it matches no record, tab or panel a guard lets through.
+ */
+const OUTSIDE_THE_APP: Location = {
+    pathname: "",
+    search: "",
+    hash: "",
+    state: null,
+    key: "beforeunload"
+};
+
+/**
+ * Leaving the page (reload, tab close, typing a URL) asks for confirmation
+ * while any registered guard would block leaving. No router sees that.
+ */
+function useAskBeforeUnload(predicates: React.RefObject<Map<string, BlockerFunction>>) {
+    useEffect(() => {
+        const onBeforeUnload = (event: BeforeUnloadEvent) => {
+            const here: Location = {
+                pathname: window.location.pathname,
+                search: window.location.search,
+                hash: window.location.hash,
+                state: null,
+                key: "default"
+            };
+            for (const predicate of predicates.current.values()) {
+                if (predicate({ currentLocation: here, nextLocation: OUTSIDE_THE_APP, historyAction: NavigationType.Pop })) {
+                    event.preventDefault();
+                    // Still what Chrome and Safari read to show the prompt.
+                    event.returnValue = "";
+                    return;
+                }
+            }
+        };
+        window.addEventListener("beforeunload", onBeforeUnload);
+        return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    }, [predicates]);
+}
+
 function DataRouterBlockerProvider({ children }: { children: React.ReactNode }) {
     const { predicates, blockedBy, setBlockedBy, register, unregister } = useGuardRegistry();
+    useAskBeforeUnload(predicates);
 
     const shouldBlock = useCallback<BlockerFunction>((args) => {
         for (const [id, predicate] of predicates.current) {
@@ -108,42 +148,9 @@ function DataRouterBlockerProvider({ children }: { children: React.ReactNode }) 
     );
 }
 
-/**
- * Where a page unload goes, as a guard sees it: somewhere that is not this
- * app. No path, so it matches no record, tab or panel a guard lets through.
- */
-const OUTSIDE_THE_APP: Location = {
-    pathname: "",
-    search: "",
-    hash: "",
-    state: null,
-    key: "beforeunload"
-};
-
 function BeforeUnloadBlockerProvider({ children }: { children: React.ReactNode }) {
     const { predicates, register, unregister } = useGuardRegistry();
-
-    useEffect(() => {
-        const onBeforeUnload = (event: BeforeUnloadEvent) => {
-            const here: Location = {
-                pathname: window.location.pathname,
-                search: window.location.search,
-                hash: window.location.hash,
-                state: null,
-                key: "default"
-            };
-            for (const predicate of predicates.current.values()) {
-                if (predicate({ currentLocation: here, nextLocation: OUTSIDE_THE_APP, historyAction: NavigationType.Pop })) {
-                    event.preventDefault();
-                    // Still what Chrome and Safari read to show the prompt.
-                    event.returnValue = "";
-                    return;
-                }
-            }
-        };
-        window.addEventListener("beforeunload", onBeforeUnload);
-        return () => window.removeEventListener("beforeunload", onBeforeUnload);
-    }, [predicates]);
+    useAskBeforeUnload(predicates);
 
     const value = useMemo<NavigationBlockerContextValue>(() => ({
         register,
