@@ -196,7 +196,11 @@ export function buildRpcStatement(def: AnyRpcDef, candidate: RpcCandidate, args:
     const names = Object.keys(args).filter(name => typeOf.has(name));
     if (names.length === 0) return { query: `SELECT _r.* FROM ${fn}() AS _r`, params: [] };
     const columns = names.map(name => `${quoteIdentifier(name)} ${typeOf.get(name)}`).join(", ");
-    const named = names.map(name => `${quoteIdentifier(name)} => _a.${quoteIdentifier(name)}`).join(", ");
+    // By name, Postgres takes a variadic parameter's array only when told so.
+    const variadic = new Set(candidate.parameters.flatMap(({ name, mode }) => mode === "v" ? [name] : []));
+    const named = names
+        .map(name => `${variadic.has(name) ? "VARIADIC " : ""}${quoteIdentifier(name)} => _a.${quoteIdentifier(name)}`)
+        .join(", ");
     const values: Record<string, unknown> = {};
     for (const name of names) values[name] = typeOf.get(name) === "bytea" ? hexOfBytes(def, name, args[name]) : args[name];
     return {
