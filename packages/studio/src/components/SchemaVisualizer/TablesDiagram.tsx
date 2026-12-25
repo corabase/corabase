@@ -210,7 +210,8 @@ function DiagramCanvas({ catalog, focusTable = null, alwaysFocus = false, highli
             )}
 
             {!compact && (
-                <div className="absolute bottom-3 right-3 flex items-center gap-3 px-3 py-1.5 bg-surface-card rounded-lg border border-hairline shadow-sm">
+                // Beside the zoom buttons in the other corner, not over them.
+                <div className="absolute bottom-3 right-3 max-w-[calc(100%-4rem)] flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 bg-surface-card rounded-lg border border-hairline shadow-sm">
                     <div className="flex items-center gap-1.5">
                         <div className="w-5 h-0.5 bg-indigo-500 rounded"/>
                         <Typography variant="caption" color="secondary">{t("studio_tables_diagram_legend_fk")}</Typography>
