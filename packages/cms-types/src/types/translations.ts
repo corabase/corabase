@@ -344,7 +344,7 @@ export interface CorabaseTranslations {
     /** That banner's action: keep the form's values as a new record */
     save_as_new: string;
     /** In place of a saved app that tried to leave its page */
-    saved_app_left: string;
+    saved_app_left?: string;
     add_property: string;
     edit_name: string;
     this_entity_not_exist: string;
