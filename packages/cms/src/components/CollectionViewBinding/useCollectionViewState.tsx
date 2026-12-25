@@ -18,7 +18,7 @@ import { deepEqual as equal, shallowEqual } from "fast-equals"
 import { CollectionRowActions, CollectionTableBinding } from "../CollectionTableBinding";
 import { useCollectionInlineEditor } from "./hooks/useCollectionInlineEditor";
 import { navigateToEntity } from "../../util/navigation_utils";
-import { mergeRowActions } from "../../util/entity_actions";
+import { inlineIconCount, mergeRowActions } from "../../util/entity_actions";
 import { resolveCollectionViews, resolveRowAction } from "../../util/resolutions";
 import { getPropertyInPath } from "../../util/property_utils";
 import {
@@ -886,19 +886,22 @@ parentRowIds: parentRowIds ?? EMPTY_ARRAY,
         return actions;
     }, [canDelete, collection, path, createEnabled, isLinkedChildView, editAction]);
 
-    // Handed the table's layout: the table is drawn inside the view's own
-    // box, and that box's width is what decides it.
-    const getIdColumnWidth = useCallback((largeLayout: boolean) => {
-        const rowActions = getActionsForEntity({});
-        const collapsedActions = rowActions.filter(a => a.collapsed !== false);
-        const uncollapsedActions = rowActions.filter(a => a.collapsed === false);
-        const actionsWidth = uncollapsedActions.length * (largeLayout ? 40 : 30);
-        return (largeLayout ? (80 + actionsWidth) : (70 + actionsWidth)) + (collapsedActions.length > 0 ? (largeLayout ? 40 : 30) : 0);
-    }, [getActionsForEntity]);
-
     const customEntityActions = useMemo(() => (collection.rowActions ?? EMPTY_ARRAY)
         .map(action => resolveRowAction(action, customizationController.rowActions))
         .filter(Boolean) as RowAction<M>[], [collection.rowActions, customizationController.rowActions]);
+
+    // Handed the table's layout: the table is drawn inside the view's own
+    // box, and that box's width is what decides it.
+    const getIdColumnWidth = useCallback((largeLayout: boolean) => {
+        const icons = inlineIconCount(getActionsForEntity({}));
+        return Math.max(
+            // As wide as an id reads well in,
+            largeLayout ? 80 + icons * 40 : 70 + icons * 30,
+            // and as the icons drawn over it take, the table's own included:
+            // 34px each, after the padding and the checkbox.
+            44 + inlineIconCount(getActionsForEntity({ customEntityActions })) * 34
+        );
+    }, [getActionsForEntity, customEntityActions]);
 
     const tableRowActionsBuilder = useCallback(({
         adminRow: entity,
