@@ -6,6 +6,7 @@ import { windowOffset } from "./services/read-window";
 import { SQL_RESULT_BYTE_BUDGET, SqlResultTooLargeError } from "./services/sql-script";
 import { effectiveSqlRole, sqlRoleRanAs } from "./PostgresBackendDriver";
 import { assertReadRequestReadable } from "./services/read-field-access";
+import { leaveWithClient } from "./leave-with-client";
 import { isNestedPath, resolveNestedPath } from "./services/nested-path";
 import type { PostgresTableRegistry } from "./model/PostgresTableRegistry";
 import type { RuntimeTable } from "./model/runtime-table";
@@ -1298,6 +1299,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
         let bytesIn = 0;
         /** Who it signed in as last, kept after a session that ended forgets it. */
         let lastUid: string | undefined;
+        const gone = new AbortController();
         socketStats.noteOpened();
         logger.info("[WebSocket Server] Socket opened", {
             clientId,
@@ -1333,6 +1335,7 @@ export function createPostgresWebSocket(socket: PostgresWebSocketOptions) {
             const session = clientSessions.get(clientId);
             if (session?.expiryTimer) clearTimeout(session.expiryTimer);
             clientSessions.delete(clientId);
+            gone.abort();
         });
 
         // What the client opted into on its URL, answered with a `hello`
@@ -1865,7 +1868,11 @@ roles: verifiedUser.roles }
                                 ...(who.claims ? { claims: who.claims } : {}),
                                 ...(credential ? { credential } : {})
                             };
-                            return await driver.withAuth(userForAuth);
+                            const scoped = await driver.withAuth(userForAuth);
+                            // A write to the accounts has steps of its own before and after it.
+                            const path: unknown = type === "DELETE" ? payload?.row?.path : payload?.path;
+                            if (typeof path !== "string" || !authCollectionAt(path)) leaveWithClient(scoped, () => gone.signal);
+                            return scoped;
                         } catch (e) {
                             logger.error("Failed to create RLS scoped delegate for WS request", { error: e });
                             throw new Error("Internal authentication error");

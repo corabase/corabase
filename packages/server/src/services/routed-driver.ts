@@ -1,6 +1,7 @@
 import type { BatchWriteProps, DataDriver } from "@corabase/types";
 import { ApiError } from "../api/errors";
 import { scopeDataDriver, supportsRlsScoping, type ScopeIdentity } from "../auth/rls-scope";
+import { LEAVES_WITH_CLIENT, tellOfClient } from "../utils/leave-with-client";
 
 /** A driver over several databases; see {@link routeByTable}. */
 interface RoutedDriver extends DataDriver {
@@ -104,6 +105,7 @@ export function routeByTable(databases: {
     };
     const own: Record<PropertyKey, unknown> = {
         driverServing: serving,
+        [LEAVES_WITH_CLIENT]: (signal?: () => AbortSignal) => all.forEach(driver => tellOfClient(driver, signal)),
         scopeOrRefuse: (user: ScopeIdentity) => scopeAll(all.filter(supportsRlsScoping), user, notAsTheCaller),
         batchWrite: (props: BatchWriteProps) =>
             call(driverServingAll(routed, props.operations.map(operation => operation.path)), "batchWrite", [props]),

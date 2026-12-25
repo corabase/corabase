@@ -27,6 +27,7 @@ import type { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
 import { recordMountPath } from "../api/mount-path";
 import { getSql, getUser } from "../functions/context";
+import { leaveWithClient } from "../utils/leave-with-client";
 import { checkRateLimit } from "../functions/rate-limit";
 import { isServiceKeyCaller } from "../auth/rls-scope";
 import { refuseSimulatedWrite } from "../auth/simulation-read-only";
@@ -190,14 +191,17 @@ async function readBody(c: Context<HonoEnv>): Promise<unknown> {
 }
 
 /** Run `def` with `args` as the caller, reading the catalogue again once if it changed under the cache. */
-async function call(def: AnyRpcDef, args: Record<string, unknown>, sql: RpcSqlRunner, signatures: RpcSignatureCache): Promise<unknown> {
+async function call(def: AnyRpcDef, args: Record<string, unknown>, sql: RpcSqlRunner, signatures: RpcSignatureCache, leaves: (may: boolean) => void): Promise<unknown> {
     const sent = Object.keys(args);
     // Read from the cache, the catalogue may have changed since; read fresh,
     // a second read would say the same.
     const cached = signatures.holds(def);
     const attempt = async (): Promise<unknown> => {
+        // Read once for every caller that asks meanwhile, so not given up with one of them.
+        leaves(false);
         const candidate: RpcCandidate = resolveCandidate(def, await signatures.candidates(def, sql), sent);
         const { query, params } = buildRpcStatement(def, candidate, args);
+        leaves(true);
         const rows = await sql(query, { params, write: def.config.write === true, apiValues: true, rowsOf: candidate.rowsOf ?? null });
         return shapeRpcResult(candidate, rows);
     };
@@ -259,7 +263,7 @@ export function createRpcRouter(options: RpcRouterOptions): Hono<HonoEnv> {
 
         const args = validateRpcArgs(def, await readBody(c));
         try {
-            return c.json(await call(def, args, getSql(c), signatures));
+            return c.json(await call(def, args, getSql(c), signatures, may => leaveWithClient(c, may)));
         } catch (error: unknown) {
             if (error instanceof RpcResolutionError) {
                 if (error.reason === "no-match") throw new ApiError(400, "RPC_ARGUMENTS_MISMATCH", error.message, { rpc: def.name }, true);

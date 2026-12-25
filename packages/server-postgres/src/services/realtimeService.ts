@@ -12,6 +12,7 @@ import { PostgresTableRegistry } from "../model/PostgresTableRegistry";
 import { deserializeFilter, joinCompositeId, joinDataPath, normalizeDriverOrderBy, normalizeInclude, OrderBySpecError, parseOrderBySpecStrict, splitCompositeId, UnknownFilterOperatorError } from "@corabase/common";
 import { SNAPSHOT_COLUMN, applyAuthContext, authContextStatement, snapshotOf } from "../security/rls-enforcement";
 import { pipelineTarget, runPipelinedTransaction } from "../pipelined-transaction";
+import type { ServedClient } from "../leave-with-client";
 import { pooledTransactionSettings, transactionSettingsConfig, VALUE_FORMATS_LOCAL } from "../connection";
 import type { RequestIdentity } from "../security/rls-settings";
 import { withFieldViewer } from "./field-viewer";
@@ -381,10 +382,15 @@ type SubscriptionGroup = QueuedRefetch & {
     under?: [slug: string, id: string][];
     /** A first read that has not begun, which a subscriber arriving now can share — see `firstFrame`. */
     opening?: Promise<FirstFrame>;
+    /** Aborted when the last member leaves while {@link opening} waits for a connection: nobody is left to read for. */
+    abandoned?: AbortController;
 };
 
 /** What a subscription's first read answers, serialised once for everyone it answers. */
 type FirstFrame = { body: string; digest: string; partial?: boolean };
+
+/** A first read: told when it has begun, and for whom it waits for a connection. */
+type FirstRead = { begun: () => void; served?: ServedClient };
 
 /** The pre-filtered list groups on one path, by the field each is indexed by, then by value. */
 type PrefilterIndex = Map<string, { kind: ListPrefilter["index"]["kind"]; buckets: Map<string, Set<SubscriptionGroup>> }>;
@@ -1136,6 +1142,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         if (group.timer) clearTimeout(group.timer);
         if (group.recountTimer) clearTimeout(group.recountTimer);
         this.refetchQueue.delete(group);
+        group.abandoned?.abort();
         this.groups.delete(group.key);
         this.unindexUnderRows(group);
         const [index, address] = group.type === "collection"
@@ -1477,17 +1484,22 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * subscribing. So nobody is shown older rows than their own read would
      * have found, nor waits longer for them.
      */
-    private firstFrame(subscription: Subscription, read: (begun: () => void) => Promise<FirstFrame>): Promise<FirstFrame> {
+    private firstFrame(subscription: Subscription, read: (first: FirstRead) => Promise<FirstFrame>): Promise<FirstFrame> {
         const group = this.groups.get(subscription.groupKey);
-        if (!group) return read(() => undefined);
+        if (!group) return read({ begun: () => undefined });
         if (group.opening) return group.opening;
         let begun = false;
         const close = () => {
             begun = true;
             group.opening = undefined;
+            group.abandoned = undefined;
         };
+        const abandoned = group.abandoned = new AbortController();
         // Nothing else opens one while this is set, so `close` clears its own.
-        const reading = read(() => { if (!begun) close(); }).finally(() => { if (!begun) close(); });
+        const reading = read({
+            begun: () => { if (!begun) close(); },
+            served: { signal: () => abandoned.signal, writing: false }
+        }).finally(() => { if (!begun) close(); });
         if (!begun) group.opening = reading;
         return reading;
     }
@@ -2015,12 +2027,12 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             // Send initial data. Built from the request the subscription just
             // stored, so the first answer and every refetch after it cannot
             // describe different queries.
-            const frame = await this.firstFrame(subscription, async (begun) => {
+            const frame = await this.firstFrame(subscription, async (first) => {
                 const { rows, meta } = await this.fetchCollectionWithAuth(
                     request.path,
                     subscription.collectionRequest!,
                     authContext,
-                    { meta: true, begun }
+                    { meta: true, first }
                 );
                 return { ...this.dataFrame(this.collectionFrameTail(rows, request.path, meta)), partial: meta?.partial };
             });
@@ -2107,14 +2119,14 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
             canDeliver = this.beginDelivery(key, subscription);
 
             // Send initial data
-            const frame = await this.firstFrame(subscription, async (begun) => {
+            const frame = await this.firstFrame(subscription, async (first) => {
                 const { row, etag } = await this.fetchEntityFrame(
                     request.path,
                     String(request.id),
                     authContext,
                     request.include,
                     subscription.etag === true,
-                    begun
+                    first
                 );
                 return this.dataFrame(this.singleFrameTail(row, etag));
             });
@@ -2575,10 +2587,10 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
      * it reaches, and each was five round trips on a connection the requests
      * share where one or two do. Any other handle opens it statement by statement.
      *
-     * `begun` is called with the connection in hand and nothing read yet:
+     * `first.begun` is called with the connection in hand and nothing read yet:
      * whatever was committed before it, the read sees.
      */
-    private readTransaction<T>(auth: SubscriptionAuthContext, work: (tx: DrizzleClient) => Promise<T>, begun?: () => void): Promise<T> {
+    private readTransaction<T>(auth: SubscriptionAuthContext, work: (tx: DrizzleClient) => Promise<T>, first?: FirstRead): Promise<T> {
         const identity = {
             uid: auth.uid,
             roles: auth.roles,
@@ -2592,7 +2604,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         const target = pipelineTarget(this.db);
         if (!target) {
             return this.db.transaction(async (tx) => {
-                begun?.();
+                first?.begun();
                 const checkCommits = this.commitVisibility.beginRead();
                 const snapshot = await applyAuthContext(tx, identity, role, { snapshot: checkCommits !== undefined });
                 if (snapshot !== undefined) checkCommits?.(snapshot);
@@ -2603,7 +2615,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         const formats = settings?.searchPath === false ? [{ text: VALUE_FORMATS_LOCAL }] : [];
         const opening = authContextStatement(identity, role, transactionSettingsConfig(settings));
         return runPipelinedTransaction(target.db, target.pool, [...formats, opening], { accessMode: "read only" }, async (tx) => {
-            begun?.();
+            first?.begun();
             const checkCommits = this.commitVisibility.beginRead();
             if (checkCommits) {
                 // What this snapshot sees, the queries after it see too.
@@ -2611,7 +2623,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
                 if (snapshot !== undefined) checkCommits(snapshot);
             }
             return await work(tx);
-        });
+        }, undefined, first?.served);
     }
 
     /**
@@ -2628,7 +2640,7 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         notifyPath: string,
         collectionRequest: StoredCollectionRequest,
         authContext: SubscriptionAuthContext | undefined,
-        options: { meta: boolean; group?: SubscriptionGroup; begun?: () => void }
+        options: { meta: boolean; group?: SubscriptionGroup; first?: FirstRead }
     ): Promise<{ rows: Record<string, unknown>[]; meta?: CollectionUpdateMeta }> {
         if (this.driver) {
             // Always wrap in a transaction with session vars, defaulting to anonymous context if missing.
@@ -2704,7 +2716,7 @@ roles: ["anon"] };
                         rows,
                         meta: options.meta ? await this.collectionMeta(txEntityService, notifyPath, collectionRequest, rows, options.group) : undefined
                     };
-                }, options.begun)
+                }, options.first)
             );
         }
 
@@ -2720,7 +2732,7 @@ roles: ["anon"] };
         // it stands in for, which is the defect the paragraph above describes
         // one clause at a time.
         this.refuseReadHooksWithoutDriver(notifyPath);
-        options.begun?.();
+        options.first?.begun();
         return await withFieldViewer({ roles: authContext?.roles ?? [] }, async () => {
             const rows = collectionRequest.countOnly ? [] : await this.dataService.fetchCollectionForRest(notifyPath, {
                 filter: collectionRequest.filter as FilterValues<string>,
@@ -2853,12 +2865,12 @@ roles: ["anon"] };
         authContext: SubscriptionAuthContext | undefined,
         include: IncludeSpec | undefined,
         withETag: boolean,
-        begun?: () => void
+        first?: FirstRead
     ): Promise<{ row: Record<string, unknown> | null; etag?: string }> {
-        if (!withETag) return { row: (await this.fetchEntityWithAuth(path, id, authContext, include, begun)) ?? null };
+        if (!withETag) return { row: (await this.fetchEntityWithAuth(path, id, authContext, include, first)) ?? null };
         const loadsRelations = include !== undefined && !(Array.isArray(include) && include.length === 0);
-        const tagged = loadsRelations ? await this.fetchEntityWithAuth(path, id, authContext, undefined, begun) : undefined;
-        const row = (await this.fetchEntityWithAuth(path, id, authContext, include, begun)) ?? null;
+        const tagged = loadsRelations ? await this.fetchEntityWithAuth(path, id, authContext, undefined, first) : undefined;
+        const row = (await this.fetchEntityWithAuth(path, id, authContext, include, first)) ?? null;
         if (!row) return { row };
         let served: RuntimeTable | undefined;
         try {
@@ -2895,7 +2907,7 @@ roles: ["anon"] };
         id: string | number,
         authContext?: SubscriptionAuthContext,
         include?: IncludeSpec,
-        begun?: () => void
+        first?: FirstRead
     ): Promise<Record<string, unknown> | undefined> {
         if (this.driver) {
             // Always wrap in a transaction with session vars, defaulting to anonymous context if missing.
@@ -2935,14 +2947,14 @@ roles: ["anon"] };
                     }
 
                     return processedEntity;
-                }, begun)
+                }, first)
             );
         }
 
         // Same reasoning as the collection fallback above: no database auth
         // context is available here, but the subscriber's roles are.
         this.refuseReadHooksWithoutDriver(notifyPath);
-        begun?.();
+        first?.begun();
         return await withFieldViewer(
             { roles: authContext?.roles ?? [] },
             async () => (await this.dataService.fetchOneForRest(notifyPath, id)) ?? undefined

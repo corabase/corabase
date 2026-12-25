@@ -50,6 +50,7 @@ import type { ExtractTablesWithRelations, RelationalSchemaConfig, TablesRelation
 import { declaredErrorAnswer } from "@corabase/server";
 import { DROP_TEMPORARY, isPooledPool, VALUE_FORMATS_LOCAL } from "./connection";
 import type { DrizzleClient } from "./interfaces";
+import { connectionFor, type ServedClient } from "./leave-with-client";
 import { connectionLossOf, outcomeUnknownBeside, SQLSTATE, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
 import { isWaiting } from "./transaction-clients";
 import { extractPgError } from "./utils/pg-error-utils";
@@ -669,6 +670,8 @@ export function pipelineTarget(db: unknown): { db: NodePgDatabase<Record<string,
  *
  * `record`, when given, is asked for the statements that record what `work`
  * resolved to; they commit with it. See `DataDriver.recordingOutcome`.
+ *
+ * `served`, when given, is the client this is for: see `leave-with-client.ts`.
  */
 export async function runPipelinedTransaction<T, TSchema extends Record<string, unknown>>(
     db: NodePgDatabase<TSchema>,
@@ -676,9 +679,10 @@ export async function runPipelinedTransaction<T, TSchema extends Record<string, 
     opening: readonly PipelineStatement[],
     config: PgTransactionConfig | undefined,
     work: (tx: NodePgTransaction<TSchema, ExtractTablesWithRelations<TSchema>>) => Promise<T>,
-    record?: (result: T) => readonly PipelineStatement[]
+    record?: (result: T) => readonly PipelineStatement[],
+    served?: ServedClient
 ): Promise<T> {
-    const client = await pool.connect();
+    const client = await connectionFor(pool, served, config?.accessMode !== "read only");
     const transaction = new TransactionOpening(client, beginStatement(config), opening, runsStatementByStatement(config));
     // The client drizzle's session talks to: this transaction's `query`, and
     // the pooled client for everything else.

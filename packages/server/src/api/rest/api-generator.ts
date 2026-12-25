@@ -7,6 +7,7 @@ import { hostEnv } from "../../utils/host";
 import { parseQueryOptions, orderByEntriesToTuples, parseAggregateSelect, parseGroupBy, parseWriteFilter, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, type ListLimitOptions } from "./query-parser";
 import { apiHiddenKeys, COMPOSITE_ID_SEPARATOR, cursorToStartAfter, isSoftDeleteRestore, joinDataPath, pivotTable, relationOf, splitCompositeId } from "@corabase/common";
 import { routedSegments } from "../mount-path";
+import { leaveWithClient } from "../../utils/leave-with-client";
 import { isObject } from "@corabase/utils";
 import { assertNoHiddenAggregateNames, assertQueryFieldsReadable, assertReadableFields, requestViewer } from "./field-access-query";
 import { assertRelationReadScopes, assertRelationWriteScopes, narrowedScopes } from "./relation-scopes";
@@ -488,6 +489,7 @@ export class RestApiGenerator {
                 }
             });
 
+            if (!operations.some(operation => isAuthTable(bySlug.get(operation.table)!.table))) leaveWithClient(c);
             const creations: UserCreationPrepareResult[] = [];
             const execute = async (batchDriver: DataDriver) => {
                 // The auth collection's updates and deletes are user
@@ -682,6 +684,7 @@ export class RestApiGenerator {
      */
     private nameTheCollection(): void {
         const known = new Set(this.served.map(served => served.table.slug));
+        const leaves = new Set(this.served.filter(served => !isAuthTable(served.table)).map(served => served.table.slug));
         // A route param, not `c.req.path`: inside a mounted sub-app the latter
         // is still the FULL request path (`/api/data/posts`), so splitting it
         // yields `api`. `:maybeSlug` is matched relative to where this router
@@ -689,6 +692,8 @@ export class RestApiGenerator {
         const remember: MiddlewareHandler<HonoEnv> = async (c, next) => {
             const slug = c.req.param("maybeSlug");
             if (slug && known.has(slug)) c.set("collection", slug);
+            // A write to the accounts has steps of its own before and after it.
+            if (slug && leaves.has(slug)) leaveWithClient(c);
             await next();
         };
         this.router.use("/:maybeSlug", remember);

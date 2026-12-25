@@ -4,6 +4,7 @@ import type { CallerSqlOptions } from "@corabase/types";
 import { defineRpc, json } from "../src/schema/index";
 import { createRpcRouter } from "../src/rpc/rpc-routes";
 import type { HonoEnv } from "../src/api/types";
+import { LEAVES_WITH_CLIENT } from "../src/utils/leave-with-client";
 import { fakeDataDriver } from "./helpers/server-a-fakes";
 
 /**
@@ -17,6 +18,8 @@ interface SqlCall {
     params?: unknown[];
     write?: boolean;
     uid: string;
+    /** Whether it is given up when the caller goes while it waits for a connection. */
+    leaves: boolean;
 }
 
 const catalogueRow = (overrides: Record<string, unknown> = {}) => ({
@@ -41,14 +44,15 @@ function harness(rpc: Parameters<typeof createRpcRouter>[0]["rpc"], answer: (cal
         if (bearer) c.set("user", { uid: bearer, roles: ["user"] });
         const scopes = c.req.header("x-scopes");
         if (scopes !== undefined) c.set("scopes", scopes.split(",").filter(Boolean));
-        c.set("driver", fakeDataDriver({
+        let leaves = false;
+        c.set("driver", Object.assign(fakeDataDriver({
             key: "default",
             sql: async (query: string, options?: CallerSqlOptions) => {
-                const call = { query, params: options?.params, write: options?.write, uid };
+                const call = { query, params: options?.params, write: options?.write, uid, leaves };
                 calls.push(call);
                 return answer(call);
             }
-        }));
+        }), { [LEAVES_WITH_CLIENT]: (signal?: () => AbortSignal) => { leaves = signal !== undefined; } }));
         return next();
     };
     const app = new Hono<HonoEnv>();
@@ -83,6 +87,20 @@ describe("the RPC router", () => {
             params: ["{\"token\":\"t-1\"}"],
             write: false
         });
+    });
+
+    it("gives up the call when its caller goes, and never the catalogue read, which others wait for too", async () => {
+        const { post, calls } = harness([getPublicProposal], call => {
+            if (call.query.includes("pg_catalog.pg_proc")) return [catalogueRow()];
+            // The function changed since the catalogue was read.
+            if (calls.length === 3) throw Object.assign(new Error("function does not exist"), { code: "42883" });
+            return [];
+        });
+        await post("get_public_proposal", { token: "a" });
+        await post("get_public_proposal", { token: "a" });
+        expect(calls.map(call => [call.query.includes("pg_catalog.pg_proc") ? "catalogue" : "call", call.leaves])).toEqual([
+            ["catalogue", false], ["call", true], ["call", true], ["catalogue", false], ["call", true]
+        ]);
     });
 
     it("reads the catalogue once, and answers a scalar function with its value", async () => {

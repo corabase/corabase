@@ -2,6 +2,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 import type { DataDriver } from "@corabase/types";
 import { scopeDataDriver, supportsRlsScoping } from "../src/auth/rls-scope";
 import { driverServing, driverServingAll, routeByTable } from "../src/services/routed-driver";
+import { LEAVES_WITH_CLIENT, tellOfClient } from "../src/utils/leave-with-client";
 import { fakeDataDriver } from "./helpers/server-b-fakes";
 
 /** One driver over the default database and `analytics`, where `events` is. */
@@ -37,6 +38,14 @@ describe("a driver over several databases", () => {
     it("answers 501 for an operation that database's driver does not have", () => {
         const driver = routed(fakeDataDriver({ count: async () => 1 }), fakeDataDriver({ count: undefined }));
         expect(() => driver.count?.({ path: "events" })).toThrow(expect.objectContaining({ statusCode: 501, code: "NOT_SUPPORTED" }));
+    });
+
+    it("tells every database's driver whose client it serves, but one that has no use for it", () => {
+        const told = jest.fn();
+        const signal = () => new AbortController().signal;
+        const driver = routed(fakeDataDriver(), Object.assign(fakeDataDriver(), { [LEAVES_WITH_CLIENT]: told }));
+        tellOfClient(driver, signal);
+        expect(told.mock.calls).toEqual([[signal]]);
     });
 
     it("refuses one batch over two databases", () => {

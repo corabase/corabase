@@ -96,6 +96,7 @@ import { PgNotifyListener } from "./services/pg-notify-listener";
 import { diffDatabaseBranch, mergeDatabaseBranch } from "./branching/branch-diff";
 import { DROP_TEMPORARY, isPooledPool, pooledTransactionSettings, transactionSettingsConfig, transactionSettingsStatements, VALUE_FORMATS_LOCAL } from "./connection";
 import { commitWithNextStatement, dropTemporaryAtCommit, inTransaction, pipelineTarget, recordOutcome, runPipelinedTransaction, type PipelineStatement } from "./pipelined-transaction";
+import { LEAVES_WITH_CLIENT, type ServedClient } from "./leave-with-client";
 import { connectionLossOf, mayBeStored, writeNotServed, writeOutcomeUnknown } from "./lost-connection";
 import { isWaiting } from "./transaction-clients";
 import { assertTableWritable, assertViewReadable } from "./services/view-access";
@@ -4387,6 +4388,14 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
     /** Asked for by the next write transaction this driver opens. See {@link recordingOutcome}. */
     private outcome?: (result: unknown) => OutcomeStatement[];
 
+    /** Whom the transactions this driver opens are for, where the server said so. */
+    private served?: ServedClient;
+
+    /** @internal The server, saying how to learn that the client of this driver's request has gone; without a `signal`, that it no longer matters. */
+    [LEAVES_WITH_CLIENT](signal?: () => AbortSignal): void {
+        this.served = signal && { signal, writing: false };
+    }
+
     recordingOutcome(
         keptBy: DataDriver,
         record: (result: unknown) => OutcomeStatement[]
@@ -4394,6 +4403,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
         if (keptBy !== this.delegate) return undefined;
         const driver = new AuthenticatedPostgresBackendDriver(this.delegate, this.user);
         driver.outcome = record;
+        driver.served = this.served;
         return driver;
     }
 
@@ -4704,7 +4714,7 @@ export class AuthenticatedPostgresBackendDriver implements DataDriver {
                     const opening = authContextStatement(auth, this.delegate.rlsRequest ?? this.delegate.rlsUserRole, transactionSettingsConfig(pooledSettings));
                     // A path left as the application gave it, with the temporary tables last in it.
                     const path = pooledSettings?.searchPath === false ? [{ text: VALUE_FORMATS_LOCAL }] : [];
-                    return runPipelinedTransaction(pipelined.db, pipelined.pool, [...path, opening], config, runWork, record).catch(noted);
+                    return runPipelinedTransaction(pipelined.db, pipelined.pool, [...path, opening], config, runWork, record, this.served).catch(noted);
                 }
                 return db.transaction(async (tx) => {
                     const transactionSettings = transactionSettingsStatements(pooledSettings);
