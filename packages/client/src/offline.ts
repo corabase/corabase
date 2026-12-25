@@ -6178,6 +6178,12 @@ data: u.data as AnyRow })),
         for (const [key, { ids, rows, total }] of pages) {
             if (state.frames.has(key)) this.confirmAgainstFrames(slug, changed, { key, page: outlineOf(rows ?? ids.map((id) => ({ id })), total), stored: true });
         }
+        // A frame that came before this was heard of, without a row it has.
+        // Mostly the next one is on its way; none is if the row is gone again.
+        for (const [key, frame] of state.frames) {
+            const page = pages.get(key);
+            if (page?.frame && this.lacksWrite(slug, this.observerOf(slug, key)?.params, page)) this.confirmLater(slug, key, frame);
+        }
         if (inDoubt) this.askAgain(slug);
         this.notifyCollection(slug, false);
     }
