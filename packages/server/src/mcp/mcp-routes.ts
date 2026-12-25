@@ -900,7 +900,7 @@ error });
         caller: McpCaller
     ): Promise<Record<string, unknown>> {
         const name = typeof params?.name === "string" ? params.name : "";
-        const args = (params?.arguments ?? {}) as Record<string, unknown>;
+        const sent = params?.arguments ?? {};
 
         const tool = (await offeredTools(caller.scopes)).find(candidate => candidate.name === name);
         if (!tool) {
@@ -920,6 +920,18 @@ error });
             }
             return rpcError(id, METHOD_NOT_FOUND, `Unknown tool: ${name}`);
         }
+        // The model's to correct, so a result it reads and not a protocol error.
+        if (typeof sent !== "object" || Array.isArray(sent)) {
+            return rpcResult(id, {
+                content: [{
+                    type: "text",
+                    text: `The arguments of ${name} must be a JSON object, by the names in its schema; this call sent `
+                        + `${Array.isArray(sent) ? "a list" : `a ${typeof sent}`}. Send the object itself, not its text.`
+                }],
+                isError: true
+            });
+        }
+        const args = sent as Record<string, unknown>;
 
         const driver = config.getDriver();
         if (!driver) {

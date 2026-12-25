@@ -63,3 +63,16 @@ it.each([null, true, 7, "text", [], [null]])("POST /mcp answers the JSON-RPC mes
     const { accessToken } = await connectedClient(app);
     expect((await rpc(app, accessToken, message)).status).toBeLessThan(500);
 });
+
+// A model that encodes its arguments twice sends a string. Read as an object
+// its characters were the arguments: `"0", "1", "2" are not arguments of …`.
+it.each(["{\"table\":\"candidates\"}", ["candidates"], 7, true])("tools/call with the arguments %j tells the model to send an object", async (args) => {
+    const { app } = buildApp();
+    const { accessToken } = await connectedClient(app);
+    const res = await rpc(app, accessToken, {
+        jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "query_table", arguments: args }
+    });
+    const { result } = await res.json() as { result: { isError?: boolean; content: { text: string }[] } };
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("must be a JSON object");
+});
