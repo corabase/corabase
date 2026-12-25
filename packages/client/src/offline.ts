@@ -3523,7 +3523,7 @@ data: u.data as AnyRow })),
         if (newest && this.isCurrent(ticket) && !ticket.unverified) {
             const page = outlineOf(rows, result.meta?.total);
             if (sentAt === undefined) this.noteFrame(slug, key, rows, page, { asOf, doubted });
-            else this.confirmAgainstFrames(slug, rowsById(rows), { key, page });
+            else this.confirmAgainstFrames(slug, rowsById(rows), { key, page: this.shownOf(slug, key, snapshot) });
         }
         // A frame's rows are on other screens as well by now.
         if (doubted || (sentAt === undefined && this.lacksWrite(slug, params, snapshot))) this.askAgain(slug, sentAt === undefined ? undefined : key);
@@ -3550,6 +3550,19 @@ data: u.data as AnyRow })),
             return row !== undefined && !has.has(key) && !this.hasPending(slug, key)
                 && this.joinsPage(slug, key, params, snapshot) && matchesParams(row, params) && (!full || isBeforeLast(row));
         });
+    }
+
+    /**
+     * What a list on screen comes to with `snapshot`, but for what is still
+     * queued: with a row created elsewhere that realtime said is gone before
+     * this tab heard of it, or that a read then on its way had counted already.
+     */
+    private shownOf(slug: string, key: string, snapshot: QuerySnapshot): PageOutline {
+        const observer = this.hasPendingIn(slug) ? undefined : this.observerOf(slug, key);
+        const { ids, rows, total } = snapshot;
+        if (!observer || observer.id !== undefined) return outlineOf(rows ?? ids.map((id) => ({ id })), total);
+        const { data, meta } = this.answer(slug, observer.params, snapshot);
+        return outlineOf(data, meta.total);
     }
 
     private noteFrame(slug: string, key: string, rows: readonly AnyRow[], page: PageOutline, more: Pick<LiveFrame, "about" | "asOf" | "doubted">): void {
@@ -3579,8 +3592,9 @@ data: u.data as AnyRow })),
      *
      * Once per difference, and never for what the second read says: where a
      * hook makes the two differ for good, no number of reads would settle it.
-     * A row that is `undefined` is gone; `read` is the read they are all of,
-     * `stored` where another tab made it and `rows` is what is new here.
+     * A row that is `undefined` is gone; `read` is the read they are all of, its
+     * page as the list shows it ({@link shownOf}), `stored` where another tab
+     * made it and `rows` is what is new here.
      */
     private confirmAgainstFrames(
         slug: string,
@@ -6203,14 +6217,8 @@ data: u.data as AnyRow })),
         state.confirmed = confirmed;
         // A read the other tab made, which realtime may say nothing of either.
         this.confirmAgainstFrames(slug, changed);
-        for (const [key, { ids, rows, total }] of pages) {
-            if (state.frames.has(key)) this.confirmAgainstFrames(slug, changed, { key, page: outlineOf(rows ?? ids.map((id) => ({ id })), total), stored: true });
-        }
-        // A frame that came before this was heard of, without a row it has.
-        // Mostly the next one is on its way; none is if the row is gone again.
-        for (const [key, frame] of state.frames) {
-            const page = pages.get(key);
-            if (page?.frame && this.lacksWrite(slug, this.observerOf(slug, key)?.params, page)) this.confirmLater(slug, key, frame);
+        for (const [key, page] of pages) {
+            if (state.frames.has(key)) this.confirmAgainstFrames(slug, changed, { key, page: this.shownOf(slug, key, page), stored: true });
         }
         if (inDoubt) this.askAgain(slug);
         this.notifyCollection(slug, false);

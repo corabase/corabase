@@ -109,3 +109,32 @@ it("a row does not go back to what it was when the other tab's answer comes late
     expect(shown.map((titles) => titles.filter((title) => title !== "Final"))).toEqual([[], []]);
     for (const { offline } of tabs) offline.dispose();
 });
+
+it("a row that a read had counted before this tab heard of it counts once", async () => {
+    const world = offlineWorld();
+    for (const n of [1, 2, 3]) world.rows("posts").set(`p${n}`, { id: `p${n}`, n });
+    const store = new MemoryOfflineStore();
+    const [mine, other] = [0, 1].map(() => world.tab({ store, crossTab: true }));
+    const inner = world.client("posts");
+    const page: FindParams<Row> = { limit: 2, orderBy: ["n", "asc"] };
+    let say: ((page: FindResult<Row>) => void) | undefined;
+    const posts = mine.offline.wrap<Row>("posts", { ...inner, listen: (_params, onUpdate) => { say = onUpdate; return () => undefined; } });
+    const seen: LiveResult<Row>[] = [];
+    posts.observe!(page, (result) => { seen.push(result); });
+    await seconds(1);
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    world.state.answerGate = async ({ op }) => {
+        if (op === "find") return wait(200);
+        if (op !== "create") return;
+        // It is on a later page: realtime and the read say so in the total alone.
+        say!({ data: [{ id: "p1", n: 1 }, { id: "p2", n: 2 }], meta: { total: 4, limit: 2, offset: 0, hasMore: true } });
+        await wait(50);
+        void posts.find(page);
+        await wait(50);
+    };
+    void other.table("posts").create({ n: 9 }, "p9");
+    await seconds(10);
+    expect(seen.at(-1)?.meta.total).toBe(4);
+    mine.offline.dispose();
+    other.offline.dispose();
+});
