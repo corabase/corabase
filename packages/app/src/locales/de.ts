@@ -2868,6 +2868,8 @@ export const de: CorabaseTranslations = {
     auth_enter_email_address: "Bitte geben Sie Ihre E-Mail-Adresse ein",
     side_dialog_title: "Seitendialog {{name}}",
     import_csv_empty: "Die CSV-Datei ist leer",
+    import_csv_unclosed_quote: "Zeile {{line}} öffnet ein Anführungszeichen, das nie geschlossen wird. Aus der Datei wurde nichts gelesen.",
+    import_csv_extra_cells: "Zeile {{line}} hat {{cells}} Zellen, die Kopfzeile {{columns}}. Ein Wert, der das Trennzeichen enthält, gehört in Anführungszeichen.",
     import_file_unreadable: "Die Datei konnte nicht gelesen werden",
     import_json_not_a_list: "Die JSON-Datei muss ein Array von Objekten enthalten",
     import_not_a_workbook: "„{{file}}“ ist keine lesbare .xlsx-Arbeitsmappe. Exportieren Sie sie erneut als .xlsx oder speichern Sie sie als .csv.",

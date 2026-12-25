@@ -27,4 +27,13 @@ describe("parseCsv", () => {
             rows: [{ id: "1", title: "Hello" }]
         });
     });
+
+    // Both were offered for import as if the file had been read whole.
+    it("names the line whose quote is never closed, or that has more cells than the header", () => {
+        expect(parseCsvWithHeader("id,title\n1,\"a\nb\"\n2,\"two\n3,three\n").problem)
+            .toEqual({ key: "import_csv_unclosed_quote", vars: { line: 4 } });
+        expect(parseCsvWithHeader("id,title\n1,\"a\nb\"\n\n2,Hello, world\n").problem)
+            .toEqual({ key: "import_csv_extra_cells", vars: { line: 5, cells: 3, columns: 2 } });
+        expect(parseCsvWithHeader("id,title\n1,one,,\n").problem).toBeUndefined();
+    });
 });

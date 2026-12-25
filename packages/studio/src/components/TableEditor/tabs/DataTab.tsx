@@ -881,7 +881,9 @@ function ImportDialog({ table, columns, onClose, onImported }: {
     const readFile = async (file: File) => {
         setFailure(null);
         setFileName(file.name);
-        setParsed(parseCsvWithHeader(await file.text()));
+        const { problem, ...read } = parseCsvWithHeader(await file.text());
+        setParsed(problem ? null : read);
+        if (problem) setFailure(t(problem.key, problem.vars));
     };
 
     const run = async () => {

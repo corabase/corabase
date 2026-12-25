@@ -2868,6 +2868,8 @@ export const hi: CorabaseTranslations = {
     auth_enter_email_address: "कृपया अपना ईमेल पता दर्ज करें",
     side_dialog_title: "साइड डायलॉग {{name}}",
     import_csv_empty: "CSV फ़ाइल खाली है",
+    import_csv_unclosed_quote: "पंक्ति {{line}} में खुला उद्धरण चिह्न कहीं बंद नहीं होता। फ़ाइल से कुछ भी नहीं पढ़ा गया।",
+    import_csv_extra_cells: "पंक्ति {{line}} में {{cells}} सेल हैं और हेडर में {{columns}}। जिस मान में विभाजक हो, उसे उद्धरण चिह्नों में रखें।",
     import_file_unreadable: "फ़ाइल पढ़ी नहीं जा सकी",
     import_json_not_a_list: "JSON फ़ाइल में ऑब्जेक्ट का ऐरे होना चाहिए",
     import_not_a_workbook: "'{{file}}' पढ़ने योग्य .xlsx वर्कबुक नहीं है। इसे फिर से .xlsx में निर्यात करें या .csv में सहेजें।",

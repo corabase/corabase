@@ -3073,6 +3073,8 @@ export interface CorabaseTranslations {
     auth_enter_email_address?: string;
     side_dialog_title?: string;
     import_csv_empty?: string;
+    import_csv_unclosed_quote?: string;
+    import_csv_extra_cells?: string;
     import_file_unreadable?: string;
     import_json_not_a_list?: string;
     import_not_a_workbook?: string;

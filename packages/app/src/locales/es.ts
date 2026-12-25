@@ -2876,6 +2876,8 @@ export const es: CorabaseTranslations = {
     auth_enter_email_address: "Introduce tu dirección de correo electrónico",
     side_dialog_title: "Panel lateral {{name}}",
     import_csv_empty: "El archivo CSV está vacío",
+    import_csv_unclosed_quote: "La línea {{line}} abre unas comillas que nunca se cierran. No se ha leído nada del archivo.",
+    import_csv_extra_cells: "La línea {{line}} tiene {{cells}} celdas y la cabecera {{columns}}. Un valor que contiene el separador va entre comillas.",
     import_file_unreadable: "No se ha podido leer el archivo",
     import_json_not_a_list: "El archivo JSON debe contener un array de objetos",
     import_not_a_workbook: "«{{file}}» no es un libro .xlsx legible. Vuelve a exportarlo como .xlsx o guárdalo como .csv.",

@@ -2868,6 +2868,8 @@ export const fr: CorabaseTranslations = {
     auth_enter_email_address: "Veuillez saisir votre adresse e-mail",
     side_dialog_title: "Panneau latéral {{name}}",
     import_csv_empty: "Le fichier CSV est vide",
+    import_csv_unclosed_quote: "La ligne {{line}} ouvre un guillemet qui n'est jamais fermé. Rien n'a été lu dans le fichier.",
+    import_csv_extra_cells: "La ligne {{line}} a {{cells}} cellules et l'en-tête {{columns}}. Une valeur qui contient le séparateur se met entre guillemets.",
     import_file_unreadable: "Impossible de lire le fichier",
     import_json_not_a_list: "Le fichier JSON doit contenir un tableau d'objets",
     import_not_a_workbook: "« {{file}} » n'est pas un classeur .xlsx lisible. Exportez-le à nouveau en .xlsx ou enregistrez-le en .csv.",

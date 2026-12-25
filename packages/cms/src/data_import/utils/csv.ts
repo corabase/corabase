@@ -1,5 +1,6 @@
 import { isPrototypePollutingKey } from "@corabase/utils";
 import { unescapeCsvFormula } from "../../data_export/export/export";
+import { inEnglish, type Translate } from "../../util/in_english";
 
 /**
  * Delimiters sniffed from the header row, most common first.
@@ -19,7 +20,16 @@ const CANDIDATE_DELIMITERS = [",", ";", "\t"];
  * reads back into the cells it was built from.
  */
 export function parseCsvRows(text: string, delimiter = ","): string[][] {
+    return readCsv(text, delimiter).rows;
+}
+
+/** The rows, the line of the file each starts on, and the line of a quote that is never closed (0: none). */
+function readCsv(text: string, delimiter: string): { rows: string[][]; lines: number[]; openQuote: number } {
     const rows: string[][] = [];
+    const lines: number[] = [];
+    let line = 1;
+    let startedAt = 1;
+    let quoteAt = 0;
     let row: string[] = [];
     let field = "";
     let quoted = false;
@@ -47,6 +57,7 @@ export function parseCsvRows(text: string, delimiter = ","): string[][] {
                 i++;
                 continue;
             }
+            if (char === "\n") line++;
             field += char;
             i++;
             continue;
@@ -54,6 +65,7 @@ export function parseCsvRows(text: string, delimiter = ","): string[][] {
 
         if (char === "\"" && field === "") {
             inQuotes = true;
+            quoteAt = line;
             quoted = true;
             i++;
             continue;
@@ -71,6 +83,8 @@ export function parseCsvRows(text: string, delimiter = ","): string[][] {
         if (char === "\n") {
             endField();
             rows.push(row);
+            lines.push(startedAt);
+            startedAt = ++line;
             row = [];
             i++;
             continue;
@@ -83,9 +97,10 @@ export function parseCsvRows(text: string, delimiter = ","): string[][] {
     if (field !== "" || quoted || row.length > 0) {
         endField();
         rows.push(row);
+        lines.push(startedAt);
     }
 
-    return rows;
+    return { rows, lines, openQuote: inQuotes ? quoteAt : 0 };
 }
 
 /**
@@ -122,13 +137,26 @@ export interface ParsedCsv {
  *
  * A blank header keeps its column rather than collapsing it, so the cells to its
  * right stay under their own names.
+ *
+ * A line that cannot be read whole is refused, by its number and in the words
+ * of `t`: a quote never closed takes the rest of the file as one value, and a
+ * cell past the header has no column to go to.
  */
-export function parseCsvToObjects(text: string): ParsedCsv {
+export function parseCsvToObjects(text: string, t: Translate = inEnglish): ParsedCsv {
     // A BOM is one character of the first header, and Excel writes one.
     const cleaned = text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
     const delimiter = detectCsvDelimiter(cleaned);
-    const rows = parseCsvRows(cleaned, delimiter)
-        .filter(row => row.some(cell => cell.trim() !== ""));
+    const read = readCsv(cleaned, delimiter);
+    if (read.openQuote > 0) throw new Error(t("import_csv_unclosed_quote", { line: read.openQuote }));
+    const rows: string[][] = [];
+    read.rows.forEach((row, index) => {
+        if (!row.some(cell => cell.trim() !== "")) return;
+        const columns = rows[0]?.length ?? row.length;
+        if (row.slice(columns).some(cell => cell.trim() !== "")) {
+            throw new Error(t("import_csv_extra_cells", { line: read.lines[index], cells: row.length, columns }));
+        }
+        rows.push(row);
+    });
 
     if (rows.length === 0) {
         return { headers: [],

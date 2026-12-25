@@ -94,3 +94,22 @@ describe("editing a cell while the rows are read again", () => {
         expect(await screen.findByText("typed")).toBeTruthy();
     });
 });
+
+describe("importing a CSV that cannot be read whole", () => {
+    it("says which line, and offers nothing to import", async () => {
+        render(<MemoryRouter><DataTab table={table}/></MemoryRouter>);
+        await screen.findByText("first");
+        fireEvent.click(screen.getByRole("button", { name: "studio_tables_import_csv" }));
+        const pick = async (text: string) => {
+            const file = Object.assign(new File([text], "notes.csv"), { text: async () => text });
+            fireEvent.change(document.querySelector("input[type=file]")!, { target: { files: [file] } });
+        };
+        await pick("id,title\n3,three\n");
+        expect(await screen.findByText("studio_tables_import_summary")).toBeTruthy();
+
+        await pick("id,title\n3,\"three\n4,four\n");
+        expect(await screen.findByText("import_csv_unclosed_quote")).toBeTruthy();
+        expect(screen.queryByText("studio_tables_import_summary")).toBeNull();
+        expect(screen.getByRole<HTMLButtonElement>("button", { name: "studio_tables_import_rows" }).disabled).toBe(true);
+    });
+});

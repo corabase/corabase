@@ -2868,6 +2868,8 @@ export const it: CorabaseTranslations = {
     auth_enter_email_address: "Inserisci il tuo indirizzo email",
     side_dialog_title: "Finestra laterale {{name}}",
     import_csv_empty: "Il file CSV è vuoto",
+    import_csv_unclosed_quote: "La riga {{line}} apre delle virgolette che non vengono mai chiuse. Dal file non è stato letto nulla.",
+    import_csv_extra_cells: "La riga {{line}} ha {{cells}} celle e l'intestazione {{columns}}. Un valore che contiene il separatore va tra virgolette.",
     import_file_unreadable: "Impossibile leggere il file",
     import_json_not_a_list: "Il file JSON deve contenere un array di oggetti",
     import_not_a_workbook: "'{{file}}' non è una cartella di lavoro .xlsx leggibile. Esportala di nuovo come .xlsx o salvala come .csv.",

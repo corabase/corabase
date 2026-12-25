@@ -108,7 +108,7 @@ export function convertFileToJson(file: File, t: Translate = inEnglish): Promise
             const reader = new FileReader();
             reader.onload = function (e) {
                 try {
-                    const { headers, data } = parseCsvToObjects(e.target?.result as string);
+                    const { headers, data } = parseCsvToObjects(e.target?.result as string, t);
                     if (headers.length === 0) {
                         reject(new Error(t("import_csv_empty")));
                         return;
