@@ -384,6 +384,34 @@ function heldByAnother(plan: CheckConstraintPlan, existing: readonly ExistingChe
         && wanted.every(clause => clausesOf(constraint.definition ?? "", whole).includes(clause)));
 }
 
+/** {@link heldByAnother} as a condition a migration asks of the catalogue itself, or `null` where it is never so. */
+function heldByAnotherSql(plan: CheckConstraintPlan): string | null {
+    const wanted = clausesOf(plan.expression, false);
+    if (wanted.length === 0) return null;
+    // Over whole numbers `> 3` is `>= 4`: either spelling of a bound will do.
+    const spellings = (clause: string): string[] => {
+        const bound = plan.violation.code === "check" ? null : / ([<>])(=?) (-?\d+)$/.exec(clause);
+        if (!bound) return [clause];
+        const [said, operator, orEqual, value] = bound;
+        const step = (operator === ">") === (orEqual === "") ? 1 : -1;
+        return [clause, `${clause.slice(0, -said.length)} ${operator}${orEqual ? "" : "="} ${Number(value) + step}`];
+    };
+    const has = (clause: string): string => `clauses && ARRAY[${spellings(clause).map(quoteLiteral).join(", ")}]`;
+    // The steps of `clausesOf`, one for one.
+    return `EXISTS (
+        SELECT 1 FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+        CROSS JOIN LATERAL (SELECT regexp_replace(regexp_replace(regexp_replace(pg_get_constraintdef(c.oid),
+            '^CHECK\\y', ''), '\\yNOT VALID$', ''), '''(-?\\d+)''', '\\1', 'g') AS plain) d
+        CROSS JOIN LATERAL (SELECT array_agg(btrim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(clause,
+            '::[a-z ]+(\\(\\d+(,\\d+)?\\))?', '', 'gi'), '[()"\\s]', ' ', 'g'),
+            '\\y(cora\\.utf16_length|char_length|character_length|length)\\y', 'length', 'g'), '\\s+', ' ', 'g'))) AS clauses
+            FROM regexp_split_to_table(d.plain, '\\sAND\\s', 'i') clause) s
+        WHERE c.contype = 'c' AND n.nspname = ${quoteLiteral(plan.schema)} AND t.relname = ${quoteLiteral(plan.table)}
+          AND coalesce(obj_description(c.oid, 'pg_constraint'), '') NOT LIKE ${quoteLiteral(`${CHECK_COMMENT_PREFIX}%`)}
+          AND d.plain !~* '''|\\y(OR|NOT|CASE)\\y'
+          AND ${wanted.map(has).join(" AND ")})`;
+}
+
 /**
  * What brings `existing` to `plans`: add the missing, replace the owned ones
  * whose expression changed, drop the owned ones nothing declares on a table
@@ -451,6 +479,7 @@ export function renderCheckConstraintsDdl(plans: readonly CheckConstraintPlan[],
     ];
     for (const plan of plans) {
         const [add, comment] = addCheckStatements(plan);
+        const held = heldByAnotherSql(plan);
         blocks.push(
             `DO $cora_check$`,
             "DECLARE",
@@ -465,6 +494,11 @@ export function renderCheckConstraintsDdl(plans: readonly CheckConstraintPlan[],
             "    ELSIF present THEN",
             `        RAISE NOTICE 'A CHECK named % on % is not Corabase''s; left as it is.', ${quoteLiteral(plan.name)}, ${quoteLiteral(`${plan.schema}.${plan.table}`)};`,
             "        RETURN;",
+            ...(held ? [
+                "    -- The database this schema was read from may hold the rule itself.",
+                `    ELSIF ${held} THEN`,
+                "        RETURN;"
+            ] : []),
             "    END IF;",
             `    ${add}`,
             `    ${comment}`,
