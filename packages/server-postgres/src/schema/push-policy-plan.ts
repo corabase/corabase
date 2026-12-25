@@ -133,11 +133,16 @@ export async function planPolicyPush(
     const { dropped, kept } = partitionOrphans(drift, compiledTables);
     const enableRls = await tablesRlsWouldEnable(client, compiledTables);
 
-    const replace = drift.diverged.map(d => ({ policy: d.expected, why: d.differences }));
-    const settled = new Set([...drift.missing, ...drift.diverged.map(d => d.expected)].map(keyOf));
+    // One that only leaves its check unsaid may do just what the rule does.
+    const unsaid = new Map(drift.diverged.filter(({ expected, actual, differences }) => differences.length === 1 && expected.checkRepeatsUsing
+        && actual.hasUsing && !actual.hasWithCheck && (actual.command === "ALL" || actual.command === "UPDATE")).map(d => [keyOf(d.expected), d.differences]));
+    const diverged = drift.diverged.filter(d => !unsaid.has(keyOf(d.expected)));
+    const replace = diverged.map(d => ({ policy: d.expected, why: d.differences }));
+    const settled = new Set([...drift.missing, ...diverged.map(d => d.expected)].map(keyOf));
     const unstamped: PolicyRef[] = [];
     for (const { policy, state, differs } of await comparePolicyDefinitions(client, compiledTables, { searchPath: options.searchPath, adminRoleAvailable, except: settled })) {
         if (differs) replace.push({ policy, why: [differs.why] });
+        else if (unsaid.has(keyOf(policy))) replace.push({ policy, why: unsaid.get(keyOf(policy)) ?? [] });
         else if (state === "stale") replace.push({ policy, why: [STALE] });
         else unstamped.push(policy);
     }

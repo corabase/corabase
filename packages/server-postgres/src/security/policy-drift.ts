@@ -33,6 +33,11 @@ export interface PolicyRef {
     /** Whether a WITH CHECK clause is present at all (not what it says). */
     hasWithCheck: boolean;
     /**
+     * An expected policy whose WITH CHECK is its USING over again: what an ALL
+     * or UPDATE policy without one means, and what Corabase always writes out.
+     */
+    checkRepeatsUsing?: boolean;
+    /**
      * PERMISSIVE or RESTRICTIVE — the `AS` clause.
      *
      * An exact catalogue value on both sides, so it belongs with roles and
@@ -213,14 +218,19 @@ export function parseExpectedPolicies(ddl: string): PolicyRef[] {
         // The generator emits USING before WITH CHECK, so what follows the TO
         // list settles USING; WITH CHECK is then whatever follows that clause.
         const hasUsing = /USING/i.test(clause);
-        const hasWithCheck = hasUsing
-            ? WITH_CHECK_NEXT.test(syntax.slice(clauseEnd(syntax, m.index + m[0].length)))
-            : /WITH CHECK/i.test(clause);
+        const usingStart = m.index + m[0].length;
+        const usingEnd = hasUsing ? clauseEnd(syntax, usingStart) : usingStart;
+        const checkAfter = hasUsing ? WITH_CHECK_NEXT.exec(syntax.slice(usingEnd)) : null;
+        const hasWithCheck = hasUsing ? checkAfter !== null : /WITH CHECK/i.test(clause);
+        const checkStart = usingEnd + (checkAfter?.[0].length ?? 0);
+        const checkRepeatsUsing = checkAfter !== null
+            && ddl.slice(usingStart, usingEnd) === ddl.slice(checkStart, clauseEnd(syntax, checkStart));
 
         found.push({
             schema, table, name: toPostgresIdentifier(name), roles,
             command: command.toUpperCase(),
             hasUsing, hasWithCheck,
+            ...(checkRepeatsUsing ? { checkRepeatsUsing } : {}),
             mode: normalizeMode(modeRaw)
         });
     }
@@ -485,6 +495,7 @@ export async function checkPolicyDrift(
             continue;
         }
         const differences: string[] = [];
+        const checkedByUsing = got.hasUsing && (got.command === "ALL" || got.command === "UPDATE");
         if (!sameRoles(want.roles, got.roles)) {
             differences.push(`roles: expected [${want.roles.join(", ")}], database has [${got.roles.join(", ")}]`);
         }
@@ -505,7 +516,8 @@ export async function checkPolicyDrift(
             const key = clause === "USING" ? "hasUsing" : "hasWithCheck";
             if (want[key] === got[key]) continue;
             differences.push(want[key]
-                ? `${clause}: expected an expression, database has none — this policy matches no rows`
+                ? `${clause}: expected an expression, database has none — ` +
+                    (clause === "WITH CHECK" && checkedByUsing ? "a written row is checked by its USING" : "this policy matches no rows")
                 : `${clause}: expected none, database has an expression`);
         }
         if (differences.length > 0) drift.diverged.push({ expected: want, actual: got, differences });

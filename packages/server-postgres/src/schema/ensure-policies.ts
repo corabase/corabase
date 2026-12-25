@@ -276,6 +276,16 @@ const liveDefinitionSql = (p: string): string =>
     `coalesce(pg_get_expr(${p}.polqual, ${p}.polrelid), '-'), ` +
     `coalesce(pg_get_expr(${p}.polwithcheck, ${p}.polrelid), '-'))`;
 
+/**
+ * The same, for comparing what two policies do: an ALL or UPDATE policy that
+ * states no `WITH CHECK` is checked by its `USING`, and Corabase writes both.
+ * Not what a stamp is taken over, which vouches for the definition as stored.
+ */
+const effectiveDefinitionSql = (p: string): string =>
+    `concat_ws(E'\\n', ${p}.polcmd::text, ${p}.polpermissive::text, ${p}.polroles::text, ` +
+    `coalesce(pg_get_expr(${p}.polqual, ${p}.polrelid), '-'), ` +
+    `coalesce(pg_get_expr(${p}.polwithcheck, ${p}.polrelid), CASE WHEN ${p}.polcmd IN ('*', 'w') THEN pg_get_expr(${p}.polqual, ${p}.polrelid) END, '-'))`;
+
 /** SQL: the hash of what the `pg_policy` row aliased `p` says, which its stamp is taken over. */
 export const LIVE_POLICY_HASH_SQL = sha256Sql(liveDefinitionSql("p"));
 
@@ -326,6 +336,8 @@ interface LivePolicy {
     stamp: string | null;
     /** Hex SHA-256 of {@link liveDefinitionSql}. */
     live: string;
+    /** Hex SHA-256 of {@link effectiveDefinitionSql}. */
+    effective: string;
     /** ANDed over the grants, so dropping it opens the table. */
     restrictive: boolean;
 }
@@ -340,10 +352,11 @@ async function readLivePolicies(client: Queryable, schemas: string[]): Promise<M
     if (schemas.length === 0) return policies;
     const inList = schemas.map(schema => `'${assertSafeIdentifier(schema, "schema name")}'`).join(", ");
     const { rows } = await client.query<{
-        schemaname: string; tablename: string; policyname: string; stamp?: string | null; live?: string | null; restrictive?: boolean;
+        schemaname: string; tablename: string; policyname: string; stamp?: string | null; live?: string | null; effective?: string | null; restrictive?: boolean;
     }>(
         `SELECT n.nspname AS schemaname, c.relname AS tablename, p.polname AS policyname,
                 obj_description(p.oid, 'pg_policy') AS stamp, ${sha256Sql(liveDefinitionSql("p"))} AS live,
+                ${sha256Sql(effectiveDefinitionSql("p"))} AS effective,
                 NOT p.polpermissive AS restrictive
          FROM pg_policy p
          JOIN pg_class c ON c.oid = p.polrelid
@@ -354,7 +367,7 @@ async function readLivePolicies(client: Queryable, schemas: string[]): Promise<M
         const key = `${row.schemaname}.${row.tablename}`;
         if (!policies.has(key)) policies.set(key, new Map());
         policies.get(key)!.set(row.policyname, {
-            stamp: row.stamp ?? null, live: row.live ?? "", restrictive: row.restrictive === true
+            stamp: row.stamp ?? null, live: row.live ?? "", effective: row.effective ?? row.live ?? "", restrictive: row.restrictive === true
         });
     }
     return policies;
@@ -464,7 +477,7 @@ async function readSuspects(client: Queryable, work: readonly TableWork[]): Prom
 
 /** A declared policy whose stamp does not vouch for it, and what trying its rule showed. */
 export interface ProbedPolicy {
-    /** Whether the rule makes exactly what the database holds. */
+    /** Whether the rule makes what the database holds, a `WITH CHECK` that only repeats `USING` said or not. */
     same: boolean;
     why: RepairedPolicy["why"];
     /** What the rule makes, and what the database holds, as `CREATE POLICY` spells them. */
@@ -531,7 +544,7 @@ export async function probePolicies(
         const target = `"${policy.schema.replace(/"/g, '""')}"."${policy.table.replace(/"/g, '""')}"`;
         // Literals rather than parameters: a boot's `Queryable` takes none.
         const read =
-            `SELECT p.polname AS name, ${sha256Sql(liveDefinitionSql("p"))} AS live, obj_description(p.oid, 'pg_policy') AS stamp, ` +
+            `SELECT p.polname AS name, ${sha256Sql(liveDefinitionSql("p"))} AS live, ${sha256Sql(effectiveDefinitionSql("p"))} AS effective, obj_description(p.oid, 'pg_policy') AS stamp, ` +
             `(SELECT ${spelledSql("v")} FROM pg_policies v WHERE v.schemaname = ${quoteSqlLiteral(policy.schema)} ` +
             `AND v.tablename = ${quoteSqlLiteral(policy.table)} AND v.policyname = p.polname) AS spelled ` +
             `FROM pg_policy p WHERE p.polrelid = ${quoteSqlLiteral(target)}::regclass ` +
@@ -541,12 +554,12 @@ export async function probePolicies(
             await client.query(`SET LOCAL lock_timeout = '${options.lockTimeoutMs ?? 2000}ms'`);
             if (options.searchPath) await client.query(`SET LOCAL search_path TO ${options.searchPath}`);
             await client.query(probe);
-            const { rows } = await client.query<{ name: string; live: string; stamp: string | null; spelled: string }>(read);
+            const { rows } = await client.query<{ name: string; live: string; effective: string; stamp: string | null; spelled: string }>(read);
             const made = rows.find(row => row.name === PROBE_POLICY);
             const held = rows.find(row => row.name === policy.name);
             if (made && held) {
                 answers.set(key, {
-                    same: made.live === held.live,
+                    same: made.effective === held.effective,
                     why: whyDifferent(held.stamp, sha256Hex(statement), made.live),
                     declared: made.spelled,
                     stored: held.spelled
@@ -938,7 +951,7 @@ export async function ensureTablePolicies(
         for (const { table, name, was, before, rendered } of suspects) {
             const after = now.get(table)?.get(name);
             // Not put back, which its table's failure says; or the same as it was.
-            if (!after || after.stamp !== stampOf(rendered, after.live) || after.live === before.live) continue;
+            if (!after || after.stamp !== stampOf(rendered, after.live) || after.effective === before.effective) continue;
             result.repaired.push({ table, name, was, why: whyDifferent(before.stamp, rendered, after.live) });
         }
     }
