@@ -292,6 +292,11 @@ BEGIN
         'row',    ident
     )::text;
 
+    -- A trigger's own write: see the statement function.
+    IF pg_trigger_depth() > 1 THEN
+        payload := left(payload, -1) || format(', "depth" : %s}', pg_trigger_depth());
+    END IF;
+
     -- Never let CDC abort the write: a key too large to notify is sent as no
     -- key, which the consumer treats as a change to the whole collection.
     IF (octet_length(payload) > ${MAX_NOTIFY_BYTES}) THEN
@@ -329,7 +334,9 @@ const COMPAT_PATTERN = `${COMPAT_DECLARATION}'([^']*)'`;
  * order. A statement that changed one row sends the row trigger's
  * `{ schema, table, op, row }`, so the common single-row write is announced
  * exactly as it always was, and a statement that changed none sends nothing.
- * `TRUNCATE` sends `{ schema, table, op: "TRUNCATE" }`.
+ * `TRUNCATE` sends `{ schema, table, op: "TRUNCATE" }`. A write made by a
+ * trigger adds its `depth`, which nobody reads: it keeps the notification
+ * from being dropped as a repeat of the write the trigger fired for.
  *
  * Until `compat_until`, every row is announced on its own in the row
  * trigger's shape — see {@link CDC_ROW_COMPAT_MS}.
@@ -378,6 +385,12 @@ DECLARE
     payload text;
 BEGIN
     head := format('{"schema":%s,"table":%s,"op":%s', to_json(TG_TABLE_SCHEMA::text), to_json(TG_TABLE_NAME::text), to_json(TG_OP::text));
+    -- A write a trigger made of its own. Postgres sends one of two equal
+    -- notifications in a transaction, and a trigger that writes the row it
+    -- fired for would be taken for the write that fired it.
+    IF pg_trigger_depth() > 1 THEN
+        head := head || format(',"depth":%s', pg_trigger_depth());
+    END IF;
     IF TG_OP = 'TRUNCATE' THEN
         PERFORM pg_notify(notify_to, head || '}') FROM ${EACH_CHANNEL};
         RETURN NULL;

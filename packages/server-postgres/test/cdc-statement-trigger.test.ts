@@ -158,6 +158,29 @@ describe("statement-level change capture", () => {
         ]);
     });
 
+    // Postgres sends one of two equal notifications in a transaction. The app
+    // takes the first for the echo of its own write, whose values it knows, so
+    // a second one that never came left what the trigger wrote unseen.
+    it.each([
+        ["a table", "written_again", "CREATE TABLE public.written_again (id int PRIMARY KEY, status text)"],
+        ["a partitioned table", "written_part", `CREATE TABLE public.written_part (id int PRIMARY KEY, status text) PARTITION BY RANGE (id);
+            CREATE TABLE public.written_part_1 PARTITION OF public.written_part FOR VALUES FROM (0) TO (100)`]
+    ])("announces the row a trigger writes again beside the write it fired for, on %s", async (_name, table, ddl) => {
+        await db.exec(`${ddl};
+            INSERT INTO public.${table} VALUES (1, 'draft'), (2, 'draft');
+            CREATE FUNCTION public.${table}_publish() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                IF NEW.status = 'late' THEN UPDATE public.${table} SET status = 'published' WHERE id = NEW.id; END IF;
+                RETURN NULL;
+            END $$;
+            CREATE TRIGGER publish AFTER UPDATE ON public.${table} FOR EACH ROW EXECUTE FUNCTION public.${table}_publish();`);
+        await provisionTriggerCdc(run, [{ schema: "public", table, identityColumns: ["id"] }]);
+
+        const notes = await notificationsOf(`UPDATE public.${table} SET status = 'late' WHERE id = 1`);
+        expect(notes.flatMap(note => parseCdcPayload(note) ?? []).map(event => event.row)).toEqual([{ id: 1 }, { id: 1 }]);
+        expect(notes.map(note => parsePreviousVersion(note)?.row)).toEqual([{ id: 1 }, { id: 1 }]);
+        expect(await notificationsOf(`UPDATE public.${table} SET status = 'x' WHERE id = 2`)).toHaveLength(1);
+    });
+
     it("still names the rows, and never fails the write, once the `id` it was attached by is renamed", async () => {
         await db.exec(`CREATE TABLE public.renamed (id int PRIMARY KEY, status text);
             INSERT INTO public.renamed SELECT g, 'draft' FROM generate_series(1, 300) g;`);
