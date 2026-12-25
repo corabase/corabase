@@ -100,7 +100,7 @@ const ENV: Record<string, string | undefined> = {
     CORABASE_MCP_ENABLED: "true",
     CORABASE_PUBLIC_URL: "https://surface.example",
     CORABASE_RATE_LIMIT_STORE: "sql",
-    CORABASE_TRUSTED_PROXY_HOPS: "1"
+    TRUSTED_PROXY_HOPS: "1"
 };
 
 export interface SurfaceStand {

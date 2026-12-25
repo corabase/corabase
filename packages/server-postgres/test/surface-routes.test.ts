@@ -8,20 +8,17 @@
  * as listed and not served.
  */
 import { spawnSync } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it, jest } from "@jest/globals";
-import { col, defineView } from "@corabase/types";
 import type { Hono } from "hono";
-import { inspectRoutes } from "hono/dev";
 import type { HonoEnv } from "../../server/src/api/types";
 import { adapterToBootstrapper, type InitializedDataSource } from "../../server/src/boot/driver";
 import { createPostgresAdapter } from "../src/PostgresAdapter";
+import { everySurface, routesOf, type LiveRoute } from "./helpers/every-surface";
 import { pgliteNodePg } from "./helpers/spg-b-pglite-node-pg";
-import { surfaceStand, TABLES } from "./helpers/surface-stand";
 
 /** What the booted server connects to: `boot.ts` opens a pool by connection string, and PGlite has none. */
 let bootSources: InitializedDataSource[] = [];
@@ -32,41 +29,15 @@ jest.mock("../../server/src/boot/driver", () => ({
 
 const SCRIPT = path.resolve(__dirname, "../../../tooling/scripts/live-routes.mjs");
 
-interface Route { method: string; path: string; handler: boolean }
+type Route = LiveRoute["declared"] & { handler: boolean };
 
-/** Materialized, for the one route only such a view has. */
-const shelf = defineView("shelf", {
-    query: "select id, title from books",
-    columns: { id: col.integer().primaryKey(), title: col.text().notNull() },
-    materialized: true
-});
-
-/** Every table a stand serves; `users` is the one a backend with no schema gets. */
-const SLUGS = [...TABLES, shelf].map(table => table.name).concat("users").join("|");
-
-/** The names this project chose, as the parameters they are to every project. */
-function asDeclared(route: string): { method?: string; path: string } {
-    if (/^\/api\/functions\/greet(\/|$)/.test(route)) return { method: "ALL", path: "/api/functions/:name/*" };
-    return { path: route.replace(new RegExp(`^(/api/data)/(?:${SLUGS})(?=/|$)`), "$1/:slug").replace(/^(\/api\/auth(?:\/link)?)\/google(?=\/|$)/, "$1/:provider") };
-}
-
-const routesOf = (app: Hono<HonoEnv>): Route[] => inspectRoutes(app).map(({ method, path: at, isMiddleware }) =>
-    ({ method, handler: !isMiddleware, ...asDeclared(at) }));
+const declaredRoutes = (app: Hono<HonoEnv>): Route[] => routesOf(app).map(({ declared, handler }) => ({ ...declared, handler }));
 
 /** Every group the backend mounts, with the options that add routes to one. */
 async function backendRoutes(directory: string): Promise<Route[]> {
-    const schemaDir = path.join(directory, "backend", "schema");
-    fs.mkdirSync(schemaDir, { recursive: true });
-    const platformKey = generateKeyPairSync("ec", { namedCurve: "P-256" }).publicKey.export({ type: "spki", format: "pem" }).toString();
-    const stand = await surfaceStand({
-        // The hosting platform's sign-in door and MCP endpoint.
-        env: { CORABASE_PLATFORM_TOKEN_KEY: platformKey, CORABASE_PLATFORM_TOKEN_AUDIENCE: "surface" },
-        auth: { google: { clientId: "surface" } },
-        // The schema editor and live schema editing.
-        config: { schemaDir, tables: [...TABLES, shelf] }
-    });
+    const stand = await everySurface(directory);
     try {
-        return routesOf(stand.app);
+        return declaredRoutes(stand.app);
     } finally {
         await stand.close();
     }
@@ -90,7 +61,7 @@ async function runtimeRoutes(directory: string): Promise<Route[]> {
     const { bootFromBundle } = await import("../../server/src/boot/boot");
     const runtime = await bootFromBundle({ zeroCode: true, bundleDir: directory, listen: false, handleSignals: false });
     try {
-        return routesOf(runtime.app);
+        return declaredRoutes(runtime.app);
     } finally {
         await runtime.shutdown();
         await db.close();
