@@ -1,10 +1,10 @@
 import type { AppView, HomePageSection, PluginGenericProps } from "@corabase/app";
 import React, { useEffect, useMemo, useState } from "react";
 import { ArrowRightIcon, Card, cls, Container, ExpandablePanel, SearchBar, StatusDot, Typography } from "@corabase/ui";
-import { IconForView, useApiConfig, useNavigationGroupLabel, useCorabaseContext, useCorabaseRegistry, useRestoreScroll, useSlot, useTranslation } from "@corabase/app";
+import { IconForView, useApiConfig, useNavigationGroupLabel, useCorabaseContext, useCorabaseRegistry, useRestoreScroll, useSlot, useTableDescriptors, useTranslation } from "@corabase/app";
 import { useNavigate } from "react-router";
 import { useStudioBreadcrumbs, SchemaDriftBanner } from "@corabase/app";
-import { isRecord, useAdminFetch } from "../utils/adminFetch";
+import type { TableDescriptor } from "@corabase/types";
 import { adoptLegacyStoredValue } from "@corabase/utils";
 
 interface LiveSchemaStats {
@@ -13,6 +13,20 @@ interface LiveSchemaStats {
     relations: number;
     rlsProtected: number;
     tableNames: string[];
+}
+
+/** The overview's numbers, or null while there are no tables to count. */
+function statsOf(descriptors: readonly TableDescriptor[]): LiveSchemaStats | null {
+    const tables = descriptors.filter(({ kind }) => kind === "table");
+    if (tables.length === 0) return null;
+    return {
+        tables: tables.length,
+        columns: tables.reduce((sum, { columns }) => sum + columns.length, 0),
+        relations: tables.reduce((sum, { relations }) => sum + relations.length, 0),
+        // The postures with row-level security on; "unmanaged" enforces access in the app.
+        rlsProtected: tables.filter(({ rls }) => rls.posture !== "unmanaged").length,
+        tableNames: tables.map(({ table }) => table)
+    };
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -133,53 +147,11 @@ export function StudioHomePage({
 
     const { containerRef } = useRestoreScroll();
     const [searchQuery, setSearchQuery] = useState("");
-    const [schemaStats, setSchemaStats] = useState<LiveSchemaStats | null>(null);
 
-    // Through the admin client, which sends the session's token: a bare
-    // `fetch` with cookies answered 401 wherever the session is a bearer
-    // token, and the card sat on dashes.
-    const { requestJson } = useAdminFetch();
-    useEffect(() => {
-        if (typeof fetch !== "function") return;
-        let cancelled = false;
-        requestJson("/schema/tables")
-            .then((body: unknown) => {
-                if (cancelled || !body || typeof body !== "object") return;
-                const list = isRecord(body) && Array.isArray(body.tables)
-                    ? body.tables
-                    : (Array.isArray(body) ? body : null);
-                if (!list) return;
-                let tables = 0;
-                let columns = 0;
-                let relations = 0;
-                let rlsProtected = 0;
-                const tableNames: string[] = [];
-                for (const item of list) {
-                    if (!isRecord(item)) continue;
-                    if (item.kind && item.kind !== "table") continue;
-                    tables++;
-                    if (typeof item.table === "string") tableNames.push(item.table);
-                    else if (typeof item.name === "string") tableNames.push(item.name);
-                    // A `TableDescriptor`: columns and relations are arrays,
-                    // and a served table's policies are its `rls` posture —
-                    // "rules", "admin-only", or "external" (RLS on); "unmanaged"
-                    // enforces access in the app.
-                    columns += countOf(item.columns);
-                    relations += countOf(item.relations);
-                    const rls = isRecord(item.rls) ? item.rls : undefined;
-                    if (rls?.posture === "rules" || rls?.posture === "admin-only" || rls?.posture === "external") {
-                        rlsProtected++;
-                    }
-                }
-                if (tables > 0) {
-                    setSchemaStats({ tables, columns, relations, rlsProtected, tableNames });
-                }
-            })
-            .catch(() => { /* ignore background overview fetch errors */ });
-        return () => {
-            cancelled = true;
-        };
-    }, [requestJson, apiConfig?.apiUrl, apiConfig?.apiPath]);
+    // The tables the panel already has, with the session's token on the request
+    // where it has none yet.
+    const { tables: descriptors } = useTableDescriptors();
+    const schemaStats = useMemo(() => statsOf(descriptors), [descriptors]);
 
     const sectionProps: PluginGenericProps = { context };
 
@@ -506,12 +478,6 @@ export function StudioHomePage({
  * (a same-origin panel is configured with a relative one) and without a
  * trailing slash. It is what `baseUrl` takes — the API's path is the client's.
  */
-/** How many entries a descriptor's list holds: an array's length, or an object's keys. */
-function countOf(value: unknown): number {
-    if (Array.isArray(value)) return value.length;
-    return isRecord(value) ? Object.keys(value).length : 0;
-}
-
 function absoluteApiUrl(apiUrl: string | undefined): string {
     const page = typeof window !== "undefined" ? window.location.href : undefined;
     try {

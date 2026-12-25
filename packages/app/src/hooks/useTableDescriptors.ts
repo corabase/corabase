@@ -115,6 +115,27 @@ interface Settled {
 }
 
 /**
+ * What the hooks on the page show now, per client, the newest answer last. A
+ * view that opens beside one of them starts from it instead of asking for the
+ * same tables again: a mounted hook hears of a reconnect, so what it shows is
+ * current. With none mounted nothing would hear, and the next one asks.
+ */
+const shown = new WeakMap<SchemaAPI, Map<object, Settled>>();
+
+function show(schema: SchemaAPI, hook: object, answer: Settled): void {
+    const answers = shown.get(schema) ?? new Map<object, Settled>();
+    shown.set(schema, answers);
+    answers.delete(hook);
+    answers.set(hook, answer);
+}
+
+/** The newest tables a hook on the page shows `identity`'s caller. */
+function shownTo(schema: SchemaAPI, identity: string): Settled | undefined {
+    return [...shown.get(schema)?.values() ?? []].reverse()
+        .find(answer => answer.status === "ready" && sameCaller(answer.identity, identity));
+}
+
+/**
  * The tables the backend serves the signed-in caller, from
  * `client.schema.tables()` — what `<CorabaseCMS>` projects into its default
  * collections and what every schema-aware Studio view renders from. It lives
@@ -133,6 +154,8 @@ interface Settled {
  *   `unavailableReason` says which.
  * - `reload()` asks again for the same caller and keeps showing the current
  *   tables until the answer arrives.
+ * - A component that mounts while another shows the caller's tables shows the
+ *   same ones, without a request.
  *
  * @group Tables
  */
@@ -164,6 +187,8 @@ export function useTableDescriptors(options: UseTableDescriptorsOptions = {}): T
     }, [active, ws, reload]);
 
     const [settled, setSettled] = useState<Settled | undefined>(undefined);
+    /** This hook, among the ones {@link shown}. */
+    const [hook] = useState<object>(() => ({}));
 
     // Signing out forgets what the last caller was served, so signing in again
     // — as anyone, the same person included — starts from nothing. Adjusted
@@ -176,15 +201,24 @@ export function useTableDescriptors(options: UseTableDescriptorsOptions = {}): T
 
     useEffect(() => {
         if (!active || !schema || identity === undefined) return;
+        const settle = (answer: Settled) => {
+            show(schema, hook, answer);
+            setSettled(answer);
+        };
+        const known = reloads === 0 ? shownTo(schema, identity) : undefined;
+        if (known) {
+            settle({ ...known, identity });
+            return;
+        }
         let current = true;
         fetchTables(schema, identity).then(
             tables => {
-                if (current) setSettled({ identity, tables, status: "ready", error: undefined, unavailableReason: undefined });
+                if (current) settle({ identity, tables, status: "ready", error: undefined, unavailableReason: undefined });
             },
             (error: unknown) => {
                 if (!current) return;
                 if (error instanceof CorabaseApiError && error.code === SCHEMA_UNAVAILABLE) {
-                    setSettled({ identity, tables: NO_TABLES, status: "ready", error: undefined, unavailableReason: unavailableReasonOf(error) });
+                    settle({ identity, tables: NO_TABLES, status: "ready", error: undefined, unavailableReason: unavailableReasonOf(error) });
                     return;
                 }
                 setSettled(previous => ({
@@ -200,7 +234,14 @@ export function useTableDescriptors(options: UseTableDescriptorsOptions = {}): T
         return () => {
             current = false;
         };
-    }, [active, schema, identity]);
+    }, [active, schema, identity, reloads, hook]);
+
+    useEffect(() => {
+        if (!active || !schema) return;
+        return () => {
+            shown.get(schema)?.delete(hook);
+        };
+    }, [active, schema, hook]);
 
     return useMemo<TableDescriptorsState>(() => {
         const state = (

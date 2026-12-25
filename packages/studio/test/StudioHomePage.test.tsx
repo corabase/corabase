@@ -1,5 +1,7 @@
 import { en } from "../../app/src/locales/en";
 import React from "react";
+import { col, defineTable } from "@corabase/types";
+import { servedTables } from "./helpers/servedTables";
 import { render, screen } from "@testing-library/react";
 import { StudioHomePage } from "../src/components/StudioHomePage";
 import "@testing-library/jest-dom";
@@ -22,6 +24,11 @@ const mockRegistry: { studioConfig: unknown; cmsConfig: unknown } = {
     studioConfig: { devViews },
     cmsConfig: { collectionEditor: {} }
 };
+
+const mockTables = servedTables([
+    defineTable("posts", { columns: { id: col.uuid().primaryKey(), title: col.text() }, rls: "admin-only" }),
+    defineTable("notes", { columns: { id: col.uuid().primaryKey() }, rls: "unmanaged" })
+]);
 
 jest.mock("@corabase/app", () => ({
     useTranslation: () => ({
@@ -46,6 +53,7 @@ jest.mock("@corabase/app", () => ({
         set: jest.fn()
     }),
     useSlot: () => null,
+    useTableDescriptors: () => ({ tables: mockTables }),
     IconForView: () => <span>Icon</span>,
     SchemaDriftBanner: () => <div>Schema Drift Banner</div>
 }));
@@ -137,6 +145,22 @@ describe("StudioHomePage Component", () => {
         expect(text).not.toContain("npx");
         expect(text).not.toContain(".collection(");
         expect(text).toContain("corabase.data.users.find();");
+    });
+
+    it("counts the tables the panel already has, without a request of its own", () => {
+        const asked = jest.fn(async () => { throw new Error("no request"); });
+        const before = global.fetch;
+        global.fetch = asked;
+        try {
+            const { container } = render(<StudioHomePage />);
+            const text = container.textContent ?? "";
+            expect(text).toContain("posts · notes");
+            expect(text).toContain("2tablesCOLS 3RELS 0");
+            expect(text).toContain("50%");
+            expect(asked).not.toHaveBeenCalled();
+        } finally {
+            global.fetch = before;
+        }
     });
 
     it("renders additional children when provided", () => {
