@@ -423,7 +423,7 @@ const LogRow = React.memo(function LogRow({ entry, expanded, onToggle }: LogRowP
                     }
                     : {})}
                 className={cls(
-                    "flex gap-3 px-4 py-[6px]",
+                    "flex flex-wrap gap-x-3 px-4 py-[6px]",
                     expandable && "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 )}
             >
@@ -446,7 +446,9 @@ const LogRow = React.memo(function LogRow({ entry, expanded, onToggle }: LogRowP
                 <Typography variant="body2" component="span" className={cls("w-[80px] shrink-0 font-mono", SOURCE_COLORS[entry.source] || "text-surface-500")}>
                     [{entry.source}]
                 </Typography>
-                <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
+                {/* On a line of its own where the columns leave it less than
+                    240px: a phone broke each path over four lines. */}
+                <div className="grow basis-60 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
                     {request ? (
                         <Typography variant="body2" component="span" className="font-mono break-all whitespace-pre-wrap text-surface-900 dark:text-surface-100">
                             <Typography variant="body2" component="span" color="secondary" className="font-mono">{request.method}</Typography>
