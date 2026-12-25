@@ -60,6 +60,9 @@ export function DateTimeFieldBinding({
             clearable={isInspector ? false : property.admin?.clearable}
             invisible={isInspector}
             pickerButton={true}
+            // At the row's end, as the chevrons of the rail's other controls:
+            // 12px in from it, it was drawn over the time.
+            className={isInspector ? "[&>button]:right-0" : undefined}
             locale={locale}
             error={showError}
             disabled={disabled}
@@ -77,7 +80,7 @@ export function DateTimeFieldBinding({
             // labelled box is sized for a 24px line.
             inputClassName={
                 isInspector
-                    ? "text-xs tabular-nums min-h-[30px] px-2 -mx-2 rounded-md hover:bg-surface-hover"
+                    ? "text-xs tabular-nums min-h-[30px] pl-2 pr-4 -mx-2 rounded-md hover:bg-surface-hover"
                     : (!hideLabel && size === "large" ? "text-base" : undefined)
             }
         />
