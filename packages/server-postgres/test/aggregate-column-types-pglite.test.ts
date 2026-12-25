@@ -1,9 +1,10 @@
 /**
- * An aggregate over a column's own values answers them as the rows do.
+ * An aggregate over a column's own values answers them as the rows do, and one
+ * the column's type has no answer for is the caller's mistake.
  *
  * `groupBy=price` answered `"8.50"` beside rows saying `8.5`, and a
  * `timestamptz` came back as Postgres's text, which Safari's `Date` cannot
- * read.
+ * read. `sum(title)`, or `max` of a boolean, was a 500.
  */
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import { col, defineTable } from "@corabase/types";
@@ -64,5 +65,22 @@ describe("an aggregate over a column's own values", () => {
         expect(body.data).toEqual([{ unnest_prices: 2.5, count: 1 }]);
         const { body: moments } = await aggregate("select=count()&groupBy=unnest(moments)");
         expect(moments.data).toEqual([{ unnest_moments: "2025-12-31T23:30:00.000Z", count: 1 }]);
+    });
+});
+
+describe("an aggregate the column's type has no answer for", () => {
+    it.each([
+        "sum(title)", "avg(title)", "sum(size)", "sum(ok)", "avg(at)", "sum(day)", "sum(meta)", "avg(uid)", "sum(flags)", "avg(prices)",
+        "min(ok)", "max(ok)", "min(meta)", "max(raw)", "min(uid)",
+        "mode(raw)", "distinct(raw)", "countDistinct(raw)"
+    ])("refuses %s, naming the column and its type", async (select) => {
+        const { status, body } = await aggregate(`select=${select}`);
+        expect({ status, code: body.error?.code }).toEqual({ status: 400, code: "INVALID_AGGREGATE_SELECT" });
+        expect(body.error?.message).toContain(`'${/\((\w+)\)/.exec(select)?.[1]}'`);
+    });
+
+    it("refuses a group by a json column", async () => {
+        const { status, body } = await aggregate("select=count()&groupBy=raw");
+        expect({ status, code: body.error?.code }).toEqual({ status: 400, code: "INVALID_AGGREGATE_GROUP" });
     });
 });

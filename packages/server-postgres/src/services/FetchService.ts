@@ -1,7 +1,7 @@
 import { and, asc, Column, count, desc, eq, getTableColumns, gt, gte, is, isNotNull, isNull, lt, lte, or, sql, SQL } from "drizzle-orm";
 import { AnyPgColumn, PgTable, PgTimestamp, PgTimestampString } from "drizzle-orm/pg-core";
 import { FilterValues, INCLUDE_COUNT_KEY, isPercentileFraction, JUNCTION_PIVOT_KEY, MAX_INCLUDE_DEPTH, OrderByTuple, type RelationDescriptor, LogicalCondition, type FilterCondition, parseRelationAggregateSort } from "@corabase/types";
-import { isTimeZoneName } from "@corabase/types";
+import { isNumericColumnType, isTimeZoneName } from "@corabase/types";
 import type { ColumnDescriptor } from "@corabase/types";
 import { arrayElementType, isJsNumberType } from "@corabase/common";
 import type { DriverAggregate, DriverAggregateGroup, IncludeSpec, NullsPlacement, ReadOperation, ReadQuery, VectorSearchParams } from "@corabase/types";
@@ -225,6 +225,40 @@ function assertPercentileComputable(aggregate: DriverAggregate, column: AnyPgCol
             `\`percentile\` is defined on a number or interval column, and '${aggregate.field}' is ${type}.`,
             "INVALID_AGGREGATE_SELECT"
         );
+    }
+}
+
+/** The types Postgres has no `min` or `max` for. */
+const UNORDERED_KINDS: ReadonlySet<ColumnDescriptor["type"]["kind"]> = new Set(["boolean", "json", "jsonb", "uuid", "vector"]);
+
+/**
+ * Refuse an aggregate the column's type has no answer for, which Postgres
+ * answers with an error of its own ("function sum(text) does not exist"), a
+ * 500. A type the schema does not know (`other`) is left to Postgres.
+ */
+function assertAggregateComputable(aggregate: DriverAggregate, column: ColumnDescriptor | undefined, sqlType: string): void {
+    if (!column) return;
+    const { kind } = column.type;
+    const refuse = (needs: string): never => {
+        throw ApiError.badRequest(
+            `\`${aggregate.fn}\` is defined on ${needs}, and '${aggregate.field}' is ${sqlType}.`,
+            "INVALID_AGGREGATE_SELECT"
+        );
+    };
+    switch (aggregate.fn) {
+        case "sum":
+        case "avg":
+            if (!isNumericColumnType(column.type) && kind !== "other") refuse("a number column");
+            break;
+        case "min":
+        case "max":
+            if (UNORDERED_KINDS.has(kind)) refuse("a column of numbers, text, dates or times");
+            break;
+        case "countDistinct":
+        case "distinct":
+        case "mode":
+            if (kind === "json") refuse("a column whose values compare, as `jsonb` does");
+            break;
     }
 }
 
@@ -1989,6 +2023,7 @@ target });
             }
             const column: AnyPgColumn | SQL = jsonLeafFor(aggregate.field as string, NUMERIC_FUNCTIONS.has(aggregate.fn))
                 ?? columnFor(aggregate.field as string, `${aggregate.fn}()`);
+            if (!is(column, SQL)) assertAggregateComputable(aggregate, runtime.columnsByKey.get(aggregate.field as string), column.getSQLType());
             const where = filterClause();
             switch (aggregate.fn) {
                 case "count": selection[aggregate.alias] = sql`count(${column})${where}`; break;
@@ -2020,7 +2055,17 @@ target });
         // that turns each row into one row per element.
         const lateral: SQL[] = [];
         const groupColumns = (options.groupBy ?? []).map(group => {
-            if (typeof group === "string") return { field: group, column: jsonLeafFor(group, false) ?? columnFor(group, "groupBy") as AnyPgColumn | SQL };
+            if (typeof group === "string") {
+                const grouped: AnyPgColumn | SQL = jsonLeafFor(group, false) ?? columnFor(group, "groupBy");
+                if (!is(grouped, SQL) && grouped.getSQLType() === "json") {
+                    throw ApiError.badRequest(
+                        `\`groupBy\` needs a column whose values compare, as \`jsonb\` does, and '${group}' on "${collectionPath}" is json.`,
+                        "INVALID_AGGREGATE_GROUP",
+                        { field: group }
+                    );
+                }
+                return { field: group, column: grouped };
+            }
             const column = columnFor(group.field, `${group.transform}()`);
             return { field: group.key, column: this.groupExpression(group, column, lateral, collectionPath) };
         });
