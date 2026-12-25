@@ -1,5 +1,5 @@
 import { DataDriver } from "@corabase/types";
-import { CollectionRegistry, collectionAdminRowDataOptions, CollectionConfig, RowReference, buildCorabaseData, buildRoutedCorabaseData } from "@corabase/cms-types";
+import { CollectionRegistry, collectionAdminRowDataOptions, CollectionConfig, type PostgresProperties, type Properties, RowReference, buildCorabaseData, buildRoutedCorabaseData } from "@corabase/cms-types";
 import { resolveDataSource, createDataSourceRegistry } from "@corabase/common";
 
 /**
@@ -122,14 +122,19 @@ describe("references across data sources (hybrid Postgres + Firestore)", () => {
 
     const dsRegistry = createDataSourceRegistry([{ key: "firestore", engine: "firestore", transport: "direct" }]);
 
+    // A text column holding the id of another customer. `referenceTo` makes it a
+    // reference when the panel composes the table; no config is written with one.
+    const referredBy: Properties = {
+        referredBy: { name: "Referred by", type: "reference", path: "customers" }
+    };
+
     const customers: CollectionConfig = {
         name: "Customers", slug: "customers", table: "customers",
         properties: {
             name: { name: "Name", type: "string" },
             // A column holding the ids of Firestore documents.
             eventIds: { name: "Events", type: "array", of: { type: "reference", path: "fs_events" } },
-            // A text column holding the id of another customer.
-            referredBy: { name: "Referred by", type: "reference", path: "customers" }
+            ...referredBy as PostgresProperties
         }
     };
 
