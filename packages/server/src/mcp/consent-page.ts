@@ -216,7 +216,7 @@ export function renderConsentPage(params: ConsentPageParams): string {
     font-size: 13.5px; color: var(--muted);
   }
   label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 5px; }
-  input[type=email], input[type=password] {
+  input[type=text], input[type=password] {
     width: 100%; padding: 9px 11px; border-radius: 8px;
     border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit;
   }
@@ -275,7 +275,7 @@ export function renderConsentPage(params: ConsentPageParams): string {
     </div>
     <div id="signin">
       <label for="email">Email</label>
-      <input type="email" id="email" name="email" autocomplete="username" required>
+      <input type="text" inputmode="email" autocapitalize="none" spellcheck="false" id="email" name="email" autocomplete="username" required>
       <label for="password">Password</label>
       <input type="password" id="password" name="password" autocomplete="current-password" required>
       <p class="note">Do you use this app with Google, GitHub or an email link? Sign in to it in this

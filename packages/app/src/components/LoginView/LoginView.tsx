@@ -1417,7 +1417,12 @@ function LoginForm({
                     autoFocus
                     value={email ?? ""}
                     disabled={authController.initialLoading}
-                    type="email"
+                    // A browser takes no accent in an email field, and an
+                    // admin may have made an account for such an address.
+                    type={registrationMode ? "email" : "text"}
+                    inputMode="email"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     size="medium"
                     onChange={(event) => setEmail(event.target.value)}/>
             </div>
@@ -2304,7 +2309,10 @@ function ForgotPasswordForm({
                     autoComplete="username"
                     autoFocus
                     value={email}
-                    type="email"
+                    type="text"
+                    inputMode="email"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     size="medium"
                     onChange={(event) => setEmail(event.target.value)}
                 />

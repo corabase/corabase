@@ -93,7 +93,7 @@ describe("LoginView Component", () => {
             render(<LoginView authController={mockAuthController} />);
 
             expect(screen.queryByRole("button", { name: /Sign in with email/i })).not.toBeInTheDocument();
-            expect(screen.getByLabelText("Email")).toHaveAttribute("type", "email");
+            expect(screen.getByLabelText("Email")).toHaveAttribute("inputmode", "email");
             expect(screen.getByLabelText("Password")).toHaveAttribute("type", "password");
             // The form is the screen's home: nothing to go back to.
             expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
@@ -176,7 +176,7 @@ describe("LoginView Component", () => {
         it("names the sign-in fields Email and Password", async () => {
             render(<LoginView authController={mockAuthController} />);
 
-            expect(await screen.findByLabelText("Email")).toHaveAttribute("type", "email");
+            expect(await screen.findByLabelText("Email")).toHaveAttribute("inputmode", "email");
             expect(screen.getByLabelText("Password")).toHaveAttribute("type", "password");
             expect(screen.getByRole("textbox", { name: "Email" })).toBeInTheDocument();
         });
@@ -195,7 +195,7 @@ describe("LoginView Component", () => {
             fireEvent.click(await screen.findByRole("button", { name: /Forgot/i }));
 
             expect(await screen.findByText("Reset password")).toBeInTheDocument();
-            expect(screen.getByLabelText("Email")).toHaveAttribute("type", "email");
+            expect(screen.getByLabelText("Email")).toHaveAttribute("inputmode", "email");
         });
     });
 
@@ -1038,6 +1038,17 @@ enabledProviders: ["github"] }
             await screen.findByRole("button", { name: /Create account/i });
             expect(screen.getByPlaceholderText("you@example.com")).toHaveAttribute("autocomplete", "username");
             expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "new-password");
+        });
+
+        it("lets a browser send an address with an accent to sign in, and checks a new one", async () => {
+            render(<LoginView authController={mockAuthController} layout="form-first"/>);
+            const address = screen.getByPlaceholderText("you@example.com");
+            expect(address).toHaveAttribute("type", "text");
+            expect(address).toHaveAttribute("inputmode", "email");
+
+            fireEvent.click(screen.getByRole("button", { name: /Create one/i }));
+            await screen.findByRole("button", { name: /Create account/i });
+            expect(screen.getByPlaceholderText("you@example.com")).toHaveAttribute("type", "email");
         });
 
         it("puts the providers in a row under the form, by name", () => {
