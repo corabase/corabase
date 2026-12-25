@@ -1,5 +1,5 @@
 ---
-sourceHash: c53f4c2782fd87f4
+sourceHash: 8f2c8c29b1eca59b
 title: Acquisizione delle modifiche al database (CDC)
 sidebar_label: Acquisizione delle modifiche al database
 description: "Eventi in tempo reale per ogni scrittura confermata, indipendentemente da come è stata eseguita: i trigger di acquisizione, l'impostazione REALTIME_CDC e i relativi requisiti."
@@ -75,6 +75,8 @@ I writer mantengono la loro massima velocità durante i picchi, ma un singolo WA
 - Il CDC richiede una stringa di connessione diretta (`DATABASE_DIRECT_URL`, l'opzione `directConnectionString` dell'adapter o la connessione primaria) per il client `LISTEN`: i pooler di connessioni in transaction mode non supportano sessioni `LISTEN` persistenti.
 - I trigger vengono installati solo sulle tabelle servite dal backend e sulle tabelle di giunzione delle rispettive relazioni molti-a-molti. Le scritture su tabelle non mappate vengono ignorate.
 - Una tabella servita che non è stata ancora creata viene ignorata con un avviso, senza bloccare il CDC per le altre.
+- Un `TRUNCATE` di una singola partizione non raggiunge gli elenchi live della tabella partizionata, qualunque sia il modo in cui vengono catturate le modifiche. Un `TRUNCATE` della tabella partizionata li raggiunge.
+- Se servi sia una tabella partizionata sia una delle sue partizioni, gli elenchi live della partizione non ricevono le modifiche catturate dal WAL, perché PostgreSQL le segnala con il nome della tabella partizionata. Con `REALTIME_CDC=trigger` le ricevono.
 
 ## Passaggi successivi
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: c53f4c2782fd87f4
+sourceHash: 8f2c8c29b1eca59b
 title: Captura de cambios en la base de datos
 sidebar_label: Captura de cambios en la base de datos
 description: "Eventos en tiempo real para cada escritura confirmada, sin importar cómo se haya realizado: los triggers de captura, la configuración REALTIME_CDC y lo que necesitan."
@@ -73,6 +73,8 @@ Los escritores mantienen su máxima velocidad durante picos de carga, pero un so
 - CDC requiere una cadena de conexión directa (`DATABASE_DIRECT_URL`, `directConnectionString` del adaptador o la conexión principal) para el cliente `LISTEN`; los poolers de conexiones en modo de transacción no admiten sesiones `LISTEN` de larga duración.
 - Los triggers se instalan únicamente en las tablas a las que sirve el backend y en las tablas de unión de sus relaciones many-to-many. Se ignoran las escrituras en tablas no mapeadas.
 - Una tabla servida que aún no se haya creado se omite con una advertencia en lugar de bloquear CDC para el resto.
+- Un `TRUNCATE` de una sola partición no llega a las listas en vivo de la tabla particionada, sea cual sea la forma de capturar los cambios. Un `TRUNCATE` de la tabla particionada sí llega.
+- Si sirves una tabla particionada y también una de sus particiones, las listas en vivo de la partición no se enteran de los cambios capturados desde el WAL, porque PostgreSQL los comunica con el nombre de la tabla particionada. Con `REALTIME_CDC=trigger` sí se enteran.
 
 ## Próximos pasos
 

@@ -190,6 +190,7 @@ La traduzione è in arrivo. Il contenuto qui sotto è in inglese.
 - **One refused offline edit no longer discards the good edits merged with it,** and rows that refer to an offline `createMany` get the server's ids.
 - **Several tabs can work offline on the same rows.** Editing or deleting a row in one tab while another sends its queued write no longer loses the change, and no longer leaves the row twice or brings back a deleted one, also when the browser's storage is full.
 - **With two tabs open, a late answer no longer puts an older version of a row back on screen,** and a row whose create was refused in one tab leaves the other.
+- **When the browser's storage fails to remove a queued write that was sent, other tabs no longer keep showing it over newer data from the server.** They read the table again once it is removed.
 - **An empty answer with a success status is not taken for a saved write.** A proxy or a sign-in page in between can send one. A queued write stays queued, and one made online fails with `UNEXPECTED_RESPONSE`.
 - **A queued write is sent once and in order when the browser's storage fails.** One that was sent or refused but could not be deleted was sent again on the next visit, edits taken apart after a refusal could overtake each other, and a queue that could not be read at the start stayed unsent.
 - **Setting the device's clock back no longer stops retries and live lists.**

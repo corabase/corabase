@@ -1,5 +1,5 @@
 ---
-sourceHash: c53f4c2782fd87f4
+sourceHash: 8f2c8c29b1eca59b
 title: Captura de alterações do banco de dados
 sidebar_label: Captura de alterações do banco de dados
 description: "Eventos em tempo real para cada gravação confirmada, independentemente de como foi feita: os gatilhos de captura, a configuração REALTIME_CDC e o que eles precisam."
@@ -73,6 +73,8 @@ Os gravadores mantêm sua velocidade máxima sob picos, mas um WAL sender decodi
 - O CDC requer uma string de conexão direta (`DATABASE_DIRECT_URL`, o `directConnectionString` do adaptador ou a conexão primária) para o cliente `LISTEN` — poolers de conexão em modo de transação não suportam sessões `LISTEN` de longa duração.
 - Os triggers são instalados apenas nas tabelas atendidas pelo backend e nas tabelas de junção de suas relações muitos-para-muitos. Gravações em tabelas não mapeadas são ignoradas.
 - Uma tabela atendida que ainda não tenha sido criada é ignorada com um aviso, em vez de bloquear o CDC para as demais.
+- Um `TRUNCATE` de uma única partição não chega às listas ao vivo da tabela particionada, seja qual for a forma de capturar as alterações. Um `TRUNCATE` da tabela particionada chega.
+- Se você servir uma tabela particionada e também uma de suas partições, as listas ao vivo da partição não ficam sabendo das alterações capturadas do WAL, porque o PostgreSQL as informa com o nome da tabela particionada. Com `REALTIME_CDC=trigger`, elas ficam sabendo.
 
 ## Próximos passos
 

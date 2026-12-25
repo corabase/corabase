@@ -1,5 +1,5 @@
 ---
-sourceHash: c53f4c2782fd87f4
+sourceHash: 8f2c8c29b1eca59b
 title: Capture des modifications de base de données
 sidebar_label: Capture des modifications de base de données
 description: "Des événements en temps réel pour chaque écriture validée, peu importe son origine : les déclencheurs de capture, le paramètre REALTIME_CDC et leurs prérequis."
@@ -73,6 +73,8 @@ Les rédacteurs conservent leur pleine vitesse lors d'une charge soudaine, mais 
 - Le CDC nécessite une chaîne de connexion directe (`DATABASE_DIRECT_URL`, le paramètre `directConnectionString` de l'adaptateur ou la connexion principale) pour le client `LISTEN` — les gestionnaires de pool de connexions en mode transaction ne prennent pas en charge les sessions `LISTEN` de longue durée.
 - Les déclencheurs sont installés uniquement sur les tables desservies par le backend, ainsi que sur les tables de jonction de leurs relations many-to-many. Les écritures sur les tables non mappées sont ignorées.
 - Une table desservie qui n'a pas encore été créée est ignorée avec un avertissement plutôt que de bloquer le CDC pour les autres.
+- Un `TRUNCATE` d'une seule partition n'atteint pas les listes en direct de la table partitionnée, quel que soit le mode de capture des changements. Un `TRUNCATE` de la table partitionnée les atteint.
+- Si vous servez à la fois une table partitionnée et l'une de ses partitions, les listes en direct de la partition ne sont pas informées des changements capturés depuis le WAL, car PostgreSQL les signale sous le nom de la table partitionnée. Avec `REALTIME_CDC=trigger`, elles le sont.
 
 ## Prochaines étapes
 

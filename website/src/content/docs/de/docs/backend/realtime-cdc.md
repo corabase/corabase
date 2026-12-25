@@ -1,5 +1,5 @@
 ---
-sourceHash: c53f4c2782fd87f4
+sourceHash: 8f2c8c29b1eca59b
 title: Erfassung von Datenbankänderungen
 sidebar_label: Erfassung von Datenbankänderungen
 description: "Echtzeit-Events für jeden bestätigten Schreibvorgang, egal wie er erfolgte: die Erfassungs-Trigger, die Einstellung REALTIME_CDC und deren Voraussetzungen."
@@ -75,6 +75,8 @@ Schreibende Prozesse behalten bei Lastspitzen ihre volle Geschwindigkeit bei, ab
 - CDC erfordert einen direkten Verbindungsstring (`DATABASE_DIRECT_URL`, die Option `directConnectionString` des Adapters oder die primäre Verbindung) für den `LISTEN`-Client – Verbindungspooler im Transaktionsmodus unterstützen keine langlebigen `LISTEN`-Sitzungen.
 - Trigger werden nur auf den Tabellen installiert, die das Backend bedient, sowie auf den Verbindungstabellen ihrer Many-to-Many-Beziehungen. Schreibvorgänge auf nicht zugeordnete Tabellen werden ignoriert.
 - Eine bediente Tabelle, die noch nicht erstellt wurde, wird mit einer Warnung übersprungen, anstatt CDC für die übrigen Tabellen zu blockieren.
+- Ein `TRUNCATE` einer einzelnen Partition erreicht die Live-Listen der partitionierten Tabelle nicht, gleich auf welchem Weg Änderungen erfasst werden. Ein `TRUNCATE` der partitionierten Tabelle erreicht sie.
+- Wenn Sie eine partitionierte Tabelle und zugleich eine ihrer Partitionen bereitstellen, erfahren die Live-Listen der Partition nichts von Änderungen, die aus dem WAL erfasst werden, da PostgreSQL sie unter dem Namen der partitionierten Tabelle meldet. Mit `REALTIME_CDC=trigger` erfahren sie davon.
 
 ## Nächste Schritte
 

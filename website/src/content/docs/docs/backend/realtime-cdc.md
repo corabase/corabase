@@ -74,6 +74,8 @@ Writers keep their full speed under a burst, but one WAL sender decodes each slo
 - CDC requires a direct connection string (`DATABASE_DIRECT_URL`, the adapter's `directConnectionString`, or the primary connection) for the `LISTEN` client — connection poolers in transaction mode do not support long-lived `LISTEN` sessions.
 - Triggers are installed only on the tables the backend serves, and on the junction tables of their many-to-many relations. Writes to unmapped tables are ignored.
 - A served table that has not been created yet is skipped with a warning rather than blocking CDC for the rest.
+- A `TRUNCATE` of a single partition does not reach the live lists of the partitioned table, whichever way changes are captured. A `TRUNCATE` of the partitioned table does.
+- Where you serve both a partitioned table and one of its partitions, the partition's live lists do not hear changes captured from the WAL, because PostgreSQL reports them under the partitioned table's name. With `REALTIME_CDC=trigger` they do.
 
 ## Next Steps
 
