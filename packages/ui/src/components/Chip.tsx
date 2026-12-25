@@ -85,6 +85,12 @@ export function Chip({
                          style
                      }: ChipProps) {
 
+    // A chip is a flex box, which draws no ellipsis over its own text: a label
+    // too long for it ended in the middle of a letter.
+    const label = typeof children === "string" || typeof children === "number"
+        ? <span className="min-w-0 overflow-hidden text-ellipsis">{children}</span>
+        : children;
+
     const usedColorScheme = typeof colorScheme === "string" ? getColorSchemeForKey(colorScheme) : colorScheme;
     // Live, not read once: the ink is chosen in JS per theme, so a theme switch
     // has to reach every mounted chip (see useIsDarkMode).
@@ -136,7 +142,7 @@ export function Chip({
                     style={dotColor ? { backgroundColor: dotColor } : undefined}
                 />
                 {icon}
-                {children}
+                {label}
             </div>
         );
     }
@@ -208,7 +214,7 @@ export function Chip({
             }}
         >
             {icon}
-            {children}
+            {label}
         </div>
     );
 }
