@@ -7,6 +7,7 @@ import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 import { fakeDataDriver } from "./helpers/server-a-fakes";
 import type { HonoEnv } from "../src/api/types";
 import { tablesFromCollections } from "./helpers/tables";
+import { logger } from "../src/utils/logger";
 
 /**
  * `POST /api/data/_batch` — writes across collections, or none of them.
@@ -118,6 +119,19 @@ const batch = (app: Hono<HonoEnv>, body: unknown, headers?: Record<string, strin
         headers: { "Content-Type": "application/json", ...(headers ?? {}) },
         body: JSON.stringify(body)
     });
+
+it("says at boot that a table called _batch loses its own POST to this route", () => {
+    const warn = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+        const boot = (slug: string) => new RestApiGenerator(tablesFromCollections([{ ...orders, slug, table: "_batch" }]), fakeDataDriver({})).generateRoutes();
+        boot("batches");
+        expect(warn).not.toHaveBeenCalled();
+        boot("_batch");
+        expect(warn.mock.calls).toEqual([[expect.stringContaining("A row cannot be added to the table \"_batch\" with POST")]]);
+    } finally {
+        warn.mockRestore();
+    }
+});
 
 describe("POST /_batch", () => {
     it("writes across two tables in one call, in order", async () => {

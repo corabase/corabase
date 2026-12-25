@@ -43,6 +43,7 @@ import {
 } from "./idempotency";
 import { HARD_DELETE_QUERY_PARAM, parseHardDelete } from "./soft-delete-params";
 import { queryDictFromBody } from "./query-body";
+import { logger } from "../../utils/logger";
 
 /**
  * Parse a JSON request body for a create/update. An empty body yields `{}`
@@ -396,9 +397,9 @@ export class RestApiGenerator {
      * out which half landed, undo it — is code nobody writes and everybody
      * needs.
      *
-     * Underscored so it cannot collide with a collection: a slug is a table
-     * name and Postgres identifiers do not start with one, so `_batch` is a
-     * name no `db push` can produce.
+     * Underscored so it does not collide with a collection. A database made
+     * elsewhere can still have a table of that name, whose own `POST` this
+     * route then takes: said at boot, with the way out.
      *
      * Every operation is checked before the transaction opens — shape, unknown
      * collections, unknown fields, value constraints, field operations,
@@ -410,6 +411,13 @@ export class RestApiGenerator {
     private createBatchRoute(): void {
         const bySlug = new Map(this.served.map(served => [served.table.slug, served]));
         const knownTables = new Set(bySlug.keys());
+        const shadowed = bySlug.get("_batch");
+        if (shadowed) {
+            logger.warn(
+                `A row cannot be added to the table "${shadowed.table.table}" with POST: its API path, /_batch, is the one for writes across tables. ` +
+                "Give the table a `slug` of its own in its definition."
+            );
+        }
 
         this.router.post("/_batch", async (c) => {
             const body = await parseJsonBody(c) as { operations?: unknown };
