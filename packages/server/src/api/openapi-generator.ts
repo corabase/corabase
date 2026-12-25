@@ -1,9 +1,11 @@
 import {
     DEFAULT_LIST_LIMIT,
     MAX_LIST_LIMIT,
+    describeJsonShape,
     isNumericColumnType,
     isTemporalColumnType,
     isTextColumnType,
+    type AnyRpcDef,
     type ColumnAccess,
     type ColumnDescriptor,
     type ColumnStorage,
@@ -45,6 +47,8 @@ export interface OpenApiGeneratorOptions {
      * predicted.
      */
     listLimits?: { defaultLimit?: number; maxLimit?: number };
+    /** The declared RPCs to describe: those the document's reader may call. */
+    rpc?: readonly AnyRpcDef[];
 }
 
 /**
@@ -1321,6 +1325,12 @@ description: `${collection.singularName || collection.name} ID` },
         }
     }
 
+    // ── Declared SQL functions ───────────────────────────────────────────
+    if (options.rpc?.length) tags.push({ name: RPC_TAG, description: "SQL functions declared with `defineRpc`" });
+    for (const def of options.rpc ?? []) {
+        paths[`/rpc/${def.name}`] = { post: rpcOperation(def, refusals, requireAuth) };
+    }
+
     shareAcrossOperations(paths, spec.components as Record<string, unknown>);
     return spec;
 }
@@ -1627,6 +1637,54 @@ function annotateTenantField(
         ...schema,
         description: typeof existing === "string" && existing ? `${existing} — ${sentence}` : sentence,
         "x-corabase-tenant": true
+    };
+}
+
+/** A table's tag is title-cased, so this is never one of them. */
+const RPC_TAG = "SQL functions";
+
+/** The call of one declared RPC. */
+function rpcOperation(def: AnyRpcDef, refusals: Record<string, unknown>, requireAuth: boolean): Record<string, unknown> {
+    const args = Object.entries(def.config.args ?? {}).map(([name, field]) => [name, describeJsonShape(field.shape)] as const);
+    const required = args.filter(([, shape]) => shape.required).map(([name]) => name);
+    const about = def.config.description?.trim();
+    return {
+        tags: [RPC_TAG],
+        summary: `Call ${def.name}`,
+        description: (about ? `${about}\n\n` : "") +
+            "Runs the SQL function as the caller, with the named arguments of the body. An argument the " +
+            "function does not declare is a 400." + (def.config.write ? "" : " It runs read-only."),
+        // A table's operations have no `_` in their ids, so this is never one of them.
+        operationId: `rpc_${def.name}`,
+        ...(requireAuth && def.config.access === "public" ? { security: [{ bearerAuth: [] }, {}] } : {}),
+        parameters: [],
+        requestBody: {
+            required: required.length > 0,
+            content: {
+                "application/json": {
+                    schema: {
+                        type: "object",
+                        properties: Object.fromEntries(args.map(([name, shape]) => [name, jsonNodeSchema(shape)])),
+                        ...(required.length > 0 ? { required } : {}),
+                        additionalProperties: false
+                    }
+                }
+            }
+        },
+        responses: {
+            200: {
+                description: "The function's result: an array for a set-returning function, else its row or value",
+                content: { "application/json": { schema: {} } }
+            },
+            ...(def.config.write
+                ? {
+                    409: { description: "The function broke a uniqueness or foreign-key rule", content: ERROR_CONTENT },
+                    504: WRITE_REFUSALS[504]
+                }
+                : {}),
+            ...BODY_REFUSALS,
+            ...refusals
+        }
     };
 }
 

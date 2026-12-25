@@ -5115,6 +5115,7 @@ async function buildCorabaseBackend(
                 enableSwagger: config.enableSwagger,
                 audience: docsAudience,
                 serverTables: () => serverSlugs.flatMap(slug => tableRegistry.get(slug) ?? []),
+                rpc: declaredRpc,
                 requireAuth: resolveRequireAuth(config.auth),
                 adminGate: adminGate("schema:read"),
                 generate: openApiGenerator,
