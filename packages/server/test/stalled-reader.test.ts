@@ -119,8 +119,8 @@ describe("an answer nobody reads", () => {
     });
 
     it("lets go of the store it came from, and tells the request that its client has gone", async () => {
-        const cancelled = jest.fn();
-        const aborted = jest.fn<() => void>();
+        const cancelled = jest.fn<() => void>();
+        const aborted = jest.fn();
         const port = await answering((request) => {
             request.signal.addEventListener("abort", aborted);
             return new Response(new ReadableStream({
