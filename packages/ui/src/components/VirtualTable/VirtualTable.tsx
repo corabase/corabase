@@ -258,13 +258,17 @@ position });
         // rows above a restored position read for nothing.
         const pendingInitialScroll = useRef(initialScroll > 0 ? initialScroll : undefined);
 
-        // Set initial scroll position
+        // The offset this mount started with, once, when there are rows to
+        // scroll over. The prop goes on changing after that: callers read it
+        // back from where `onScroll` keeps it, so following it took the table
+        // back to where it was a moment ago, under whoever was scrolling it.
+        const restoreTo = useRef(initialScroll);
         useEffect(() => {
-            if (tableRef.current && initialScroll) {
-                const { scrollLeft } = tableRef.current;
-                tableRef.current.scrollTo(scrollLeft, initialScroll);
-            }
-        }, [tableRef, initialScroll]);
+            const offset = restoreTo.current;
+            if (!tableRef.current || !offset || !data?.length) return;
+            restoreTo.current = 0;
+            tableRef.current.scrollTo(tableRef.current.scrollLeft, offset);
+        });
 
     // Removed redundant ResizeObserver to prevent performance issues and UI flickering.
 
