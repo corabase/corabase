@@ -40,7 +40,7 @@ beforeAll(async () => {
         INSERT INTO things VALUES (1, '007', 'l', 8.50, 12, 1.5, '2025-12-31 23:30:00.25+00', '2025-12-31', '03:04:05', true,
             '{"a": 1}', '{"a": 1}', '00000000-0000-0000-0000-000000000001', '{x}', '{2.50}', '{2025-12-31 23:30:00+00}');
     `);
-    [row] = (await s.rest(ADMIN, "things")).body.data;
+    [row] = (await s.rest(ADMIN, "things")).body.data!;
 }, 60_000);
 afterAll(async () => { await s.close(); });
 

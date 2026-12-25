@@ -68,10 +68,10 @@ beforeEach(async () => {
     ws = fakeRealtimeSocket();
     s.realtime.addClient("c", ws);
     read = [];
-    for (const name of ["fetchCollectionWithAuth", "fetchEntityFrame"] as const) {
-        const real = s.realtime[name].bind(s.realtime);
-        jest.spyOn(s.realtime, name).mockImplementation((...args: Parameters<typeof real>) => { read.push(args[0]); return real(...args); });
-    }
+    const collection = s.realtime["fetchCollectionWithAuth"].bind(s.realtime);
+    s.realtime["fetchCollectionWithAuth"] = (...args) => { read.push(args[0]); return collection(...args); };
+    const frame = s.realtime["fetchEntityFrame"].bind(s.realtime);
+    s.realtime["fetchEntityFrame"] = (...args) => { read.push(args[0]); return frame(...args); };
 }, 60_000);
 afterEach(async () => {
     jest.restoreAllMocks();

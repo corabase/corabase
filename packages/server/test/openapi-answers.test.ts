@@ -23,7 +23,8 @@ const books: LegacyCollectionConfig = {
 
 const spec = openApiDocument(generateOpenApiSpec(tablesFromCollections([books]).descriptors));
 const operations = Object.entries(spec.paths).flatMap(([path, item]) =>
-    Object.entries(item).map(([verb, operation]): [string, OpenApiOperation] => [`${verb.toUpperCase()} ${path}`, operation]));
+    Object.entries(item).flatMap(([verb, operation]): [string, OpenApiOperation][] =>
+        Array.isArray(operation) ? [] : [[`${verb.toUpperCase()} ${path}`, operation]]));
 const operation = (route: string): OpenApiOperation => {
     const found = operations.find(([name]) => name === route);
     if (!found) throw new Error(`${route} is not in the document`);

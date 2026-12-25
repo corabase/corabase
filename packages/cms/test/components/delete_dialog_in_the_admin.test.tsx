@@ -4,7 +4,7 @@
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
 import { act, render, screen } from "@testing-library/react";
-import type { AdminCollection, DialogControllerEntryProps } from "@corabase/cms-types";
+import type { AdminCollection } from "@corabase/cms-types";
 import { fakeCorabaseContext, fakeRowSelectionController } from "../helpers/fakes";
 
 /**
@@ -40,7 +40,7 @@ const collectionOf = (slug: string, name: string): AdminCollection => ({ slug, n
 
 describe("the question before a record is deleted", () => {
     it("finds the tables the record refers to, and is named by its title", async () => {
-        let entry: DialogControllerEntryProps | undefined;
+        let opened: React.ReactNode;
         const base = fakeCorabaseContext();
         const customers = collectionOf("customers", "Customers");
         deleteRowAction.onClick({
@@ -52,8 +52,8 @@ describe("the question before a record is deleted", () => {
             context: {
                 ...base,
                 dialogsController: {
-                    open: (opened: DialogControllerEntryProps) => {
-                        entry = opened;
+                    open: ({ Component, props }) => {
+                        opened = <Component open closeDialog={() => undefined} {...props!}/>;
                         return { closeDialog: () => undefined };
                     },
                     close: () => undefined
@@ -72,9 +72,9 @@ describe("the question before a record is deleted", () => {
             },
             selectionController: fakeRowSelectionController()
         });
-        const Opened = entry!.Component;
+        expect(opened).toBeDefined();
         await act(async () => {
-            render(<CorabaseI18nProvider locale="en"><Opened open closeDialog={() => undefined}/></CorabaseI18nProvider>);
+            render(<CorabaseI18nProvider locale="en">{opened}</CorabaseI18nProvider>);
         });
         expect(await screen.findByRole("dialog", { name: "Would you like to delete this Order?" })).toBeTruthy();
         expect(screen.getByText("Customers")).toBeTruthy();

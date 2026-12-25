@@ -63,7 +63,7 @@ describe("useFetch, handed the record it already shows", () => {
     it.each(["a subscription", "a read after each change"])("moves a form that saved other values back to the stored ones, from %s", async (from) => {
         let deliver: ((record: AdminRow<Record<string, unknown>> | undefined) => void) | undefined;
         const client = (): DataTables => ({
-            table: (slug) => fakeTableAccessor(slug, from === "a subscription"
+            table: (slug) => fakeTableAccessor<Record<string, unknown>>(slug, from === "a subscription"
                 ? {
                     listenById: (_id, onUpdate) => {
                         deliver = onUpdate;

@@ -63,7 +63,7 @@ describe("doctor and a relation the server refuses to start on", () => {
 
         const db = mockDb!;
         const catalogue = await readCatalogueSchema({
-            client: { query: async (sql: string, params?: unknown[]) => ({ rows: (await db.query<Record<string, unknown>>(sql, params)).rows }) },
+            client: { query: async <R>(sql: string, params?: unknown[]) => ({ rows: (await db.query<R>(sql, params)).rows }) },
             tables: tables.map(table => table.descriptor),
             defaultSchema: "public"
         });

@@ -80,7 +80,8 @@ describe("the RPCs /api/docs describes", () => {
             audience: { authenticate: [fakeAuth], available: true, publicTables: true }
         });
         // The one asked about last: the documents of the others are cached by then.
-        for (const other of [{ "x-person": "1" }, {}, { "x-scopes": "data:read,data:write" }]) {
+        const others: Record<string, string>[] = [{ "x-person": "1" }, {}, { "x-scopes": "data:read,data:write" }];
+        for (const other of others) {
             await (await app.request("/api/docs", { headers: other })).text();
         }
         const document: unknown = await (await app.request("/api/docs", { headers })).json();

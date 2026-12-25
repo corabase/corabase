@@ -53,7 +53,7 @@ const projects = defineTable("projects", {
 });
 const tasks = defineTable("tasks", {
     columns: { id: col.integer().primaryKey(), projectId: col.integer() },
-    relations: { project: rel.belongsTo((): AnyTableDef => projects, { foreignKey: "projectId" }) },
+    relations: { project: rel.belongsTo((): AnyTableDef => projects, { localKey: "project_id" }) },
     rls: [...signedIn],
     hooks: { beforeQuery: () => ({ filter: { projectId: ["==", 1] } }) }
 });

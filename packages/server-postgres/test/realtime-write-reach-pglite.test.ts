@@ -39,7 +39,7 @@ const rewritten = defineTable("rewritten", {
     rls: [...RLS],
     hooks: {
         afterSave: async ({ id, values, context }) => {
-            const admin = context.driver.admin;
+            const admin = context.driver?.admin;
             if (values.title === "give away" && isSQLAdmin(admin)) await admin.executeSql("UPDATE rewritten SET owner_id = 'u7' WHERE id = $1", { params: [id] });
         }
     }

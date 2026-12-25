@@ -13,7 +13,7 @@
  * Nobody ever sees, sends or is told of what somebody else wrote.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import type { FindParams, FindResult } from "@corabase/types";
+import type { FilteredWriteParams, FindParams, FindResult } from "@corabase/types";
 import { busy, connectTabs, offlineWorld, refused, type Request } from "./support/offline-world";
 import { networkError, type Row } from "./support/offline-fake-server";
 import type { LiveResult, OfflineManager } from "../src/offline";
@@ -273,7 +273,7 @@ async function play(seed: number, opened: OfflineManager[], { flaky = false, clo
             write.ids = [data.id];
             send = () => client.upsert(data);
         } else if (kind === "updateWhere" || kind === "deleteWhere") {
-            const query = { where: { a: ["==", below(seq)] } } as const;
+            const query: FilteredWriteParams<Row> = { where: { a: ["==", below(seq)] } };
             const data = { [`w${seq}`]: 1, b: seq };
             send = () => kind === "updateWhere" ? client.updateWhere(query, data) : client.deleteWhere(query);
         } else {

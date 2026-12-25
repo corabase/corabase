@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 import { col, defineTable } from "@corabase/types";
-import { pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
+import { pgliteStand, type PgliteStand, type Row } from "./helpers/pglite-tables-stand";
 
 const notes = defineTable("notes", {
     columns: { id: col.integer().primaryKey().generatedByDefaultAsIdentity(), code: col.text().unique(), title: col.text() },
@@ -47,12 +47,12 @@ it("does so where they miss the column named to conflict on", async () => {
 });
 
 it("still refuses one that collides elsewhere, and writes none", async () => {
-    await expect(s.driver.saveMany({ path: "notes", rows: [{ title: "n" }, { title: "again", code: "a" }], upsert: true }))
+    await expect(s.driver.saveMany<Row>({ path: "notes", rows: [{ title: "n" }, { title: "again", code: "a" }], upsert: true }))
         .rejects.toThrow(/^Row 1 of 2/);
     expect(await stored()).toEqual([[1, "a", "stored"]]);
 });
 
 it("still updates the stored row of a batch that names some keys", async () => {
-    await s.driver.saveMany({ path: "notes", rows: [{ title: "new" }, { id: 1, title: "changed" }], upsert: true });
+    await s.driver.saveMany<Row>({ path: "notes", rows: [{ title: "new" }, { id: 1, title: "changed" }], upsert: true });
     expect((await stored()).map(row => row[2]).sort()).toEqual(["changed", "new"]);
 });

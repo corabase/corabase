@@ -197,9 +197,10 @@ export function offlineWorld(options: WorldOptions = {}) {
         find: (params) => serve({ table, op: "find" }, () => runLocalQuery<Row>([], params), false),
         findById: (id) => serve({ table, op: "findById", id }, () => undefined, false),
         create: (data: Row, id?: string | number, o?: WriteOptions) =>
-            serve({ table, op: "create", id: id ?? data.id, data, key: o?.idempotencyKey }, () => {
+            serve<Row | undefined>({ table, op: "create", id: id ?? data.id, data, key: o?.idempotencyKey }, () => {
                 if (o?.returning !== false) throw denied();
                 insert(table, data, id);
+                return undefined;
             }),
         createMany: (data: Row[], o?: BulkOptions) =>
             serve({ table, op: "createMany", id: data.map((row) => row.id), data, key: o?.idempotencyKey }, () => {

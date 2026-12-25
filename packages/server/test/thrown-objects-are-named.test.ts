@@ -45,7 +45,7 @@ describe("the reason of a failure that threw an object", () => {
     });
 
     it("is logged for work left running after an answer", async () => {
-        waitUntil(undefined, failing());
+        waitUntil(failing());
         await new Promise(resolve => setTimeout(resolve, 10));
         expect(logged()).toContain("card declined");
     });

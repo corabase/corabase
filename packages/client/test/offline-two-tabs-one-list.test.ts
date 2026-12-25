@@ -124,7 +124,7 @@ it("a row that a read had counted before this tab heard of it counts once", asyn
     await seconds(1);
     const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     world.state.answerGate = async ({ op }) => {
-        if (op === "find") return wait(200);
+        if (op === "find") await wait(200);
         if (op !== "create") return;
         // It is on a later page: realtime and the read say so in the total alone.
         say!({ data: [{ id: "p1", n: 1 }, { id: "p2", n: 2 }], meta: { total: 4, limit: 2, offset: 0, hasMore: true } });
