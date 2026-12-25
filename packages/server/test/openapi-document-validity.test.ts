@@ -2,6 +2,7 @@ import { describe, expect, it } from "@jest/globals";
 import type { LegacyCollectionConfig } from "@corabase/common/migrate";
 
 import { generateOpenApiSpec } from "../src/api/openapi-generator";
+import { openApiDocument, operationOf } from "./helpers/server-b-g1-openapi";
 import { tablesFromCollections } from "./helpers/tables";
 
 /**
@@ -56,6 +57,7 @@ function openApiProblems(doc: Json): string[] {
         if (typeof node !== "object" || node === null) return;
         for (const [key, value] of Object.entries(node as Json)) {
             if (key === "$ref") {
+                if (Object.keys(node).length > 1) problems.push(`${at} says something beside its $ref, which a reader ignores`);
                 if (typeof value !== "string" || resolve(value) === undefined) {
                     problems.push(`${at}.$ref does not resolve: ${JSON.stringify(value)}`);
                 }
@@ -68,8 +70,10 @@ function openApiProblems(doc: Json): string[] {
     walk(doc.components, "components");
 
     // ── Component keys are legal names ───────────────────────────────────
-    for (const key of Object.keys(doc.components?.schemas ?? {})) {
-        if (!/^[a-zA-Z0-9._-]+$/.test(key)) problems.push(`components.schemas key is not a legal name: ${JSON.stringify(key)}`);
+    for (const [section, entries] of Object.entries((doc.components ?? {}) as Json)) {
+        for (const key of Object.keys(entries)) {
+            if (!/^[a-zA-Z0-9._-]+$/.test(key)) problems.push(`components.${section} key is not a legal name: ${JSON.stringify(key)}`);
+        }
     }
 
     // ── Security requirements name a declared scheme ─────────────────────
@@ -79,6 +83,9 @@ function openApiProblems(doc: Json): string[] {
             if (!schemes.has(name)) problems.push(`security names an undeclared scheme: ${name}`);
         }
     }
+
+    /** A parameter or an answer, which may stand in `components`. */
+    const said = (value: Json): Json => typeof value?.$ref === "string" ? resolve(value.$ref) as Json ?? {} : value;
 
     // ── Operations ───────────────────────────────────────────────────────
     const verbs = ["get", "put", "post", "delete", "patch", "options", "head", "trace"];
@@ -101,7 +108,7 @@ function openApiProblems(doc: Json): string[] {
                 problems.push(`${where} has no operationId`);
             }
 
-            const parameters = (operation.parameters ?? []) as Json[];
+            const parameters = ((operation.parameters ?? []) as Json[]).map(said);
             const seenParameters = new Set<string>();
             for (const parameter of parameters) {
                 if (!parameter.name || !parameter.in) {
@@ -128,7 +135,7 @@ function openApiProblems(doc: Json): string[] {
             if (Object.keys(responses).length === 0) problems.push(`${where} declares no responses`);
             for (const [status, response] of Object.entries(responses)) {
                 if (!/^[1-5](\d\d|XX)$|^default$/.test(status)) problems.push(`${where} has an invalid response key ${status}`);
-                if (!(response as Json)?.description) problems.push(`${where} response ${status} has no description`);
+                if (!said(response as Json)?.description) problems.push(`${where} response ${status} has no description`);
             }
         }
     }
@@ -183,11 +190,11 @@ describe("the emitted document", () => {
         // and every reference to it read `#/components/schemas/`. A table has
         // no labels of its own any more — the panel's `customizeTable` holds
         // them — so the document names it from its slug: `orders` → `Order`.
-        const spec = generateOpenApiSpec(tablesFromCollections([orders, tags]).descriptors) as Json;
+        const spec = openApiDocument(generateOpenApiSpec(tablesFromCollections([orders, tags]).descriptors));
 
         expect(Object.keys(spec.components.schemas)).not.toContain("");
-        expect(spec.paths["/data/orders"].get.responses[200]
-            .content["application/json"].schema.properties.data.items.$ref)
+        expect(operationOf(spec, "/data/orders", "get").responses[200]
+            .content?.["application/json"].schema?.properties?.data.items?.$ref)
             .toBe("#/components/schemas/Order");
     });
 
@@ -195,8 +202,8 @@ describe("the emitted document", () => {
         // `?limit=gte.100` is read as pagination, so the filter could never
         // fire — and declaring it put two `query:limit` parameters on one
         // operation, which several generators refuse to load.
-        const names = (generateOpenApiSpec(tablesFromCollections([plans]).descriptors) as Json)
-            .paths["/data/plans"].get.parameters.map((p: { name: string }) => p.name);
+        const spec = openApiDocument(generateOpenApiSpec(tablesFromCollections([plans]).descriptors));
+        const names = (operationOf(spec, "/data/plans", "get").parameters ?? []).map(p => p.name);
 
         expect(names.filter((n: string) => n === "limit")).toHaveLength(1);
         expect(names.filter((n: string) => n === "fields")).toHaveLength(1);

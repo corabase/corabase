@@ -17,6 +17,7 @@ import { boundKeyColumn, columnAccess, relationJoinColumns, tenantOf, textMaxLen
 import { labelFromIdentifier, singularLabel } from "@corabase/utils";
 import { DELETED_QUERY_PARAM, HARD_DELETE_QUERY_PARAM } from "./rest/soft-delete-params";
 import type { TableLookup } from "./rest/served-table";
+import { shareAcrossOperations } from "./openapi-shared";
 
 /**
  * OpenAPI 3.0.3 specification generator.
@@ -105,7 +106,7 @@ export function generateOpenApiSpec(
      * unreachable from a generated client on nested routes, and `or`/`and` were
      * undocumented on both.
      */
-    const listQueryParameters = () => [
+    const listQueryParameters = [
         { name: "limit", in: "query", schema: { type: "integer", default: defaultLimit, minimum: 1, maximum: maxLimit },
             description: `Maximum number of records to return. Must be a whole number between 1 and ${maxLimit}; a larger one is rejected with 400 INVALID_LIMIT rather than trimmed, so a short page always means a short table. Page past the ceiling with \`offset\`.` },
         { name: "offset", in: "query", schema: { type: "integer", default: 0 },
@@ -269,6 +270,9 @@ export function generateOpenApiSpec(
         }
     ];
 
+    /** What every operation may refuse with. */
+    const refusals = errorResponses(requireAuth);
+
     const spec: Record<string, unknown> = {
         openapi: "3.0.3",
         info: {
@@ -372,7 +376,7 @@ description: "Whether more records exist beyond this page" },
     // `deleted` too: the parser reads it as the soft-delete parameter on every
     // collection (a value other than `include`/`only` is a 400), so a filter
     // on a column of that name never runs either.
-    const reservedParameterNames = new Set([...listQueryParameters().map(p => p.name), DELETED_QUERY_PARAM]);
+    const reservedParameterNames = new Set([...listQueryParameters.map(p => p.name), DELETED_QUERY_PARAM]);
 
     /**
      * `?deleted=` on the reads of a `softDelete` collection. A delete there
@@ -564,7 +568,7 @@ description: "Whether more records exist beyond this page" },
                         description: "The Idempotency-Key was already used for a different request",
                         content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
                     },
-                    ...errorResponses(requireAuth)
+                    ...refusals
                 }
             }
         };
@@ -621,6 +625,58 @@ description: "Whether more records exist beyond this page" },
         };
     }
 
+    // A count's parameters are the listing's that narrow the rows — the filters,
+    // the logical groups, the search and the vector search, all of which
+    // the route reads (`countRawEntities`) — and not the ones that page or
+    // shape them. The vector search and the groups were read and not
+    // described, which left a generated client unable to count what its
+    // own `find()` had asked for.
+    const countNarrowing = new Set([
+        "where", "or", "and", "not", "searchString",
+        "vectorSearch", "vector", "vectorDistance", "vectorThreshold"
+    ]);
+    const countListParameters = listQueryParameters
+        .filter(p => countNarrowing.has(p.name))
+        .map(p => p.name === "vectorThreshold"
+            ? { ...p, description: "Count only the rows within this distance of `vector`." }
+            : p);
+
+    const idempotencyHeader = {
+        name: "Idempotency-Key",
+        in: "header",
+        required: false,
+        schema: { type: "string" },
+        description:
+            "Names this write so a retry is recognised instead of repeated. Without it a " +
+            "client that lost the response cannot distinguish a replay from a second " +
+            "genuine batch, and the whole batch is written twice. A key names one request: " +
+            "re-send the identical request to replay its answer, and use a new key for a " +
+            "different one."
+    };
+
+    const bulkErrors = {
+        400: {
+            description: "Malformed body, an unknown field, or more rows than the per-batch limit",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+        },
+        409: {
+            description:
+                "A request with the same Idempotency-Key is still in flight. Retry it: the " +
+                "first attempt's result is replayed once it lands",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+        },
+        422: {
+            description: "The Idempotency-Key was already used for a different request",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+        },
+        ...refusals
+    };
+
+    /** A column's filter by what it says, so two tables' `status` is one object. */
+    const filterParameters = new Map<string, Record<string, unknown>>();
+    /** What `POST …/query` makes of a parameter. */
+    const bodyProperties = new Map<Record<string, unknown>, Record<string, unknown>>();
+
     // ── Collection routes ────────────────────────────────────────────────
     for (const collection of (collections || [])) {
         const schemaName = schemaNameFor(collection);
@@ -643,6 +699,8 @@ description: "Whether more records exist beyond this page" },
 
         const dataPath = `/data/${slug}`;
         const softDeleteNote = softDeleteBehaviour(collection);
+        const deleted = deletedParameters(collection);
+        const narrowing = [...deleted, ...buildFilterParameters(collection.table, reservedParameterNames, filterParameters)];
 
         // ── GET /data/{slug}/count — How many rows match ──────────────
         //
@@ -654,25 +712,9 @@ description: "Whether more records exist beyond this page" },
         //
         // Registered before the list path so its literal segment cannot be read
         // as an `{id}`, which is the same ordering the router uses.
-        //
-        // Its parameters are the listing's that narrow the rows — the filters,
-        // the logical groups, the search and the vector search, all of which
-        // the route reads (`countRawEntities`) — and not the ones that page or
-        // shape them. The vector search and the groups were read and not
-        // described, which left a generated client unable to count what its
-        // own `find()` had asked for.
-        const countNarrowing = new Set([
-            "where", "or", "and", "not", "searchString",
-            "vectorSearch", "vector", "vectorDistance", "vectorThreshold"
-        ]);
         const countParameters = [
-            ...listQueryParameters()
-                .filter(p => countNarrowing.has(p.name))
-                .map(p => p.name === "vectorThreshold"
-                    ? { ...p, description: "Count only the rows within this distance of `vector`." }
-                    : p),
-            ...deletedParameters(collection),
-            ...buildFilterParameters(collection.table, reservedParameterNames)
+            ...countListParameters,
+            ...narrowing
         ];
         const countResponses = {
             200: {
@@ -689,7 +731,7 @@ description: "Whether more records exist beyond this page" },
                     }
                 }
             },
-            ...errorResponses(requireAuth)
+            ...refusals
         };
         paths[`${dataPath}/count`] = {
             get: {
@@ -717,7 +759,8 @@ description: "Whether more records exist beyond this page" },
                 operationId: `count${schemaName}Query`,
                 parameters: countParameters,
                 responses: countResponses,
-                reserved: reservedParameterNames
+                reserved: reservedParameterNames,
+                bodyProperties
             })
         };
 
@@ -755,7 +798,7 @@ description: "Whether more records exist beyond this page" },
                     },
                     // `limit`, `offset` and `page` bound and page the groups,
                     // exactly as they do a listing's rows.
-                    ...listQueryParameters().filter(p =>
+                    ...listQueryParameters.filter(p =>
                         p.name === "searchString" || p.name === "limit" || p.name === "offset" || p.name === "page"),
                     {
                         name: "orderBy",
@@ -770,8 +813,7 @@ description: "Whether more records exist beyond this page" },
                         schema: { type: "string" },
                         example: "count:desc"
                     },
-                    ...deletedParameters(collection),
-                    ...buildFilterParameters(collection.table, reservedParameterNames)
+                    ...narrowing
                 ],
                 responses: {
                     200: {
@@ -801,16 +843,15 @@ description: "Whether more records exist beyond this page" },
                         }
                     },
                     501: { description: "This backend's data driver does not implement aggregates" },
-                    ...errorResponses(requireAuth)
+                    ...refusals
                 }
             }
         };
 
         // ── GET /data/{slug} — List entities ──────────────────────────
         const listParameters = [
-            ...listQueryParameters(),
-            ...deletedParameters(collection),
-            ...buildFilterParameters(collection.table, reservedParameterNames)
+            ...listQueryParameters,
+            ...narrowing
         ];
         const listResponses = {
             200: {
@@ -830,7 +871,7 @@ description: "Whether more records exist beyond this page" },
                     }
                 }
             },
-            ...errorResponses(requireAuth)
+            ...refusals
         };
 
         // ── POST /data/{slug}/query — the same listing, parameters in the body
@@ -844,7 +885,8 @@ description: "Whether more records exist beyond this page" },
                 operationId: `query${schemaName}`,
                 parameters: listParameters,
                 responses: listResponses,
-                reserved: reservedParameterNames
+                reserved: reservedParameterNames,
+                bodyProperties
             })
         };
 
@@ -896,7 +938,7 @@ description: "Whether more records exist beyond this page" },
                         }
                     },
                     ...minimalResponse,
-                    ...errorResponses(requireAuth)
+                    ...refusals
                 }
             }
         };
@@ -906,36 +948,6 @@ description: "Whether more records exist beyond this page" },
         // These went undocumented while they existed, which is the same defect
         // the update verb had: an endpoint the server serves and the spec does
         // not mention cannot be reached by a generated client at all.
-        const idempotencyHeader = {
-            name: "Idempotency-Key",
-            in: "header",
-            required: false,
-            schema: { type: "string" },
-            description:
-                "Names this write so a retry is recognised instead of repeated. Without it a " +
-                "client that lost the response cannot distinguish a replay from a second " +
-                "genuine batch, and the whole batch is written twice. A key names one request: " +
-                "re-send the identical request to replay its answer, and use a new key for a " +
-                "different one."
-        };
-
-        const bulkErrors = {
-            400: {
-                description: "Malformed body, an unknown field, or more rows than the per-batch limit",
-                content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-            },
-            409: {
-                description:
-                    "A request with the same Idempotency-Key is still in flight. Retry it: the " +
-                    "first attempt's result is replayed once it lands",
-                content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-            },
-            422: {
-                description: "The Idempotency-Key was already used for a different request",
-                content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
-            },
-            ...errorResponses(requireAuth)
-        };
 
         paths[`/data/${slug}/bulk`] = {
             post: {
@@ -1156,7 +1168,7 @@ description: "Entity ID" },
                             + "always survives and `excludeFromApi` columns stay hidden.",
                         example: "id,title"
                     },
-                    ...deletedParameters(collection)
+                    ...deleted
                 ],
                 responses: {
                     200: {
@@ -1177,10 +1189,10 @@ description: "Entity ID" },
                     },
                     404: { description: "Entity not found",
 content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } } },
-                    ...errorResponses(requireAuth)
+                    ...refusals
                 }
             },
-            patch: updateOperation(collection, schemaName, requireAuth, {
+            patch: updateOperation(collection, schemaName, refusals, {
                 ifMatchHeader,
                 preferHeader,
                 preconditionFailed,
@@ -1227,7 +1239,7 @@ content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResp
                         content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
                     },
                     ...preconditionFailed,
-                    ...errorResponses(requireAuth)
+                    ...refusals
                 }
             }
         };
@@ -1271,7 +1283,7 @@ description: `${collection.singularName || collection.name} ID` },
                 // `parseQueryOptions` and the same fetch as the root
                 // one, so it honours the same parameters. It documented
                 // four of them.
-                ...listQueryParameters()
+                ...listQueryParameters
             ];
             const nestedResponses = {
                 200: {
@@ -1293,7 +1305,7 @@ description: `${collection.singularName || collection.name} ID` },
                         }
                     }
                 },
-                ...errorResponses(requireAuth)
+                ...refusals
             };
 
             // Only add if the schema exists (target collection is also registered)
@@ -1313,12 +1325,14 @@ description: `${collection.singularName || collection.name} ID` },
                     operationId: `query${schemaName}${toPascalCase(relationName)}`,
                     parameters: nestedParameters,
                     responses: nestedResponses,
-                    reserved: reservedParameterNames
+                    reserved: reservedParameterNames,
+                    bodyProperties
                 })
             };
         }
     }
 
+    shareAcrossOperations(paths, spec.components as Record<string, unknown>);
     return spec;
 }
 
@@ -1639,7 +1653,7 @@ function annotateTenantField(
 function updateOperation(
     collection: DocumentedTable,
     schemaName: string,
-    requireAuth: boolean,
+    refusals: Record<string, unknown>,
     shared: {
         ifMatchHeader: Record<string, unknown>;
         preferHeader: Record<string, unknown>;
@@ -1717,7 +1731,7 @@ function updateOperation(
             },
             ...shared.preconditionFailed,
             ...shared.minimalResponse,
-            ...errorResponses(requireAuth)
+            ...refusals
         }
     };
 }
@@ -2157,7 +2171,8 @@ function columnTypeSchema(column: ColumnDescriptor): Record<string, unknown> {
  */
 function buildFilterParameters(
     table: TableDescriptor,
-    reservedNames: ReadonlySet<string> = new Set()
+    reservedNames: ReadonlySet<string>,
+    made: Map<string, Record<string, unknown>>
 ): Array<Record<string, unknown>> {
     const params: Array<Record<string, unknown>> = [];
 
@@ -2171,7 +2186,9 @@ function buildFilterParameters(
         if (reservedNames.has(column.key)) continue;
 
         const text = isTextColumnType(column.type) || kind === "uuid" || kind === "enum" || kind === "other";
-        params.push({
+        const example = text ? "eq.active" : isNumericColumnType(column.type) ? "gte.100" : undefined;
+        const said = `${example} ${column.key}`;
+        const parameter = made.get(said) ?? {
             name: column.key,
             in: "query",
             required: false,
@@ -2182,8 +2199,10 @@ function buildFilterParameters(
                 "`in.(a,b,c)`, `nin.(a,b,c)`, `cs.value` (array-contains), `csa.(a,b)` (array-contains-any), " +
                 "`csall.(a,b)` (array-contains-all), `cd.(a,b)` (array-contained-by). " +
                 "Plain values imply equality.",
-            example: text ? "eq.active" : isNumericColumnType(column.type) ? "gte.100" : undefined
-        });
+            example
+        };
+        made.set(said, parameter);
+        params.push(parameter);
     }
 
     return params;
@@ -2209,6 +2228,8 @@ function queryOperation(operation: {
     responses: Record<string, unknown>;
     /** The listing's own parameter names; every other query parameter is a per-field filter. */
     reserved: ReadonlySet<string>;
+    /** The properties made so far, by parameter: every table's listing takes the same ones. */
+    bodyProperties: Map<Record<string, unknown>, Record<string, unknown>>;
 }): Record<string, unknown> {
     const jsonValued: Record<string, Record<string, unknown>> = {
         where: { oneOf: [{ type: "object", additionalProperties: true }, { type: "string" }] },
@@ -2220,13 +2241,20 @@ function queryOperation(operation: {
     for (const parameter of operation.parameters) {
         if (parameter.in !== "query") continue;
         const name = String(parameter.name);
+        const made = operation.bodyProperties.get(parameter);
+        if (made) {
+            properties[name] = made;
+            continue;
+        }
         const schema = parameter.schema as Record<string, unknown>;
         const isFilter = !operation.reserved.has(name);
-        properties[name] = {
+        const property = {
             ...(jsonValued[name]
                 ?? (isFilter ? { oneOf: [schema, { type: "array", items: schema }] } : schema)),
             ...(parameter.description ? { description: parameter.description } : {})
         };
+        operation.bodyProperties.set(parameter, property);
+        properties[name] = property;
     }
     return {
         tags: operation.tags,
