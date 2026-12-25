@@ -5665,13 +5665,15 @@ data: u.data as AnyRow })),
         const state = await this.ensureCollection(slug);
         if (!this.isCurrent(ticket)) return;
         const key = String(id);
-        this.noteETag(state, key, row);
         const asOf = this.tick(true);
         // Out of the queue already, another tab sent it as well and was answered
-        // first: the row before it is not what was there until now.
+        // first: the row before it is not what was there until now, nor is this
+        // answer, the same one again, the row as it is now.
         const first = this.queue.some(({ mutationId }) => mutationId === op.mutationId);
         const confirmed = this.noteConfirmed(slug, state, key, asOf, first ? before : undefined);
         void this.writeCache(confirmed.key, confirmed.entry.value);
+        if (!first && state.rows.has(key)) return;
+        this.noteETag(state, key, row);
         const merged = this.applyPendingToRow(slug, key, { ...row }, op.mutationId);
         if (merged === undefined) {
             // A queued delete is still waiting behind this write.

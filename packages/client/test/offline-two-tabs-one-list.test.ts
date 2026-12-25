@@ -79,3 +79,33 @@ it("a row another tab created leaves the list when it was deleted before this ta
     mine.offline.dispose();
     other.offline.dispose();
 });
+
+it("a row does not go back to what it was when the other tab's answer comes late", async () => {
+    const world = offlineWorld();
+    const store = new MemoryOfflineStore();
+    const tabs = [0, 1].map(() => world.tab({ store, crossTab: true }));
+    const shown = tabs.map(({ table }) => {
+        const titles: unknown[] = [];
+        table("posts").observe!(undefined, ({ data }) => { titles.push(data[0]?.title); });
+        return titles;
+    });
+    await seconds(1);
+    world.state.online = false;
+    void tabs[0].table("posts").create({ title: "Draft" }, "p1");
+    await seconds(1);
+    let sent = 0;
+    world.state.answerGate = ({ op }) => op === "create" ? new Promise((resolve) => setTimeout(resolve, ++sent === 2 ? 1_000 : 50)) : undefined;
+    // Sent by itself, for the create may have reached the server.
+    void tabs[0].table("posts").update("p1", { title: "Final" });
+    await seconds(1);
+    world.state.online = true;
+    for (const titles of shown) titles.length = 0;
+    void tabs[0].offline.sync();
+    await jest.advanceTimersByTimeAsync(10);
+    void tabs[1].offline.sync();
+    await seconds(10);
+    expect(sent).toBe(2);
+    expect(world.rows("posts").get("p1")).toEqual({ id: "p1", title: "Final" });
+    expect(shown.map((titles) => titles.filter((title) => title !== "Final"))).toEqual([[], []]);
+    for (const { offline } of tabs) offline.dispose();
+});
