@@ -44,6 +44,7 @@ import {
     diffPlanAgainstCatalogue,
     helperFunctionKey,
     HELPER_FUNCTIONS,
+    linkKey,
     triggerArgumentsKey,
     type ConstraintPolicy,
     type DeferredIndexBuild,
@@ -389,20 +390,34 @@ export async function readExistingSchema(
     for (const row of enumRows) enums.add(`${row.schema}.${row.name}`);
 
     // `ADD CONSTRAINT` has no IF NOT EXISTS, so an existing foreign key is
-    // skipped by name rather than guarded in SQL.
+    // skipped by name, or by what it links when it has another, rather than
+    // guarded in SQL.
     const constraints = new Set<string>();
     const { rows: constraintRows } = await client.query<{
         schema: string;
         table: string;
         name: string;
+        column: string | null;
+        targetSchema: string;
+        targetTable: string;
+        targetColumn: string;
     }>(
-        `SELECT n.nspname AS schema, c.relname AS table, con.conname AS name
+        `SELECT n.nspname AS schema, c.relname AS table, con.conname AS name,
+                a.attname AS "column", tn.nspname AS "targetSchema", tc.relname AS "targetTable", ta.attname AS "targetColumn"
          FROM pg_constraint con
          JOIN pg_class c ON con.conrelid = c.oid
          JOIN pg_namespace n ON c.relnamespace = n.oid
+         LEFT JOIN pg_attribute a ON con.contype = 'f' AND cardinality(con.conkey) = 1 AND a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
+         LEFT JOIN pg_attribute ta ON a.attnum IS NOT NULL AND ta.attrelid = con.confrelid AND ta.attnum = con.confkey[1]
+         LEFT JOIN pg_class tc ON tc.oid = ta.attrelid
+         LEFT JOIN pg_namespace tn ON tn.oid = tc.relnamespace
          WHERE n.nspname IN (${inList})`
     );
-    for (const row of constraintRows) constraints.add(`${row.schema}.${row.table}.${row.name}`);
+    const links = new Set<string>();
+    for (const row of constraintRows) {
+        constraints.add(`${row.schema}.${row.table}.${row.name}`);
+        if (row.column !== null) links.add(linkKey({ ...row, column: row.column }));
+    }
 
     // Indexes a `CREATE INDEX CONCURRENTLY` left INVALID. They are in
     // `indexes` under their name, so without this a husk reads as built and
@@ -501,7 +516,7 @@ export async function readExistingSchema(
     const rollups = await readRollupCatalogue(client);
 
     return {
-        tables, enums, constraints, columnComments, enumValues, notNullColumns, generatedColumns, populatedTables, columnTypes, columnFormats,
+        tables, enums, constraints, links, columnComments, enumValues, notNullColumns, generatedColumns, populatedTables, columnTypes, columnFormats,
         columnDefaults, triggers, indexes, invalidIndexes, indexShapes, extensions, functions, rollups
     };
 }

@@ -70,6 +70,11 @@ export function assertSafeIdentifier(value: string, what: string): string {
     return value;
 }
 
+/** A foreign key by what it links: the column and the column it points at. */
+export function linkKey(link: { schema: string; table: string; column: string; targetSchema: string; targetTable: string; targetColumn: string }): string {
+    return JSON.stringify([link.schema, link.table, link.column, link.targetSchema, link.targetTable, link.targetColumn]);
+}
+
 /** What the database currently has, as the planner needs it. */
 export interface ExistingSchema {
     /** `schema.table` → set of column names. */
@@ -84,6 +89,13 @@ export interface ExistingSchema {
      * constraint that then fails harmlessly as a duplicate.
      */
     constraints?: Set<string>;
+    /**
+     * Every one-column foreign key, whatever it is called, as {@link linkKey}
+     * writes it. An adopted database names its keys its own way
+     * (`fk_rails_1a2b`), and a second one beside it would be checked, and
+     * cascade, twice.
+     */
+    links?: Set<string>;
     /**
      * `schema.table.column` → that column's comment, for the columns that have
      * one. This is where a generated search column's fingerprint lives.
@@ -1051,7 +1063,7 @@ export function diffPlanAgainstCatalogue(
             const fk = column.foreignKey;
             if (!fk) continue;
             const name = `${fk.schema}.${fk.table}.${fk.constraintName}`;
-            if (knownConstraints.has(name) || plannedConstraints.has(name)) continue;
+            if (knownConstraints.has(name) || plannedConstraints.has(name) || existing.links?.has(linkKey(fk))) continue;
             plannedConstraints.add(name);
             actions.push({ kind: "add-constraint", target: name, sql: `${fk.sql};` });
         }
