@@ -72,4 +72,19 @@ describe("the auth table's row actions", () => {
         fireEvent.click(screen.getByLabelText("account_enable"));
         await waitFor(() => expect(request).toHaveBeenCalledWith("u-1", { method: "PUT", body: { disabled: false } }));
     });
+
+    it("acts on the account the dialog was opened on, and names it, though the row holds another by then", async () => {
+        request.mockResolvedValue({});
+        const ann = { id: "u-1", email: "ann@example.com", disabled_at: null };
+        const bob = { id: "u-2", email: "bob@example.com", disabled_at: null };
+        const { rerender } = render(<AuthUserRowActions row={ann} uid="u-1" onChanged={() => undefined}/>);
+        fireEvent.click(screen.getByLabelText("account_disable"));
+        const named = screen.queryByText("ann@example.com") !== null;
+        // The list reloaded: this row of the table is Bob's now.
+        rerender(<AuthUserRowActions row={bob} uid="u-2" onChanged={() => undefined}/>);
+        fireEvent.click(screen.getAllByText("account_disable").map(e => e.closest("button")).filter(b => b !== null)[0]!);
+        await waitFor(() => expect(request).toHaveBeenCalledWith("u-1", { method: "PUT", body: { disabled: true } }));
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(named).toBe(true);
+    });
 });

@@ -53,7 +53,12 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
     const { t } = useTranslation();
     const request = useAdminUserRequest();
     const snackbar = useSnackbarController();
-    const [dialog, setDialog] = useState<"password" | "mfa" | "disable" | null>(null);
+    /**
+     * What is asked, and of which account: the one this row held when the
+     * dialog opened. The table reuses its rows, so after a reload or a sort
+     * the same buttons can stand on somebody else.
+     */
+    const [dialog, setDialog] = useState<{ ask: "password" | "mfa" | "disable"; uid: string; email: string } | null>(null);
     const [busy, setBusy] = useState(false);
     const [result, setResult] = useState<{ temporaryPassword?: string; invitationSent?: boolean } | null>(null);
     const disabled = isDisabled(row);
@@ -61,7 +66,7 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
 
     const fail = (err: unknown) => snackbar.open({ type: "error", message: err instanceof Error ? err.message : String(err) });
 
-    const resetPassword = async () => {
+    const resetPassword = async (uid: string) => {
         setBusy(true);
         try {
             const data = await request<{ temporaryPassword?: string; invitationSent?: boolean }>(
@@ -76,7 +81,7 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
         }
     };
 
-    const resetMfa = async () => {
+    const resetMfa = async (uid: string) => {
         setBusy(true);
         try {
             await request(`${encodeURIComponent(uid)}/mfa`, { method: "DELETE" });
@@ -89,11 +94,11 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
         }
     };
 
-    const toggleAccess = async () => {
+    const setDisabled = async (uid: string, disable: boolean) => {
         setBusy(true);
         try {
-            await request(encodeURIComponent(uid), { method: "PUT", body: { disabled: !disabled } });
-            snackbar.open({ type: "success", message: t(disabled ? "account_enabled_success" : "account_disabled_success") });
+            await request(encodeURIComponent(uid), { method: "PUT", body: { disabled: disable } });
+            snackbar.open({ type: "success", message: t(disable ? "account_disabled_success" : "account_enabled_success") });
             setDialog(null);
             onChanged();
         } catch (err) {
@@ -103,10 +108,10 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
         }
     };
 
-    const question = dialog === "mfa"
+    const question = dialog?.ask === "mfa"
         ? { title: "reset_mfa_title", body: "reset_mfa_description", action: "reset_mfa_confirm", run: resetMfa } as const
-        : dialog === "disable"
-            ? { title: "account_disable", body: "account_disabled_description", action: "account_disable", run: toggleAccess } as const
+        : dialog?.ask === "disable"
+            ? { title: "account_disable", body: "account_disabled_description", action: "account_disable", run: (uid: string) => setDisabled(uid, true) } as const
             : { title: "reset_password", body: "reset_password_confirmation", action: "reset_password", run: resetPassword } as const;
 
     const close = () => {
@@ -117,12 +122,12 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
     return (
         <>
             <Tooltip title={t("reset_password")}>
-                <IconButton size="small" aria-label={t("reset_password")} className={iconClassName} onClick={() => setDialog("password")}>
+                <IconButton size="small" aria-label={t("reset_password")} className={iconClassName} onClick={() => setDialog({ ask: "password", uid, email })}>
                     <KeyRoundIcon size={iconSize.smallest}/>
                 </IconButton>
             </Tooltip>
             <Tooltip title={t("reset_mfa_title")}>
-                <IconButton size="small" aria-label={t("reset_mfa_title")} className={iconClassName} onClick={() => setDialog("mfa")}>
+                <IconButton size="small" aria-label={t("reset_mfa_title")} className={iconClassName} onClick={() => setDialog({ ask: "mfa", uid, email })}>
                     <ShieldIcon size={iconSize.smallest}/>
                 </IconButton>
             </Tooltip>
@@ -130,7 +135,7 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
                 has, so it is asked about; enabling takes nothing away. */}
             <Tooltip title={t(disabled ? "account_enable" : "account_disable")}>
                 <IconButton size="small" aria-label={t(disabled ? "account_enable" : "account_disable")} className={iconClassName}
-                    disabled={busy} onClick={() => { if (disabled) void toggleAccess(); else setDialog("disable"); }}>
+                    disabled={busy} onClick={() => { if (disabled) void setDisabled(uid, false); else setDialog({ ask: "disable", uid, email }); }}>
                     {disabled ? <UserCheckIcon size={iconSize.smallest}/> : <LockIcon size={iconSize.smallest}/>}
                 </IconButton>
             </Tooltip>
@@ -138,6 +143,7 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
             <Dialog open={dialog !== null} onOpenChange={(open) => { if (!open) close(); }} maxWidth="sm" fullWidth>
                 <DialogTitle>{t(question.title)}</DialogTitle>
                 <DialogContent className="flex flex-col gap-3">
+                    <Typography variant="body2" className="font-medium break-words">{dialog?.email}</Typography>
                     {result?.temporaryPassword ? (
                         <>
                             <Typography variant="body2">{t("temporary_password_description")}</Typography>
@@ -152,7 +158,7 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
                             </div>
                         </>
                     ) : result?.invitationSent ? (
-                        <Typography variant="body2">{t("invitation_sent", { email })}</Typography>
+                        <Typography variant="body2">{t("invitation_sent", { email: dialog?.email ?? email })}</Typography>
                     ) : (
                         <Typography variant="body2">
                             {t(question.body)}
@@ -163,7 +169,7 @@ export function AuthUserRowActions({ row, uid, iconClassName, onChanged }: {
                     <Button variant="text" onClick={close} disabled={busy}>{t(result ? "close" : "cancel")}</Button>
                     {!result && (
                         <Button variant="filled" color="primary" disabled={busy}
-                            onClick={() => void question.run()}>
+                            onClick={() => { if (dialog) void question.run(dialog.uid); }}>
                             {t(question.action)}
                         </Button>
                     )}
