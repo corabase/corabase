@@ -5914,7 +5914,10 @@ data: u.data as AnyRow })),
         this.sentTimer = setTimeout(() => {
             this.sentTimer = undefined;
             const scopes = new Map([...this.sent.values()].map((ticket) => [ticket.scope, ticket]));
-            for (const ticket of scopes.values()) void this.dropSent(ticket);
+            for (const ticket of scopes.values()) {
+                // Another tab's message may have had it read back in the meantime.
+                void this.dropSent(ticket).then(() => { if (this.isCurrent(ticket)) this.afterQueueChange(false); });
+            }
         }, this.sentWait);
         unref(this.sentTimer);
         this.sentWait = Math.min(this.sentWait * 2, MAX_SENT_RETRY_MS);

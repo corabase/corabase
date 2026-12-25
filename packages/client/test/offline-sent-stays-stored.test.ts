@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
-import { offlineWorld } from "./support/offline-world";
+import { connectTabs, offlineWorld } from "./support/offline-world";
 import { MemoryOfflineStore, type OfflineStore } from "../src/offline-store";
 import { setNavigatorOnLine, restoreNavigator } from "./support/offline-fake-server";
 
@@ -45,4 +45,36 @@ it.each([1, 5])("is not sent again by a later visit, after %d failed attempts to
     await next.offline.sync();
     expect(world.rows("posts").get("p1")).toEqual({ id: "p1", title: "A colleague's, later" });
     next.offline.dispose();
+});
+
+it("is not counted as waiting once it is out, though another tab had it read back", async () => {
+    const disconnect = connectTabs();
+    let broken = false;
+    class Disk extends MemoryOfflineStore {
+        override dequeue: OfflineStore["dequeue"] = async (key) => {
+            if (broken) throw new DOMException("Connection to Indexed Database server lost", "UnknownError");
+            return super.dequeue(key);
+        };
+    }
+    const world = offlineWorld();
+    world.rows("posts").set("p1", { id: "p1", title: "One" });
+    const store = new Disk();
+    const [mine, other] = [0, 1].map(() => world.tab({ store, crossTab: true, syncIntervalMs: 0 }));
+    await mine.table("posts").find();
+    setNavigatorOnLine(false);
+    await mine.table("posts").update("p1", { title: "Mine" });
+    setNavigatorOnLine(true);
+    broken = true;
+    await mine.offline.sync();
+    setNavigatorOnLine(false);
+    const written = other.table("notes").create({ title: "Two" });
+    await jest.advanceTimersByTimeAsync(100);
+    await written;
+    broken = false;
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect((await mine.offline.api.pending()).map((write) => write.collection)).toEqual(["notes"]);
+    expect(mine.offline.api.status().pending).toBe(1);
+    mine.offline.dispose();
+    other.offline.dispose();
+    disconnect();
 });
