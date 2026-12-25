@@ -5117,6 +5117,9 @@ data: u.data as AnyRow })),
                 row = await inner.findById(op.id) as AnyRow | undefined;
                 if (!row) throw error;
             }
+            row ??= await this.unansweredRow(op, ticket);
+            // Filed under a number that nothing here says: the next read has it.
+            if (!row) this.removeLocalRow(op.collection, op.id!, ticket);
             await this.adoptServerRow(op, op.id, row, ticket);
         } else if (op.type === "createMany") {
             const queued = (op.data as AnyRow[]) ?? [];
@@ -5181,11 +5184,12 @@ data: u.data as AnyRow })),
             // replay whose first attempt committed and lost its answer wrote
             // the queued values again — over whatever a colleague had written
             // since.
-            const row = await inner.update(op.id!, op.data as AnyRow, {
+            const answered: AnyRow | undefined = await inner.update(op.id!, op.data as AnyRow, {
                 idempotencyKey: op.sent?.idempotencyKey ?? op.mutationId,
                 ...(op.ifMatch ? { ifMatch: op.ifMatch } : {})
             });
-            await this.ingestReplaced(op, op.id!, row, ticket);
+            const row = answered ?? await this.unansweredRow(op, ticket);
+            if (row) await this.ingestReplaced(op, op.id!, row, ticket);
         } else if (op.type === "deleteMany") {
             const ids = op.ids ?? [];
             try {
@@ -5224,6 +5228,20 @@ data: u.data as AnyRow })),
                 await this.assertRowGone(op.collection, error, ticket);
             }
             this.removeLocalRow(op.collection, op.id!, ticket, true, undefined, rowBefore(op, op.id!));
+        }
+    }
+
+    /** The row of a write that the server answered as done, and not with what. */
+    private async unansweredRow(op: PendingMutation, ticket: ScopeTicket): Promise<AnyRow | undefined> {
+        this.assertStillTheirs(ticket);
+        // A number minted here was not sent, and names no row there.
+        if (op.type === "create" && op.generatedId === true && typeof op.id === "number") return undefined;
+        try {
+            return await this.innerFor(op.collection).findById(op.id!);
+        } catch (error) {
+            // A row they may not read was written all the same.
+            if (this.isPassing(error) || isNetworkError(error)) throw error;
+            return undefined;
         }
     }
 

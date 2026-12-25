@@ -208,7 +208,7 @@ title: "New" });
             expect(result).toEqual({ id: 1,
 title: "New" });
             expect(mockRequest).toHaveBeenCalledWith("/data/posts", { method: "POST",
-body: JSON.stringify(input) });
+body: JSON.stringify(input) }, {});
         });
 
         it("includes id in POST body when provided", async () => {
@@ -225,7 +225,7 @@ title: "Custom" });
                 method: "POST",
                 body: JSON.stringify({ title: "Custom",
 id: "custom-id" })
-            });
+            }, {});
         });
 
         it("includes numeric id in POST body", async () => {

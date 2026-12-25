@@ -227,12 +227,19 @@ export function unexpectedResponse(slug: string | undefined, method: string, sta
  * (`returning: false`), so without one it was not the API that answered, and
  * nothing says the row was saved: a queued write taken for sent would be gone.
  */
-function writtenRow<M>(raw: Record<string, unknown> | undefined | null, slug: string, method: string, options?: WriteOptions): M {
-    if (options?.returning !== false && (!raw || Object.keys(raw).length === 0)) {
+function writtenRow<M>(raw: Record<string, unknown> | undefined | null, slug: string, method: string, meta: ResponseMeta, options?: WriteOptions): M {
+    if (options?.returning !== false && (!raw || Object.keys(raw).length === 0) && !answeredWithoutRow(meta)) {
         throw unexpectedResponse(slug, method, raw ? 200 : 204, "a row");
     }
     return raw as M;
 }
+
+/**
+ * Whether the API itself says that it left the row out. It does so unasked to a
+ * write sent again whose first answer the database could not keep: the write is
+ * done, and will be answered like this for as long as its key is known.
+ */
+const answeredWithoutRow = ({ status, headers }: ResponseMeta): boolean => status === 204 && Boolean(headers?.get("Preference-Applied"));
 
 /** The rows a bulk write answered with: {@link writtenRow} for a list. None for a caller who asked for none. */
 function writtenRows<M>(raw: { data?: Record<string, unknown>[] } | undefined | null, slug: string, method: string, options?: WriteOptions): M[] {
@@ -728,12 +735,13 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             if (id !== undefined) {
                 body.id = id;
             }
+            const meta: ResponseMeta = {};
             const raw = await transport.request<Record<string, unknown>>(basePath, {
                 method: "POST",
                 body: JSON.stringify(body),
                 ...writeHeaders(options)
-            });
-            return writtenRow<M>(raw, slug, "create()", options);
+            }, meta);
+            return writtenRow<M>(raw, slug, "create()", meta, options);
         },
 
         /**
@@ -820,7 +828,7 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             }, meta);
             // The version this write produced, so `etagOf(updated)` chains
             // the next conditional write without reading the row back.
-            return withETag(writtenRow<M>(raw, slug, "update()", options), meta.etag);
+            return withETag(writtenRow<M>(raw, slug, "update()", meta, options), meta.etag);
         },
 
         async updateMany(

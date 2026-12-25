@@ -88,3 +88,32 @@ it.each(nothing.slice(1))("%s is not a count of none, nor totals of nothing", as
     await expect(posts.aggregate({ select: [{ fn: "count" }] })).rejects.toMatchObject(unexpected);
     client.close();
 });
+
+/**
+ * The API's own 204, to a client that asked for the row: the write is done, and
+ * its first answer, which was lost, held something the database could not keep
+ * for the key. It says so in `Preference-Applied`, which no proxy sends.
+ */
+it("a write sent again and answered as done, without its row, leaves the queue", async () => {
+    const { client, posts, told, answers } = await open(true);
+    await posts.find();
+    answers(down);
+    const typed = await posts.create({ title: "typed on the train" });
+    await posts.update("p1", { title: "edited" });
+    await posts.update("p2", { title: "edited too" });
+
+    let writes = 0;
+    answers((method, path) => {
+        const id = decodeURIComponent(path.split("/").at(-1)!);
+        if (method === "GET") return json({ id, title: "as stored" });
+        writes++;
+        return id === "p2" ? json({ id, title: "edited too" }) : new Response(null, { status: 204, headers: { "Preference-Applied": "return=minimal" } });
+    });
+    expect(await client.offline!.sync()).toEqual({ flushed: 3, remaining: 0 });
+    expect({ told, writes }).toEqual({ told: [], writes: 3 });
+
+    answers(down);
+    expect(await posts.findById(typed.id as string)).toEqual({ id: typed.id, title: "as stored" });
+    expect(await posts.findById("p1")).toEqual({ id: "p1", title: "as stored" });
+    client.close();
+});
