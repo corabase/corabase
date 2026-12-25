@@ -307,14 +307,14 @@ describe("the collection table draws again only what changed", () => {
         await act(async () => {
             view = render(<View additionalFields={first}/>);
         });
-        expect(view.getByTestId("extra-Row 0 value 0").textContent).toBe("first");
+        expect((await view.findByTestId("extra-Row 0 value 0")).textContent).toBe("first");
 
         // The cell compared the row it was drawn for and nothing else, so it
         // kept what the first field had drawn.
         await act(async () => {
             view.rerender(<View additionalFields={second}/>);
         });
-        expect(view.getByTestId("extra-Row 0 value 0").textContent).toBe("second");
+        expect((await view.findByTestId("extra-Row 0 value 0")).textContent).toBe("second");
         view.unmount();
     });
 
@@ -330,7 +330,8 @@ describe("the collection table draws again only what changed", () => {
             view = render(<View additionalFields={fields}/>);
         });
         // The rows' table has no `id` column, so the row has none: the id is beside it.
-        expect(view.getByTestId("extra-id_0").textContent).toBe("Row 0 value 0");
+        // It is the last column: its cells are filled in once the table rests.
+        expect((await view.findByTestId("extra-id_0")).textContent).toBe("Row 0 value 0");
         view.unmount();
     });
 

@@ -9,8 +9,8 @@ const KeyCode = { Escape: 9, Tab: 2, Shift: 4, KeyA: 31 };
 /** What the helper uses of Monaco: its keys, its blur, and the option it sets. */
 function fakeEditor() {
     const dom = document.createElement("div");
-    let onKey = (_event: { keyCode: number }) => undefined as void;
-    let onBlur = () => undefined as void;
+    let onKey: (event: { keyCode: number }) => void = () => {};
+    let onBlur: () => void = () => {};
     const state = { tabFocusMode: false };
     const instance = {
         onKeyDown: (listener: typeof onKey) => { onKey = listener; },
@@ -18,7 +18,7 @@ function fakeEditor() {
         getDomNode: () => dom,
         updateOptions: (options: { tabFocusMode?: boolean }) => { Object.assign(state, options); }
     };
-    letEscapeLeave(instance as never, { KeyCode } as never);
+    letEscapeLeave(instance, { KeyCode });
     return { state, dom, press: (keyCode: number) => onKey({ keyCode }), blur: () => onBlur() };
 }
 

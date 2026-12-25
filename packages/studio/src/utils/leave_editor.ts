@@ -1,5 +1,10 @@
-import type { Monaco } from "@monaco-editor/react";
-import type { editor } from "monaco-editor";
+/** What {@link letEscapeLeave} uses of a Monaco editor. */
+interface LeavableEditor {
+    onKeyDown(listener: (event: { keyCode: number }) => void): unknown;
+    onDidBlurEditorText(listener: () => void): unknown;
+    getDomNode(): HTMLElement | null;
+    updateOptions(options: { tabFocusMode: boolean }): void;
+}
 
 /**
  * Escape, then Tab, leaves the editor.
@@ -9,7 +14,10 @@ import type { editor } from "monaco-editor";
  * results were out of reach. Any other key goes back to typing tabs, and an
  * Escape that closes the list of suggestions closes only that.
  */
-export function letEscapeLeave(instance: editor.IStandaloneCodeEditor, monaco: Monaco): void {
+export function letEscapeLeave(
+    instance: LeavableEditor,
+    monaco: { KeyCode: { Escape: number; Tab: number; Shift: number } }
+): void {
     let leaving = false;
     const setLeaving = (next: boolean) => {
         if (next === leaving) return;
