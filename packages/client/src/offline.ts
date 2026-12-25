@@ -6135,8 +6135,17 @@ data: u.data as AnyRow })),
             this.sentTimer = undefined;
             const scopes = new Map([...this.sent.values()].map(({ ticket }) => [ticket.scope, ticket]));
             for (const ticket of scopes.values()) {
-                // Another tab's message may have had it read back in the meantime.
-                void this.dropSent(ticket).then(() => { if (this.isCurrent(ticket)) this.afterQueueChange(false); });
+                const late = [...this.sent.values()].filter((of) => of.ticket.scope === ticket.scope).map(({ op }) => op);
+                void this.dropSent(ticket).then(() => {
+                    // Another tab's message may have had it read back in the meantime.
+                    if (this.isCurrent(ticket)) this.afterQueueChange(false);
+                    // The other tabs read it as queued until now, and put it on
+                    // top of all the server said of its rows since.
+                    const slugs = late.filter(({ mutationId }) => !this.sent.has(mutationId)).map(({ collection }) => collection);
+                    if (slugs.length === 0) return;
+                    this.broadcast({ type: "queue" }, ticket.scope);
+                    this.broadcast({ type: "rows", slugs: [...new Set(slugs)], undone: true }, ticket.scope);
+                });
             }
         }, this.sentWait);
         unref(this.sentTimer);
