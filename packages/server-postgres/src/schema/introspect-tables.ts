@@ -50,12 +50,13 @@ import {
     type ForeignKeyRow,
     type PolicyRow,
     type SchemaMetadata,
+    type StampedColumnRow,
     type TableColumn,
     type TableMeta,
     type TableRow
 } from "./introspect-db-logic";
 import { NOT_GRANTED } from "./catalogue-columns";
-import { readSchemaMetadata, type QueryableClient } from "./introspect-db-queries";
+import { readSchemaMetadata, STAMPED_ON_UPDATE_QUERY, type QueryableClient } from "./introspect-db-queries";
 import type { CheckFactsByTable } from "./introspect-db-constraints";
 import { serialSequenceName } from "./introspect-db-storage";
 import { reconstructSearchBlock } from "./introspect-db-search";
@@ -241,7 +242,10 @@ export async function describeUnmappedTables(
     schema: string,
     options: { mapped: ReadonlySet<string> }
 ): Promise<UnmappedTable[]> {
-    const metadata = await readSchemaMetadata(client, schema);
+    const metadata: SchemaMetadata = {
+        ...await readSchemaMetadata(client, schema),
+        stampedOnUpdate: (await client.query<StampedColumnRow>(STAMPED_ON_UPDATE_QUERY, [schema])).rows
+    };
     const tablesMap = buildTablesMap(metadata.tables, metadata.columns, metadata.pks, metadata.fks);
     const joinTables = identifyJoinTables(tablesMap);
     const candidates = metadata.tables
@@ -668,8 +672,10 @@ function applyGeneratedFacts(out: ColumnDescriptor, col: TableColumn, meta: Tabl
     }
     const temporal = out.type.kind === "timestamptz" || out.type.kind === "date" || out.type.kind === "time";
     const nowDefault = out.default?.kind === "sql" && /^(now\(\)|CURRENT_TIMESTAMP)$/i.test(out.default.expression);
+    // A trigger of `cora.set_updated_at` says it for certain; the names are the guess for every other database.
+    const stamped = (context.metadata.stampedOnUpdate ?? []).some(row => row.table_name === meta.name && row.column_name === col.column_name);
     if (temporal && !out.primaryKey && out.generated === undefined) {
-        if (name === "updated_at" || name === "updatedat") {
+        if (stamped || name === "updated_at" || name === "updatedat") {
             out.stamp = { on: "update", value: "now" };
             delete out.default;
         } else if (name === "created_at" || name === "createdat" || nowDefault) {

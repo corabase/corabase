@@ -18,6 +18,7 @@ import type {
     EnumValue,
     PrimaryKeyRow,
     ForeignKeyRow,
+    StampedColumnRow,
     TableDetailRow,
     UniqueConstraintRow,
     IndexRow,
@@ -369,6 +370,24 @@ export const ROLLUP_COMMENTS_QUERY = `
 `;
 
 /**
+ * The columns `.onUpdateNow()` stamps: the argument of every trigger bound to
+ * `cora.set_updated_at` (`plan/updated-at-trigger.ts`). The bytes of `tgargs`
+ * end in a NUL, which no text may hold.
+ */
+export const STAMPED_ON_UPDATE_QUERY = `
+    SELECT c.relname AS table_name,
+           convert_from(substring(tg.tgargs FROM 1 FOR octet_length(tg.tgargs) - 1), getdatabaseencoding()) AS column_name
+    FROM pg_trigger tg
+    JOIN pg_class c ON c.oid = tg.tgrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_proc f ON f.oid = tg.tgfoid
+    JOIN pg_namespace fn ON fn.oid = f.pronamespace
+    WHERE n.nspname = $1 AND NOT tg.tgisinternal AND tg.tgnargs = 1
+      AND fn.nspname = '${CORABASE_SCHEMA}' AND f.proname = 'set_updated_at'
+    ORDER BY 1, 2
+`;
+
+/**
  * The functions, triggers and views of the schema, and the extensions of the
  * database: objects a table definition does not carry, read only so the run
  * can say they were left behind. What an extension owns is left out.
@@ -394,7 +413,10 @@ export const DATABASE_OBJECTS_QUERY = `
       -- A rollup's bindings: carried over as the \`.rollup()\` column they keep.
       AND NOT EXISTS (
           SELECT 1 FROM pg_proc f JOIN pg_namespace fn ON fn.oid = f.pronamespace
-          WHERE f.oid = tg.tgfoid AND fn.nspname = '${CORABASE_SCHEMA}' AND starts_with(f.proname, 'rollup_')
+          WHERE f.oid = tg.tgfoid AND fn.nspname = '${CORABASE_SCHEMA}'
+            AND (starts_with(f.proname, 'rollup_')
+                 -- \`.onUpdateNow()\`'s, which the column says (STAMPED_ON_UPDATE_QUERY).
+                 OR (f.proname = 'set_updated_at' AND tg.tgnargs = 1))
       )
     UNION ALL
     SELECT 'view', c.relname, NULL, NULL
@@ -589,6 +611,9 @@ export async function readSchemaMetadata(
     const objects = options.forGeneration
         ? await client.query<DatabaseObjectRow>(DATABASE_OBJECTS_QUERY, [schema]).catch(() => ({ rows: [] as DatabaseObjectRow[] }))
         : undefined;
+    const stamped = options.forGeneration
+        ? await client.query<StampedColumnRow>(STAMPED_ON_UPDATE_QUERY, [schema])
+        : undefined;
     const details = options.forGeneration
         ? await client.query<TableDetailRow>(TABLE_DETAILS_QUERY, [schema])
         : undefined;
@@ -620,6 +645,7 @@ export async function readSchemaMetadata(
         ...(objects
             ? { objects: objects.rows.filter((o) => o.kind !== "trigger" || (o.table_name !== null && o.table_name !== undefined && known.has(o.table_name))) }
             : {}),
+        ...(stamped ? { stampedOnUpdate: scoped(stamped.rows) } : {}),
         ...(details ? { details: scoped(details.rows) } : {}),
         ...(rollups.length > 0 ? { rollups } : {}),
         uniques: scoped(uniques.rows),

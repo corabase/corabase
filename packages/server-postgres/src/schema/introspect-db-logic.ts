@@ -99,6 +99,12 @@ export interface ForeignKeyRow {
     foreign_schema?: string;
 }
 
+/** A column `cora.set_updated_at` stamps, by the argument of its trigger. */
+export interface StampedColumnRow {
+    table_name: string;
+    column_name: string;
+}
+
 /** A plain index: columns only, no expression, as `defineTable`'s `indexes` can declare it. */
 export interface IndexDefinitionRow {
     table_name: string;
@@ -240,6 +246,11 @@ export interface SchemaMetadata {
      * column beside a trigger. Absent when not read.
      */
     rollups?: string[];
+    /**
+     * The columns a trigger of `cora.set_updated_at` stamps on every update:
+     * `.onUpdateNow()`, whatever the column is called. Absent when not read.
+     */
+    stampedOnUpdate?: StampedColumnRow[];
     /**
      * Row counts for the tables that needed one, capped — see `countRowsUpTo`.
      * Absent for every table introspection never had a reason to count.
