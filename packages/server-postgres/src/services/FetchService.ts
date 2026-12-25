@@ -2600,6 +2600,20 @@ target });
     }
 
     /**
+     * A row a write just made, whatever its table's `beforeQuery` says of it,
+     * for the server alone. Row-level security applies.
+     */
+    async storedRow(collectionPath: string, id: string | number): Promise<Record<string, unknown> | undefined> {
+        const runtime = requireTableAt(collectionPath, this.registry);
+        const table = pgTableOf(runtime, this.registry);
+        const shape = this.writtenRowShape(collectionPath);
+        if (!shape) return undefined;
+        const [stored] = await this.db.select(shape.columns).from(table)
+            .where(rowIdentityCondition(table, requirePrimaryKeys(runtime, this.registry), id, collectionPath)).limit(1);
+        return stored && shape.render(stored);
+    }
+
+    /**
      * Fetch raw rows without any relation processing (for REST fast path)
      */
     private async fetchRowsWithConditionsRaw<M extends Record<string, unknown>>(

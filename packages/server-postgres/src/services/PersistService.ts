@@ -20,7 +20,7 @@ import { deriveRowAddress,
 import { sanitizeAndConvertDates, serializeDataToServer } from "../data-transformer";
 import { rowsOfResult } from "../utils/result-rows";
 import { RelationService } from "./RelationService";
-import { beforeQueryCondition, type ReadCallContextProvider } from "./read-scope";
+import { beforeQueryCondition, hasBeforeQuery, type ReadCallContextProvider } from "./read-scope";
 import { RelationWriteService } from "./RelationWriteService";
 import { columnKeyOf, joinsOnNaturalKey, pointsBack } from "./relation-tables";
 import { assertRelationReadable, FetchService, type WrittenRowShape } from "./FetchService";
@@ -1187,8 +1187,13 @@ export class PersistService {
         const finalEntity = await this.fetchService.fetchOneForRest(
             runtime.slug, savedId, undefined, databaseId, { withDeleted: true }
         );
-        if (!finalEntity) throw new Error("Could not fetch row after save.");
-        return finalEntity;
+        if (finalEntity) return finalEntity;
+        // Written, and outside what its writer's `beforeQuery` lets them read:
+        // the scope gates the row a write addresses, not what it writes.
+        const outOfScope = hasBeforeQuery(this.registry, runtime) ? await this.fetchService.storedRow(runtime.slug, savedId) : undefined;
+        if (!outOfScope) throw new Error("Could not fetch row after save.");
+        options?.onUnreadable?.();
+        return outOfScope;
     }
 
     /**

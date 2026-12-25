@@ -363,6 +363,26 @@ describe("beforeQuery gates a write at the row it addresses", () => {
         expect(await titleOf(rows[0].id)).toBeUndefined();
     });
 
+    // Refusing a write on its contents is `beforeSave`, so this one stands; its
+    // writer may no longer read the row, and is answered its key.
+    it("writes a change that moves the row out of the scope, and answers its key alone", async () => {
+        const driver = await authed();
+        const { rows: [{ id }] } = await db.query<{ id: number }>("SELECT id FROM docs WHERE tenant = 'a' ORDER BY id");
+
+        const saved = await driver.save({ path: "docs", id, values: { tenant: "b" }, status: "existing" });
+
+        expect(saved).toEqual({ id });
+        expect(await tenantBIds()).toContain(id);
+    });
+
+    it("adds a row outside the scope, and answers its key alone", async () => {
+        const driver = await authed();
+        const saved = await driver.save({ path: "docs", values: { title: "handed over", tenant: "b" }, status: "new" });
+
+        expect(Object.keys(saved)).toEqual(["id"]);
+        expect(await titleOf(Number(saved.id))).toBe("handed over");
+    });
+
     it("changes nothing for a collection that declares no hook", async () => {
         // The gate is deliberately conditional on the hook: without one, the
         // pre-read stays best-effort history enrichment, and a read that cannot
