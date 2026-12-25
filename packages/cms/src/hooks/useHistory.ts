@@ -70,6 +70,8 @@ export function useHistory(params: OrOldNames<UseHistoryParams, typeof ROW_ID>):
     // So is the simulation: another identity reads another history.
     const entityKey = `${slug}/${entityId}/${refreshToken ?? 0}/${JSON.stringify(simulated)}`;
     const currentEntityRef = useRef<string | undefined>(undefined);
+    // Where the next page starts: past every revision asked for, shown or not.
+    const nextOffsetRef = useRef(0);
     // Cancels the request in flight, whichever page it is for.
     const abortRef = useRef<AbortController | undefined>(undefined);
 
@@ -103,12 +105,21 @@ signal });
                 throw new Error(errorData.error?.message || `Failed to fetch history (${response.status})`);
             }
 
-            const result = await response.json();
+            const result: { data: HistoryEntryData[]; meta: { total: number; hasMore: boolean } } = await response.json();
 
+            nextOffsetRef.current = currentOffset + result.data.length;
             if (currentOffset === 0) {
                 setEntries(result.data);
             } else {
-                setEntries(prev => [...prev, ...result.data]);
+                // Offsets count from the newest revision, so one saved since the
+                // last page moves the rest back, and this page starts with
+                // revisions already listed, or newer than all of them.
+                setEntries(prev => {
+                    const listed = new Set(prev.map(entry => entry.id));
+                    const oldest = prev[prev.length - 1];
+                    return [...prev, ...result.data.filter(entry =>
+                        !listed.has(entry.id) && !(oldest && entry.updated_at > oldest.updated_at))];
+                });
             }
 
             setTotal(result.meta.total);
@@ -133,6 +144,7 @@ signal });
             currentEntityRef.current = entityKey;
             setEntries([]);
             setTotal(0);
+            nextOffsetRef.current = 0;
             setHasMore(true);
         }
 
@@ -150,14 +162,12 @@ signal });
     }, [fetchEntries, enabled, entityId, entityKey, refreshTrigger]);
 
     const loadMore = useCallback(() => {
-        // `entries` already holds every page up to the current offset; adding
-        // the offset to it counted those pages twice and stopped the scroll
-        // short of the oldest revisions. A page that failed is still the next
-        // one: the list goes on from what it holds.
+        // A page that failed is still the next one: the list goes on from the
+        // last page that came.
         if (!isLoading && (error || (hasMore && entries.length < total))) {
             abortRef.current?.abort();
             abortRef.current = new AbortController();
-            fetchEntries(entries.length, abortRef.current.signal);
+            fetchEntries(nextOffsetRef.current, abortRef.current.signal);
         }
     }, [isLoading, hasMore, error, entries.length, total, fetchEntries]);
 
