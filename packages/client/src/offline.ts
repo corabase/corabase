@@ -83,12 +83,12 @@ export interface OfflineConfig {
     store?: OfflineStore;
     /**
      * Cached query snapshots kept per table; the least recently written
-     * are evicted beyond this. Defaults to 50.
+     * are evicted beyond this, those on screen excepted. Defaults to 50.
      */
     maxCachedQueriesPerTable?: number;
     /**
-     * Cached rows kept per table. Rows with unsynced local writes are
-     * never evicted. Defaults to 5 000.
+     * Cached rows kept per table. Rows with unsynced local writes, and rows
+     * on screen, are never evicted. Defaults to 5 000.
      */
     maxCachedRowsPerTable?: number;
     /**
