@@ -11,12 +11,13 @@
  * Django write.
  */
 import { performance } from "node:perf_hooks";
+import { Worker } from "node:worker_threads";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { hashSync } from "bcryptjs";
 import { Hono } from "hono";
 import { errorHandler } from "../src/api/errors";
 import type { HonoEnv } from "../src/api/types";
-import { REFUSED_SIGN_IN_MS } from "../src/auth/imported-hash-check";
+import { lastChance, REFUSED_SIGN_IN_MS } from "../src/auth/imported-hash-check";
 import { configureJwt } from "../src/auth/jwt";
 import { hashPassword, verifyPassword } from "../src/auth/password";
 import { createAuthLimiters } from "../src/auth/rate-limiter";
@@ -77,6 +78,33 @@ async function world() {
     return { ...w, login };
 }
 
+/**
+ * Runs `during` while 50 wrong passwords wait to be checked, as many as may.
+ * The thread gets no check until it is over: a check at cost 4 takes a
+ * millisecond, and on a busy machine the first was done, and there was room
+ * again, before the request that is to be turned away had come that far. The
+ * 50 are over when this is, whatever `during` does: they would wait in the next
+ * test too.
+ */
+async function whileFiftyWait(storedHash: string, during: () => Promise<void>): Promise<boolean[]> {
+    // The sample a first refusal takes would be behind the 50, and is waited for.
+    await lastChance(someone(), undefined);
+    const held: Array<() => void> = [];
+    const send = Worker.prototype.postMessage;
+    const thread = jest.spyOn(Worker.prototype, "postMessage").mockImplementation(function (this: Worker, asked: unknown) {
+        held.push(() => send.call(this, asked));
+    });
+    const waiting = Array.from({ length: 50 }, () => verifyPassword("Wrong-Passw0rd", storedHash));
+    try {
+        await during();
+    } finally {
+        thread.mockRestore();
+        held.forEach(check => check());
+        await Promise.allSettled(waiting);
+    }
+    return Promise.all(waiting);
+}
+
 describe("how long a refused password takes", () => {
     it("is the same for an imported account as for every other address, from the first one on", async () => {
         const { login } = await world();
@@ -131,26 +159,29 @@ describe("many refused passwords at once", () => {
 
     it("are refused alike while too many imported ones wait, and a right password is not", async () => {
         const { login } = await world();
+        let comeBack = { at: 0, seconds: 0 };
         // From as many places: 50 wait, and the rest are turned away.
-        const waiting = Array.from({ length: 50 }, () => verifyPassword("Wrong-Passw0rd", COST_10));
-        await expect(verifyPassword(PASSWORD, COST_4)).rejects.toMatchObject({ statusCode: 429, code: "RATE_LIMITED" });
-        const [imported, nobody, scrypt, right] = await Promise.all([
-            login("imported@corp.com"), login("nobody@corp.com"), login("scrypt@corp.com"), login("scrypt@corp.com", PASSWORD)
-        ]);
+        const checked = await whileFiftyWait(COST_10, async () => {
+            await expect(verifyPassword(PASSWORD, COST_4)).rejects.toMatchObject({ statusCode: 429, code: "RATE_LIMITED" });
+            const [imported, nobody, scrypt, right] = await Promise.all([
+                login("imported@corp.com"), login("nobody@corp.com"), login("scrypt@corp.com"), login("scrypt@corp.com", PASSWORD)
+            ]);
 
-        expect([imported.status, imported.json.error.code]).toEqual([429, "RATE_LIMITED"]);
-        // The answer says when, and it is when these 50 are done, here too.
-        expect(Number(imported.retryAfter)).toBeGreaterThan(0);
-        expect(imported.json.error.message).toBe(`Too many authentication attempts, please try again in ${imported.retryAfter} seconds.`);
-        for (const other of [nobody, scrypt]) {
-            expect([other.status, other.json, other.retryAfter]).toEqual([imported.status, imported.json, imported.retryAfter]);
-        }
-        expect(spread([imported.at, nobody.at, scrypt.at])).toBeLessThan(JITTER_MS);
-        expect(right.status).toBe(200);
+            expect([imported.status, imported.json.error.code]).toEqual([429, "RATE_LIMITED"]);
+            // The answer says when, and it is when these 50 are done, here too.
+            expect(Number(imported.retryAfter)).toBeGreaterThan(0);
+            expect(imported.json.error.message).toBe(`Too many authentication attempts, please try again in ${imported.retryAfter} seconds.`);
+            for (const other of [nobody, scrypt]) {
+                expect([other.status, other.json, other.retryAfter]).toEqual([imported.status, imported.json, imported.retryAfter]);
+            }
+            expect(spread([imported.at, nobody.at, scrypt.at])).toBeLessThan(JITTER_MS);
+            expect(right.status).toBe(200);
+            comeBack = { at: imported.at, seconds: Number(imported.retryAfter) };
+        });
 
-        expect(await Promise.all(waiting)).toEqual(Array<boolean>(50).fill(false));
+        expect(checked).toEqual(Array<boolean>(50).fill(false));
         // And it is over with them, before the time that was named.
-        expect(performance.now() - imported.at).toBeLessThan(Number(imported.retryAfter) * 1000);
+        expect(performance.now() - comeBack.at).toBeLessThan(comeBack.seconds * 1000);
         expect((await login("imported@corp.com")).status).toBe(401);
     });
 
@@ -158,15 +189,15 @@ describe("many refused passwords at once", () => {
         const { app, store, login } = await world();
         const { json } = await login("scrypt@corp.com", PASSWORD);
         for (const user of store.users.values()) if (user.email === "scrypt@corp.com") user.passwordHash = COST_4;
-        const waiting = Array.from({ length: 50 }, () => verifyPassword("Wrong-Passw0rd", COST_4));
-        const res = await app.request("/auth/change-password", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "X-Forwarded-For": someone(), Authorization: `Bearer ${json.tokens.accessToken}` },
-            body: JSON.stringify({ oldPassword: PASSWORD, newPassword: "Another-Passw0rd" })
+        await whileFiftyWait(COST_4, async () => {
+            const res = await app.request("/auth/change-password", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-Forwarded-For": someone(), Authorization: `Bearer ${json.tokens.accessToken}` },
+                body: JSON.stringify({ oldPassword: PASSWORD, newPassword: "Another-Passw0rd" })
+            });
+            expect(res.status).toBe(429);
+            expect((await res.json()).error.message).toContain(` in ${res.headers.get("Retry-After")} seconds.`);
         });
-        expect(res.status).toBe(429);
-        expect((await res.json()).error.message).toContain(` in ${res.headers.get("Retry-After")} seconds.`);
-        await Promise.all(waiting);
     });
 
     it("are told so by a route outside sign-in that asks for the password, such as the one that makes an API key", async () => {
@@ -176,11 +207,11 @@ describe("many refused passwords at once", () => {
         app.onError(errorHandler);
         app.use("*", async (c, next) => { c.set("user", { uid: user?.id ?? "", roles: [] }); await next(); });
         app.post("/", createAccountProof({ authRepo: repository }).require({ action: "make a key" }), c => c.text("made"));
-        const waiting = Array.from({ length: 50 }, () => verifyPassword("Wrong-Passw0rd", COST_4));
-        const res = await app.request("/", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) });
-        expect(res.status).toBe(429);
-        expect((await res.json()).error.message).toContain(` in ${res.headers.get("Retry-After")} seconds.`);
-        await Promise.all(waiting);
+        await whileFiftyWait(COST_4, async () => {
+            const res = await app.request("/", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) });
+            expect(res.status).toBe(429);
+            expect((await res.json()).error.message).toContain(` in ${res.headers.get("Retry-After")} seconds.`);
+        });
     });
 });
 
