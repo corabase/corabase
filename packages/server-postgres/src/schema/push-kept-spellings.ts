@@ -310,18 +310,18 @@ export function withLiveSpellings(desiredSql: string, plan: SchemaPlan, live: Li
             if (column.unique) definition = definition.replace(" UNIQUE", () => uniqueClause(table.table, column.column, keys));
             replace(`"${column.column}" ${renderColumnDefinition(column)}`, `"${column.column}" ${definition}`);
         }
-        for (const { column, comment } of columns.values()) {
-            // Of the columns this file makes: `search.sql` and `vector.sql` make the others, after it.
-            if (comment !== null && (table.kind === "junction" || body.includes(`\n  ${ident(column)} `))) {
-                comments.push(`COMMENT ON COLUMN ${target}.${ident(column)} IS ${literal(comment)};`);
-            }
-        }
         if (table.primaryKey.length > 1) {
             const clause = renderPrimaryKeyConstraint(table);
             replace(clause, `${keyName}${clause}`);
         }
         const own = table.kind === "junction" ? junctionLines(table, columns, keys) : undefined;
         if (own) body = `\n${own.map(line => `  ${line}`).join(",\n")}\n`;
+        for (const { column, comment } of columns.values()) {
+            // Of the columns this file makes: `search.sql` and `vector.sql` make the others, after it.
+            if (comment !== null && body.includes(`\n  ${ident(column)} `)) {
+                comments.push(`COMMENT ON COLUMN ${target}.${ident(column)} IS ${literal(comment)};`);
+            }
+        }
         // Before any foreign key points at it: Postgres refuses the change after.
         const unlogged = of(live.unlogged, table).length > 0 ? `\n);\n\nALTER TABLE ${target} SET UNLOGGED;\n${sql.slice(end + "\n);\n".length)}` : undefined;
         sql = sql.slice(0, start) + head + body.slice(1, -1) + (unlogged ?? sql.slice(end));

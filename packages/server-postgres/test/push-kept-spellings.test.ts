@@ -149,6 +149,21 @@ export const people = defineTable("people", {
         expect(desired.match(/^COMMENT .*/gm)).toEqual(["COMMENT ON COLUMN \"public\".\"people\".\"name\" IS 'as in the passport';"]);
     });
 
+    it("states no comment on a column a join table is not made with", async () => {
+        const live = await database(`
+            CREATE TABLE posts (id serial PRIMARY KEY); CREATE TABLE tags (id serial PRIMARY KEY);
+            CREATE TABLE posts_tags (post_id int NOT NULL REFERENCES posts (id) ON DELETE CASCADE, tag_id int NOT NULL REFERENCES tags (id) ON DELETE CASCADE, note text);
+            COMMENT ON COLUMN posts_tags.post_id IS 'the post'; COMMENT ON COLUMN posts_tags.note IS 'by hand';`);
+        const table = (name: string, relation: string): string => `import { col, defineTable, rel } from "@corabase/server/schema";
+import { tags } from "./tags";
+export const ${name} = defineTable("${name}", { columns: { id: col.serial().primaryKey() }, ${relation} rls: "admin-only" });`;
+        const { desired } = await bothSides(live, compileSchema(evaluateSchemaModules([
+            table("posts", 'relations: { tags: rel.manyToMany(() => tags, { through: "posts_tags", sourceKey: "post_id", targetKey: "tag_id" }) },'),
+            table("tags", "").replace(/^import { tags }.*\n/m, "")
+        ])));
+        expect(desired.match(/^COMMENT .*/gm)).toEqual(["COMMENT ON COLUMN \"public\".\"posts_tags\".\"post_id\" IS 'the post';"]);
+    });
+
     it("leaves a table the database does not have as it was generated", async () => {
         const made = await database("CREATE TABLE notes (id int PRIMARY KEY, body character varying)");
         const { compiled } = await introspectAndPlan(made);
