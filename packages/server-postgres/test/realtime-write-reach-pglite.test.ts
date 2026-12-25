@@ -22,6 +22,13 @@ const binned = defineTable("binned", { columns: { ...columns, deletedAt: col.tim
 const TABLES = ["plain", "kept", "binned"] as const;
 const boards: AnyTableDef = defineTable("boards", { columns: { id: col.integer().primaryKey() }, relations: { cards: rel.hasMany(() => cards, { foreignKey: "board_id" }) }, rls: [...RLS] });
 const cards: AnyTableDef = defineTable("cards", { columns, relations: { board: rel.belongsTo(() => boards, { localKey: "board_id" }) }, rls: [...RLS] });
+/** Links to itself: what the database does to a deleted row's children. */
+const tree = (slug: string, onDelete?: "cascade" | "restrict"): AnyTableDef => {
+    const def: AnyTableDef = defineTable(slug, { columns, relations: { parent: rel.belongsTo(() => def, { localKey: "parent_id", onDelete }) }, rls: [...RLS] });
+    return def;
+};
+const TREES = [tree("cascading", "cascade"), tree("emptied"), tree("restricted", "restrict")];
+
 const LISTS = 30;
 const user = (i: number) => `u${i}`;
 const u1 = testUser({ uid: "u1", roles: ["user"] });
@@ -52,7 +59,7 @@ const readersOn = (on: RealtimeService) => [...read.get(on) ?? []].sort();
 
 beforeEach(async () => {
     read = new Map();
-    s = await pgliteStand([plain, kept, binned, boards, cards], [...TABLES, "cards"].map(table =>
+    s = await pgliteStand([plain, kept, binned, boards, cards, ...TREES], [...TABLES, "cards", "cascading", "emptied", "restricted"].map(table =>
         `INSERT INTO ${table} (id, owner_id, title) SELECT i, 'u' || (i % ${LISTS}), 't' FROM generate_series(1, 60) i;`).join("\n")
         + "INSERT INTO boards (id) VALUES (1); UPDATE cards SET board_id = 1;", { policies: true });
 }, 60_000);
@@ -155,6 +162,27 @@ describe("the statements a write of several rows sends", () => {
         await openLists(s.realtime, "plain");
         expect(await verbs()).toEqual(["insert", "with", "delete", "select", "update"]);
         await settle();
+    }, 60_000);
+});
+
+describe("a DELETE of a row whose children, in the same table and on other lists, the database changes", () => {
+    const children = (table: string) => s.db.exec(`UPDATE ${table} SET parent_id = 1 WHERE id = 2`);
+    const deletes = [["by id", (table: string) => s.rest(u1, `${table}/1`, "DELETE")],
+        ["by filter", (table: string) => s.rest(u1, `${table}/bulk/delete`, "POST", { where: { id: ["==", 1] } })]] as const;
+
+    it.each(["cascading", "emptied"].flatMap(table => deletes.map(([how, run]) => [table, how, run] as const)))("on %s, %s, reads every list: nobody announces the children", async (table, _how, run) => {
+        await children(table);
+        await openLists(s.realtime, table);
+        expect((await run(table)).status).toBeLessThan(300);
+        await settle();
+        expect(readersOn(s.realtime)).toHaveLength(LISTS);
+    }, 60_000);
+
+    it.each(deletes)("on a table that refuses it, %s, reads the list the row was in", async (_how, run) => {
+        await openLists(s.realtime, "restricted");
+        expect((await run("restricted")).status).toBeLessThan(300);
+        await settle();
+        expect(readersOn(s.realtime)).toEqual(["u1"]);
     }, 60_000);
 });
 

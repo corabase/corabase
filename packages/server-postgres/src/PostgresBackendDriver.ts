@@ -2617,6 +2617,18 @@ export class PostgresBackendDriver implements DataDriver {
     }
 
     /**
+     * Whether deleting a row of `table` has the database delete or empty others
+     * of it, through a link to itself. Nobody is told of those unless changes
+     * are captured, so every list on the table then looks again.
+     */
+    private deleteChangesOtherRows(table: RuntimeTable | undefined): boolean {
+        return [...table?.relations.values() ?? []].some(relation => relation.kind === "belongsTo"
+            && relation.target === table?.slug && relation.constraint
+            && relation.onDelete !== "restrict" && relation.onDelete !== "no action")
+            && !this.realtimeService.isCdcActive();
+    }
+
+    /**
      * Asks a write of many rows what it replaces, for the lists open here that
      * a filter narrows, and keeps the answers by address. `undefined` with no
      * such list, and the write then costs what it always did.
@@ -2859,7 +2871,7 @@ export class PostgresBackendDriver implements DataDriver {
         const resolved = this.assertFilteredWrite(this.tableAt(path), path, filter, logical);
         const softDeleting = !hard && resolveSoftDelete(resolved) !== undefined;
         if (!softDeleting && !resolved.descriptor.history && !declaresAnyHook(this.hooksAt(path))) {
-            const replaced = this.replacedRows(resolved, path);
+            const replaced = this.deleteChangesOtherRows(resolved) ? undefined : this.replacedRows(resolved, path);
             const deleted = await this.dataService.getPersistService().deleteWhere(path, filter, logical, {
                 commitsTransaction: this.lastWriteCommits(resolved),
                 replaced
@@ -3326,7 +3338,7 @@ export class PostgresBackendDriver implements DataDriver {
         // Which lists open here the row was in, from the statement that
         // removes it: see the image in `saveInFrame`.
         const removed: { image?: RowChangeImage } = {};
-        const onReplaced = this.realtimeService.narrowsListsOn(targetPath)
+        const onReplaced = this.realtimeService.narrowsListsOn(targetPath) && (softDeleting || !this.deleteChangesOtherRows(runtime))
             ? (row: Record<string, unknown> | null) => { removed.image = { before: row && storedRowOf(row), after: null }; }
             : undefined;
         if (!judged && !isNestedPath(targetPath) && !softDeleting && !runtime?.descriptor.history
