@@ -416,6 +416,18 @@ describe("serveSPA at the root and the API's 404 envelope", () => {
         expect(await get(app, "/some/deep/link")).toEqual({ status: 200, body: "<html>WEB</html>" });
         expect(await get(app, "/api/things")).toEqual({ status: 200, body: "{\"ok\":true}" });
     });
+
+    // Studio's API explorer is the page `/api`: reached by a click it opened,
+    // and a reload of it showed `{"error":{"message":"No route for GET /api…`.
+    it("answers a browser that opens /api itself with the app, and a caller with the envelope", async () => {
+        const app = wired();
+        const page = { headers: { accept: "text/html,application/xhtml+xml,*/*;q=0.8" } };
+        const res = await app.request("http://localhost/api", page);
+        expect({ status: res.status, body: await res.text() }).toEqual({ status: 200, body: "<html>WEB</html>" });
+        expect(res.headers.get("content-security-policy")).not.toBeNull();
+        expect((await app.request("http://localhost/api")).status).toBe(404);
+        expect((await app.request("http://localhost/api/typo", page)).status).toBe(404);
+    });
 });
 
 /**

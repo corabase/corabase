@@ -693,6 +693,17 @@ export function serveSPA<E extends import("hono").Env>(app: Hono<E>, config: Ser
     const allExcludePaths = [apiBasePath, ...excludePaths];
     const isExcludedFromApp = (requestPath: string): boolean =>
         allExcludePaths.some(p => isUnderPath(requestPath, p));
+    /**
+     * A browser opening the API's own address as a page. The API answers
+     * nothing there, and it is the address of Studio's API explorer: reached
+     * by a click it opened, and a reload, a bookmark or a new tab of the same
+     * page showed the API's 404 as JSON. Below that path all is the API's.
+     */
+    const opensPageAtApiPath = (c: Context): boolean =>
+        c.req.path.replace(/\/$/, "") === apiBasePath.replace(/\/$/, "")
+        && !excludePaths.some(p => isUnderPath(c.req.path, p))
+        && (c.req.header("accept") ?? "").includes("text/html");
+    const isNotTheApps = (c: Context): boolean => isExcludedFromApp(c.req.path) && !opensPageAtApiPath(c);
     // A third-party middleware cannot ask for itself. Returned as it came when
     // there is no `owns`, so a mount without one registers exactly what it
     // always has.
@@ -760,7 +771,7 @@ export function serveSPA<E extends import("hono").Env>(app: Hono<E>, config: Ser
         // The app's pages, not the API or the probes that share the scope of
         // an app at "/". An explicit policy already on the response wins, as
         // an explicit Cache-Control does below.
-        if (!isExcludedFromApp(c.req.path) && !c.res.headers.has("content-security-policy")) {
+        if (!isNotTheApps(c) && !c.res.headers.has("content-security-policy")) {
             c.header("Content-Security-Policy", contentSecurityPolicy);
         }
         if (c.res.headers.has("cache-control")) return;
@@ -983,7 +994,7 @@ export function serveSPA<E extends import("hono").Env>(app: Hono<E>, config: Ser
         if (c.req.method !== "GET" && c.req.method !== "HEAD") return next();
         // Skip excluded paths (API, health checks, sibling apps), and requests
         // another app owns.
-        if (declines(c) || isExcludedFromApp(c.req.path)) {
+        if (declines(c) || isNotTheApps(c)) {
             return next();
         }
 
