@@ -71,10 +71,10 @@ const EVERY_ROW = [
     ["GET", "/api/auth/keys"],
     ["POST", "/api/auth/keys"],
     ["DELETE", "/api/auth/keys/:id"],
-    // One router mounted at several paths is an endpoint at each of them. The
-    // platform's own, `/api/admin/mcp`, is a known gap (`UNDOCUMENTED`).
+    // One router mounted at several paths is an endpoint at each of them.
     ["POST", "/mcp"],
-    ["POST", "/api/admin/apps/mcp"]
+    ["POST", "/api/admin/apps/mcp"],
+    ["POST", "/api/admin/mcp"]
 ];
 
 test("endpoint index: a fully documented surface has nothing missing", () => {
