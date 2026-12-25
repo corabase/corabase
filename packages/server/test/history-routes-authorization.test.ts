@@ -291,17 +291,24 @@ describe("GET /:slug/:id/history — pagination window", () => {
         expect(fetchHistory).not.toHaveBeenCalled();
     });
 
-    it("reports the offset that was applied, not the one asked for", async () => {
-        // `meta` is what a client paginates on. Echoing a requested offset the
-        // route did not honour makes it advance past rows it never received.
+    // Read as 0, it answered the first page again to a caller asking for another.
+    it.each(["abc", "-5", "1.5", "3abc"])("refuses offset=%s, as every other list does", async (offset) => {
         const { app, fetchHistory } = mount({ visibleToCaller: ["post-bob"] });
 
-        const res = await listHistory(app, "/api/data/posts/post-bob/history?limit=100&offset=-5");
+        const res = await listHistory(app, `/api/data/posts/post-bob/history?limit=100&offset=${offset}`);
 
-        const meta = (await res.json() as { meta: { limit: number; offset: number } }).meta;
-        expect(meta.limit).toBe(100);
-        expect(meta.offset).toBe(0);
-        expect(fetchHistory).toHaveBeenCalledWith("posts", "post-bob", { limit: 100, offset: 0, life: { inTrash: false } });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ error: { code: "INVALID_OFFSET", message: expect.stringContaining("`offset`") } });
+        expect(fetchHistory).not.toHaveBeenCalled();
+    });
+
+    it("reports the page it served", async () => {
+        const { app, fetchHistory } = mount({ visibleToCaller: ["post-bob"] });
+
+        const res = await listHistory(app, "/api/data/posts/post-bob/history?limit=100&offset=5");
+
+        expect(await res.json()).toMatchObject({ meta: { limit: 100, offset: 5 } });
+        expect(fetchHistory).toHaveBeenCalledWith("posts", "post-bob", { limit: 100, offset: 5, life: { inTrash: false } });
     });
 
     it("still defaults an absent limit rather than reading every revision", async () => {

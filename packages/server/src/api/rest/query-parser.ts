@@ -606,6 +606,11 @@ function parseWindowParam(raw: unknown, name: string, minimum: number, code: str
     return value;
 }
 
+/** A list route's `?offset=`, 0 when absent: the rule of {@link parseWindowParam}, for a route with its own window. */
+export function resolveListOffsetParam(raw: string | undefined): number {
+    return raw ? parseWindowParam(raw, "offset", 0, "INVALID_OFFSET") : 0;
+}
+
 /**
  * Parse query parameters into QueryOptions
  */

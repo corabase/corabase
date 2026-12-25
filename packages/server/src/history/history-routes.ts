@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { HonoEnv } from "../api/types";
 import { ApiError, errorHandler } from "../api/errors";
-import { resolveListLimitParam } from "../api/rest/query-parser";
+import { resolveListLimitParam, resolveListOffsetParam } from "../api/rest/query-parser";
 import { DataDriver, hasAdminRole, scopeGrants, type AuthAdapter, type RowHistoryEntry, type SecurityRule, type TableDescriptor } from "@corabase/types";
 import { httpMethodToOperation } from "../auth/api-keys/http-operation";
 import { refuseSimulatedWrite } from "../auth/simulation-read-only";
@@ -555,7 +555,7 @@ export function createHistoryRoutes(params: {
      *
      * Query params:
      *   limit  (default 20, maximum 100 — above that the request is refused)
-     *   offset (default 0)
+     *   offset (default 0; refused when it is not a whole number of 0 or more)
      */
     router.get("/:slug/:id/history", async (c) => {
         const slug = c.req.param("slug");
@@ -568,35 +568,22 @@ export function createHistoryRoutes(params: {
             defaultLimit: HISTORY_DEFAULT_LIMIT,
             maxLimit: HISTORY_MAX_LIMIT
         });
-        const parsedOffset = parseInt(c.req.query("offset") ?? "0", 10);
-        const offset = Number.isNaN(parsedOffset) ? 0 : parsedOffset;
+        const offset = resolveListOffsetParam(c.req.query("offset"));
 
         const served = historyTable(slug);
         const { scoped, id, life } = await authorizeEntityRead(c, served, c.req.param("id"));
 
         const tableName = served.table.slug;
 
-        // Echo back the offset that was actually applied, not the one asked
-        // for. A client paginating on `meta` — which is what `meta` is for —
-        // would otherwise advance by the number it requested while receiving
-        // the clamped number, and skip every row in between. (The limit can no
-        // longer differ from the request: an unservable one was refused above.)
-        const appliedLimit = limit;
-        const appliedOffset = Math.max(offset, 0);
-
-        const result = await historyService.fetchHistory(tableName, id, {
-            limit: appliedLimit,
-            offset: appliedOffset,
-            life
-        });
+        const result = await historyService.fetchHistory(tableName, id, { limit, offset, life });
 
         return c.json({
             data: await servedHistoryEntries(result.data, served.table, requestViewer(c), scoped),
             meta: {
                 total: result.total,
-                limit: appliedLimit,
-                offset: appliedOffset,
-                hasMore: appliedOffset + result.data.length < result.total
+                limit,
+                offset,
+                hasMore: offset + result.data.length < result.total
             }
         });
     });
