@@ -1505,14 +1505,15 @@ function emitRelationProperties(
         const fieldKey = relation.localField;
         if (emitted.has(fieldKey)) continue;
 
-        const foreignKey = idSchemaFor(lookup(relation.target));
+        const column = table.columns.find(candidate => candidate.key === fieldKey);
+        const key = idSchemaFor(lookup(relation.target));
+        const foreignKey = column?.nullable ? orNull(key) : key;
         const shadowedByInclude = relation.name === fieldKey;
         properties[fieldKey] = shadowedByInclude
             ? { oneOf: [foreignKey, includedRelationSchema(relation, registeredSchemas)] }
             : { ...foreignKey, description: `Foreign key into \`${relation.target}\`` };
         emitted.add(fieldKey);
 
-        const column = table.columns.find(candidate => candidate.key === fieldKey);
         if (column && !column.nullable && !shadowedByInclude) required.push(fieldKey);
     }
 
@@ -1578,7 +1579,7 @@ export function buildTableSchema(
         properties[column.key] = columnSchema(column);
         emitted.add(column.key);
 
-        if (!column.nullable && !column.primaryKey) required.push(column.key);
+        if (column !== keyColumn && (!column.nullable || column.primaryKey)) required.push(column.key);
     }
 
     emitRelationProperties(table, properties, required, emitted, registeredSchemas, lookup);
@@ -1733,10 +1734,10 @@ function buildTableUpdateSchema(table: TableDescriptor, lookup: TableLookup): Re
     return rest;
 }
 
-/** Whether the database (or the server) fills a column a create leaves out: a non-literal default, or generation. */
-function databaseFills(column: ColumnDescriptor): boolean {
-    const fill = column.default?.kind;
-    return fill === "database" || fill === "server" || fill === "sql" || fill === "random-uuid" || fill === "identity" || column.generated !== undefined;
+/** Whether the database or the server fills a column a create leaves out, as the SDK's `Insert` reads it: any default, a stamp, a sequence, or generation. */
+function filledWhenAbsent({ type, ...column }: ColumnDescriptor): boolean {
+    return column.default !== undefined || column.stamp !== undefined || column.generated !== undefined
+        || type.kind === "smallserial" || type.kind === "serial" || type.kind === "bigserial";
 }
 
 /**
@@ -1768,8 +1769,9 @@ export function buildTableInputSchema(table: TableDescriptor, lookup: TableLooku
         properties[column.key] = columnSchema(column);
         emitted.add(column.key);
 
-        // A column the database fills may be left out of a create.
-        if (!column.nullable && !column.primaryKey && !databaseFills(column)) {
+        // A column something else fills may be left out of a create. A key
+        // nothing fills may not, nor any part of a key of several columns.
+        if ((!column.nullable || column.primaryKey) && !filledWhenAbsent(column)) {
             required.push(column.key);
         }
     }
@@ -1824,10 +1826,11 @@ function emitWritableRelations(
         properties[key] = schema;
         emitted.add(key);
     };
-    const belongsTo = (relation: RelationDescriptor): Record<string, unknown> => ({
-        ...idSchemaFor(lookup(relation.target)),
-        description: `The \`${relation.target}\` row this belongs to.`
-    });
+    const belongsTo = (relation: Extract<RelationDescriptor, { kind: "belongsTo" }>): Record<string, unknown> => {
+        const key = idSchemaFor(lookup(relation.target));
+        const optional = table.columns.find(column => column.key === relation.localField)?.nullable;
+        return { ...(optional ? orNull(key) : key), description: `The \`${relation.target}\` row this belongs to.` };
+    };
 
     for (const relation of table.relations) {
         if (relation.kind === "belongsTo") emit(relation.localField, belongsTo(relation));
@@ -1867,10 +1870,20 @@ function emitWritableRelations(
 }
 
 /**
+ * A schema that also takes `null`, as OpenAPI 3.0 spells it. An enum lists it
+ * among its values; a schema that states no type takes it as it is.
+ */
+function orNull(schema: Record<string, unknown>): Record<string, unknown> {
+    if (schema.type === undefined && schema.oneOf === undefined) return schema;
+    return { ...schema, nullable: true, ...(Array.isArray(schema.enum) && { enum: [...schema.enum, null] }) };
+}
+
+/**
  * A column as an OpenAPI 3.0 schema object, with its access rules annotated.
  */
 function columnSchema(column: ColumnDescriptor): Record<string, unknown> {
-    const schema = columnTypeSchema(column);
+    const typed = columnTypeSchema(column);
+    const schema = column.nullable && !column.primaryKey ? orNull(typed) : typed;
     const access = documentedAccess(column);
     const annotation = accessAnnotation(access);
     if (!annotation) return schema;

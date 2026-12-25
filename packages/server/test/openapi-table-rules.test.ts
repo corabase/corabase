@@ -25,7 +25,7 @@ const properties = schemaOf(spec, "Item").properties ?? {};
 
 describe("the read schema of rules the descriptor carries", () => {
     it("states a text column's `.oneOf()` as an enum", () => {
-        expect(properties.status).toMatchObject({ type: "string", enum: ["draft", "live"] });
+        expect(properties.status).toMatchObject({ type: "string", nullable: true, enum: ["draft", "live", null] });
     });
 
     it("states `uniqueItems`", () => {

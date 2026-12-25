@@ -1512,8 +1512,8 @@ describe("list_tables names the tables; describe_table gives one's schema", () =
 
         expect(row.required).toContain("title");
         expect(create.required).toEqual(["title"]);
-        expect(row.properties.status.enum).toEqual(["draft", "published"]);
-        expect(create.properties.status.enum).toEqual(["draft", "published"]);
+        expect(row.properties.status.enum).toEqual(["draft", "published", null]);
+        expect(create.properties.status.enum).toEqual(["draft", "published", null]);
         expect(row.properties.authorId.description).toContain("authors");
         expect(Object.keys(create.properties)).toEqual(expect.arrayContaining(["authorId", "author"]));
         expect(Object.keys(create.properties)).not.toContain("created_at");
