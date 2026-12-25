@@ -6,8 +6,9 @@
  * the lock went, ahead of the people still there: 60 of 100 places in line
  * belonged to nobody.
  *
- * What has begun is another matter: a write that has its connection is
- * finished, whoever is there to hear of it.
+ * A write is another matter: whoever sends one and hangs up, a webhook, a tab
+ * closed right after Save, has asked for it to be stored, and nobody could tell
+ * them that it was not. It waits its turn whoever is there to hear of it.
  */
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -114,10 +115,10 @@ afterEach(async () => {
 });
 
 describe("a request whose client goes while it waits for a connection", () => {
-    it.each([["a list", "GET", "/api/data/notes"], ["a row", "GET", "/api/data/notes/a"],
-        ["a count", "GET", "/api/data/notes/count"], ["a write", "POST", "/api/data/notes"], ["a delete", "DELETE", "/api/data/notes/a"]
-    ])("%s leaves the line and is never sent", async (_, method, path) => {
-        const ask = () => send(method, path, method === "POST" ? { id: "a", body: "b" } : undefined);
+    it.each([["a list", "GET", "/api/data/notes", undefined], ["a row", "GET", "/api/data/notes/a", undefined],
+        ["a count", "GET", "/api/data/notes/count", undefined], ["a search", "POST", "/api/data/notes/query", { limit: 1 }]
+    ])("%s leaves the line and is never sent", async (_, method, path, body) => {
+        const ask = () => send(method, path, body);
         await ask().status;
         const one = sent();
         expect(one).not.toEqual([]);
@@ -135,11 +136,48 @@ describe("a request whose client goes while it waits for a connection", () => {
         expect(sent()).toEqual(one);
     });
 
-    it("a frame of a socket that closes leaves too, and so does what it subscribed to", async () => {
+    it.each([["a create", "POST", "/api/data/notes", { id: "a", body: "b" }],
+        ["an update, whose row is read first", "PATCH", "/api/data/notes/a", { body: "b" }],
+        ["a delete", "DELETE", "/api/data/notes/a", undefined],
+        ["several rows", "POST", "/api/data/notes/bulk", { rows: [{ id: "a", body: "b" }] }],
+        ["a batch", "POST", "/api/data/_batch", { operations: [{ op: "create", table: "notes", values: { id: "a", body: "b" } }] }]
+    ])("%s is made all the same", async (_, method, path, body) => {
+        await send(method, path, body).status;
+        const one = sent();
+        expect(one).not.toEqual([]);
+        database.received.length = 0;
+        await lockEverything();
+        const request = send(method, path, body);
+        await inLine(1);
+        request.leave();
+        await request.status;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(pool.waitingCount).toBe(1);
+        unlock();
+        await until("what a client that stayed had sent", () => sent().length >= one.length);
+        await poolIsWhole();
+        expect(sent()).toEqual(one);
+    });
+
+    it("a write by a frame of a socket that closes is made too", async () => {
         const socket = new WebSocket(`ws://127.0.0.1:${port}/`);
         await new Promise((resolve) => socket.on("open", resolve));
         await lockEverything();
         socket.send(JSON.stringify({ type: "SAVE", requestId: "1", payload: { path: "notes", id: "a", values: { id: "a", body: "b" }, status: "new" } }));
+        await inLine(1);
+        socket.terminate();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(pool.waitingCount).toBe(1);
+        unlock();
+        await until("the row stored", () => /insert into/i.test(sent().join("; ")));
+        await poolIsWhole();
+    });
+
+    it("a read by a frame of a socket that closes leaves too, and so does what it subscribed to", async () => {
+        const socket = new WebSocket(`ws://127.0.0.1:${port}/`);
+        await new Promise((resolve) => socket.on("open", resolve));
+        await lockEverything();
+        socket.send(JSON.stringify({ type: "COUNT", requestId: "1", payload: { path: "notes" } }));
         socket.send(JSON.stringify({ type: "FETCH_COLLECTION", requestId: "2", payload: { path: "notes" } }));
         socket.send(JSON.stringify({ type: "subscribe_collection", payload: { path: "notes", subscriptionId: "s" } }));
         await inLine(3);
@@ -249,7 +287,7 @@ describe("a place in line", () => {
         await lockEverything();
         const gone = new AbortController();
         gone.abort();
-        await expect(connectionFor(pool, { signal: () => gone.signal, writing: false }, true)).rejects.toMatchObject(refused);
+        await expect(connectionFor(pool, { signal: () => gone.signal, writing: false }, false)).rejects.toMatchObject(refused);
         expect(pool.waitingCount).toBe(0);
     });
 

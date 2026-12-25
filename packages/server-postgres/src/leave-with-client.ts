@@ -5,11 +5,10 @@
  * everybody waits: those who closed the tab or gave up too, whose retries stand
  * in line behind them. Served in turn, each did its work for nobody first.
  *
- * Only a request that waits leaves, and only before its first write has a
- * connection. From then on it is finished whoever is there to hear of it, so
- * no write is cut half way: not the statement, nor what follows its commit. A
- * request that finds a connection free is served as ever, so a write sent and
- * not waited for is still made.
+ * Only a read leaves, and only one that waits. A write is made whoever is there
+ * to hear of it: a service that posts and hangs up, or a tab closed right after
+ * Save, has asked for it, and nobody could tell them that it was not made. Nor
+ * does anything leave that comes after a write of the same request.
  */
 import type { Pool, PoolClient } from "pg";
 import { ApiError } from "@corabase/server";
@@ -25,7 +24,7 @@ export const LEAVES_WITH_CLIENT: unique symbol = Symbol.for("corabase.db.leavesW
 export interface ServedClient {
     /** Aborted once it has gone. Asked for only when the request has to wait. */
     signal(): AbortSignal;
-    /** Set once a write has a connection: from then on nothing is left undone. */
+    /** Set by a write: from then on nothing is left undone. */
     writing: boolean;
 }
 
@@ -37,7 +36,7 @@ export function leaveWithClient(driver: object, signal: () => AbortSignal): void
 
 /** Nobody is left to read this answer; it is here for the request log. */
 const clientHasGone = (): ApiError =>
-    new ApiError(499, "CLIENT_CLOSED_REQUEST", "The client went away while its request waited for a database connection, so nothing was read or written.", undefined, true);
+    new ApiError(499, "CLIENT_CLOSED_REQUEST", "The client went away while its request waited for a database connection, so nothing was read.", undefined, true);
 
 /** Whether `pool` has no connection to give now. */
 function isFull(pool: Pool): boolean {
@@ -80,7 +79,6 @@ function connectUnlessGone(pool: Pool, signal: AbortSignal): Promise<PoolClient>
 
 /** A connection of `pool` for a transaction of the request `served` is the client of; for anybody else, `pool.connect()`. */
 export async function connectionFor(pool: Pool, served: ServedClient | undefined, writes: boolean): Promise<PoolClient> {
-    const client = await (served && !served.writing && isFull(pool) ? connectUnlessGone(pool, served.signal()) : pool.connect());
     if (served && writes) served.writing = true;
-    return client;
+    return served && !served.writing && isFull(pool) ? connectUnlessGone(pool, served.signal()) : pool.connect();
 }

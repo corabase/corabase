@@ -509,6 +509,9 @@ export const PUBLIC_TYPES = new Set([
     "CHECK_UNIQUE_FIELD"
 ]);
 
+/** Those of {@link PUBLIC_TYPES} that write nothing, and so end with their socket while they wait for a connection. */
+const READS_ROWS = new Set(["FETCH_COLLECTION", "FETCH_ONE", "COUNT", "CHECK_UNIQUE_FIELD"]);
+
 /**
  * Refuse a path whose collection — its first segment, for a nested path — this
  * server does not have, with the answer REST gives (`TABLE_NOT_FOUND`).
@@ -1878,9 +1881,8 @@ roles: verifiedUser.roles }
                                 ...(credential ? { credential } : {})
                             };
                             const scoped = await driver.withAuth(userForAuth);
-                            // A write to the accounts has steps of its own before and after it.
-                            const path: unknown = type === "DELETE" ? payload?.row?.path : payload?.path;
-                            if (typeof path !== "string" || !authCollectionAt(path)) leaveWithClient(scoped, () => gone.signal);
+                            // A write is made whoever is there to hear of it.
+                            if (READS_ROWS.has(type)) leaveWithClient(scoped, () => gone.signal);
                             return scoped;
                         } catch (e) {
                             logger.error("Failed to create RLS scoped delegate for WS request", { error: e });

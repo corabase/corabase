@@ -1,8 +1,8 @@
 /**
  * Which requests are given up when their client goes while they wait for a
- * database connection: those on an application's rows. A write to the
- * accounts is not, whose own steps (a hook, an invitation, a session ended)
- * lie before and after it. What giving up does is the driver's:
+ * database connection: those that read an application's rows. A write is not,
+ * nor what a write reads first: nobody could tell who sent it and hung up that
+ * it was not stored. What giving up does is the driver's:
  * `packages/server-postgres/test/leave-with-client.test.ts`.
  */
 import { describe, expect, it, jest } from "@jest/globals";
@@ -38,9 +38,8 @@ async function told(method: string, path: string, body?: unknown, signal?: Abort
 }
 
 describe("the requests that leave with their client", () => {
-    it.each([["GET", "/posts", undefined], ["GET", "/posts/a", undefined], ["GET", "/posts/count", undefined], ["POST", "/posts", { title: "a" }],
-        ["PATCH", "/posts/bulk", { updates: [{ id: "a", data: { title: "b" } }] }],
-        ["POST", "/_batch", { operations: [{ op: "create", table: "posts", values: { title: "a" } }] }]
+    it.each([["GET", "/posts", undefined], ["GET", "/posts/a", undefined], ["GET", "/posts/count", undefined],
+        ["GET", "/users", undefined], ["POST", "/posts/query", { limit: 1 }], ["POST", "/posts/count", {}]
     ])("%s %s", async (method, path, body) => {
         const gone = new AbortController();
         const signals = await told(method, path, body, gone.signal);
@@ -49,7 +48,10 @@ describe("the requests that leave with their client", () => {
         expect(signals.map((of) => of.aborted)).not.toContain(false);
     });
 
-    it.each([["POST", "/users", { email: "a@example.com" }], ["DELETE", "/users/a", undefined],
+    it.each([["POST", "/posts", { title: "a" }], ["PATCH", "/posts/a", { title: "a" }], ["DELETE", "/posts/a", undefined],
+        ["PATCH", "/posts/bulk", { updates: [{ id: "a", data: { title: "b" } }] }], ["POST", "/posts/bulk", { rows: [{ title: "a" }] }],
+        ["POST", "/_batch", { operations: [{ op: "create", table: "posts", values: { title: "a" } }] }],
+        ["POST", "/users", { email: "a@example.com" }], ["DELETE", "/users/a", undefined],
         ["POST", "/_batch", { operations: [{ op: "delete", table: "users", id: "a" }, { op: "create", table: "posts", values: { title: "a" } }] }]
     ])("not %s %s", async (method, path, body) => {
         expect(await told(method, path, body)).toEqual([]);

@@ -103,6 +103,12 @@ describe("the RPC router", () => {
         ]);
     });
 
+    it("makes a call that writes whether or not its caller waits for the answer", async () => {
+        const { post, calls } = harness([defineRpc("get_public_proposal", { access: "public", args: { token: json.string().required() }, write: true })], catalogueThen(catalogueRow(), []));
+        await post("get_public_proposal", { token: "a" });
+        expect(calls.map(call => [call.write, call.leaves])).toEqual([[undefined, false], [true, false]]);
+    });
+
     it("reads the catalogue once, and answers a scalar function with its value", async () => {
         const { post, calls } = harness([getPublicProposal], catalogueThen(catalogueRow({ returns_set: false, return_kind: "b", return_type: "int8" }), [{ _r: 3 }]));
         expect(await (await post("get_public_proposal", { token: "a" })).json()).toBe(3);

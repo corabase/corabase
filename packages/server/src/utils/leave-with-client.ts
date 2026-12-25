@@ -1,9 +1,11 @@
 /**
  * A request that waits for a database connection stops waiting when its client
  * goes away. The driver does it (`leave-with-client.ts` of
- * `@corabase/server-postgres`), and only for the routes that ask here: what an
- * application's own code began, a function or a webhook it receives, is
- * finished whoever is there to hear of it.
+ * `@corabase/server-postgres`), and only for the routes that ask here, which
+ * read. A write is made whoever is there to hear of it: nobody could tell a
+ * service that posts and hangs up, or a tab closed right after Save, that it was
+ * not. So is what an application's own code began, a function or a webhook it
+ * receives.
  */
 import type { Context } from "hono";
 import type { HonoEnv } from "../api/types";

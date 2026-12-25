@@ -201,7 +201,7 @@ async function call(def: AnyRpcDef, args: Record<string, unknown>, sql: RpcSqlRu
         leaves(false);
         const candidate: RpcCandidate = resolveCandidate(def, await signatures.candidates(def, sql), sent);
         const { query, params } = buildRpcStatement(def, candidate, args);
-        leaves(true);
+        leaves(def.config.write !== true);
         const rows = await sql(query, { params, write: def.config.write === true, apiValues: true, rowsOf: candidate.rowsOf ?? null });
         return shapeRpcResult(candidate, rows);
     };
