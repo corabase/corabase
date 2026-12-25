@@ -502,6 +502,21 @@ password: "Any1" }));
             expect(res.status).toBe(401);
         });
 
+        it.each(["josé@example.com", "ana@exämple.test", "ana@intranet"])("signs in the account an admin made for %s", async (email) => {
+            const app = createApp();
+            mockAuthRepo.getUserByEmail.mockResolvedValueOnce(mockUser({ email, passwordHash: "salt:hash" }));
+
+            const res = await app.request("/auth/login", json({ email, password: "ValidPass1" }));
+            expect(res.status).toBe(200);
+            expect(mockAuthRepo.getUserByEmail).toHaveBeenCalledWith(email);
+        });
+
+        it.each(["not-an-email", "a b@example.com", "", `${"a".repeat(320)}@example.com`])("returns 400 for something that is no address: %s", async (email) => {
+            const res = await createApp().request("/auth/login", json({ email, password: "ValidPass1" }));
+            expect(res.status).toBe(400);
+            expect(mockAuthRepo.getUserByEmail).not.toHaveBeenCalled();
+        });
+
         it("returns 400 for missing email field", async () => {
             const app = createApp();
             const res = await app.request("/auth/login", json({ password: "Any1" }));

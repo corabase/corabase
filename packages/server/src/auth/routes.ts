@@ -45,6 +45,7 @@ import { processAccessControl, type AccessControl } from "./access";
 import type { Context, MiddlewareHandler } from "hono";
 import { presentedRefreshToken, redactRefreshToken, clearRefreshCookie, refuseForgedSignIn } from "./cookie-utils";
 import { isDeliverableAddress } from "./deliverable-address";
+import { accountAddress } from "./admin-user-bodies";
 import { livePendingEmail, mountEmailChangeRoutes } from "./email-change-routes";
 import { servedMetadata } from "./served-metadata";
 import { createAccountProof, RECENT_SIGN_IN_MS } from "./reauthentication";
@@ -515,11 +516,11 @@ export function createAuthRoutes(config: AuthModuleConfig): Hono<HonoEnv> {
         displayName: z.string().max(255).optional()
     });
     const loginSchema = z.object({
-        email: z.string().email("Invalid email address").max(255),
+        email: accountAddress,
         password: z.string().min(1, "Password is required").max(128)
     });
     const forgotPasswordSchema = z.object({
-        email: z.string().email("Invalid email address").max(255)
+        email: accountAddress
     });
     const resetPasswordSchema = z.object({
         token: z.string().min(1, "Token is required"),

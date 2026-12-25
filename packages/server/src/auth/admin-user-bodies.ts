@@ -13,6 +13,11 @@ import { ApiError } from "../api/errors";
 /** As `POST /admin/users/import` takes one, with the 320 of the table's CHECK (RFC 5321). */
 export const isAddress = (value: string): boolean => /^[^\s@]+@[^\s@]+$/.test(value);
 const email = z.string().trim().max(320);
+/**
+ * The address of an account that is there: whatever the routes here let one be
+ * created with (`josé@example.com`), which is more than sign-up takes.
+ */
+export const accountAddress = email.refine(isAddress, "Invalid email address");
 // No longer than sign-in takes one. Null and empty are a form's way to send none.
 const password = z.string().max(128).nullish();
 const displayName = z.string().max(255).nullish();
