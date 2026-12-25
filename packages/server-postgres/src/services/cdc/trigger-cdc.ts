@@ -80,8 +80,8 @@ export const LEGACY_CDC_STATEMENT_FUNCTION = "cora.rebase_cdc_notify_statement";
 
 export { CDC_TRIGGER_NAME, LEGACY_CDC_TRIGGER_NAMES, CDC_TRIGGER_NAMES_SQL };
 
-/** How a table is instrumented: one notification per statement's ~1,000 rows, or one per row. */
-export type CdcTriggerLevel = "statement" | "row";
+/** How a table is instrumented: one notification per statement's ~1,000 rows, or one per row, with a `TRUNCATE` of the whole or without. */
+export type CdcTriggerLevel = "statement" | "row" | "partitioned";
 
 /** One trigger this module creates, as `pg_trigger` describes it. */
 interface CdcTriggerSpec {
@@ -139,7 +139,9 @@ const ALL_TRIGGER_NAMES = ALL_CDC_TRIGGER_NAMES;
 const ROW_TRIGGER_NAMES = new Set([CDC_TRIGGER_NAME, LEGACY_CDC_TRIGGER_NAMES[0]]);
 
 const triggersFor = (level: CdcTriggerLevel): readonly CdcTriggerSpec[] =>
-    level === "statement" ? CDC_STATEMENT_TRIGGERS : [CDC_ROW_TRIGGER];
+    level === "statement" ? CDC_STATEMENT_TRIGGERS
+        : level === "partitioned" ? [CDC_ROW_TRIGGER, ...CDC_STATEMENT_TRIGGERS.filter(({ name }) => name === CDC_STATEMENT_TRIGGER_NAMES.truncate)]
+            : [CDC_ROW_TRIGGER];
 
 /**
  * The level a table is instrumented at, by `pg_class.relkind`.
@@ -147,11 +149,12 @@ const triggersFor = (level: CdcTriggerLevel): readonly CdcTriggerSpec[] =>
  * A plain table gets statement triggers. A partitioned table keeps the row
  * trigger: Postgres clones a row trigger onto every partition, so a write made
  * straight to a partition is still captured, while a statement trigger on the
- * parent fires only for statements against the parent. A foreign table
+ * parent fires only for statements against the parent. That is all a
+ * `TRUNCATE` needs, which fires no row trigger. A foreign table
  * cannot have transition tables at all.
  */
 export const levelForRelkind = (relkind: string | null | undefined): CdcTriggerLevel =>
-    relkind === "p" || relkind === "f" ? "row" : "statement";
+    relkind === "p" ? "partitioned" : relkind === "f" ? "row" : "statement";
 
 /**
  * How long after a boot first converts a table from the row trigger, the
@@ -225,6 +228,11 @@ export function buildCdcFunctionSql(options: { compatUntil?: string } = {}): str
 /**
  * The row-level function: `{ schema, table, op, row }`, one per changed row.
  *
+ * On a partitioned table it runs as the clone on the partition that holds the
+ * row, so `table` is the partition, which the server may know nothing of:
+ * `root` is the table the partition belongs to, however deep. See
+ * `parseCdcPayload`.
+ *
  * A trigger attached by `id` alone reads that one column straight off the
  * row. Reaching any other key goes through `to_jsonb` of the whole row, which
  * fetches every TOASTed column and serialises it: on a table with a rich-text
@@ -243,6 +251,8 @@ DECLARE
     ident   jsonb := '{}'::jsonb;
     col     text;
     payload text;
+    more    text := '}';
+    root    json;
 BEGIN
     -- The common key, read on its own: no other column is fetched.
     IF TG_NARGS = 1 AND TG_ARGV[0] = 'id' THEN
@@ -294,12 +304,20 @@ BEGIN
 
     -- A trigger's own write: see the statement function.
     IF pg_trigger_depth() > 1 THEN
-        payload := left(payload, -1) || format(', "depth" : %s}', pg_trigger_depth());
+        more := format(', "depth" : %s}', pg_trigger_depth());
+    END IF;
+
+    SELECT json_build_object('schema', n.nspname, 'table', c.relname) INTO root
+    FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.oid = pg_catalog.pg_partition_root(TG_RELID) AND c.oid <> TG_RELID;
+    IF root IS NOT NULL THEN
+        more := format(', "root" : %s', root) || more;
     END IF;
 
     -- Never let CDC abort the write: a key too large to notify is sent as no
     -- key, which the consumer treats as a change to the whole collection.
-    IF (octet_length(payload) > ${MAX_NOTIFY_BYTES}) THEN
+    IF (octet_length(payload) + octet_length(more) > ${MAX_NOTIFY_BYTES}) THEN
         payload := json_build_object(
             'schema',    TG_TABLE_SCHEMA,
             'table',     TG_TABLE_NAME,
@@ -309,7 +327,7 @@ BEGIN
         )::text;
     END IF;
 
-    PERFORM pg_notify(notify_to, payload) FROM ${EACH_CHANNEL};
+    PERFORM pg_notify(notify_to, left(payload, -1) || more) FROM ${EACH_CHANNEL};
     RETURN NULL;
 END;
 $cora_cdc$;
