@@ -51,3 +51,32 @@ it.each([1, 6])("edits merged into one that is refused are taken apart in their 
     offline.dispose();
     disconnect();
 });
+
+it("a queue that could not be read when the app was opened is sent once it can", async () => {
+    let broken = false;
+    class Disk extends MemoryOfflineStore {
+        override listQueue: OfflineStore["listQueue"] = async (prefix) => {
+            if (broken) throw lost();
+            return super.listQueue(prefix);
+        };
+    }
+    const world = offlineWorld();
+    world.rows("posts").set("p1", { id: "p1", title: "One" });
+    const store = new Disk();
+    const first = world.tab({ store });
+    await first.table("posts").find();
+    setNavigatorOnLine(false);
+    await first.table("posts").update("p1", { title: "Mine" });
+    first.offline.dispose();
+
+    setNavigatorOnLine(true);
+    broken = true;
+    const next = world.tab({ store });
+    void next.offline.api.pending();
+    await jest.advanceTimersByTimeAsync(2_000);
+    broken = false;
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(world.rows("posts").get("p1")).toMatchObject({ title: "Mine" });
+    expect(next.offline.api.status().pending).toBe(0);
+    next.offline.dispose();
+});

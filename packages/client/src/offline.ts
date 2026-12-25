@@ -1380,6 +1380,8 @@ export class OfflineManager {
     private readonly sent = new Map<string, ScopeTicket>();
     private sentTimer?: ReturnType<typeof setTimeout>;
     private sentWait = SENT_RETRY_MS;
+    private queueTimer?: ReturnType<typeof setTimeout>;
+    private queueWait = SENT_RETRY_MS;
     /** The writes being made now — see {@link inLine}. */
     private readonly writing = new Set<WriteInLine>();
     /** How many `onConflict` callbacks are running. */
@@ -1915,6 +1917,7 @@ export class OfflineManager {
         this.connectivity.dispose();
         clearTimeout(this.othersQueueTimer);
         clearTimeout(this.sentTimer);
+        clearTimeout(this.queueTimer);
         for (const timer of this.repeatTimers) clearTimeout(timer);
         try {
             this.channel?.close();
@@ -3969,16 +3972,30 @@ data: u.data as AnyRow })),
                 if (this.scope !== scope) return;
                 this.queue = queue;
                 this.queueReady = true;
+                this.queueWait = SENT_RETRY_MS;
                 this.patchStatus({ pending: queue.length });
                 this.notifyQueue();
                 // Left by an earlier visit: nothing was set in this one to send it.
                 void this.resume();
             }).catch(() => {
                 // The next to ask reads it again: what is in it is still to be sent.
-                if (this.queueLoad === load) this.queueLoad = undefined;
+                if (this.queueLoad !== load) return;
+                this.queueLoad = undefined;
+                this.loadQueueLater();
             });
         }
         return this.queueLoad;
+    }
+
+    /** Nobody may ask again in this visit, and until the queue is read nothing in it is sent. */
+    private loadQueueLater(): void {
+        if (this.disposed || this.queueTimer !== undefined) return;
+        this.queueTimer = setTimeout(() => {
+            this.queueTimer = undefined;
+            void this.ensureQueueLoaded();
+        }, this.queueWait);
+        unref(this.queueTimer);
+        this.queueWait = Math.min(this.queueWait * 2, MAX_SENT_RETRY_MS);
     }
 
     /**
