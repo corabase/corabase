@@ -13,6 +13,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
+import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { pgliteNodePg } from "./helpers/spg-b-pglite-node-pg";
 
@@ -51,6 +52,19 @@ describe("history order within one transaction", () => {
 
         const { data } = await history.fetchHistory("docs", "1");
         expect(data.map(entry => (entry.values as { title: string }).title)).toEqual(["c", "b", "a"]);
+    });
+
+    it("says when in RFC 3339, to the microsecond that keeps a row's entries apart", async () => {
+        const state = await ensureHistoryTableExists(db);
+        const history = new HistoryService(db, undefined, { ...state, pruneOnRecord: false });
+        // Postgres's own text, `2026-03-29 02:30:00.1234+02`, is an Invalid Date in Safari.
+        await db.execute(sql`SET TIME ZONE 'Europe/Madrid'`);
+        await db.execute(sql`INSERT INTO cora.entity_history (id, table_name, entity_id, action, updated_at) VALUES
+            ('new', 'docs', '1', 'update', '2026-03-29T01:30:00.123457Z'), ('old', 'docs', '1', 'create', '2026-03-29T01:30:00.123456Z')`);
+
+        const { data } = await history.fetchHistory("docs", "1");
+        expect(data.map(entry => entry.updated_at)).toEqual(["2026-03-29T01:30:00.123457Z", "2026-03-29T01:30:00.123456Z"]);
+        expect((await history.fetchHistoryEntry("old"))?.updated_at).toBe("2026-03-29T01:30:00.123456Z");
     });
 
     it("lists a revert and the revert of that revert in the order they were written", async () => {

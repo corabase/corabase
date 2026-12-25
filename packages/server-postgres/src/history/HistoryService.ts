@@ -35,6 +35,13 @@ interface RowLife {
 
 const logPruneFailure = (error: unknown) => logger.error("History prune failed", { error });
 
+/**
+ * When an entry was written, as the API spells an instant: Postgres's own text
+ * is an Invalid Date in Safari. All six digits, which is what tells apart the
+ * entries of one write; `Date` would keep three.
+ */
+const SERVED_INSTANT = sql.raw("to_char(entity_history.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS updated_at");
+
 /** Entries one statement of {@link HistoryService.pruneExpired} deletes at most. */
 export const PRUNE_BATCH_SIZE = 5_000;
 
@@ -294,12 +301,12 @@ export class HistoryService {
             `),
             this.db.execute(sql`
                 SELECT id, table_name, entity_id, action, changed_fields,
-                       "values", previous_values, updated_by, updated_at, ${this.formatColumn()}
+                       "values", previous_values, updated_by, ${SERVED_INSTANT}, ${this.formatColumn()}
                 FROM cora.entity_history
                 WHERE table_name = ${tableName}
                   AND entity_id = ${String(id)}
                   ${ofLife}
-                ORDER BY updated_at DESC, id DESC
+                ORDER BY entity_history.updated_at DESC, id DESC
                 LIMIT ${limit}
                 OFFSET ${offset}
             `)
@@ -323,7 +330,7 @@ export class HistoryService {
     async fetchHistoryEntry(historyId: string, life?: RowLife): Promise<HistoryEntry | null> {
         const result = await this.db.execute(sql`
             SELECT id, table_name, entity_id, action, changed_fields,
-                   "values", previous_values, updated_by, updated_at, ${this.formatColumn()}
+                   "values", previous_values, updated_by, ${SERVED_INSTANT}, ${this.formatColumn()}
             FROM cora.entity_history
             WHERE id = ${historyId}
         `);
