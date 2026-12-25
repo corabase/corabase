@@ -89,7 +89,8 @@ async function play(seed: number, opened: OfflineManager[], { flaky = false, clo
     jest.spyOn(Math, "random").mockImplementation(random);
     const hex = (digits: number) => Array.from({ length: digits }, () => below(16).toString(16)).join("");
     jest.spyOn(crypto, "randomUUID").mockImplementation(() => `${hex(8)}-${hex(4)}-4${hex(3)}-8${hex(3)}-${hex(12)}` as const);
-    jest.setSystemTime(START + seed * 30 * 86_400_000);
+    // Not centuries ahead: a temporary number holds the time, and has to stay a safe integer.
+    jest.setSystemTime(START + (seed % 1_000) * 30 * 86_400_000);
 
     const serialIds = chance(0.5);
     // Each person's rows, by the same ids: what the server's rules leave of it for them.
