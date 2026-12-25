@@ -27,6 +27,9 @@ const tree = (slug: string, onDelete?: "cascade" | "restrict"): AnyTableDef => {
     const def: AnyTableDef = defineTable(slug, { columns, relations: { parent: rel.belongsTo(() => def, { localKey: "parent_id", onDelete }) }, rls: [...RLS] });
     return def;
 };
+/** Two tables that point at each other: a deleted row takes rows of its own table along through the other. */
+const there: AnyTableDef = defineTable("there", { columns, relations: { back: rel.belongsTo(() => back, { localKey: "back_id", onDelete: "cascade" }) }, rls: [...RLS] });
+const back: AnyTableDef = defineTable("back", { columns, relations: { there: rel.belongsTo(() => there, { localKey: "there_id" }) }, rls: [...RLS] });
 const slugged = defineTable("slugged", { columns: { ...columns, slug: col.text().unique() }, rls: [...RLS] });
 const TREES = [tree("cascading", "cascade"), tree("emptied"), tree("restricted", "restrict")];
 
@@ -60,7 +63,7 @@ const readersOn = (on: RealtimeService) => [...read.get(on) ?? []].sort();
 
 beforeEach(async () => {
     read = new Map();
-    s = await pgliteStand([plain, kept, binned, boards, cards, slugged, ...TREES], [...TABLES, "cards", "slugged", "cascading", "emptied", "restricted"].map(table =>
+    s = await pgliteStand([plain, kept, binned, boards, cards, there, back, slugged, ...TREES], [...TABLES, "cards", "there", "back", "slugged", "cascading", "emptied", "restricted"].map(table =>
         `INSERT INTO ${table} (id, owner_id, title) SELECT i, 'u' || (i % ${LISTS}), 't' FROM generate_series(1, 60) i;`).join("\n")
         + "INSERT INTO boards (id) VALUES (1); UPDATE cards SET board_id = 1;", { policies: true });
 }, 60_000);
@@ -176,6 +179,15 @@ describe("a DELETE of a row whose children, in the same table and on other lists
         await openLists(s.realtime, table);
         expect((await run(table)).status).toBeLessThan(300);
         await settle();
+        expect(readersOn(s.realtime)).toHaveLength(LISTS);
+    }, 60_000);
+
+    it.each(deletes)("through another table, %s, reads every list too", async (_how, run) => {
+        await s.db.exec("UPDATE there SET back_id = 1 WHERE id = 3; UPDATE back SET there_id = 3 WHERE id = 2");
+        await openLists(s.realtime, "back");
+        expect((await run("back")).status).toBeLessThan(300);
+        await settle();
+        expect((await s.rows("SELECT there_id FROM back WHERE id = 2"))[0].there_id).toBeNull();
         expect(readersOn(s.realtime)).toHaveLength(LISTS);
     }, 60_000);
 

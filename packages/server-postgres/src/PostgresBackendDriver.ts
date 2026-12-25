@@ -2618,14 +2618,26 @@ export class PostgresBackendDriver implements DataDriver {
 
     /**
      * Whether deleting a row of `table` has the database delete or empty others
-     * of it, through a link to itself. Nobody is told of those unless changes
+     * of it: through a link to itself, or through tables whose rows go with it
+     * and which rows here point back at. Nobody is told of those unless changes
      * are captured, so every list on the table then looks again.
      */
     private deleteChangesOtherRows(table: RuntimeTable | undefined): boolean {
-        return [...table?.relations.values() ?? []].some(relation => relation.kind === "belongsTo"
-            && relation.target === table?.slug && relation.constraint
-            && relation.onDelete !== "restrict" && relation.onDelete !== "no action")
-            && !this.realtimeService.isCdcActive();
+        if (!table || this.realtimeService.isCdcActive()) return false;
+        const tables = this.registry.declaredTables();
+        // Grows as it is walked: every table that loses rows with this one.
+        const losing = new Set([table.slug]);
+        for (const slug of losing) {
+            for (const other of tables) {
+                for (const relation of other.relations.values()) {
+                    if (relation.kind !== "belongsTo" || relation.target !== slug || !relation.constraint
+                        || relation.onDelete === "restrict" || relation.onDelete === "no action") continue;
+                    if (other.slug === table.slug) return true;
+                    if (relation.onDelete === "cascade") losing.add(other.slug);
+                }
+            }
+        }
+        return false;
     }
 
     /**
