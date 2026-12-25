@@ -169,6 +169,14 @@ function assertTableShape(builder: string, name: unknown, config: unknown): void
         if (!isColumnBuilder(column)) {
             throw new Error(`Column "${key}" of table "${name}" is not a \`col.*\` builder.`);
         }
+        // Read off a write that does not name it, such a key answers with the
+        // function every object has, whose text was then stored. A view is not written.
+        if (key in Object.prototype && builder !== "defineView") {
+            throw new Error(
+                `Column "${key}" of table "${name}" has the name of something every JavaScript object has. ` +
+                `Give it another key and name the column in its builder: \`${key}Value: col.text("${key}")\`.`
+            );
+        }
     }
     const relations = "relations" in config ? config.relations : undefined;
     if (relations !== undefined) {
@@ -178,6 +186,9 @@ function assertTableShape(builder: string, name: unknown, config: unknown): void
         for (const [key, relation] of Object.entries(relations)) {
             if (!isRelationDef(relation)) {
                 throw new Error(`Relation "${key}" of table "${name}" is not a \`rel.*\` result.`);
+            }
+            if (key in Object.prototype) {
+                throw new Error(`Relation "${key}" of table "${name}" has the name of something every JavaScript object has. Give it another name.`);
             }
             if (key in columns) {
                 throw new Error(
