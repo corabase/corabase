@@ -379,6 +379,7 @@ authRoles
 authUid
 BACKGROUND_WORKERS_METRIC
 backupStorageFromEnv
+base64Of
 BATCH_REF_KEY
 blockedAddressReason
 BlockedUrlError
@@ -387,6 +388,8 @@ bucket
 builtInTableClash
 builtInTableClashMessage
 BundleError
+BYTES_TAKEN
+bytesOf
 callerClaims
 classifyProbe
 classifySurface
@@ -759,8 +762,11 @@ assertRelationReadScopes
 assertRelationWriteScopes
 assertUserCreationBodyValid
 assertWriteRequestValid
+base64Of
 builtInTableClash
 builtInTableClashMessage
+BYTES_TAKEN
+bytesOf
 clientReadsNewWireShapes
 compileLoadedSchema
 createDdlBootstrapper

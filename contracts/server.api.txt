@@ -18,6 +18,7 @@ class S3StorageController { deleteObject, getMetadata, getObject, getObjectStrea
 class SchemaLoadError { code, file }
 class UnknownStorageSourceError { knownKeys, storageId }
 class WebhookDispatcher { deliverQueuedJob, enqueueEntityChange, flush, onEntityChange, sendTest, setWebhooks, watchesTable }
+const BYTES_TAKEN
 const CORS_EXPOSED_HEADERS
 const DATABASE_UNAVAILABLE_MESSAGE
 const DOCUMENT_MIME_TYPES
@@ -64,10 +65,12 @@ function assertUploadWithinColumnLimits
 function assertUserCreationBodyValid
 function assertWriteRequestValid
 function backupStorageFromEnv
+function base64Of
 function bootFromBundle
 function bucket
 function builtInTableClash
 function builtInTableClashMessage
+function bytesOf
 function callerClaims
 function cleanupDevPortFile
 function clientReadsNewWireShapes
@@ -797,7 +800,7 @@ interface BucketOptions { account, default, engine, label, orphanSweep, publicRe
 interface BuiltInTableSpec { noun, remedy, table }
 interface ByIdReadOptions { include }
 interface CallerCredential { id, kind, name }
-interface CallerSqlOptions { apiValues, params, write }
+interface CallerSqlOptions { apiValues, params, rowsOf, write }
 interface ChangeColumnPatch { column, key, op, table }
 interface ChangeRelationPatch { name, op, relation, table }
 interface ChannelBus { kind, maxFrameBytes, publish, publishesOnDemand, start, stop }
@@ -2010,6 +2013,7 @@ type TableRow
 
 ## @corabase/server/driver
 class ApiError { badRequest, code, conflict, databaseUnavailable, details, expected, forbidden, internal, notFound, serviceUnavailable, statusCode, unauthenticated, unauthorized }
+const BYTES_TAKEN
 const DATABASE_UNAVAILABLE_MESSAGE
 const RUNTIME_DEFAULT_MAX_BODY_SIZE
 const logger { child, debug, error, info, warn }
@@ -2022,8 +2026,10 @@ function assertRelationReadScopes
 function assertRelationWriteScopes
 function assertUserCreationBodyValid
 function assertWriteRequestValid
+function base64Of
 function builtInTableClash
 function builtInTableClashMessage
+function bytesOf
 function clientReadsNewWireShapes
 function compileLoadedSchema
 function createDdlBootstrapper
