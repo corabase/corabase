@@ -28,6 +28,7 @@ import type {
     UserCreationPrepareResult
 } from "@corabase/types";
 import type { FieldViewer } from "@corabase/common";
+import { threadPoolWidth } from "../../utils/thread-pool";
 import { completeUserCreation } from "../../auth/admin-user-ops";
 import { ApiError } from "../errors";
 import { assertKnownWriteFields, assertWriteValuesValid, type RelatedTableLookup } from "./write-validation";
@@ -163,12 +164,6 @@ function withRowIndex(error: unknown, rowIndex: number): unknown {
     const named = new ApiError(error.statusCode, error.code, `Row ${rowIndex}: ${error.message}`, error.details, error.expected);
     named.stack = error.stack;
     return named;
-}
-
-/** libuv's thread pool size: how many hashes can actually run at once. */
-function threadPoolWidth(): number {
-    const configured = Number(process.env.UV_THREADPOOL_SIZE);
-    return Number.isInteger(configured) && configured > 0 ? configured : 4;
 }
 
 /** `items` through `fn`, at most `limit` at a time, answered in the order given. */

@@ -25,6 +25,7 @@ import {
     parseTransformOptions,
     InvalidTransformOptionsError,
     TransformQueue,
+    transformsAtOnce,
     TransformOverloadedError,
     transformQueue,
     transformImage,
@@ -94,6 +95,12 @@ describe("TransformQueue", () => {
         gate.release();
         await Promise.all(tasks);
         expect(peak).toBe(2);
+    });
+
+    it.each([
+        [8, 4, 3], [4, 4, 3], [2, 4, 2], [1, 4, 1], [16, 16, 4], [4, 1, 1], [4, 2, 1]
+    ])("with %i cores and %i threads runs %i, so that a sign-in finds a thread", (cores, threads, atOnce) => {
+        expect(transformsAtOnce(cores, threads)).toBe(atOnce);
     });
 
     it("refuses rather than accepting work it will not get to", async () => {

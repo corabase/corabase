@@ -8,6 +8,7 @@
 
 import os from "node:os";
 import { logger } from "../utils/logger";
+import { threadPoolWidth } from "../utils/thread-pool";
 
 /**
  * The second argument is the decoder's own limits — see `MAX_INPUT_PIXELS` and
@@ -302,9 +303,13 @@ export class TransformQueue {
  * The queue every transform goes through.
  *
  * Small on purpose: transforms are CPU-bound, so more concurrency than cores
- * buys nothing but resident bitmaps.
+ * buys nothing but resident bitmaps. And one thread of the pool they run on is
+ * left to the rest of the server: with all four encoding, a sign-in, a file
+ * read and a new database connection waited until one had finished, which for
+ * an AVIF of a phone's photo is seconds.
  */
-const MAX_TRANSFORMS = Math.max(1, Math.min(4, os.availableParallelism?.() ?? os.cpus().length));
+const CORES = os.availableParallelism?.() ?? os.cpus().length;
+const MAX_TRANSFORMS = transformsAtOnce(CORES, threadPoolWidth());
 const MAX_WAITING = 64;
 export const transformQueue = new TransformQueue(MAX_TRANSFORMS, MAX_WAITING);
 
@@ -313,7 +318,12 @@ export const transformQueue = new TransformQueue(MAX_TRANSFORMS, MAX_WAITING);
  * transformed: an image that waits is not in memory yet, and one slow to
  * arrive from its store does not keep a transform from running.
  */
-export const transformSourceQueue = new TransformQueue(MAX_TRANSFORMS * 2, MAX_WAITING);
+export const transformSourceQueue = new TransformQueue(Math.max(1, Math.min(4, CORES)) * 2, MAX_WAITING);
+
+/** @internal How many images are transformed at once. Exported for its test. */
+export function transformsAtOnce(cores: number, threads: number): number {
+    return Math.max(1, Math.min(4, cores, threads - 1));
+}
 
 /**
  * Apply image transformations and return the result buffer + content type.
