@@ -14,20 +14,16 @@
  * column is read and appended to `schema.sql` as `ALTER TABLE … SET DEFAULT`,
  * and Atlas finds nothing to change.
  *
- * Two kinds are left out, because Atlas already does something else with them:
- *
- * - a DEFAULT reading a sequence (`nextval(…)`). Atlas does not manage
- *   sequences and leaves those DEFAULTs alone, and the sequence does not exist
- *   in the scratch database Atlas loads `schema.sql` into.
- * - a DEFAULT calling a function or operator the database defines (an
- *   extension's `uuid_generate_v4()`, a project's own function). The scratch
- *   database has none of them, and Atlas refuses such a column whether or not
- *   it is in `schema.sql`; adding it would only change the error.
+ * The functions and sequences such a DEFAULT calls are made in the scratch
+ * database Atlas loads `schema.sql` into (`scratch-types.ts`). One kind is left
+ * out: the sequence a `serial` column brought with it, which Atlas leaves alone
+ * and which only exists beside that column.
  */
 import { declaredDatabaseExtensions, type CompiledTable } from "@corabase/types";
 import { databaseOwnsDefault } from "@corabase/common";
 import { planSchema } from "./plan/plan-schema";
 import type { Queryable } from "./ensure-tables";
+import { COMES_WITH_ITS_COLUMN } from "./scratch-types";
 
 /** A column whose DEFAULT the tables leave to the database. */
 export interface DatabaseOwnedDefaultColumn {
@@ -68,7 +64,7 @@ export function databaseOwnedDefaultColumns(tables: readonly CompiledTable[]): D
 
 /**
  * Every column DEFAULT outside the system schemas, and whether Atlas can carry
- * it (see the module comment for the two it cannot).
+ * it (see the module comment for the one it cannot).
  *
  * Rendered with only `pg_catalog` on the search path, so anything outside it
  * comes back schema-qualified and reads the same in whichever database
@@ -84,12 +80,8 @@ const LIVE_DEFAULTS_SQL = `
                FROM pg_depend dep
                WHERE dep.classid = 'pg_attrdef'::regclass
                  AND dep.objid = d.oid
-                 AND (
-                     (dep.refclassid = 'pg_class'::regclass
-                         AND EXISTS (SELECT 1 FROM pg_class s WHERE s.oid = dep.refobjid AND s.relkind = 'S'))
-                     OR (dep.refclassid IN ('pg_proc'::regclass, 'pg_operator'::regclass)
-                         AND dep.refobjid >= 16384)
-                 )
+                 AND dep.refclassid = 'pg_class'::regclass
+                 AND EXISTS (SELECT 1 FROM pg_class s WHERE s.oid = dep.refobjid AND s.relkind = 'S' AND ${COMES_WITH_ITS_COLUMN})
            ) AS "uncarried"
     FROM pg_attrdef d
     JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum

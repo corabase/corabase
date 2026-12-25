@@ -1,7 +1,9 @@
 /**
  * What a table can be written with that Atlas does not bring along: an
  * extension (`citext`, `uuid_generate_v4()`), a domain, a range or composite
- * type, an enum in a schema the project does not declare.
+ * type, an enum in a schema the project does not declare, a function or a
+ * sequence of the database's own that a DEFAULT, a generated column or an index
+ * calls.
  *
  * Atlas plans in an empty scratch database, twice: it replays the declared
  * tables there, clears it, and replays the live ones. A type it has no model of
@@ -15,11 +17,13 @@
  * migration that creates one itself still can. It lives in `crdb_internal`, a
  * name Atlas takes for a system schema and leaves alone.
  */
+import { CORABASE_SCHEMA } from "@corabase/types";
+
 import { atlasExcludePattern } from "./atlas-exclude";
 
 /** Something the live database has, and the statement that makes one like it. */
 export interface ScratchType {
-    kind: "extension" | "domain" | "range" | "composite" | "enum";
+    kind: "extension" | "domain" | "range" | "composite" | "enum" | "function" | "sequence";
     schema: string;
     name: string;
     /** What a statement that needs it says: its name, or those of an extension's types, functions and operator classes. */
@@ -39,6 +43,14 @@ export interface RefusedScratchType {
     reason: string;
 }
 
+/** Whether Atlas makes the sequence `s` with the column it counts for, as an SQL condition. */
+export const COMES_WITH_ITS_COLUMN = `EXISTS (
+          SELECT 1 FROM pg_depend d
+          LEFT JOIN pg_class o ON o.oid = d.refobjid
+          LEFT JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+          WHERE d.classid = 'pg_class'::regclass AND d.objid = s.oid
+            AND (d.deptype IN ('i', 'e') OR (d.deptype = 'a' AND s.relname ~ '^[A-Za-z0-9_$]+$' AND s.relname = o.relname || '_' || a.attname || '_seq')))`;
+
 /**
  * Every extension and type of the live database that a column could be of. Read
  * with an empty `search_path`, for `format_type` to name each schema.
@@ -51,6 +63,12 @@ export interface RefusedScratchType {
  *
  * A domain is copied without its CHECK: planning reads the name and the base
  * type, and the CHECK may call a function the scratch database does not have.
+ *
+ * A function is copied as what it takes and returns, and does nothing: planning
+ * never calls it, and what it does may need tables that are not there. One over
+ * a table's row is left out, for the same reason. A sequence is one Atlas
+ * does not make with its column: no column owns it, or it is not called
+ * `<table>_<column>_seq` (the table was renamed), or that name needs quotes.
  *
  * `$1` is the schemas on the connection's own `search_path`.
  */
@@ -74,6 +92,15 @@ export const SCRATCH_TYPES_SQL = `
         LEFT JOIN pg_class c ON d.classid = 'pg_class'::regclass AND c.oid = d.objid
         LEFT JOIN uses u ON u.type = t.oid
         WHERE d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e'
+    ), calls AS (
+        SELECT d.refclassid AS class, d.refobjid AS id, array_agg(DISTINCT format('"%s"."%s"', n.nspname, c.relname)) AS tables
+        FROM pg_depend d
+        LEFT JOIN pg_attrdef def ON d.classid = 'pg_attrdef'::regclass AND def.oid = d.objid
+        LEFT JOIN pg_index i ON d.classid = 'pg_class'::regclass AND i.indexrelid = d.objid
+        JOIN pg_class c ON c.oid = COALESCE(def.adrelid, i.indrelid)
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE d.refclassid IN ('pg_proc'::regclass, 'pg_class'::regclass)
+        GROUP BY 1, 2
     )
     SELECT 'extension' AS kind, n.nspname::text AS schema, e.extname::text AS name, 0::bigint AS place,
            (SELECT array_agg(DISTINCT m.name) FROM members m WHERE m.ext = e.oid AND m.name IS NOT NULL AND (m.is_type OR e.extname <> 'vector')) AS names,
@@ -91,6 +118,8 @@ export const SCRATCH_TYPES_SQL = `
            format('to_regtype(%L) IS NOT NULL', format('%I.%I', n.nspname, t.typname)),
            CASE t.typtype
                WHEN 'd' THEN format('CREATE DOMAIN %I.%I AS %s', n.nspname, t.typname, format_type(t.typbasetype, t.typtypmod))
+                   || COALESCE((SELECT format(' COLLATE %I.%I', cn.nspname, co.collname) FROM pg_collation co JOIN pg_namespace cn ON cn.oid = co.collnamespace
+                       WHERE co.oid = t.typcollation AND t.typcollation <> (SELECT b.typcollation FROM pg_type b WHERE b.oid = t.typbasetype)), '')
                WHEN 'r' THEN format('CREATE TYPE %I.%I AS RANGE (subtype = %s)', n.nspname, t.typname,
                    format_type((SELECT r.rngsubtype FROM pg_range r WHERE r.rngtypid = t.oid), NULL))
                WHEN 'e' THEN format('CREATE TYPE %I.%I AS ENUM (%s)', n.nspname, t.typname,
@@ -107,6 +136,29 @@ export const SCRATCH_TYPES_SQL = `
     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
       AND (t.typtype IN ('d', 'r', 'e') OR (t.typtype = 'c' AND rel.relkind = 'c'))
       AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_type'::regclass AND d.objid = t.oid AND d.deptype = 'e')
+    UNION ALL
+    SELECT 'function', n.nspname::text, p.proname::text, p.oid::bigint, ARRAY[p.proname::text], calls.tables,
+           format('to_regprocedure(%L) IS NOT NULL', p.oid::regprocedure),
+           format('CREATE FUNCTION %I.%I(%s) RETURNS %s LANGUAGE plpgsql %s AS %L', n.nspname, p.proname, pg_get_function_arguments(p.oid), pg_get_function_result(p.oid),
+               CASE p.provolatile WHEN 'i' THEN 'IMMUTABLE' WHEN 's' THEN 'STABLE' ELSE 'VOLATILE' END, 'BEGIN RETURN NULL; END'),
+           n.nspname = ANY ($1::text[])
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    LEFT JOIN calls ON calls.class = 'pg_proc'::regclass AND calls.id = p.oid
+    WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', '${CORABASE_SCHEMA}') AND p.prokind = 'f' AND NOT p.proretset
+      AND NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_class rel ON rel.oid = t.typrelid AND rel.relkind <> 'c' WHERE t.oid = p.prorettype OR t.oid = ANY (p.proargtypes))
+      AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype)
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+    UNION ALL
+    SELECT 'sequence', n.nspname::text, s.relname::text, s.oid::bigint, ARRAY[s.relname::text], calls.tables,
+           format('to_regclass(%L) IS NOT NULL', format('%I.%I', n.nspname, s.relname)),
+           format('CREATE SEQUENCE %I.%I', n.nspname, s.relname),
+           n.nspname = ANY ($1::text[])
+    FROM pg_class s
+    JOIN pg_namespace n ON n.oid = s.relnamespace
+    LEFT JOIN calls ON calls.class = 'pg_class'::regclass AND calls.id = s.oid
+    WHERE s.relkind = 'S' AND n.nspname NOT IN ('pg_catalog', 'information_schema', '${CORABASE_SCHEMA}')
+      AND NOT ${COMES_WITH_ITS_COLUMN}
     ORDER BY place
 `;
 
@@ -137,6 +189,8 @@ const says = (sql: string, names: readonly string[]): boolean => new RegExp(word
  * first, or, on the `search_path`, a column's name does.
  */
 const mentionPattern = ({ kind, schema, name, names, onPath }: ScratchType): string => {
+    // A call: a function's name is an everyday word too.
+    if (kind === "function") return `(${names.map(each => `("${escaped(each.replace(/"/g, "\"\""))}"|\\y${escaped(each)})\\s*\\(`).join("|")})`;
     if (kind !== "enum") return wordPattern(names);
     const either = (value: string): string => `("${escaped(value.replace(/"/g, "\"\""))}"|\\y${escaped(value)}\\y)`;
     return `${either(schema)}\\s*\\.\\s*${either(name)}${onPath ? `|"\\s+${either(name)}` : ""}`;
@@ -156,13 +210,16 @@ export function neededScratchTypes(
     // Without a table there is no statement to make them before.
     if (!/\bCREATE TABLE\b/i.test(sql)) return [];
     // An enum of a schema the project declares is Atlas's own to create and drop.
-    const candidates = types.filter(type => type.names.length > 0 && (type.kind !== "enum" || !sql.includes(`CREATE TABLE "${type.schema}".`)));
+    // Unless the tables name one they do not declare (`col.custom({ dataType: "mood" })`).
+    const isAtlass = (type: ScratchType): boolean => sql.includes(`CREATE TABLE "${type.schema}".`)
+        && (!mentions(sql, type) || sql.includes(`CREATE TYPE ${ident(type.schema)}.${ident(type.name)}`));
+    const candidates = types.filter(type => type.names.length > 0 && (type.kind !== "enum" || !isAtlass(type)));
     const said = [sql, ...live.filter(each => sql.includes(each.table)).map(each => each.sql)].join("\n");
     const names = new Map(candidates.map(type => [type, new Set(type.names)]));
     // A domain over citext needs citext before it: a statement naming the one names the other.
     for (const type of [...candidates].reverse()) {
         for (const base of candidates) {
-            if (base === type || !says(type.create.replace(/^.*? AS /, ""), base.names)) continue;
+            if (base === type || !says(type.kind === "function" ? type.create : type.create.replace(/^.*? AS /, ""), base.names)) continue;
             for (const name of names.get(type) ?? []) names.get(base)?.add(name);
         }
     }

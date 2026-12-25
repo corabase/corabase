@@ -50,11 +50,11 @@ async function liveDatabase(): Promise<PGlite> {
     const db = new PGlite();
     await db.exec(generatePostgresDdl(compileSet([items]), { includePolicies: false }));
     await db.exec(`
-        CREATE SEQUENCE items_seqno_seq;
+        CREATE SEQUENCE items_no;
         CREATE FUNCTION my_owner() RETURNS text LANGUAGE sql AS $$ SELECT 'me' $$;
         ALTER TABLE items ALTER COLUMN code SET DEFAULT ('X-' || gen_random_uuid()::text);
         ALTER TABLE items ALTER COLUMN ref_code_x SET DEFAULT upper('r');
-        ALTER TABLE items ALTER COLUMN seqno SET DEFAULT nextval('items_seqno_seq');
+        ALTER TABLE items ALTER COLUMN seqno SET DEFAULT nextval('items_no');
         ALTER TABLE items ALTER COLUMN owner SET DEFAULT my_owner();
         ALTER TABLE items ALTER COLUMN title SET DEFAULT 'not declared';
     `);
@@ -77,14 +77,18 @@ describe("the DEFAULTs db push keeps for databaseDefault: true", () => {
         expect(databaseOwnedDefaultColumns(compileSet([plain]))).toEqual([]);
     });
 
-    it("reads the live DEFAULT of those columns, leaving out sequences, the database's own functions and undeclared columns", async () => {
+    it("reads the live DEFAULT of those columns, leaving out a serial's own sequence and undeclared columns", async () => {
         const db = await liveDatabase();
         try {
             const kept = await readKeptDefaults(clientOf(db), databaseOwnedDefaultColumns(compileSet([items])));
             expect(kept).toEqual([
                 { schema: "public", table: "items", column: "code", expression: "('X-'::text || (gen_random_uuid())::text)" },
-                { schema: "public", table: "items", column: "ref_code_x", expression: "upper('r'::text)" }
+                { schema: "public", table: "items", column: "owner", expression: "public.my_owner()" },
+                { schema: "public", table: "items", column: "ref_code_x", expression: "upper('r'::text)" },
+                { schema: "public", table: "items", column: "seqno", expression: "nextval('public.items_no'::regclass)" }
             ]);
+            await db.exec("ALTER SEQUENCE items_no RENAME TO items_seqno_seq; ALTER SEQUENCE items_seqno_seq OWNED BY items.seqno;");
+            expect((await readKeptDefaults(clientOf(db), [{ schema: "public", table: "items", column: "seqno" }]))).toEqual([]);
             // The read narrowed the search path inside its own transaction only.
             expect((await db.query<{ search_path: string }>("SHOW search_path")).rows[0].search_path)
                 .toMatch(/public/);
@@ -103,6 +107,7 @@ describe("the DEFAULTs db push keeps for databaseDefault: true", () => {
 
             // What Atlas does with `schema.sql`: run it in a scratch database
             // and compare that to the target.
+            await scratch.exec("CREATE SEQUENCE items_no; CREATE FUNCTION my_owner() RETURNS text LANGUAGE sql AS $$ SELECT 'me' $$;");
             await scratch.exec(desired);
             const want = await defaultsOf(live);
             const got = await defaultsOf(scratch);
