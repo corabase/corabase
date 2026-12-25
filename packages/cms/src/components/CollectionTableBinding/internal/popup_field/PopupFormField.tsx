@@ -46,6 +46,11 @@ interface PopupFormFieldProps<M extends Record<string, unknown>> {
      * @param params
      */
     onCellValueChange?: (params: OnCellValueChangeParams<any, any>) => Promise<void> | void;
+    /**
+     * Ends when the row's cells on their way are stored. The popup saves the
+     * whole column: read before that, the row lacks them, and Save undid them.
+     */
+    whenStored?: (rowId: string | number) => Promise<void>;
 }
 
 export function PopupFormField<M extends Record<string, unknown>>(props: PopupFormFieldProps<M>) {
@@ -65,6 +70,7 @@ export function PopupFormFieldLoading<M extends Record<string, unknown>>({
     open,
     onClose,
     onCellValueChange,
+    whenStored,
     container
 }: PopupFormFieldProps<M>) {
     const dataClient = useData();
@@ -80,7 +86,11 @@ export function PopupFormFieldLoading<M extends Record<string, unknown>>({
     useEffect(() => {
         if (!hasRowId(entityId) || !inputCollection) return undefined;
         let current = true;
-        dataClient.table(path).findById(entityId).then((result) => {
+        const read = async () => {
+            await whenStored?.(entityId);
+            return dataClient.table(path).findById(entityId);
+        };
+        read().then((result) => {
             if (!current) return;
             if (result) setEntity(result as AdminRow<M>);
             else giveUpRef.current(t("entity_not_found"), t("entity_not_found_body"));
@@ -88,7 +98,7 @@ export function PopupFormFieldLoading<M extends Record<string, unknown>>({
             if (current) giveUpRef.current(t("error_loading_data"), e instanceof Error ? e.message : String(e));
         });
         return () => { current = false; };
-    }, [entityId, inputCollection, dataClient, path, t]);
+    }, [entityId, inputCollection, dataClient, path, t, whenStored]);
 
     if (!entity) return null;
     return <PopupFormFieldInternal {...{

@@ -38,7 +38,7 @@ const collection: AdminCollection<{ tags: string[] }> = {
     properties: { tags: { type: "array", of: { type: "string" } } }
 };
 
-async function open() {
+async function open(whenStored?: () => Promise<void>) {
     const onClose = jest.fn();
     await act(async () => {
         render(<PopupFormField<{ tags: string[] }>
@@ -49,6 +49,7 @@ async function open() {
             path="items"
             open
             onClose={onClose}
+            whenStored={whenStored}
             container={document.body}/>);
     });
     return onClose;
@@ -64,6 +65,18 @@ describe("a cell's popup whose row cannot be read", () => {
         const onClose = await open();
         expect(toasts).toEqual([{ type: "error", title: "error_loading_data", message: "Failed to fetch" }]);
         expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    // Read before the last popup's save was stored, the row lacked it, and the
+    // next save of that list undid it.
+    it("is not read before what was saved in it is stored", async () => {
+        const read = jest.fn(async () => undefined);
+        mockRead.answer = read;
+        let land = () => undefined as void;
+        await open(() => new Promise<void>(resolve => { land = resolve; }));
+        expect(read).not.toHaveBeenCalled();
+        await act(async () => land());
+        expect(read).toHaveBeenCalledTimes(1);
     });
 
     it("says that the row is gone, and closes", async () => {

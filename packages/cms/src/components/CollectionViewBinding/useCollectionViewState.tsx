@@ -631,7 +631,7 @@ parentRowIds: parentRowIds ?? EMPTY_ARRAY,
 
     const createEnabled = canCreate(collection, path);
 
-    const { onValueChange, uniqueFieldValidator } = useCollectionInlineEditor({
+    const { onValueChange, uniqueFieldValidator, whenStored } = useCollectionInlineEditor({
         path,
         collection,
         dataClient,
@@ -1159,6 +1159,7 @@ parentRowIds,
         pluginWidgets,
         onColumnResize,
         onValueChange,
+        whenStored,
         uniqueFieldValidator,
         enabledViews,
         kanbanPropertyOptions,

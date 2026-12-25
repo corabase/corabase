@@ -130,8 +130,15 @@ export function useCollectionInlineEditor<M extends Record<string, unknown>>({
 
     }, [path, collection, dataClient, context]);
 
+    /** The saves of a row on their way have ended, stored or refused. */
+    const whenStored = useCallback(async (rowId: string | number): Promise<void> => {
+        const ofRow = [...saves.current].filter(([key]) => String(JSON.parse(key)[1]) === String(rowId));
+        await Promise.allSettled(ofRow.map(([, save]) => save.row));
+    }, []);
+
     return useMemo(() => ({
         onValueChange,
-        uniqueFieldValidator
-    }), [onValueChange, uniqueFieldValidator]);
+        uniqueFieldValidator,
+        whenStored
+    }), [onValueChange, uniqueFieldValidator, whenStored]);
 }

@@ -16,6 +16,7 @@ export function CollectionViewDialogs({ state }: { state: CollectionViewState })
         tableKey,
         uniqueFieldValidator,
         onValueChange,
+        whenStored,
         containerRef,
         deleteEntityClicked,
         setDeleteEntityClicked,
@@ -38,6 +39,7 @@ export function CollectionViewDialogs({ state }: { state: CollectionViewState })
                 customFieldValidator={uniqueFieldValidator}
                 path={path}
                 onCellValueChange={onValueChange}
+                whenStored={whenStored}
                 container={containerRef.current}/>}
 
             {deleteEntityClicked &&
