@@ -19,9 +19,11 @@
  * `DELETE`, `FOR EACH STATEMENT`, with transition tables). For the parents a
  * statement touched it runs two statements:
  *
- * 1. `SELECT … FOR UPDATE` on those parent rows, `ORDER BY` their key: every
- *    transaction locks parents in one order, so two statements touching the
- *    same parents queue rather than deadlock.
+ * 1. `SELECT … FOR NO KEY UPDATE` on those parent rows, `ORDER BY` their key:
+ *    every transaction locks parents in one order, so two statements touching
+ *    the same parents queue rather than deadlock. Not `FOR UPDATE`: each new
+ *    child's foreign key already holds a key-share lock on the parent, which
+ *    that would wait for, so two children added at once waited for each other.
  * 2. `UPDATE … SET column = (<aggregate>)` on them.
  *
  * In PL/pgSQL each statement of a volatile function takes a fresh snapshot
@@ -326,7 +328,7 @@ function recomputeSql(plan: RollupPlan, keys: string, indent: string): string {
     const parent = qualified(plan.parent.schema, plan.parent.table);
     const key = `p.${q(plan.parent.key)}`;
     const aggregate = aggregateSql(plan);
-    return `${indent}PERFORM 1 FROM ${parent} AS p WHERE ${key} IN (${keys}) ORDER BY ${key} FOR UPDATE;\n` +
+    return `${indent}PERFORM 1 FROM ${parent} AS p WHERE ${key} IN (${keys}) ORDER BY ${key} FOR NO KEY UPDATE;\n` +
         `${indent}UPDATE ${parent} AS p SET ${q(plan.parent.column)} = ${aggregate}\n` +
         `${indent}    WHERE ${key} IN (${keys}) AND p.${q(plan.parent.column)} IS DISTINCT FROM ${aggregate};\n`;
 }

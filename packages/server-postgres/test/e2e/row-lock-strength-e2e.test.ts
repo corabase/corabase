@@ -12,6 +12,9 @@
  * - too strong for a value sent back unchanged, as a form sends the whole
  *   row, and it waits for that whole transaction where Postgres alone would not.
  *
+ * A `.rollup()` locks the parent after the child's own key-share lock on it,
+ * and is held to the same.
+ *
  * Two connections are needed to see it, which PGlite does not have. Nothing
  * here waits for a length of time: the write is watched until it has answered
  * or waits for a lock.
@@ -27,6 +30,7 @@ import { col, defineTable, rel, type AnyTableDef, type SDKTableClient } from "@c
 import { PostgresBackendDriver } from "../../src/PostgresBackendDriver.js";
 import { PostgresTableRegistry } from "../../src/model/PostgresTableRegistry.js";
 import { readCatalogueSchema } from "../../src/schema/catalogue-schema.js";
+import { generatePostgresTriggersDdl } from "../../src/schema/generate-postgres-ddl-logic.js";
 import { planSchema } from "../../src/schema/plan/plan-schema.js";
 import { renderPostgresDdl } from "../../src/schema/plan/render-ddl.js";
 import { RealtimeService } from "../../src/services/realtimeService.js";
@@ -42,6 +46,17 @@ const replies: AnyTableDef = defineTable("lock_replies", {
     rls: "admin-only"
 });
 
+const carts: AnyTableDef = defineTable("lock_carts", {
+    columns: { id: col.integer().primaryKey(), itemCount: col.integer().notNull().default(0).rollup("items", { count: true }) },
+    relations: { items: rel.hasMany(() => items, { foreignKey: "cart_id" }) },
+    rls: "admin-only"
+});
+const items: AnyTableDef = defineTable("lock_items", {
+    columns: { id: col.integer().primaryKey().generatedByDefaultAsIdentity() },
+    relations: { cart: rel.belongsTo(() => carts, { localKey: "cart_id" }) },
+    rls: "admin-only"
+});
+
 let container: PgContainer;
 let pool: pg.Pool;
 let repliers: pg.Pool;
@@ -54,12 +69,14 @@ let stopListening: (() => void) | undefined;
 beforeAll(async () => {
     container = await startPgContainer();
     pool = new pg.Pool({ connectionString: container.connectionString, max: 4, application_name: "lock_writers" });
-    repliers = new pg.Pool({ connectionString: container.connectionString, max: 1 });
+    repliers = new pg.Pool({ connectionString: container.connectionString, max: 2 });
     watcher = new pg.Pool({ connectionString: container.connectionString, max: 1 });
-    const compiled = compileSchema([posts, replies]);
+    const compiled = compileSchema([posts, replies, carts, items]);
+    await pool.query("CREATE SCHEMA IF NOT EXISTS cora");
     await pool.query(renderPostgresDdl(planSchema(compiled, { databaseExtensions: [] }), {
         includePolicies: false, includeSearch: false, includeVector: false
     }));
+    await pool.query(generatePostgresTriggersDdl(compiled));
     const catalogue = await readCatalogueSchema({
         client: { query: async (statement: string, values?: unknown[]) => ({ rows: (await pool.query(statement, values)).rows }) },
         tables: compiled.map(({ descriptor }) => descriptor),
@@ -138,3 +155,20 @@ describe.each([["with a filtered list open", true], ["with none", false]])("a wr
         expect((await pool.query("SELECT slug, title, replies FROM lock_posts WHERE id = 1")).rows).toEqual([{ slug: "new", title: "b", replies: 1 }]);
     }, 30_000);
 });
+
+it("two rows added at once under one parent with a rollup are no deadlock", async () => {
+    await pool.query("INSERT INTO lock_carts (id) VALUES (1)");
+    const adds = await Promise.all([repliers.connect(), repliers.connect()]);
+    try {
+        // An INSERT checks its foreign key and then runs the rollup. Taking the
+        // check's lock by hand puts each of the two between those steps.
+        for (const add of adds) await add.query("BEGIN; SELECT 1 FROM lock_carts WHERE id = 1 FOR KEY SHARE");
+        await Promise.all(adds.map(add => add.query("INSERT INTO lock_items (cart_id) VALUES (1)").then(() => add.query("COMMIT"))));
+    } finally {
+        await Promise.all(adds.map(async add => {
+            await add.query("ROLLBACK");
+            add.release();
+        }));
+    }
+    expect((await pool.query("SELECT item_count FROM lock_carts")).rows).toEqual([{ item_count: 2 }]);
+}, 30_000);
