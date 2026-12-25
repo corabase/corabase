@@ -94,7 +94,10 @@ export function RenameGroupDialog({
     if (!open) return null;
 
     return (
-        <Dialog open={open}>
+        <Dialog open={open}
+            onOpenChange={(nextOpen) => {
+                if (!nextOpen) onClose();
+            }}>
             <DialogTitle>{t("rename_group")}</DialogTitle>
             <DialogContent>
                 <TextField

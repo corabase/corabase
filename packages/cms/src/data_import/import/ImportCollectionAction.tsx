@@ -130,6 +130,10 @@ export function ImportCollectionAction<M extends Record<string, unknown>, USER e
         </Tooltip>
 
         <Dialog open={open}
+            // Escape cancels, but does not stop rows being written.
+            onOpenChange={(nextOpen) => {
+                if (!nextOpen && step !== "import_data_saving") handleClose();
+            }}
             fullWidth={step !== "initial"}
             fullHeight={step !== "initial"}
             maxWidth={step === "initial" ? "lg" : "7xl"}>
