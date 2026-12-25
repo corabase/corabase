@@ -641,7 +641,7 @@ export interface SchemaGenerationInput {
      * the import path from a `frontend/src/cms/<table>.tsx` to the table's
      * schema module. Absent, no customization is written.
      */
-    cms?: { tableImport: (table: string) => string };
+    cms?: { tableImport: (file: string) => string };
     /** `schema introspect --from supabase`: see `DescribeTablesOptions.from`. */
     from?: "supabase";
     /** Where the builders are imported from. `@corabase/server/schema` when omitted. */
@@ -655,6 +655,11 @@ export interface SchemaGenerationInput {
  */
 export interface GeneratedTable {
     table: string;
+    /**
+     * The name of its files, without the extension: the table's own, unless
+     * another table has it (see {@link tableModuleNames}).
+     */
+    file: string;
     /** What `backend/schema/<table>.ts` exports, and `index.ts` re-exports. */
     identifier: string;
     /** `backend/schema/<table>.ts`. */
@@ -678,6 +683,36 @@ export interface SchemaGeneration {
     rlsOff: string[];
     /** What the files do not carry, each with why and the SQL that recreates it (`describeTables`). */
     leftBehind: LeftBehind[];
+}
+
+/**
+ * The file and the export each table is written as: its own name, and the
+ * camelCase of it. `index.ts` lists the tables, two names that differ only in
+ * case are one file on macOS and Windows, and `user_profile` and `userProfile`
+ * are one export; the later of two such tables gets a name of its own, where it
+ * used to replace the earlier one's file without a word.
+ */
+export function tableModuleNames(slugs: readonly string[]): Map<string, { file: string; identifier: string }> {
+    const files = new Set(["index", ...slugs.map(slug => slug.toLowerCase())]);
+    const identifiers = new Set(slugs.map(tableIdentifier));
+    const given = { files: new Set(["index"]), identifiers: new Set<string>() };
+    const free = (base: string, reserved: ReadonlySet<string>, fold: (name: string) => string): string => {
+        for (let n = 2; ; n++) if (!reserved.has(fold(`${base}${n}`))) return `${base}${n}`;
+    };
+    const out = new Map<string, { file: string; identifier: string }>();
+    for (const slug of slugs) {
+        const lower = slug.toLowerCase();
+        const file = !given.files.has(lower) ? slug
+            : lower === "index" && !files.has("index_table") ? "index_table" : free(`${slug}_`, files, name => name.toLowerCase());
+        const natural = tableIdentifier(slug);
+        const identifier = !given.identifiers.has(natural) ? natural : free(natural, identifiers, name => name);
+        given.files.add(file.toLowerCase());
+        given.identifiers.add(identifier);
+        files.add(file.toLowerCase());
+        identifiers.add(identifier);
+        out.set(slug, { file, identifier });
+    }
+    return out;
 }
 
 /** The column types a declared key may not have (`defineTable` refuses them). */
@@ -860,9 +895,12 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
     }
     const described = describe(new Set(unkeyable.keys()));
     const bySlug = new Map(described.tables.map(table => [table.slug, table]));
+    const moduleNames = tableModuleNames(described.tables.map(table => table.slug));
+    const moduleOf = (slug: string) => moduleNames.get(slug) ?? { file: slug, identifier: tableIdentifier(slug) };
     const resolveTarget = (target: { name?: string; slug: string }) => {
         const found = bySlug.get(target.slug);
-        return { identifier: tableIdentifier(target.slug), importPath: `./${target.slug}`, ...(found ? { table: found.table, kind: found.kind } : {}) };
+        const { file, identifier } = moduleOf(target.slug);
+        return { identifier, importPath: `./${file}`, ...(found ? { table: found.table, kind: found.kind } : {}) };
     };
 
     const out: SchemaGeneration = {
@@ -899,9 +937,13 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
         const read: TableDescriptor = { ...descriptor, columns };
         const table = input.adjust ? input.adjust(read) : read;
 
+        const { file, identifier } = moduleOf(descriptor.slug);
+        if (file !== descriptor.slug) {
+            remarks.unshift(`in ${file}.ts, because ${descriptor.slug.toLowerCase() === "index" ? "index.ts lists the tables" : "another table's file has the name"}.`);
+        }
         let schemaModule: string;
         try {
-            schemaModule = printTableModule(table, { resolveTarget, ...(input.specifier ? { specifier: input.specifier } : {}) });
+            schemaModule = printTableModule(table, { resolveTarget, identifier, ...(input.specifier ? { specifier: input.specifier } : {}) });
         } catch (error) {
             out.failed.push({ table: descriptor.table, reason: error instanceof Error ? error.message : String(error) });
             continue;
@@ -922,7 +964,6 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
             schemaModule = `${schemaModule.slice(0, split)}\n\n${commentLines(header)}${schemaModule.slice(split + 1)}`;
         }
 
-        const identifier = tableIdentifier(descriptor.slug);
         let customization: string | undefined;
         if (input.cms) {
             const options = customizationOf(table, meta, input, enumMap, fieldHints);
@@ -930,13 +971,13 @@ export function generateSchemaModules(input: SchemaGenerationInput): SchemaGener
                 customization = printCustomizationModule({
                     slug: descriptor.slug,
                     tableIdentifier: identifier,
-                    tableImport: input.cms.tableImport(descriptor.table),
+                    tableImport: input.cms.tableImport(file),
                     options: options.options,
                     comments: options.comments
                 });
             }
         }
-        out.tables.push({ table: descriptor.table, identifier, schemaModule, notes, remarks, ...(customization ? { customization } : {}) });
+        out.tables.push({ table: descriptor.table, file, identifier, schemaModule, notes, remarks, ...(customization ? { customization } : {}) });
     }
     return out;
 }
@@ -1068,5 +1109,5 @@ export function generateAuthTableModule(metadata: SchemaMetadata, options: { spe
     ];
     const split = schemaModule.indexOf("\n\nexport const ");
     schemaModule = `${schemaModule.slice(0, split)}\n\n${commentLines(header)}${schemaModule.slice(split + 1)}`;
-    return { table, identifier: tableIdentifier(defaults.descriptor.slug), schemaModule, notes: [], remarks: notes };
+    return { table, file: table, identifier: tableIdentifier(defaults.descriptor.slug), schemaModule, notes: [], remarks: notes };
 }

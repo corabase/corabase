@@ -229,28 +229,28 @@ async function main() {
             outWarn(chalk.yellow(`⚠ Skipping table ${JSON.stringify(table)}: ${reason}`));
         }
 
-        const generatedFiles: { identifier: string; table: string }[] = [];
+        const generatedFiles: { identifier: string; table: string; file: string }[] = [];
         const skippedFiles: string[] = [];
         const notes: string[] = [];
-        const customizations: string[] = [];
+        const customizations: { identifier: string; file: string }[] = [];
         for (const generated of generation.tables) {
             // ── File overwrite protection ──────────────────────────────
-            const filePath = path.join(outDir, `${generated.table}.ts`);
+            const filePath = path.join(outDir, `${generated.file}.ts`);
             if (fs.existsSync(filePath) && !force) {
-                skippedFiles.push(generated.table);
+                skippedFiles.push(generated.file);
                 continue;
             }
             fs.writeFileSync(filePath, generated.schemaModule, "utf-8");
-            generatedFiles.push({ identifier: generated.identifier, table: generated.table });
+            generatedFiles.push({ identifier: generated.identifier, table: generated.table, file: generated.file });
             for (const note of generated.notes) notes.push(`${generated.table}: ${note}`);
             out(chalk.green(`  ✓ ${filePath}`));
 
             if (cmsDir && generated.customization) {
-                const cmsPath = path.join(cmsDir, `${generated.table}.tsx`);
+                const cmsPath = path.join(cmsDir, `${generated.file}.tsx`);
                 if (fs.existsSync(cmsPath) && !force) continue;
                 fs.mkdirSync(cmsDir, { recursive: true });
                 fs.writeFileSync(cmsPath, generated.customization, "utf-8");
-                customizations.push(generated.table);
+                customizations.push({ identifier: `${generated.identifier}Cms`, file: generated.file });
                 out(chalk.green(`  ✓ ${cmsPath}`));
             }
         }
@@ -282,7 +282,7 @@ async function main() {
                 const usersModule = generateAuthTableModule(authMetadata);
                 if (usersModule) {
                     fs.writeFileSync(usersPath, usersModule.schemaModule, "utf-8");
-                    generatedFiles.push({ identifier: usersModule.identifier, table: usersModule.table });
+                    generatedFiles.push({ identifier: usersModule.identifier, table: usersModule.table, file: usersModule.file });
                     out(chalk.green(`  ✓ ${usersPath}`));
                 } else {
                     outWarn(chalk.yellow("⚠ --users: this database has no cora.users, so there is no users table to write."));
@@ -316,7 +316,7 @@ async function main() {
         if (generatedFiles.length > 0) {
             const indexPath = path.join(outDir, "index.ts");
             const entries = generatedFiles
-                .map((file) => ({ identifier: file.identifier, importPath: `./${file.table}` }))
+                .map((file) => ({ identifier: file.identifier, importPath: `./${file.file}` }))
                 .sort((a, b) => a.importPath.localeCompare(b.importPath));
             if (fs.existsSync(indexPath) && !force) {
                 fs.writeFileSync(indexPath, mergeIndexModule(fs.readFileSync(indexPath, "utf-8"), entries), "utf-8");
@@ -386,9 +386,9 @@ async function main() {
         if (customizations.length > 0 && cmsDir) {
             const appPath = path.join(path.dirname(cmsDir), "App.tsx");
             const wired = fs.existsSync(appPath)
-                ? wireCustomizationsIntoApp(fs.readFileSync(appPath, "utf-8"), customizations.map((table) => ({
-                    identifier: `${tableIdentifier(table)}Cms`,
-                    importPath: `./${path.basename(cmsDir)}/${table}`
+                ? wireCustomizationsIntoApp(fs.readFileSync(appPath, "utf-8"), customizations.map(({ identifier, file }) => ({
+                    identifier,
+                    importPath: `./${path.basename(cmsDir)}/${file}`
                 })))
                 : undefined;
             if (wired !== undefined) {
