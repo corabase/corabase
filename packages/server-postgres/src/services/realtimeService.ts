@@ -38,7 +38,7 @@ import { noteServerClose, socketStats } from "./socket-stats";
 import { deriveRowAddress, getPrimaryKeys, type PrimaryKeyInfo } from "./collection-helpers";
 import type { RuntimeTable } from "../model/runtime-table";
 import { isNestedPath, splitPathSegments } from "./nested-path";
-import { afterReadApplies, afterReadOnRows, resolveTableHooks } from "./table-hooks";
+import { afterReadApplies, afterReadOnRows, hasAfterRead, resolveTableHooks } from "./table-hooks";
 import { canonicalValue, changeMayReach, compileListPrefilter, imageIndexKey, MAX_IMAGE_VALUE_LENGTH, type ListPrefilter, type RowChangeImage } from "./realtime-prefilter";
 import { ChannelHistoryStore, type ResolvedRetention } from "./channel-history";
 import { ChannelPresenceStore } from "./channel-presence";
@@ -1209,7 +1209,9 @@ export class RealtimeService extends EventEmitter implements RealtimeProvider {
         const prefilter = compileListPrefilter(
             table,
             group.collectionRequest ?? {},
-            afterReadApplies(this.registry, resolveTableHooks(this.registry, group.path))
+            // The table's own alone: a related table's runs on the rows an
+            // `include` attaches, and a list with one has no pre-filter.
+            hasAfterRead(resolveTableHooks(this.registry, group.path))
         );
         if (!prefilter) return;
         group.prefilter = prefilter;

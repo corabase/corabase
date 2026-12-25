@@ -186,6 +186,14 @@ describe("a DELETE of a row whose children, in the same table and on other lists
     }, 60_000);
 });
 
+it("a table whose related table masks its rows on read still narrows the lists that load no relation", async () => {
+    s.registry.setTableHooks("boards", { afterRead: ({ values }) => values });
+    await openLists(s.realtime, "cards");
+    await s.rest(u1, "cards/1", "PATCH", { title: "new" });
+    await settle();
+    expect(readersOn(s.realtime)).toEqual(["u1"]);
+}, 60_000);
+
 describe("with change capture on", () => {
     it.each([["PATCH", "UPDATE"], ["DELETE", "DELETE"]] as const)("a %s and its echo from a capture trigger, which names the key alone, read one list", async (method, op) => {
         s.realtime["cdcActive"] = true;
