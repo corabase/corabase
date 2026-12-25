@@ -7,10 +7,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import { Hono } from "hono";
 import type { HonoEnv } from "@corabase/server";
+import { compileTables } from "@corabase/common";
 import { col, defineRpc, defineTable, rel, type AnyTableDef, type User } from "@corabase/types";
 
 import { errorHandler } from "../../server/src/api/errors";
 import { createRpcRouter } from "../../server/src/rpc/rpc-routes";
+import { withServedColumnsOnly, type CallerSqlTable } from "../src/security/caller-sql-columns";
 import { PLAIN, pgliteStand, type PgliteStand } from "./helpers/pglite-tables-stand";
 import { testUser } from "./helpers/spg-b-fixtures";
 
@@ -30,14 +32,22 @@ const people: AnyTableDef = defineTable("people", {
 });
 const closed: AnyTableDef = defineTable("closed", { columns: { id: col.integer().primaryKey() }, rls: [...everyone] });
 
-const NAMES = ["everybody", "one", "nobody", "definer", "added", "card", "listed", "salaries", "archived", "shut"] as const;
+const notes: AnyTableDef = defineTable("notes", {
+    columns: { id: col.integer().primaryKey(), title: col.text() },
+    search: { fields: ["title"] },
+    rls: [...everyone]
+});
+
+const NAMES = ["noted", "everybody", "one", "nobody", "definer", "added", "card", "listed", "salaries", "archived", "shut"] as const;
 const WRITES = new Set<string>(["added", "shut"]);
 
 let stand: PgliteStand;
 let rpc: (user: User, name: string) => Promise<{ status: number; answer: unknown }>;
 
 beforeAll(async () => {
-    stand = await pgliteStand([teams, people, closed], `
+    stand = await pgliteStand([teams, people, closed, notes], `
+        INSERT INTO notes (id, title) VALUES (1, 'Café');
+        CREATE FUNCTION noted() RETURNS SETOF notes LANGUAGE sql STABLE AS 'SELECT * FROM notes';
         INSERT INTO teams VALUES (1);
         INSERT INTO people (id, full_name, pin, salary, team_id) VALUES (1, 'Ada', '1234', 100, 1);
         ALTER TABLE people ADD COLUMN note text DEFAULT 'undeclared';
@@ -55,7 +65,10 @@ beforeAll(async () => {
         CREATE FUNCTION salaries() RETURNS SETOF integer LANGUAGE sql STABLE AS 'SELECT salary FROM people WHERE id = 1';
         CREATE FUNCTION archived() RETURNS SETOF old_people LANGUAGE sql STABLE AS 'SELECT * FROM old_people';
         CREATE FUNCTION shut() RETURNS SETOF closed LANGUAGE sql AS 'INSERT INTO closed VALUES (1) RETURNING *';
-    `, { policies: true });
+    `, {
+        policies: true,
+        beforeRead: "ALTER TABLE notes ADD COLUMN search_vector tsvector GENERATED ALWAYS AS (to_tsvector('simple', title)) STORED"
+    });
     stand.registry.withhold("closed", "The table \"closed\" is not served.");
     const app = new Hono<HonoEnv>();
     app.onError(errorHandler);
@@ -86,6 +99,21 @@ describe("a function that returns a table's rows", () => {
         expect(await rpc(PLAIN, "one")).toEqual({ status: 200, answer: ada });
         expect(await rpc(PLAIN, "nobody")).toEqual({ status: 200, answer: null });
         expect(await rpc(PLAIN, "added")).toEqual({ status: 200, answer: { id: 2, full_name: "Bob" } });
+    });
+
+    it("leaves out the generated columns a search index is built on, as the data API does", async () => {
+        const row = { id: 1, title: "Café" };
+        expect((await stand.rest(PLAIN, "notes")).body.data).toEqual([row]);
+        expect(await rpc(PLAIN, "noted")).toEqual({ status: 200, answer: [row] });
+    });
+
+    it("answers a vector as the list of numbers the data API answers", () => {
+        const [descriptor] = compileTables([defineTable("docs", {
+            columns: { id: col.integer().primaryKey(), embedding: col.vector({ dimensions: 2 }), body: col.text() }, rls: [...everyone]
+        })]);
+        const table: CallerSqlTable = { name: "public.docs", descriptor, declared: new Set(["id", "embedding", "body"]), undeclared: new Set() };
+        expect(withServedColumnsOnly([{ id: 1, embedding: "[1,-0.5]", body: "[1,2]" }, { id: 2, embedding: null, body: null }], table, { roles: [] }))
+            .toEqual([{ id: 1, embedding: [1, -0.5], body: "[1,2]" }, { id: 2, embedding: null, body: null }]);
     });
 
     it("answers all of a result that is no declared table's", async () => {

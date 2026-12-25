@@ -182,11 +182,21 @@ function refusedSqlNames(descriptor: TableDescriptor, viewer: FieldViewer): Set<
     return names;
 }
 
-/** `rows` of `table`, without the columns it does not serve `viewer`. Changed in place and returned. */
+/**
+ * `rows` of `table` as `GET /api/data` serves them to `viewer`: without the
+ * columns it does not serve (a search block's generated ones with them), and a
+ * vector as its numbers, which the driver reads as text. Changed in place and returned.
+ */
 export function withServedColumnsOnly(rows: Record<string, unknown>[], { descriptor, declared }: CallerSqlTable, viewer: FieldViewer): Record<string, unknown>[] {
     const refused = refusedSqlNames(descriptor, viewer);
+    for (const name of tableSearchColumnNames(descriptor)) refused.add(name);
+    const vectors = descriptor.columns.filter(({ type }) => type.kind === "vector").map(({ column }) => column);
     for (const row of rows) {
         for (const name of Object.keys(row)) if (refused.has(name) || !declared.has(name)) delete row[name];
+        for (const name of vectors) {
+            const text = row[name];
+            if (typeof text === "string") row[name] = JSON.parse(text);
+        }
     }
     return rows;
 }
