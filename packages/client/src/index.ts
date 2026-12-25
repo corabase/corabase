@@ -6,7 +6,7 @@ import { createCron, CreateCronOptions } from "./cron";
 import { createBackups } from "./backups";
 import { createSchema } from "./schema";
 import { createApiKeys, CreateApiKeysOptions, createPersonalKeys, CreatePersonalKeysOptions } from "./api-keys";
-import { TableClient, createTableClient, invalidBulkBody } from "./table";
+import { TableClient, createTableClient, invalidBulkBody, unexpectedResponse } from "./table";
 import { createFunctionsClient, payloadBody } from "./functions";
 import { createRpcCall, type RpcCall } from "./rpc";
 import { createPushClient, type PushClient } from "./push";
@@ -898,11 +898,13 @@ export function createCorabaseClient<DB = Record<string, unknown>>(options: Crea
             })
             : operations;
 
-        return transport.request<BatchResult>("/data/_batch", {
+        const result = await transport.request<BatchResult | undefined>("/data/_batch", {
             method: "POST",
             body: JSON.stringify({ operations: wire }),
             ...(Object.keys(headers).length > 0 ? { headers } : {})
         });
+        if (!Array.isArray(result?.data)) throw unexpectedResponse(undefined, "batch()", result ? 200 : 204, "a `data` list");
+        return result;
     };
 
     const dataTarget = { table, batch } as Record<string, unknown>;

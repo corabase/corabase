@@ -65,6 +65,16 @@ describe.each(nothing)("a write answered with %s", (_name, empty) => {
         await expect(posts.createMany([{ title: "x" }])).rejects.toMatchObject(unexpected);
         await expect(posts.updateMany([{ id: "p1", data: { title: "x" } }])).rejects.toMatchObject(unexpected);
         await expect(posts.updateWhere({ where: { title: ["==", "one"] } }, { title: "x" })).rejects.toMatchObject(unexpected);
+        await expect(client.batch([{ op: "update", table: "posts", id: "p1", values: { title: "x" } }])).rejects.toMatchObject(unexpected);
+        client.close();
+    });
+
+    it("is not a count of none, nor totals of nothing", async () => {
+        const { client, posts, answers } = await open(false);
+        answers(empty);
+        const unexpected = { code: "UNEXPECTED_RESPONSE" };
+        await expect(posts.count()).rejects.toMatchObject(unexpected);
+        await expect(posts.aggregate({ select: [{ fn: "count" }] })).rejects.toMatchObject(unexpected);
         client.close();
     });
 

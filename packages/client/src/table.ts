@@ -214,9 +214,9 @@ function sendsQueryBody(
  * used to resolve as an empty page, or the row `{}`, or throw a bare
  * `TypeError` — none of which `switch (e.code)` could tell from a real answer.
  */
-function unexpectedResponse(slug: string, method: string, status: number, expected: string): CorabaseApiError {
+export function unexpectedResponse(slug: string | undefined, method: string, status: number, expected: string): CorabaseApiError {
     return new CorabaseApiError(
-        `${method} on "${slug}" got ${status === 204 ? "a 204 with no body" : `a ${status} without ${expected}`} from the server. ` +
+        `${method}${slug === undefined ? "" : ` on "${slug}"`} got ${status === 204 ? "a 204 with no body" : `a ${status} without ${expected}`} from the server. ` +
         "This usually means something other than the Corabase API answered — a proxy, or a route outside the API — so check the API URL configuration.",
         { status, code: "UNEXPECTED_RESPONSE" }
     );
@@ -624,7 +624,11 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
         // 431/414 refuses.
         const request = readWithParams<{ count: number }>(
             transport, `${basePath}/count`, `${basePath}/count`, countParams, serversWithoutCountRoute, deleted
-        ).then((raw) => raw.count ?? 0);
+        ).then((raw) => {
+            // Not 0: what answered without a count has not counted.
+            if (typeof raw?.count !== "number") throw unexpectedResponse(slug, "count()", raw ? 200 : 204, "a `count`");
+            return raw.count;
+        });
         inflight.set(key, request);
         try {
             return await request;
@@ -1076,7 +1080,8 @@ export function createTableClient<M extends Record<string, unknown> = Record<str
             // customers came back as 50 with nothing to say it was cut off.
             // Non-enumerable, so the result is still just the rows to a spread
             // or a `JSON.stringify`.
-            const rows: AggregateResult = raw.data || [];
+            if (!Array.isArray(raw?.data)) throw unexpectedResponse(slug, "aggregate()", raw ? 200 : 204, "a `data` list");
+            const rows: AggregateResult = raw.data;
             if (raw.meta) Object.defineProperty(rows, "meta", { value: raw.meta, enumerable: false });
             return rows;
         },
