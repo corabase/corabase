@@ -1351,7 +1351,7 @@ A role nobody declares (e.g. `editor`) holds no admin-plane scope but still mean
 | `POST/PUT/DELETE /api/admin/users…`, `POST /api/admin/users/:uid/reset-password` | `users:write` |
 | `/api/admin/schema-editor` | `schema:read` (GET) / `schema:write` (POST) |
 | `/api/admin/schema/status`, `/plan`, `/api/admin/rls-audit`, `/api/meta/contract` | `schema:read` |
-| `/api/admin/schema/apply` | `schema:write` (and a person, unless machine apply is on) |
+| `/api/admin/schema/apply` | `schema:read` and `schema:write` (and a person, unless machine apply is on) |
 | `/api/admin/cron` | `cron:read` (GET) / `cron:write` (trigger, PUT) |
 | `/api/admin/backups` | `backups:read` |
 | `/api/admin/logs` | `logs:read` |

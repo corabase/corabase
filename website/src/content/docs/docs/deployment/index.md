@@ -1,5 +1,5 @@
 ---
-title: Deployment
+title: Deployment options
 sidebar_label: Overview
 description: Where a Corabase project can run — Corabase Cloud, your own server, Kubernetes, or a managed container platform — and which guide to open for each.
 ---

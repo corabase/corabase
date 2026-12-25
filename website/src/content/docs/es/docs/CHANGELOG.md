@@ -276,6 +276,7 @@ La traducción está pendiente. El contenido siguiente está en inglés.
 - **History lists a write before what its own `afterSave` or `afterDelete` hook wrote.** Racing upserts of one new key record one create.
 - **`GET /api/auth/me` answers 503 when the database did not say how the session signed in,** or whether an address change is waiting. It answered `password` and no waiting address. Saved apps on `/mcp` answer 503 instead of "Sign in".
 - **A database failure inside a table hook answers as what it is,** not as the hook's `400 CALLBACK_REJECTED`.
+- **A write that would put a row outside the rows a `beforeQuery` hook lets its writer reach answers 403 `WRITE_DENIED`,** where it was a 500. As before, nothing is written.
 - **Something thrown that is not an `Error` is reported with its message.** Several SDKs throw a plain object. From a function it answered an empty 500 and logged nothing, a job or cron failed with `[object Object]`, and a hook refused the write without its reason.
 - **An error that carries a success status is answered as a 500.** The caller took the failure for a success.
 - **The 404 of an unknown API route is complete when compression is on.** Its JSON was cut off.

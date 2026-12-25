@@ -394,7 +394,9 @@ client built outside a browser with no `baseUrl` fails with
 `BASE_URL_REQUIRED` rather than a network error.
 A read that gets a success
 without the shape it reads — a `204`, an empty body, a page with no `data`
-list — fails with `UNEXPECTED_RESPONSE` instead of resolving as "no rows", and
+list — fails with `UNEXPECTED_RESPONSE` instead of resolving as "no rows", a
+write that gets a success without its row fails the same way, unless it asked
+for none with `returning: false`, and
 `createMany`, `updateMany`, `deleteMany` or `batch` given something other than
 an array fails with `INVALID_BULK_BODY`, the code the server uses for the same
 mistake. So application code catches one class:

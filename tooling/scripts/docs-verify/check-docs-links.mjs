@@ -103,10 +103,14 @@ function routeOf(file) {
 export function headingSlug(text) {
     return text
         .replace(/<[^>]*>/g, "")
+        // Outside code, the site sets `--` as a dash, which a slug drops: write
+        // `--yes` in backticks, or its heading loses the two dashes.
+        .replace(/`[^`]*`|-{2,}/g, part => (part.startsWith("`") ? part : ""))
         .replace(/`/g, "")
         .toLowerCase()
-        .replace(/[^\p{L}\p{N}\p{M}_\s-]/gu, "")
+        // Before the signs go: "for `{ entity }`" ends in a dash.
         .trim()
+        .replace(/[^\p{L}\p{N}\p{M}_\s-]/gu, "")
         // One dash per space, as github-slugger (Starlight's) does — not one
         // per run. "Logical Conditions (OR / AND / NOT)" is served as
         // `#logical-conditions-or--and--not`; collapsing the runs reported the

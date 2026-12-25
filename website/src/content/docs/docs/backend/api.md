@@ -437,7 +437,7 @@ Every hook is awaited, and a throw from any of them undoes the whole write:
 
 ## OpenAPI / Swagger
 
-The OpenAPI spec is auto-generated from your tables: it describes the list, query, count, aggregate, read, create, update, delete and bulk endpoints of every table the backend serves, its nested routes and `_batch`, with their query parameters and response schemas. It is not a complete map of the HTTP surface — the auth, storage, functions and cron routes are documented on this site only — and columns marked `.private()` are left out of it. A table's `description` and a column's `.describe()` are its descriptions.
+The OpenAPI spec is auto-generated from your tables: it describes the list, query, count, aggregate, read, create, update, delete and bulk endpoints of every table the backend serves, its nested routes, history and `_batch`, and the [RPCs](/docs/backend/rpc/) the caller may call, with their query parameters and response schemas. It is not a complete map of the HTTP surface — the auth, storage, functions and cron routes are documented on this site only — and columns marked `.private()` are left out of it. A table's `description` and a column's `.describe()` are its descriptions.
 
 For a [`softDelete`](/docs/collections/soft-delete/) table the spec says
 that a delete, single or bulk, moves the row to the trash, and documents

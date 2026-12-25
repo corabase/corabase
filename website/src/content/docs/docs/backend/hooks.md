@@ -303,7 +303,9 @@ export const hooks: TableHooks = {
 
 Note what this buys and what it costs: if the audit row cannot be written, the
 delete does not happen either. For an audit trail that is usually what you want.
-If it is not, catch the error in the hook and say so in a comment.
+If it is not, catch the error in the hook and say so in a comment. A write a hook
+makes through `context.data` is undone whole when it fails, with its hooks' work,
+jobs, webhooks and events, so a hook may catch the failure and go on.
 
 ### Table-Specific Logic
 

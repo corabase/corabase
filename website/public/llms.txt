@@ -271,7 +271,7 @@
 - [Writing data](https://corabase.dev/docs/sdk/writing.md): create, upsert, update and delete with the SDK — field operations, conditional writes, idempotency keys, batch writes, and writing across tables in one transaction.
 - [Aggregates and search](https://corabase.dev/docs/sdk/aggregates-and-search.md): Count, sum and group with the SDK, filter inside JSON columns, and run full-text and vector search from the client.
 - [Querying relations](https://corabase.dev/docs/sdk/relations.md): Include related entities in a query, and read a child table through its parent with the SDK's relation accessors.
-- [Authentication](https://corabase.dev/docs/sdk/authentication.md): Client-side authentication with the Corabase SDK — email/password sign-in, OAuth providers, session management, and auth state listeners.
+- [Authentication in the SDK](https://corabase.dev/docs/sdk/authentication.md): Client-side authentication with the Corabase SDK — email/password sign-in, OAuth providers, session management, and auth state listeners.
 - [Multi-Factor Authentication](https://corabase.dev/docs/sdk/multi-factor-authentication.md): TOTP factors with the Corabase SDK: enrolling one, the second step of a sign-in, recovery codes, and removing a factor.
 - [Your Own Auth Provider](https://corabase.dev/docs/sdk/your-own-auth-provider.md): Authenticating the Corabase SDK with a provider of your own — Clerk, Firebase Auth or an existing session — through a token getter, over HTTP and the realtime socket.
 - [Realtime Subscriptions](https://corabase.dev/docs/sdk/realtime.md): Subscribe to live data changes with the Corabase typed SDK using WebSocket-based realtime listeners.
@@ -297,7 +297,7 @@
 - [Runtime and Bundles](https://corabase.dev/docs/architecture/runtime-and-bundles.md): How a Corabase project separates into a project bundle and a versioned runtime, and why that separation is what makes upgrades, multi-repo apps and managed hosting possible.
 - [Apps and Repositories](https://corabase.dev/docs/architecture/apps-and-repositories.md): A project is a backend plus the apps that talk to it, which can each live in their own repository.
 - [Redirects and clean URLs](https://corabase.dev/docs/architecture/redirects-and-clean-urls.md): A static app in corabase.json can answer requests with redirects (Vercel-style :param matching, host, negated host and query conditions) and serve x.html at /x with cleanUrls.
-- [Deployment](https://corabase.dev/docs/deployment.md): Where a Corabase project can run — Corabase Cloud, your own server, Kubernetes, or a managed container platform — and which guide to open for each.
+- [Deployment options](https://corabase.dev/docs/deployment.md): Where a Corabase project can run — Corabase Cloud, your own server, Kubernetes, or a managed container platform — and which guide to open for each.
 - [Deployment](https://corabase.dev/docs/getting-started/deployment.md): Deploy your Corabase project to production using Docker, cloud platforms, or manual setups.
 - [Corabase Cloud](https://corabase.dev/docs/deployment/cloud.md): Corabase Cloud is the same Corabase, operated for you. What it is, how a project links and deploys, and what the private beta does not include yet.
 - [What the Corabase Cloud beta does not include](https://corabase.dev/docs/deployment/cloud-beta-limits.md): What Corabase Cloud's private beta does not do yet — regions, self-serve access, an SLA, branch deploys, machine identities, a public database endpoint — and what deploying with production secrets means.

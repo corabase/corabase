@@ -123,8 +123,12 @@ export const tickets = defineTable("tickets", {
 - **A filter it cannot compile refuses the request.** Naming a column the table
   does not have is a 400, never a dropped condition.
 - **A write to a row it excludes is a 404.** An update or a delete addressed at
-  a row outside the scope is refused before the write. Refusing a write on its
-  contents is `beforeSave`.
+  a row outside the scope is refused before the write.
+- **A write that would put a row outside the scope is refused** with 403
+  `WRITE_DENIED`, except in two cases: a link edited from the other side
+  (`PATCH /projects/2 { tasks: [1] }`), and a create with
+  `Prefer: return=minimal` on a table whose `rls` lets the caller add rows but
+  not read them. Use `rls` for a boundary that must hold there too.
 
 The uniqueness check behind `.unique()` is not narrowed: narrowed, it would
 answer "unique" for a value a hidden row already holds.

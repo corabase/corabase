@@ -260,7 +260,7 @@ fails on a number.
 **What to do:** remove the parsing. Where every digit matters, cast to `text` in the
 function's own SQL.
 
-## 208. --field is typed and --raw-field is a string
+## 208. `--field` is typed and `--raw-field` is a string
 
 **Who this hits:** scripts that call `cora api` or `cora functions invoke` with the long
 flags `--field` or `--raw-field`.
@@ -279,7 +279,7 @@ a line starting with `!` on stderr.
 cora functions invoke create-order --field quantity=2 --raw-field sku=00123
 ```
 
-## 209. cora db push --yes no longer approves destructive changes
+## 209. `cora db push --yes` no longer approves destructive changes
 
 **Who this hits:** CI and scripts that run `cora db push --yes`, also with `--prune-policies`.
 

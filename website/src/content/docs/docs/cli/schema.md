@@ -136,8 +136,7 @@ cora schema introspect
   `col.vector({ dimensions })`, identity and serial keys, defaults — spelled as
   Drizzle spells them. A type no builder names becomes
   `col.custom({ dataType: "<sql type>" })`, which Corabase serves as the
-  driver returns it; `db generate` and `db push` refuse it until the planner
-  can plan it
+  driver returns it and does not check
 - Declares the foreign-key column, the `belongsTo` on it and the reverse
   `hasMany` on the target; a junction table becomes a `manyToMany`, its own
   columns the `pivot`
@@ -152,7 +151,7 @@ cora schema introspect
 - Turns a CHECK it can read (`total >= 0`) into the column's `.validate()`, and leaves the constraint itself in the database, where the push after it keeps it. Every CHECK is also listed under "Not carried over" with its SQL: a push into a *new* database creates the validation, not the constraint
 - Declares each plain index (columns only, btree, gin or brin, no predicate) in the table's `indexes`. An index on a foreign-key column alone is left to the relation, which creates one
 - With `--from supabase`, translates Supabase's conventions for a database you are leaving: a column default of `auth.uid()` becomes `.onCreateUser()` (the server writes the caller's id), a column holding a Supabase user id (that default, or a foreign key to `auth.users`) becomes `col.text().userId()`, as `cora.users.id` and `cora.uid()` are text, and a policy `TO authenticated` / `TO anon` loses the role (a Corabase database has neither) and requires a signed-in / signed-out caller instead; a policy only for `service_role` is dropped. Each change is noted at the top of the table's file. Without the flag these are left as they are (Corabase running on the same database beside Supabase still needs them), and the run says when it saw them
-- Ends with what it did **not** carry over: functions, triggers, extensions, CHECKs, indexes `indexes` cannot spell, foreign keys over several columns or into another schema. The SQL that recreates each one Postgres can print is written to `backend/sql/_introspected-left-behind.sql`, a draft: review it, make it safe to run again, and rename it without the leading `_`, and `cora db push` and every deploy apply it whenever it changed
+- Ends with what it did **not** carry over: functions, triggers, extensions, CHECKs, indexes `indexes` cannot spell, foreign keys over several columns or into another schema, and settings a table file has no word for: inheritance, `UNLOGGED`, a collation, a domain's rules, a deferred or `NOT VALID` constraint, `GENERATED ALWAYS`. It says for each what `db push` does with it. The SQL that recreates each one Postgres can print is written to `backend/sql/_introspected-left-behind.sql`, a draft: review it, make it safe to run again, and rename it without the leading `_`, and `cora db push` and every deploy apply it whenever it changed
 - Reminds you that `DATABASE_URL` still names the database it read: in a migration that is the source, and a `db push` now would write into it
 - In a headless project, replaces the scaffold's `ai-instructions.md` ("the database is the schema") with the backend-only schema-in-code rules while the file is exactly as the scaffold wrote it; an edited one is left alone, and the command says which of its rules no longer hold
 - Puts what it could not state exactly in a comment at the top of the table's file and on the terminal — a closed set of strings on a text column, a generated column whose expression it did not read, a custom type — with what a push would do to it

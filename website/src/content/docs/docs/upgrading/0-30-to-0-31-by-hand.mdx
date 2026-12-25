@@ -13,7 +13,7 @@ Nine existing projects were moved to 0.31 with `corabase migrate collections-to-
 
 ## A project on a release before 0.30
 
-Apply the code changes of every guide between your release and 0.30 first ([Upgrading](/docs/upgrading/)). The codemod loads a 0.20–0.29 `config/`, and its SQL check passes, but it does not make the code changes those guides describe. The one that hit every older project is [`{ row, id }` for `{ entity }`](/docs/upgrading/0-27-to-0-29/#104-row-level-callbacks-get--row-id--for--entity) in admin code, below.
+Apply the code changes of every guide between your release and 0.30 first ([Upgrading](/docs/upgrading/)). The codemod loads a 0.20–0.29 `config/`, and its SQL check passes, but it does not make the code changes those guides describe. The one that hit every older project is [`{ row, id }` for `{ entity }`](/docs/upgrading/0-27-to-0-29/#104-row-level-callbacks-get--row-id--for--entity-) in admin code, below.
 
 The 0.31 packages also require a toolchain that a project pinned to an older release may not have. These are the published packages' peer dependencies and engines:
 
@@ -59,7 +59,7 @@ Custom views, entity actions, display resolvers and additional fields take the r
 +display: { subtitle: ({ row }) => String(row.company ?? "") },
 ```
 
-The codemod rewrites the hands whose body reads `entity` only as `entity.values.x`, `entity.values` or `entity.id` (to `row.x`, `row`, `id`) and lists every other one, with file and line, in one step. `formContext.entityId` is `id`. The full table of renames is [section 104 of the 0.27 → 0.29 guide](/docs/upgrading/0-27-to-0-29/#104-row-level-callbacks-get--row-id--for--entity).
+The codemod rewrites the hands whose body reads `entity` only as `entity.values.x`, `entity.values` or `entity.id` (to `row.x`, `row`, `id`) and lists every other one, with file and line, in one step. `formContext.entityId` is `id`. The full table of renames is [section 104 of the 0.27 → 0.29 guide](/docs/upgrading/0-27-to-0-29/#104-row-level-callbacks-get--row-id--for--entity-).
 
 ## A `belongsTo` key is a column, and a relation can be renamed
 

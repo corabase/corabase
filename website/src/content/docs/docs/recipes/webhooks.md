@@ -93,6 +93,13 @@ with `composeTableHooks` from `@corabase/server/schema` and `declared` the table
 `hooks` (`orders.config.hooks`). See
 [Combining hook sets](/docs/collections/callbacks/#combining-hook-sets).
 
+### Order of arrival
+
+Deliveries can arrive in another order than the changes were made: several are
+sent at once, and one that failed is tried again later. If the order matters,
+compare a value of the row, such as its `updated_at`, with the last one you
+handled.
+
 ### Without a job queue
 
 Leave out `jobQueue` — or run where the backend has no job queue — and the

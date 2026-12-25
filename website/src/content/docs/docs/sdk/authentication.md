@@ -1,5 +1,5 @@
 ---
-title: Authentication
+title: Authentication in the SDK
 sidebar_label: Authentication
 description: Client-side authentication with the Corabase SDK — email/password sign-in, OAuth providers, session management, and auth state listeners.
 ---

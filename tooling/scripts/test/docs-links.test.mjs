@@ -16,7 +16,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { checkDocsLinks } from "../docs-verify/check-docs-links.mjs";
+import { checkDocsLinks, headingSlug } from "../docs-verify/check-docs-links.mjs";
 
 function fixture(pages) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "docs-links-"));
@@ -105,4 +105,10 @@ test("an anchor is slugged one dash per space, as Starlight serves it", () => {
         deadLinks(root).map(f => f.message),
         ["#logical-conditions-or-and-not — this page has no heading with that anchor"]
     );
+});
+
+test("a heading's slug is the one the site serves: `--` outside code is a dash, and a sign at the end leaves one", () => {
+    assert.equal(headingSlug("208. --field is typed"), "208-field-is-typed");
+    assert.equal(headingSlug("208. `--field` is typed"), "208---field-is-typed");
+    assert.equal(headingSlug("Callbacks get `{ row, id }` for `{ entity }`"), "callbacks-get--row-id--for--entity-");
 });

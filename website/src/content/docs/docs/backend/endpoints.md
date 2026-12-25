@@ -90,7 +90,7 @@ as a single `404 NO_TABLES`. See [Backend only](/docs/getting-started/headless/)
 | `POST` | `/api/auth/register` | none | [Authentication](/docs/backend/authentication/) |
 | `POST` | `/api/auth/login` | none | [Auth endpoints](/docs/backend/auth-endpoints/) |
 | `POST` | `/api/auth/refresh` | none (a refresh token) | [Auth endpoints](/docs/backend/auth-endpoints/) |
-| `POST` | `/api/auth/logout` | session | [Auth endpoints](/docs/backend/auth-endpoints/) |
+| `POST` | `/api/auth/logout` | none (ends the session of the refresh token it is sent) | [Auth endpoints](/docs/backend/auth-endpoints/) |
 | `GET` | `/api/auth/me` | session | [Auth endpoints](/docs/backend/auth-endpoints/) |
 | `PATCH` | `/api/auth/me` | session | [Auth endpoints](/docs/backend/auth-endpoints/) |
 | `GET` | `/api/auth/sessions` | session | [Auth endpoints](/docs/backend/auth-endpoints/) |
@@ -124,12 +124,14 @@ as a single `404 NO_TABLES`. See [Backend only](/docs/getting-started/headless/)
 | `GET` | `/api/auth/mfa/factors` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `DELETE` | `/api/auth/mfa/unenroll` | session | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `POST` | `/api/auth/mfa/recovery-codes` | session (`aal2`) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
-| `POST` | `/api/auth/mfa/challenge` | none (a login in progress) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
-| `POST` | `/api/auth/mfa/challenge/verify` | none (a challenge id) | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
+| `POST` | `/api/auth/mfa/challenge` | session, or the token of a login in progress | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
+| `POST` | `/api/auth/mfa/challenge/verify` | session, or the token of a login in progress | [MFA](/docs/backend/auth-endpoints/#multi-factor-authentication-totp) |
 | `GET` | `/api/auth/scopes` | session | Every scope this backend knows, and the ones the caller holds — [Roles and scopes](/docs/backend/roles-and-scopes/) |
 | `GET` | `/api/auth/keys` | session (an account) | The caller's own [personal keys](/docs/backend/api-keys/#personal-keys) |
 | `POST` | `/api/auth/keys` | session (an account) | Needs a sign-in within the last 10 minutes, or the current `password`. The plaintext key is returned once. `403 PERSONAL_KEYS_DISABLED` unless the auth table sets `auth.personalKeys` |
 | `DELETE` | `/api/auth/keys/:id` | session (an account) | Revokes one of the caller's own keys |
+| `POST` | `/api/auth/platform-signin` | none (a token signed by the hosting platform) | How Corabase Cloud signs a project's owner in to its panel. Mounted only when the platform's key is configured |
+| `POST` | `/api/auth/platform-revoke` | none (a token signed by the hosting platform) | Takes back the role that sign-in gave |
 | `GET` | `/.well-known/jwks.json` | none | The public JWKS, when [asymmetric signing](/docs/backend/auth-endpoints/#asymmetric-tokens-and-jwks) is configured |
 
 ## Admin
@@ -142,7 +144,7 @@ a table reaches none of this. See [Roles and scopes](/docs/backend/roles-and-sco
 
 | Method | Path | Gate | More |
 |---|---|---|---|
-| `POST` | `/api/admin/bootstrap` | none, and only while no admin exists | Refused in production — see [First User Bootstrap](/docs/backend/authentication/#first-user-bootstrap) |
+| `POST` | `/api/admin/bootstrap` | session, and only while no admin exists | Refused in production — see [First User Bootstrap](/docs/backend/authentication/#first-user-bootstrap) |
 | `GET` | `/api/admin/users` | `users:read` | User management |
 | `POST` | `/api/admin/users` | `users:write` | User management. Roles beyond the caller's own are refused |
 | `POST` | `/api/admin/users/import` | `users:write` | [Imports accounts](/docs/backend/auth-endpoints/#importing-accounts) keeping their ids: no email, no password unless its bcrypt hash comes with it, a taken id or email skipped. At most 100 per request. Roles beyond the caller's own are refused |
@@ -191,9 +193,9 @@ a table reaches none of this. See [Roles and scopes](/docs/backend/roles-and-sco
 | `POST` | `/api/admin/branches/:name/merge` | `database:write` | Writes the branch's rows to its parent, `{ expectedFingerprint, onConflict?, skipBlocked? }`; `409` when either side changed since the diff, or rows conflict |
 | `GET` | `/api/admin/schema/status` | `schema:read` | [Live schema editing](/docs/backend/live-schema-editing/) |
 | `POST` | `/api/admin/schema/plan` | `schema:read` | Plans a change; never applies one |
-| `POST` | `/api/admin/schema/apply` | `schema:write` | A person only, unless `CORABASE_LIVE_SCHEMA_ALLOW_MACHINE_APPLY` |
+| `POST` | `/api/admin/schema/apply` | `schema:read` and `schema:write` | A person only, unless `CORABASE_LIVE_SCHEMA_ALLOW_MACHINE_APPLY` |
 | `POST` | `/api/admin/schema/reconcile/plan` | `schema:read` | Plans relaxing `NOT NULL` and dropping the undeclared columns named in `drop`, for [schema reconcile](/docs/cli/schema/#cora-schema-reconcile); never applies one |
-| `POST` | `/api/admin/schema/reconcile/apply` | `schema:write` | Applies a reconcile plan, only if its `digest` is the `confirm` sent |
+| `POST` | `/api/admin/schema/reconcile/apply` | `schema:read` and `schema:write` | Applies a reconcile plan, only if its `digest` is the `confirm` sent |
 | `POST` | `/api/admin/schema/reload` | `schema:write` | Re-introspects PostgreSQL and reloads REST, Realtime, OpenAPI, storage policies, webhooks, roles, and scheduled jobs in place without a restart |
 | `GET` | `/api/admin/db/tables` | `database:read` | Lists user PostgreSQL tables with columns, indexes, RLS policies, and `cora.table_meta` overlays |
 | `POST` | `/api/admin/db/tables` | `database:write` | Creates a PostgreSQL table with optional initial RLS policies and metadata (`dryRun: true` previews SQL), then reloads live. In a project that declares its tables in code, `meta` is `409` |
@@ -326,7 +328,7 @@ variable: a scaffolded project reaches it by ejecting.
 | `POST` | `/api/storage/metadata` | session + `storageAuthorize`, per key | [Storage](/docs/backend/storage/#storage-endpoints): metadata for up to 100 objects |
 | `GET` | `/api/storage/list` | session + `storageAuthorize` | [Storage](/docs/backend/storage/) |
 | `POST` | `/api/storage/folder` | session + `storageAuthorize` | [Storage](/docs/backend/storage/) |
-| `GET` | `/api/storage/sources` | session | The named storage sources this backend serves |
+| `GET` | `/api/storage/sources` | none | The named storage sources this backend serves |
 | `OPTIONS` | `/api/storage/tus` | none | Resumable uploads: the TUS versions and extensions this server supports |
 | `POST` | `/api/storage/tus` | session + `storageAuthorize` | Resumable uploads: creation |
 | `GET` | `/api/storage/tus/:id` | the upload's owner | Resumable uploads: offset |
@@ -403,6 +405,7 @@ before it holds any token.
 | Method | Path | Gate | More |
 |---|---|---|---|
 | `GET` | `/.well-known/oauth-protected-resource` | none | RFC 9728 metadata naming this resource and its authorization server. Served at the path-suffixed form as well |
+| `GET` | `/.well-known/oauth-protected-resource/mcp` | none | The same document, at the path RFC 9728 gives a resource with a path |
 | `GET` | `/.well-known/oauth-authorization-server` | none | RFC 8414 metadata: the endpoints, grant types and PKCE methods this deployment supports |
 | `POST` | `/mcp` | OAuth bearer, or an API key | The MCP protocol endpoint. Acts **as the signed-in user** (or as whoever the key acts as), so every read and write is subject to the same RLS. The `data:*` scopes decide which tools are offered |
 | `GET` | `/mcp` | OAuth bearer, or an API key | Answers `405` with `Allow: POST, DELETE`: this server opens no server-initiated stream. The token is checked first, so a missing or stale one gets the `401` challenge instead |
@@ -422,7 +425,8 @@ call to RLS.
 
 | Method | Path | Gate | More |
 |---|---|---|---|
-| `POST` | `/api/admin/apps/mcp` | session, never anonymous | **Experimental.** The same tools as `/mcp`, for the person signed in, with `data:read`, `data:write` and `data:delete`, under their RLS. The admin panel's `savedAppsView` opens [saved apps](/docs/ai/remote-mcp/) through it |
+| `POST` | `/api/admin/apps/mcp` | session, never anonymous | **Experimental.** The same tools as `/mcp`, for the person signed in, with `data:read`, `data:write` and `data:delete`, under their RLS. The admin panel's `savedAppsView` opens [saved apps](/docs/ai/remote-mcp/) through it. `GET` answers `405` and `DELETE` `204`, as on `/mcp` |
+| `POST` | `/api/admin/mcp` | a token signed by the hosting platform | The data tools for the hosted Corabase connector. Mounted only when the platform's key is configured. `GET` and `DELETE` answer as on `/mcp` |
 
 ## Related
 

@@ -17,7 +17,7 @@ CDC is controlled by the `REALTIME_CDC` environment variable:
 | `auto` *(default)* | Read changes from the WAL where the database allows it, else use the capture triggers, else fall back to application-level realtime. Each fallback is an informational log line, not a warning. Zero-config. See [Capture from the WAL](#capture-from-the-wal). |
 | `trigger` | Force trigger-based capture. Works on any PostgreSQL, including managed instances without logical replication. Warns (rather than silently falling back) if it can't provision. |
 | `wal` | Read changes from the write-ahead log through logical replication instead of triggers, so a write runs no trigger and sends no `NOTIFY`. Needs `wal_level=logical` and a role that may replicate; falls back to `trigger`, with a warning, when either is missing. See [Capture from the WAL](#capture-from-the-wal). |
-| `off` | Application-level realtime only. Use this to avoid the per-write trigger overhead on write-heavy workloads. A boot with `off` that owns the schema also **removes** the capture triggers and functions an earlier boot installed, and logs how many it took off; unset it and the next boot installs them again. |
+| `off` | Application-level realtime only. Use this to avoid the per-write trigger overhead on write-heavy workloads. Rows the database changes by itself (a trigger, a rollup, a cascade or `SET NULL` from another table) are then not announced to open lists. A boot with `off` that owns the schema also **removes** the capture triggers and functions an earlier boot installed, and logs how many it took off; unset it and the next boot installs them again. |
 
 The same setting is
 the Postgres adapter's `realtime.cdc` option, for a server that configures it in

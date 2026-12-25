@@ -52,9 +52,9 @@ A cell is converted only when the property's type can hold exactly what it says:
 
 A date without a time is that day in UTC. For dates written as `05/01/2024`, the column decides the order: a first number above 12 makes the column day-first, a second number above 12 makes it month-first. When a column never says, the browser's locale decides, and when it holds both orders, a date that either order could read is not converted.
 
-A blank cell is no value: it sets nothing, and the default you chose for that property applies.
+A blank cell is no value: it sets nothing. In a new row, the default you chose for that property applies; a row that exists keeps what it has.
 
-A file exported from a collection imports back into the same values, CSV or JSON. A map with declared fields is read one column per field (`address.street`), as the export writes it; any other value, a geopoint or a key-value map included, is one column. An epoch number between -10,000,000,000 and 10,000,000,000 is read as seconds, so a date between 7 September 1969 and 26 April 1970 exported as a timestamp does not come back: export those dates as text. A time-of-day field reads a number below one day (86,400,000) as the milliseconds since midnight the export writes.
+A file exported from a collection imports back into the same values, CSV or JSON. A map with declared fields is read one column per field (`address.street`), as the export writes it; any other value, a geopoint or a key-value map included, is one column. An epoch number between -10,000,000,000 and 10,000,000,000 is read as seconds, unless the column holds at least two different numbers beyond that range, which are milliseconds: then all of the column is. So a date between 7 September 1969 and 26 April 1970 exported as a timestamp comes back when the column has other dates to tell by. Export a column with nothing but such dates as text. A time-of-day field reads a number below one day (86,400,000) as the milliseconds since midnight the export writes.
 
 ### Values that cannot be imported
 

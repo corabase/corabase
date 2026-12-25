@@ -325,6 +325,7 @@ Every key is checked against whoever creates it, the same way on both routes:
 |---|---|
 | `400 INVALID_SCOPES` | A scope is malformed, unknown, or carries a target it does not take. `details.validScopes` lists the scopes a key may hold. It leaves out `keys:*`, which no key can hold |
 | `400 UNKNOWN_SCOPE_TARGET` | A target names a table, storage source or function this backend does not serve |
+| `400 INVALID_INPUT` | A field a new key does not have, such as a misspelt `expires_at`; the message names it. Also a missing name, or a field of the wrong type |
 | `400 KEY_MANAGEMENT_SCOPE` | `keys:read` or `keys:write` was asked for |
 | `403 SCOPE_EXCEEDS_CREATOR` | A scope the creator does not hold. A key never holds more than the account that made it |
 | `403 ROLE_EXCEEDS_CREATOR` | A service-key role the creator does not hold, when the creator is not an admin |

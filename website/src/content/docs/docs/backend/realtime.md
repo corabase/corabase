@@ -176,7 +176,7 @@ query run as them:
    the read, not a frame to every viewer. After an error frame, the next rows
    are sent again even if they are the same.
 
-   A read that failed for a passing reason is tried again after 1 to 30 seconds, or later when the read itself takes longer than 30 seconds to fail. A table that is not there is tried a few times. `onError` is called once per outage. A change to a table that only a policy reads does not refresh a list; the list's next write does.
+   A read that failed for a passing reason is tried again after 1 to 30 seconds, or later when the read itself takes longer than 30 seconds to fail. A table that is not there is tried a few times. `onError` is called once per outage. A change to a table that only a policy reads (a membership row, say), to a function a policy calls, or a `GRANT` or `REVOKE` does not refresh an open list: it keeps the rows it showed until its next read, which applies the new rights. A write to its table causes that read. A list under a record (`projects/1/notes`) is also read again when a record on its path changes, is deleted or is no longer visible.
 
 Earlier versions sent an immediate `collection_patch` carrying the written row
 before this refetch, for sub-millisecond cross-tab feedback. That row had been
@@ -261,18 +261,21 @@ sure a list is unaffected:
 - It judges `==` and `in` on text, `varchar`, uuid, enum, integer and boolean
   columns. Other conditions (ranges, patterns, JSON paths, relations, `or(...)`
   groups, search) are left out, which only widens what it admits. A list that
-  loads relations (`include`), a table with an `afterRead` hook, and a column
+  loads relations (`include`), a table with an `afterRead` hook of its own, and a column
   with a field-level hook are never pre-filtered.
 - It needs the row's values before and after the write. A write through the
-  API supplies them for a create, and for an update that read the row first:
-  one with `If-Match`, or on a table with history, hooks, soft delete, a tenant
-  or per-column access. Any other update asks every list. A change read from the WAL (`REALTIME_CDC=wal`, or
+  API supplies them on the instance that made it, whether it names one row,
+  many, or a filter. Three ask every list: a bulk upsert of two rows or more; a
+  permanent delete on a table whose rows link to its own, directly or through
+  another table, unless that link's `onDelete` is `restrict` or `no action` or
+  changes are captured; and a create whose row its writer may not read. Without
+  change capture, every other instance is told only the row's key, and asks
+  every list. A change read from the WAL (`REALTIME_CDC=wal`, or
   `auto` where the WAL is available) supplies the whole new row, but the old
   one only as its key unless the table has `REPLICA IDENTITY FULL` — so an
   external `UPDATE` or `DELETE` of a non-key column asks every list. The
   capture trigger (`REALTIME_CDC=trigger`) sends the key alone, so it can only
-  rule out lists filtered on the key. A delete through the API, and a key too
-  large to notify, ask every list.
+  rule out lists filtered on the key. A key too large to notify asks every list.
 
 Measured on a laptop against PostgreSQL 18 in Docker, with a 20-connection pool
 (`tooling/scripts/bench-realtime-fanout.mts`), one write to a table whose
