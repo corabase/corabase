@@ -24,9 +24,9 @@ evidence. Cutting the release stays the owner's call.
 | --- | --- | --- |
 | C1 | No path from one customer to another's data, secrets or control | First hunt fixed and reviewed; a second one covers what the first left out |
 | C2 | No path that loses a database, a volume or the last good backup | First hunt fixed and reviewed; a second one covers what the first left out |
-| C3 | Metered use equals an independent model over random histories, and the console shows what is invoiced | Not met for payments: a random model over the real code still found faults on 25 December (37 of 200 histories go wrong on the version live since 23 December; 3 of 1,000 on `hardening-cloud`, two of them open and about money). The model of metered use is still to be run on the final code |
+| C3 | Metered use equals an independent model over random histories, and the console shows what is invoiced | Met for payments on `hardening-cloud` (258896c): 12,500 random histories over the real code on 25 December, none wrong, against a model of Stripe and not Stripe itself. The version live since 23 December fails 37 of 200. The model of metered use is still to be run on the final code |
 | C4 | A deploy, wake, rollback or restart that fails half way leaves the old version serving and says so | Fixed, with a random-order test that stops the control plane after every step; review of the last three fixes is running |
-| C5 | The control plane builds and passes its tests against this framework version | On 25 December: backend 8,363 tests with a real Postgres (the ten of the alerting file ran apart, on a migrated database), console 2,178 |
+| C5 | The control plane builds and passes its tests against this framework version | On 25 December: backend 8,407 tests with a real Postgres (the ten of the alerting file ran apart, on a migrated database), console 2,182 |
 | C6 | Deployed bundles that still import a name removed in 0.43 are known before the runtime rolls | The bundles of the seven hosted projects were checked before they went to 0.43.1 on 24 December |
 | C7 | A restore drill and an upgrade of one real project, on the live platform | The seven hosted projects were upgraded to 0.43.1 on 24 December. The restore drill on the live platform is open, and needs the owner |
 
