@@ -3,7 +3,7 @@
  */
 import React from "react";
 import { describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { NumberProperty, SelectedCellProps, StringProperty, AdminRow } from "@corabase/cms-types";
 import type { DataCollectionTableController, OnCellValueChangeParams } from "@corabase/app";
 
@@ -141,6 +141,8 @@ describe("a table cell's validation", () => {
         fireEvent.blur(editor());
         await waitFor(() => expect(flagged(view.container)).toBe(true));
         expect(saves).toEqual([]);
+        // In the rule's words, not the validator's JSON.
+        expect(within(view.container).getByRole("alert").textContent).toMatch(/^[^[{]+$/);
     });
 
     it("drops the flag when the stored value changes under an edit", async () => {

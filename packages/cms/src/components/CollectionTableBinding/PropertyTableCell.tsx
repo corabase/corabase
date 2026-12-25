@@ -11,7 +11,7 @@ import { PropertyPreview } from "../../preview";
 import { isDocumentProperty } from "../../preview/document_summary";
 import { getPreviewSizeFrom } from "../../preview/util";
 
-import type { ZodTypeAny } from "zod";
+import type { ZodError, ZodTypeAny } from "zod";
 import { applyValueTransforms, CustomFieldValidator, mapPropertyToZod } from "../../form/validation";
 
 import { RowTableCell } from "./internal/EntityTableCell";
@@ -54,6 +54,10 @@ export interface PropertyTableCellProps<T> {
     frozen?: boolean;
 }
 
+/** The rules a value breaks, in their own words: the message of a `ZodError` is its issues as JSON. */
+function brokenRules(error: ZodError): Error {
+    return new Error(error.issues.map(issue => issue.message).join(" "));
+}
 
 /**
  * One validation schema per column: keyed by the property object, the
@@ -204,8 +208,8 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
             const result = await validation.safeParseAsync(typed);
             if (!result.success) {
                 write.failed();
-                setValidationError(result.error);
-                if (gone.current) reportUnsaved(result.error.issues[0].message);
+                setValidationError(brokenRules(result.error));
+                if (gone.current) reportUnsaved(brokenRules(result.error).message);
                 return;
             }
             setValidationError(undefined);
@@ -253,7 +257,7 @@ export const PropertyTableCell = React.memo<OrOldNames<PropertyTableCellProps<an
                     if (result.success) {
                         setValidationError(undefined);
                     } else {
-                        setValidationError(result.error);
+                        setValidationError(brokenRules(result.error));
                     }
                 });
             return () => { current = false; };
