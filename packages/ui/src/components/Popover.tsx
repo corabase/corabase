@@ -134,6 +134,17 @@ export function Popover({
     };
     const pressOutside = useStoppedPressOutside(enabled && isOpen, () => changeOpen(false));
 
+    const contentRef = pressOutside.content;
+    const setContent = useCallback((node: HTMLDivElement | null) => {
+        contentRef.current = node;
+        // It is a dialog, called after the button that opens it.
+        if (!node?.id || node.hasAttribute("aria-label") || node.hasAttribute("aria-labelledby")) return;
+        const opener = Array.from(document.querySelectorAll("[aria-controls]"))
+            .find((element) => element.getAttribute("aria-controls") === node.id);
+        const name = opener?.getAttribute("aria-label") ?? opener?.textContent?.trim();
+        if (name) node.setAttribute("aria-label", name);
+    }, [contentRef]);
+
     if (!enabled)
         return <>{trigger}</>;
 
@@ -147,7 +158,7 @@ export function Popover({
 
         <PopoverPrimitive.Portal container={finalContainer}>
             <PopoverPrimitive.Content
-                ref={pressOutside.content}
+                ref={setContent}
                 // `z-50`, the floating layer — see the note in `Menu`. Below it
                 // a popover opened from inside a dialog or a side panel is
                 // painted under the thing that owns its trigger.
