@@ -5,7 +5,7 @@
  * through the real REST routes as a signed-in user; `driver.withAuth(user)`
  * is the in-process door for the same caller.
  */
-import { PGlite } from "@electric-sql/pglite";
+import { PGlite, type Extension } from "@electric-sql/pglite";
 import { Hono } from "hono";
 import { buildSdkData, compileSchema } from "@corabase/common";
 import type { HonoEnv } from "@corabase/server";
@@ -45,17 +45,19 @@ export const ADMIN = testUser({ uid: "admin", roles: ["admin"] });
  * run as the restricted role it binds. Without it nothing narrows a caller.
  * `beforeRead`: SQL run once the tables exist and before they are read back,
  * for a database that is not only what the definitions made of it.
+ * `pgvector`: the extension, for tables with a vector column.
  */
-export async function pgliteStand(defs: Parameters<typeof compileSchema>[0], seed: string, options: { policies?: boolean; beforeRead?: string } = {}) {
+export async function pgliteStand(defs: Parameters<typeof compileSchema>[0], seed: string, options: { policies?: boolean; beforeRead?: string; pgvector?: Extension } = {}) {
     const compiled = compileSchema(defs);
-    const db = new PGlite();
+    const db = new PGlite(options.pgvector ? { extensions: { vector: options.pgvector } } : {});
+    if (options.pgvector) await db.exec("CREATE EXTENSION vector");
     await db.waitReady;
     if (options.policies) {
         await db.exec(`CREATE ROLE ${CORABASE_USER_ROLE} NOLOGIN; CREATE ROLE cora_admin NOLOGIN;`);
         await db.exec(RLS_BOOTSTRAP_SQL);
     }
     const plan = planSchema(compiled, { databaseExtensions: [] });
-    await db.exec(renderPostgresDdl(plan, { includePolicies: options.policies === true, includeSearch: false, includeVector: false }));
+    await db.exec(renderPostgresDdl(plan, { includePolicies: options.policies === true, includeSearch: false, includeVector: options.pgvector !== undefined }));
     await db.exec(renderViewsDdl(plan));
     if (options.beforeRead) await db.exec(options.beforeRead);
     const client = {

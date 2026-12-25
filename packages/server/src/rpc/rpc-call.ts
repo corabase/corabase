@@ -53,6 +53,8 @@ export interface RpcCandidate {
     returns: "row" | "value" | "void";
     /** The table or view whose row type it returns; absent for any other type. */
     rowsOf?: RpcRowType;
+    /** The pgvector values of a result: `true` for the value itself, else the names of the row's columns. */
+    vectors?: true | readonly string[];
     /** How many trailing input parameters have a `DEFAULT`. */
     defaultCount: number;
     /** Every parameter, in order. */
@@ -69,6 +71,14 @@ const CATALOGUE_QUERY = `SELECT p.proretset AS returns_set,
        (SELECT json_build_object('schema', tn.nspname, 'name', c.relname)
           FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace tn ON tn.oid = c.relnamespace
          WHERE c.oid = t.typrelid AND c.relkind <> 'c') AS rows_of,
+       (SELECT json_agg(r.name)
+          FROM (SELECT a.attname AS name, a.atttypid AS type FROM pg_catalog.pg_attribute a
+                 WHERE a.attrelid = t.typrelid AND a.attnum > 0 AND NOT a.attisdropped
+                UNION ALL
+                SELECT o.name, o.type FROM unnest(p.proallargtypes, p.proargnames, p.proargmodes) AS o(type, name, mode)
+                 WHERE o.mode IN ('o', 'b', 't')) r
+          JOIN pg_catalog.pg_type rt ON rt.oid = r.type
+         WHERE rt.typname = 'vector') AS vector_columns,
        p.pronargdefaults::int AS default_count,
        COALESCE((
            SELECT json_agg(json_build_object('name', a.name, 'type', format_type(a.type, NULL), 'mode', COALESCE(a.mode::text, 'i')) ORDER BY a.position)
@@ -102,6 +112,13 @@ function readRowType(raw: unknown): RpcRowType | undefined {
     return { schema: String(Reflect.get(read, "schema")), name: String(Reflect.get(read, "name")) };
 }
 
+/** Which of a result are pgvector's: its type has another oid in every database, so only its name tells. */
+function readVectors(type: string, returns: RpcCandidate["returns"], raw: unknown): RpcCandidate["vectors"] {
+    if (returns === "value") return type === "vector" ? true : undefined;
+    const names: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
+    return Array.isArray(names) && names.length > 0 ? names.map(String) : undefined;
+}
+
 /** A catalogue row as a {@link RpcCandidate}. */
 export function candidateFromCatalogue(row: Record<string, unknown>): RpcCandidate {
     const kind = String(row.return_kind ?? "");
@@ -110,10 +127,12 @@ export function candidateFromCatalogue(row: Record<string, unknown>): RpcCandida
         ? "void"
         : kind === "c" || (kind === "p" && type === "record") ? "row" : "value";
     const rowsOf = readRowType(row.rows_of);
+    const vectors = readVectors(type, returns, row.vector_columns);
     return {
         returnsSet: row.returns_set === true,
         returns,
         ...(rowsOf ? { rowsOf } : {}),
+        ...(vectors ? { vectors } : {}),
         defaultCount: Number(row.default_count ?? 0),
         parameters: readParameters(row.parameters)
     };
@@ -216,8 +235,21 @@ function valueOf(row: Record<string, unknown> | undefined): unknown {
     return value === undefined ? null : value;
 }
 
+/** pgvector's text, `[1,0.5]`, as the list of numbers `/api/data` serves; an array the driver already read stays. */
+function vectorAsNumbers(value: unknown): unknown {
+    return typeof value === "string" && /^\[[-+\d.,eE]*\]$/.test(value) ? JSON.parse(value) : value;
+}
+
+/** The rows with their vectors as lists of numbers. */
+function withVectorsAsNumbers({ vectors }: RpcCandidate, rows: Record<string, unknown>[]): Record<string, unknown>[] {
+    if (!vectors) return rows;
+    return rows.map(row => Object.fromEntries(Object.entries(row).map(([name, value]) =>
+        [name, vectors === true || vectors.includes(name) ? vectorAsNumbers(value) : value])));
+}
+
 /** What the call answers: see the module docs. */
-export function shapeRpcResult(candidate: RpcCandidate, rows: Record<string, unknown>[]): unknown {
+export function shapeRpcResult(candidate: RpcCandidate, answered: Record<string, unknown>[]): unknown {
+    const rows = withVectorsAsNumbers(candidate, answered);
     if (candidate.returns === "void") return null;
     if (candidate.returnsSet) return candidate.returns === "row" ? rows : rows.map(valueOf);
     if (candidate.returns === "value") return valueOf(rows[0]);
