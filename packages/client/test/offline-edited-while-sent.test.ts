@@ -36,6 +36,10 @@ class Disk extends MemoryOfflineStore {
         if (this.full) throw new DOMException("full", "QuotaExceededError");
         return super.setCache(key, entry);
     };
+    override setCacheMany: MemoryOfflineStore["setCacheMany"] = async (entries) => {
+        if (this.full) throw new DOMException("full", "QuotaExceededError");
+        return super.setCacheMany(entries);
+    };
 }
 const seconds = async (n: number) => { for (let i = 0; i < n * 10; i++) await jest.advanceTimersByTimeAsync(100); };
 
@@ -195,4 +199,58 @@ it.each([
     expect([...world.rows("posts").values()]).toEqual([{ id: stored.id, title: online ? "Last" : "Edited", note: "Edited" }]);
     expect(await other.offline.api.pending()).toEqual([]);
     other.offline.dispose();
+});
+
+it("a row's number is not lost with the only tab that knew it, on a disk that was full", async () => {
+    const world = offlineWorld({ serialIds: true });
+    const store = new Disk();
+    const told: unknown[] = [];
+    const open = () => world.tab({ store, crossTab: true, syncIntervalMs: 0, onSyncError: (error) => { told.push(error.message); } });
+    const first = open();
+    await first.table("posts").find();
+    setNavigatorOnLine(false);
+    const [edited, deleted] = [await first.table("posts").create({ title: "Mine" }), await first.table("posts").create({ title: "Deleted" })];
+    await first.table("tags").create({ name: "New" });
+    await first.table("posts").update(edited!.id as number, { title: "Edited" });
+    await first.table("tags").create({ name: "Names it", post: deleted!.id });
+    await first.table("posts").delete(deleted!.id as number);
+
+    store.full = true;
+    world.state.fault = ({ table, op }) => table === "tags" || op === "update" || op === "delete" ? networkError() : undefined;
+    setNavigatorOnLine(true);
+    void first.offline.sync();
+    await seconds(1);
+    expect(world.rows("posts").size).toBe(2);
+    first.offline.dispose();
+    store.full = false;
+    world.state.fault = undefined;
+
+    const next = open();
+    void next.offline.sync();
+    await seconds(60);
+    expect(told).toEqual([]);
+    expect([...world.rows("posts").values()].map(({ title }) => title)).toEqual(["Edited"]);
+    expect([...world.rows("tags").values()].map(({ post }) => post)).toEqual([undefined, 2]);
+    expect(await next.offline.api.pending()).toEqual([]);
+    next.offline.dispose();
+});
+
+it("a create waits in the store only until its number can be stored", async () => {
+    const world = offlineWorld({ serialIds: true });
+    const store = new Disk();
+    const { offline, table } = world.tab({ store, crossTab: true, syncIntervalMs: 0 });
+    await table("posts").find();
+    setNavigatorOnLine(false);
+    await table("posts").create({ title: "Mine" });
+    store.full = true;
+    setNavigatorOnLine(true);
+    void offline.sync();
+    await seconds(5);
+    expect(await offline.api.pending()).toEqual([]);
+    expect(await store.listQueue("")).toHaveLength(1);
+    store.full = false;
+    await seconds(60);
+    expect(await store.listQueue("")).toEqual([]);
+    expect(world.applied).toHaveLength(1);
+    offline.dispose();
 });

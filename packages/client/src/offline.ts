@@ -1395,6 +1395,13 @@ export class OfflineManager {
      * id: this tab's and, as they tell it ({@link claim}), the others'.
      */
     private readonly unmarked = new Map<string, NonNullable<PendingMutation["sent"]>>();
+    /**
+     * The numbers given to rows of a create the store had no room to note, by
+     * cache key, by its mutation id. Until it has, the create stays in it: sent
+     * again by a later visit it is answered with the same numbers, and without
+     * them what is queued for those rows was refused.
+     */
+    private readonly unstoredNumbers = new Map<string, Map<string, RenumberedRow>>();
     /** Refusals reported here whose record the store fails to remove. */
     private readonly told = new Set<string>();
     private sentTimer?: ReturnType<typeof setTimeout>;
@@ -5694,9 +5701,13 @@ data: u.data as AnyRow })),
             // others would take them for two rows. With no room to say so in the
             // store they are told: a write to the number overtook the ones queued
             // under the temporary id, and those were refused.
+            const key = `${ticket.scope}|alias|${slug}|${oldKey}`;
             const noted = minted
-                ? this.store.setCache(`${ticket.scope}|alias|${slug}|${oldKey}`, { value: moved, cachedAt: this.now() })
-                    .catch(() => this.broadcast({ type: "renumbered", moved }, ticket.scope))
+                ? this.store.setCache(key, { value: moved, cachedAt: this.now() }).catch(() => {
+                    const unstored = this.unstoredNumbers.get(op.mutationId) ?? new Map<string, RenumberedRow>();
+                    this.unstoredNumbers.set(op.mutationId, unstored.set(key, moved));
+                    this.broadcast({ type: "renumbered", moved }, ticket.scope);
+                })
                 : undefined;
             this.removeLocalRow(slug, localId, ticket);
             if (minted) {
@@ -6060,7 +6071,14 @@ data: u.data as AnyRow })),
      */
     private dropSent(ticket: ScopeTicket): Promise<void> {
         return this.inTurn(async () => {
-            const ids = [...this.sent].filter(([, of]) => of.ticket.scope === ticket.scope).map(([id]) => id);
+            const sent = [...this.sent].filter(([, of]) => of.ticket.scope === ticket.scope).map(([id]) => id);
+            await this.storeNumbers(sent);
+            const kept = sent.filter((id) => this.unstoredNumbers.has(id));
+            if (kept.length > 0) {
+                if (this.isCurrent(ticket)) this.mirror([], { remove: kept, result: undefined }, kept);
+                this.dropSentLater();
+            }
+            const ids = sent.filter((id) => !kept.includes(id));
             if (ids.length === 0) return;
             const step: QueueStep<undefined> = { remove: ids, result: undefined };
             let added: PendingMutation[];
@@ -6083,6 +6101,15 @@ data: u.data as AnyRow })),
             this.afterQueueChange();
             this.ensureReplay();
         });
+    }
+
+    /** Try once more to note the numbers these creates were answered with. */
+    private async storeNumbers(ids: readonly string[]): Promise<void> {
+        for (const id of ids) {
+            const entries = [...this.unstoredNumbers.get(id) ?? []].map(([key, value]) => ({ key, entry: { value, cachedAt: this.now() } }));
+            if (entries.length === 0) continue;
+            await this.store.setCacheMany(entries).then(() => { this.unstoredNumbers.delete(id); }, () => undefined);
+        }
     }
 
     /**
