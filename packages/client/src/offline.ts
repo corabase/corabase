@@ -1380,10 +1380,10 @@ export class OfflineManager {
     private queueTurn: Promise<unknown> = Promise.resolve();
     /**
      * Writes that were sent, or refused, and may still be in the store, by
-     * mutation id: {@link dropSent}. Until they are gone from it, reading the
-     * queue again does not put them back in this tab's.
+     * mutation id, as they were sent: {@link dropSent}. Until they are gone
+     * from it, reading the queue again does not put them back in this tab's.
      */
-    private readonly sent = new Map<string, ScopeTicket>();
+    private readonly sent = new Map<string, { op: PendingMutation; ticket: ScopeTicket }>();
     /** Refusals reported here whose record the store fails to remove. */
     private readonly told = new Set<string>();
     private sentTimer?: ReturnType<typeof setTimeout>;
@@ -4045,7 +4045,8 @@ data: u.data as AnyRow })),
     /**
      * Change the queue of the user `ticket` is for: `decide` is given its
      * entries in replay order (only those in `ids`, when given, leaving out what
-     * is no longer there) and answers what to write and remove. In a store
+     * is no longer there, or was sent), and all that is `stored`, and answers
+     * what to write and remove. In a store
      * other tabs write to as well, reading, deciding and writing are one step
      * for them too.
      *
@@ -4059,7 +4060,7 @@ data: u.data as AnyRow })),
     private async changeQueue<T>(
         ticket: ScopeTicket,
         ids: readonly string[] | undefined,
-        decide: (entries: PendingMutation[]) => QueueStep<T>,
+        decide: (entries: PendingMutation[], stored: PendingMutation[]) => QueueStep<T>,
         added = false
     ): Promise<T> {
         const prefix = `${ticket.scope}|`;
@@ -4067,7 +4068,7 @@ data: u.data as AnyRow })),
         let step: QueueStep<T> | undefined;
         const take = (read: PendingMutation[]): QueueStep<T> => {
             entries = this.notSent(read);
-            return step = decide(entries);
+            return step = decide(entries, read);
         };
         if (this.shared) {
             const inMemory = added && this.isCurrent(ticket)
@@ -4112,7 +4113,7 @@ data: u.data as AnyRow })),
             const entries = all.filter((op) => !ids || ids.includes(op.mutationId));
             const step = decide(entries);
             if (this.isCurrent(ticket)) this.mirror(entries, step, ids);
-            for (const id of step.remove ?? []) this.sent.set(id, ticket);
+            for (const op of entries) if (step.remove?.includes(op.mutationId)) this.sent.set(op.mutationId, { op, ticket });
             if (step.remove?.length) this.dropSentLater();
             return step.result;
         }));
@@ -5730,7 +5731,7 @@ data: u.data as AnyRow })),
         // more on top of the write since this one last read it.
         const undone = await this.changeQueueAnyway(ticket, undefined, (entries) => {
             const position = entries.findIndex((m) => m.mutationId === op.mutationId);
-            const later = position < 0 ? [] : entries.slice(position + 1);
+            const later = position < 0 ? [] : [...this.addedSince(op, entries[position]), ...entries.slice(position + 1)];
             const doomed = [op, ...this.doomedWith(op, later, error)];
             const kept = later.filter((m) => !doomed.includes(m));
             // Each row goes back to what it was before the first write
@@ -5920,12 +5921,25 @@ data: u.data as AnyRow })),
      * one, and that was sent again after the writes behind it.
      */
     private async splitCoalesced(op: PendingMutation, ticket: ScopeTicket): Promise<boolean> {
-        const parts = op.parts ?? [];
+        const pieces = this.piecesOf(op, op.parts ?? [], op.rollback?.rows?.[String(op.id)] ?? null);
+        try {
+            await stubbornly(() => this.inTurn(() => this.changeQueue(ticket, [op.mutationId], (entries) =>
+                entries.length === 0
+                    ? { result: undefined }
+                    : { put: [...pieces, ...this.addedSince(op, entries[0])], remove: [op.mutationId], result: undefined })));
+        } catch {
+            return false;
+        }
+        if (this.isCurrent(ticket)) this.afterQueueChange(false);
+        return true;
+    }
+
+    /** Edits made to the row of a queued write, the first of them to `before`, each as a write of its own. */
+    private piecesOf(op: PendingMutation, parts: AnyRow[], before: AnyRow | null, from = 0): PendingMutation[] {
         const idKey = String(op.id);
-        let before: AnyRow | null = op.rollback?.rows?.[idKey] ?? null;
-        const pieces: PendingMutation[] = parts.map((part, index) => {
+        return parts.map((part, index) => {
             const piece: PendingMutation = {
-                mutationId: pieceMutationId(op.mutationId, index),
+                mutationId: pieceMutationId(op.mutationId, from + index),
                 collection: op.collection,
                 type: "update",
                 id: op.id,
@@ -5934,20 +5948,12 @@ data: u.data as AnyRow })),
                 ...(op.schemaVersion !== undefined ? { schemaVersion: op.schemaVersion } : {}),
                 // The version the first edit was made against; the rest were
                 // made on top of it.
-                ...(index === 0 && op.ifMatch ? { ifMatch: op.ifMatch } : {}),
+                ...(from + index === 0 && op.ifMatch ? { ifMatch: op.ifMatch } : {}),
                 rollback: { rows: { [idKey]: before === null ? null : { ...before } } }
             };
             if (before !== null) before = { ...before, ...part };
             return piece;
         });
-        try {
-            await stubbornly(() => this.inTurn(() => this.changeQueue(ticket, [op.mutationId], (entries) =>
-                entries.length === 0 ? { result: undefined } : { put: pieces, remove: [op.mutationId], result: undefined })));
-        } catch {
-            return false;
-        }
-        if (this.isCurrent(ticket)) this.afterQueueChange(false);
-        return true;
     }
 
     /** Every row id a mutation writes to. */
@@ -5973,7 +5979,7 @@ data: u.data as AnyRow })),
         // Under the scope it was queued in: computed from the current one, a
         // replay acknowledged after a change of user dequeued a key that did
         // not exist, and the write was sent again when its user came back.
-        this.sent.set(op.mutationId, ticket);
+        this.sent.set(op.mutationId, { op, ticket });
         await this.dropSent(ticket);
         if (!this.isCurrent(ticket)) return;
         // No broadcast per item: draining a queue of fifty would be fifty
@@ -5989,11 +5995,15 @@ data: u.data as AnyRow })),
      */
     private dropSent(ticket: ScopeTicket): Promise<void> {
         return this.inTurn(async () => {
-            const ids = [...this.sent].filter(([, of]) => of.scope === ticket.scope).map(([id]) => id);
+            const ids = [...this.sent].filter(([, of]) => of.ticket.scope === ticket.scope).map(([id]) => id);
             if (ids.length === 0) return;
             const step: QueueStep<undefined> = { remove: ids, result: undefined };
+            let added: PendingMutation[];
             try {
-                await this.changeQueue(ticket, ids, () => step);
+                added = await this.changeQueue(ticket, ids, (_entries, stored) => {
+                    const put = stored.flatMap((entry) => this.addedSince(this.sent.get(entry.mutationId)?.op, entry));
+                    return { put, remove: ids, result: put };
+                });
             } catch {
                 if (this.isCurrent(ticket)) this.mirror([], step, ids);
                 this.dropSentLater();
@@ -6001,14 +6011,34 @@ data: u.data as AnyRow })),
             }
             for (const id of ids) this.sent.delete(id);
             this.sentWait = SENT_RETRY_MS;
+            if (added.length === 0 || !this.isCurrent(ticket)) return;
+            this.afterQueueChange();
+            this.ensureReplay();
         });
+    }
+
+    /**
+     * The edits another tab merged into a write while this one sent `op`, as
+     * writes of their own in its place. It does not, once the entry says that
+     * it was sent; but a browser with no room for that sends it all the same.
+     */
+    private addedSince(op: PendingMutation | undefined, stored: PendingMutation | undefined): PendingMutation[] {
+        if (!op || !stored || (op.type !== "create" && op.type !== "update")) return [];
+        const [was, is] = [op, stored].map((of) => this.withServerIds(of));
+        const sent = was.data as AnyRow;
+        const parts = was.parts?.length ?? 1;
+        const changed = Object.entries(is.data as AnyRow)
+            .filter(([column, value]) => column !== "id" && JSON.stringify(value) !== JSON.stringify(sent[column]));
+        const added = op.type === "update" ? is.parts?.slice(parts) ?? [] : changed.length > 0 ? [Object.fromEntries(changed)] : [];
+        const start = op.type === "create" ? {} : is.rollback?.rows?.[String(is.id)];
+        return this.piecesOf(is, added, start ? { ...start, ...sent } : null, parts);
     }
 
     private dropSentLater(): void {
         if (this.sentTimer !== undefined || this.disposed) return;
         this.sentTimer = setTimeout(() => {
             this.sentTimer = undefined;
-            const scopes = new Map([...this.sent.values()].map((ticket) => [ticket.scope, ticket]));
+            const scopes = new Map([...this.sent.values()].map(({ ticket }) => [ticket.scope, ticket]));
             for (const ticket of scopes.values()) {
                 // Another tab's message may have had it read back in the meantime.
                 void this.dropSent(ticket).then(() => { if (this.isCurrent(ticket)) this.afterQueueChange(false); });
