@@ -107,7 +107,8 @@ import {
     type RuntimeLogsPage,
     type RuntimeLogsQuery
 } from "./runtime-logs";
-import { buildBundle, unfinishedBuildSince, UNVENDORED_COST, unvendoredReason } from "../../bundle";
+import { buildBundle, UNVENDORED_COST, unvendoredReason } from "../../bundle";
+import { projectStateWritePath } from "../../utils/project-files";
 import { buildAssetApp } from "../build";
 import { foldableApps, foldFrontendIntoBundle } from "../../fold-static";
 import { checkStaticSyntax, formatSyntaxErrors, type StaticSyntaxError } from "../../static-syntax-check";
@@ -486,6 +487,28 @@ app: target.app as CorabaseBackendAppConfig };
 projectRoot,
 bundleDir,
 onPacked: releaseBuild });
+}
+
+/**
+ * When a build into `bundleDir` began after the bundle there was built, and
+ * did not replace it: a type error, or Ctrl-C. `undefined` when there was none,
+ * or nothing says so — a build refused before it compiles leaves no trace.
+ *
+ * Read off the tsconfig every build writes as it starts to compile, which
+ * names the directory it builds into. The bundle's own date comes after it.
+ */
+function unfinishedBuildSince(projectRoot: string, bundleDir: string, builtAt: string): Date | undefined {
+    const tsconfigPath = projectStateWritePath(projectRoot, "tsconfig.bundle.json");
+    try {
+        const { mtime } = fs.statSync(tsconfigPath);
+        const tsconfig: { compilerOptions?: { outDir?: unknown } } = JSON.parse(fs.readFileSync(tsconfigPath, "utf8"));
+        const outDir = tsconfig.compilerOptions?.outDir;
+        if (typeof outDir !== "string" || !(mtime.getTime() > Date.parse(builtAt))) return undefined;
+        const target = path.resolve(path.dirname(tsconfigPath), outDir);
+        return fs.realpathSync(target) === fs.realpathSync(bundleDir) ? mtime : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 /**

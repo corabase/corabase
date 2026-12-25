@@ -1304,29 +1304,6 @@ function setAsideOutDir(projectRoot: string, outDir: string): PreviousBuild {
 }
 
 /**
- * When a build into `bundleDir` began after the bundle there was built, and
- * did not replace it: a type error, or Ctrl-C ({@link setAsideOutDir} puts the
- * last build back). `undefined` when there was none, or nothing says so — a
- * build refused before it compiles leaves no trace.
- *
- * Read off the tsconfig every build writes as it starts to compile, which
- * names the directory it builds into. The bundle's own date comes after it.
- */
-export function unfinishedBuildSince(projectRoot: string, bundleDir: string, builtAt: string): Date | undefined {
-    const tsconfigPath = projectStateWritePath(projectRoot, "tsconfig.bundle.json");
-    try {
-        const { mtime } = fs.statSync(tsconfigPath);
-        const tsconfig: { compilerOptions?: { outDir?: unknown } } = JSON.parse(fs.readFileSync(tsconfigPath, "utf8"));
-        const outDir = tsconfig.compilerOptions?.outDir;
-        if (typeof outDir !== "string" || !(mtime.getTime() > Date.parse(builtAt))) return undefined;
-        const target = path.resolve(path.dirname(tsconfigPath), outDir);
-        return fs.realpathSync(target) === fs.realpathSync(bundleDir) ? mtime : undefined;
-    } catch {
-        return undefined;
-    }
-}
-
-/**
  * Regenerate the Drizzle schema from the tables.
  *
  * Delegated to the database driver's own CLI — the same code `cora schema
