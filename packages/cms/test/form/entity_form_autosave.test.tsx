@@ -435,3 +435,39 @@ describe("a form that saves itself, left before the autosave", () => {
         expect(toasts).toEqual([]);
     });
 });
+
+describe("closing the page on a form that saves itself", () => {
+    const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+    // Reloaded within those seconds, the page was gone with the edit in it.
+    it("asks until the edit is stored, and not after", async () => {
+        const onSubmit = jest.fn(async (values: Post): Promise<AdminRow<Post>> => {
+            await new Promise(resolve => setTimeout(resolve, 4000));
+            return { id: "1", path: "posts", values };
+        });
+        open("existing", onSubmit);
+        expect(asks()).toBe(false);
+        await act(async () => context.setFieldValue("price", 3));
+        expect(asks()).toBe(true);
+        await wait(2500);
+        expect(onSubmit).toHaveBeenCalledTimes(1);
+        expect(asks()).toBe(true);
+        await wait(4000);
+        expect(asks()).toBe(false);
+    });
+
+    it("asks while the edit of a form left behind is written", async () => {
+        const onSubmit = jest.fn(async (values: Post): Promise<AdminRow<Post>> => {
+            await new Promise(resolve => setTimeout(resolve, 4000));
+            return { id: "1", path: "posts", values };
+        });
+        const { unmount } = open("existing", onSubmit);
+        await act(async () => context.setFieldValue("price", 3));
+        unmount();
+        await wait(1000);
+        expect(onSubmit).toHaveBeenCalledTimes(1);
+        expect(asks()).toBe(true);
+        await wait(4000);
+        expect(asks()).toBe(false);
+    });
+});

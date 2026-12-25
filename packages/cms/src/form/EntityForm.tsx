@@ -49,6 +49,7 @@ import {
 import { readRenamedProps, withOldNames } from "@corabase/cms-types";
 import { ROW, ROW_FORM } from "../util/old_names";
 import { renderBuilder } from "../util/render_builder";
+import { trackUnsavedWrite } from "../util/unsaved_writes";
 import { jsx } from "react/jsx-runtime";
 
 type CollectionProperty = NonNullable<AdminCollection["properties"][string]>;
@@ -172,6 +173,7 @@ export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowF
         // A Save the user asked for has written it already.
         if (status === "existing" && Object.keys(toSave).length === 0) return;
         setIsSavingAutoSave(true);
+        const stored = trackUnsavedWrite();
         // An autosave is a save, and is held to what Save is held to. It
         // wrote every edit unchecked; a form that does not validate now shows
         // why, and writes nothing until it does.
@@ -223,6 +225,7 @@ export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowF
             .finally(() => {
                 autoSaveWrite.current = undefined;
                 setIsSavingAutoSave(false);
+                stored();
             });
         autoSaveWrite.current = write;
     }, false, 2000);
@@ -713,6 +716,10 @@ export function AdminRowForm<M extends Record<string, unknown>>(given: AdminRowF
     // warn about once a save of it was refused, and until one lands. So is
     // one a field holds back, which no autosave writes.
     const modified = formex.dirty && (!autoSave || saveFailed || holdsBackEdit);
+
+    // Leaving the form writes the edit. Closing the page does not.
+    const autoSaveDue = Boolean(autoSave) && formex.dirty;
+    useEffect(() => autoSaveDue ? trackUnsavedWrite() : undefined, [autoSaveDue]);
 
     // An edit a field holds back is one, whatever the values say: they went
     // back to the stored ones, or an autosave of the rest of them landed.
