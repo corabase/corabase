@@ -62,6 +62,10 @@ export interface CliRotatedAppKey {
     scopes: string[];
     expiresAt: string | null;
     revoked: string[];
+    /** The earlier keys that still work; null when the app did not say. Absent from an older control plane. */
+    notRevoked?: string[] | null;
+    /** What to do about an earlier key that works, or may. */
+    warning?: string;
 }
 
 function isRotated(value: unknown): value is CliRotatedAppKey {
@@ -163,10 +167,19 @@ export async function appKeyCommand(rawArgs: string[]): Promise<void> {
             note(`Shown once. Set it as ${API_TOKEN_ENV} wherever the old key was used.`);
         }
         if (rotated.revoked.length > 0) note(`Revoked ${rotated.revoked.length} earlier agent key${rotated.revoked.length === 1 ? "" : "s"}.`);
-        else warn("No earlier agent key was revoked: there was none, or the app did not answer the clean-up.");
+        if (rotated.warning) warn(rotated.warning);
+        else if (rotated.revoked.length === 0) warn("No earlier agent key was revoked: there was none, or the app did not answer the clean-up.");
     }, wroteDotenv
         // Not repeated where it was written: this output can reach an agent's
         // transcript, and the point of rotating is a key the agent never saw.
-        ? { keyId: rotated.keyId, scopes: rotated.scopes, expiresAt: rotated.expiresAt, revoked: rotated.revoked, dotenv }
+        ? {
+            keyId: rotated.keyId,
+            scopes: rotated.scopes,
+            expiresAt: rotated.expiresAt,
+            revoked: rotated.revoked,
+            ...(rotated.notRevoked === undefined ? {} : { notRevoked: rotated.notRevoked }),
+            ...(rotated.warning ? { warning: rotated.warning } : {}),
+            dotenv
+        }
         : { ...rotated, dotenv: null });
 }

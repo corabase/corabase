@@ -122,6 +122,32 @@ describe("cora cloud app-key", () => {
         expect(JSON.parse(out)).toEqual({ keyId: "key_new", scopes: ROTATED.scopes, expiresAt: null, revoked: ["key_agent"], dotenv });
     });
 
+    it("passes on that an earlier key still works, which key, and what to do", async () => {
+        const warning = "An earlier app key still works: the app did not answer when it was to be revoked. Rotate again, or revoke it in the app's admin panel.";
+        const answer = { ...ROTATED, revoked: [], notRevoked: ["key_agent"], warning };
+        invoke.mockResolvedValueOnce(answer);
+        const printed = await stdoutOf(() => appKeyCommand(argv("app-key", "rotate", "--yes", "--json")));
+        expect(JSON.parse(printed.out)).toEqual({ ...answer, dotenv: null });
+
+        const dotenv = path.join(projectRoot, ".env");
+        fs.writeFileSync(dotenv, "CORABASE_API_TOKEN=rk_live_old\n");
+        invoke.mockResolvedValueOnce(answer);
+        const written = await stdoutOf(() => appKeyCommand(argv("app-key", "rotate", "--yes", "--json")));
+        expect(JSON.parse(written.out)).toMatchObject({ notRevoked: ["key_agent"], warning });
+
+        setJsonModeForTest(false);
+        const warned = vi.spyOn(context, "warn").mockImplementation(() => undefined);
+        const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+        try {
+            invoke.mockResolvedValueOnce(answer);
+            await stdoutOf(() => appKeyCommand(argv("app-key", "rotate", "--yes")));
+            expect(warned.mock.calls).toEqual([[warning]]);
+        } finally {
+            warned.mockRestore();
+            log.mockRestore();
+        }
+    });
+
     it("refuses an unknown action before any call", async () => {
         const { out, exited } = await stdoutOf(() => appKeyCommand(argv("app-key", "revoke", "--json")));
         expect(exited).toBe(true);
