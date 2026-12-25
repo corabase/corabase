@@ -124,6 +124,18 @@ async function readBody(c: Parameters<MiddlewareHandler<HonoEnv>>[0]): Promise<R
 }
 
 /**
+ * A new key takes these fields and no other: a misspelt `expires_at` that was
+ * dropped made a key that never expires. An update takes a key read back
+ * whole, so there the others are still let through.
+ */
+function refuseUnknownFields(body: Record<string, unknown>, known: readonly string[]): void {
+    const unknown = Object.keys(body).filter(field => !known.includes(field));
+    if (unknown.length === 0) return;
+    const named = (fields: readonly string[]) => fields.map(field => `\`${field}\``).join(", ");
+    throw ApiError.badRequest(`A new key has no field ${named(unknown)}. It takes ${named(known)}.`, "INVALID_INPUT");
+}
+
+/**
  * The project's service keys: `GET` needs `keys:read`, everything else
  * `keys:write`.
  */
@@ -156,6 +168,7 @@ export function createApiKeyRoutes(options: ApiKeyRouteOptions): Hono<HonoEnv> {
 
     router.post("/", async (c) => {
         const body = await readBody(c);
+        refuseUnknownFields(body, ["name", "scopes", "roles", "rate_limit", "expires_at"]);
         const name = readName(body.name);
         const scopes = readScopesField(body.scopes);
         const roles = body.roles === undefined ? [] : readRolesField(body.roles);
@@ -324,6 +337,7 @@ export function createPersonalKeyRoutes(options: PersonalKeyRouteOptions): Hono<
                 "INVALID_INPUT"
             );
         }
+        refuseUnknownFields(body, ["name", "scopes", "expires_at"]);
         const name = readName(body.name);
         const scopes = readScopesField(body.scopes);
         const expires_at = readExpiresAt(body.expires_at, true) ?? null;

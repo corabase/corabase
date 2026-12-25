@@ -281,6 +281,20 @@ describe("what a service key may hold", () => {
         expect(JSON.stringify(body)).not.toMatch(/keys:(read|write)/);
     });
 
+    // `expiresAt` was dropped, and the answer was a key that never expires.
+    it.each([
+        ["/api/admin/api-keys", "expiresAt"],
+        ["/api/admin/api-keys", "rateLimit"],
+        ["/api/auth/keys", "expiresAt"]
+    ])("refuses a new key at %s with a field it does not have: %s", async (path, field) => {
+        const store = makeStore();
+        const token = await generateAccessToken("admin-1", ["admin"]);
+        const res = await buildApp(store, true).request(path, json({ name: "k", scopes: ["data:read"], [field]: "2026-01-01" }, token));
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ error: { code: "INVALID_INPUT", message: expect.stringContaining(`\`${field}\``) } });
+        expect(store.createApiKey).not.toHaveBeenCalled();
+    });
+
     it("refuses an empty scope list", async () => {
         const { res } = await mint({ name: "k", scopes: [] }, ["admin"]);
         expect(res.status).toBe(400);
