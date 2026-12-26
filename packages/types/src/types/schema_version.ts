@@ -61,7 +61,33 @@ export const LEGACY_SCHEMA_VERSION_PREFIX = "v1:";
  */
 export function canonicalSchemaPayload(tables: readonly TableDescriptor[]): string {
     const ordered = [...tables].sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
-    return inPreRenameSpelling(canonicalize(ordered));
+    return inPreRenameSpelling(canonicalize(ordered.map(withViaWritableByShape)));
+}
+
+/**
+ * The table with each `via`'s `writable` as its steps alone give it, which is
+ * how every version up to 0.43 was computed.
+ *
+ * Since then the join table's columns decide it too. That is the framework's
+ * verdict on the tables, not a change to them: hashed as it stands, a project
+ * nobody edited got a new version at the upgrade, and its bundle, its SDK and
+ * its database's stamp all read as out of date. The same rule as
+ * `deriveViaWritable` in `@corabase/common`, which this package cannot import.
+ */
+function withViaWritableByShape(table: TableDescriptor): TableDescriptor {
+    if (!table.relations?.some(relation => relation.kind === "via")) return table;
+    return {
+        ...table,
+        relations: table.relations.map(relation => {
+            if (relation.kind !== "via") return relation;
+            const { steps, cardinality } = relation;
+            const single = steps.every(step => !Array.isArray(step.on) || step.on.length === 1);
+            const writable = single && (cardinality === "one"
+                ? steps.length === 1
+                : steps.length === 2 && steps[0].table !== steps[1].table);
+            return { ...relation, writable };
+        })
+    };
 }
 
 /**
