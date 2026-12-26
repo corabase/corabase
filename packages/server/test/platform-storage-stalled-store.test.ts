@@ -95,11 +95,12 @@ describe("platform storage and a store that goes silent", () => {
 
 describe("platform storage and a transfer that is only slow", () => {
     it("reads a file that takes several times the limit", async () => {
+        STORE_LIMITS.idleMs = 1_000;
         answer = async (_request, response) => {
             response.writeHead(200, { "content-length": "10" });
             for (let i = 0; i < 10; i++) {
                 response.write("x");
-                await wait(100);
+                await wait(250);
             }
             response.end();
         };
@@ -108,10 +109,11 @@ describe("platform storage and a transfer that is only slow", () => {
     });
 
     it("waits for a reader that pauses for longer than the limit", async () => {
+        STORE_LIMITS.idleMs = 1_000;
         answer = (_request, response) => { response.end(Buffer.alloc(4 * MEGABYTE)); };
         const reader = (await controller.getObjectStream("a.bin"))?.stream.getReader();
         let bytes = (await reader?.read())?.value?.byteLength ?? 0;
-        await wait(900);
+        await wait(2_500);
         for (let next = await reader?.read(); next?.value; next = await reader?.read()) bytes += next.value.byteLength;
         expect(bytes).toBe(4 * MEGABYTE);
     });

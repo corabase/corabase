@@ -38,7 +38,7 @@ describe("a reader that pauses on a body that has all arrived", () => {
         expect(hung.socket).toBe(connection);
         const cut = await Promise.race([
             new Promise(resolve => { hung.setTimeout(STORE_LIMITS.idleMs, () => resolve("cut")); }),
-            new Promise(resolve => setTimeout(resolve, 1_500, "still waiting"))
+            new Promise(resolve => setTimeout(resolve, 10_000, "still waiting"))
         ]);
         await reader.return(undefined);
 

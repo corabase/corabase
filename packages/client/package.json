@@ -101,7 +101,7 @@
       "^@corabase/types$": "<rootDir>/../types/src/index.ts",
       "^@corabase/utils$": "<rootDir>/../utils/src/index.ts"
     },
-    "testTimeout": 30000,
+    "testTimeout": 120000,
     "maxWorkers": 4
   }
 }

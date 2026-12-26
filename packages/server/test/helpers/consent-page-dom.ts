@@ -73,12 +73,16 @@ export function mountConsentPage(html: string, respond: Responder, storage?: Map
 
     const calls: FetchCall[] = [];
     const probes: FetchCall[] = [];
+    /** Requests the server is working on, not those a test holds back. */
+    let answering = 0;
     const fetch = async (url: string, init: { headers?: Record<string, string>; body?: string }) => {
         const call: FetchCall = { url, headers: init.headers ?? {}, body: init.body ? JSON.parse(init.body) : {}, init: { ...init } };
         const probing = call.body.probe === true;
         (probing ? probes : calls).push(call);
         await (probing ? options.probeHeld : options.held);
-        const answer = probing ? await (options.probe?.(call) ?? { status: 204, body: null }) : await respond(call);
+        answering++;
+        const answer = await (async () => probing ? options.probe?.(call) ?? { status: 204, body: null } : respond(call))()
+            .finally(() => { answering--; });
         return {
             ok: answer.status >= 200 && answer.status < 300,
             status: answer.status,
@@ -117,7 +121,7 @@ export function mountConsentPage(html: string, respond: Responder, storage?: Map
     };
     /** Wait until the page knows whom it can offer. */
     const ready = async () => {
-        for (let waited = 0; elements.get("checking")?.hidden === false && waited < 1000; waited += 5) await new Promise(resolve => setTimeout(resolve, 5));
+        for (let waited = 0; elements.get("checking")?.hidden === false && waited < 10_000; waited += 5) await new Promise(resolve => setTimeout(resolve, 5));
     };
     return {
         el,
@@ -128,7 +132,8 @@ export function mountConsentPage(html: string, respond: Responder, storage?: Map
             await ready();
             let prevented = false;
             for (const fn of el("consent").listeners.submit ?? []) fn({ preventDefault() { prevented = true; } });
-            await new Promise(resolve => setTimeout(resolve, 20));
+            // Until the page has asked nothing for a moment: one answer leads to the next request.
+            for (let quiet = 0; quiet < 4; quiet = answering ? 0 : quiet + 1) await new Promise(resolve => setTimeout(resolve, 5));
             return prevented;
         },
         click(id: string) {

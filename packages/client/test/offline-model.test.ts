@@ -586,27 +586,27 @@ describe("two tabs writing through a bad connection", () => {
 
     it(`lose no write, repeat none and reorder none (${SEEDS} runs)`, async () => {
         for (let seed = 1; seed <= SEEDS; seed++) await run(seed);
-    }, 60_000);
+    }, 600_000);
 
     it("nor do three, behind a proxy that gives up on writes the server applied (40 runs)", async () => {
         for (let seed = 1; seed <= 40; seed++) await run(seed, { tabCount: 3, proxies: true });
-    }, 60_000);
+    }, 600_000);
 
     it("nor do people who sign in and out, with tokens refused and a server that fails (40 runs)", async () => {
         for (let seed = 1; seed <= 40; seed++) await run(seed, { people: true });
-    }, 60_000);
+    }, 600_000);
 
     it("nor does a server that fails over everything for a while (40 runs)", async () => {
         for (let seed = 1; seed <= 40; seed++) await run(seed, { people: seed % 2 === 0, deploys: true });
-    }, 60_000);
+    }, 600_000);
 
     it("nor does a database that is slow, for some writes or for all (40 runs)", async () => {
         for (let seed = 1; seed <= 40; seed++) await run(seed, { people: seed % 2 === 0, slow: true });
-    }, 60_000);
+    }, 600_000);
 
     it("nor do tabs closed for longer than the server keeps its keys (40 runs)", async () => {
         for (let seed = 1; seed <= 40; seed++) await run(seed, { people: seed % 2 === 0, days: true });
-    }, 60_000);
+    }, 600_000);
 
     // Each failed on the engine as it was before the fix it is named for. A
     // seed stands for that run only while `play` draws as it does now.

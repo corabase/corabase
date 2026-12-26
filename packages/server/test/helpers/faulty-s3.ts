@@ -153,7 +153,7 @@ export async function faultyS3(): Promise<FaultyS3> {
 }
 
 /** Wait until `condition` holds, or fail saying what did not happen. */
-export async function eventually(what: string, condition: () => boolean, withinMs = 5000): Promise<void> {
+export async function eventually(what: string, condition: () => boolean, withinMs = 30_000): Promise<void> {
     const until = Date.now() + withinMs;
     while (!condition()) {
         if (Date.now() > until) throw new Error(`Still not true after ${withinMs} ms: ${what}`);

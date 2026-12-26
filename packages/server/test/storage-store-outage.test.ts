@@ -128,8 +128,8 @@ function fetchPath(where: string): { left: Promise<unknown>; stop: () => void } 
 
 describe("a store that is only slow", () => {
     it("stores a large upload whose parts the provider joins without a word", async () => {
-        STORE_LIMITS.idleMs = 300;
-        s3.joinFor = 400;
+        STORE_LIMITS.idleMs = 1_000;
+        s3.joinFor = 1_500;
         const bytes = 9 * 1024 * 1024;
 
         const answer = await upload("film.mp4", bytes);
@@ -138,9 +138,9 @@ describe("a store that is only slow", () => {
     });
 
     it("downloads for longer than the idle limit while bytes keep coming", async () => {
-        STORE_LIMITS.idleMs = 300;
+        STORE_LIMITS.idleMs = 1_000;
         s3.objects.set("film", Buffer.alloc(1024 * 1024, 7));
-        s3.pace = 60;
+        s3.pace = 100;
 
         const res = await fetch(`${base}/file/film`);
 
@@ -148,14 +148,14 @@ describe("a store that is only slow", () => {
     });
 
     it("does not cut a download whose reader pauses for longer than the idle limit", async () => {
-        STORE_LIMITS.idleMs = 200;
+        STORE_LIMITS.idleMs = 1_000;
         const size = 24 * 1024 * 1024;
         s3.objects.set("film", Buffer.alloc(size, 7));
 
         const res = await fetch(`${base}/file/film`);
         const reader = res.body!.getReader();
         let got = (await reader.read()).value!.byteLength;
-        await new Promise(resolve => setTimeout(resolve, 900));
+        await new Promise(resolve => setTimeout(resolve, 2_500));
         for (let next = await reader.read(); !next.done; next = await reader.read()) got += next.value.byteLength;
 
         expect(got).toBe(size);

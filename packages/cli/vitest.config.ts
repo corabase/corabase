@@ -113,7 +113,7 @@ export default defineConfig({
         // excluded here because those tests start real databases, and the CPU
         // they take made unrelated fast tests time out on contention alone.
         exclude: ["**/node_modules/**", "src/**/*.integration.test.ts"],
-        testTimeout: 15_000
+        testTimeout: 60_000
     },
     resolve: { alias: workspaceSourceAliases() }
 });

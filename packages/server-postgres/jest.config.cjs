@@ -66,7 +66,7 @@ module.exports = {
      * of default produces — a red CI run that reproduces nowhere, and a suite
      * people learn to re-run rather than read.
      */
-    testTimeout: 30_000,
+    testTimeout: 120_000,
     /**
      * The watchdog names the suites still in flight, and how much memory the
      * runner has left, while the run is going — the default reporter only

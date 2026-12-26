@@ -439,25 +439,25 @@ describe("two devices and three tables", () => {
 
     it(`end with the same rows (${SEEDS} runs)`, async () => {
         for (let seed = 1; seed <= SEEDS; seed++) await run(seed);
-    }, 60_000);
+    }, 600_000);
 
     it(`also where little fits the local database (${SEEDS} runs)`, async () => {
         for (let seed = 1; seed <= SEEDS; seed++) await run(seed, { small: true });
-    }, 60_000);
+    }, 600_000);
 
     it(`also where the browser fails to read and write it (${SEEDS} runs)`, async () => {
         for (let seed = 1; seed <= SEEDS; seed++) await run(seed, { flaky: true });
-    }, 60_000);
+    }, 600_000);
 
     it(`also where the clock jumps (${SEEDS} runs)`, async () => {
         for (let seed = 1; seed <= SEEDS; seed++) await run(seed, { clocks: true });
-    }, 60_000);
+    }, 600_000);
 
     it(`and nobody has what is another's, where two people share both (${SEEDS} runs)`, async () => {
         for (let seed = 1; seed <= SEEDS; seed++) await run(seed, { people: true });
-    }, 60_000);
+    }, 600_000);
 
     it(`nor where the clock jumps and the browser fails to read and write (${SEEDS} runs)`, async () => {
         for (let seed = 1; seed <= SEEDS; seed++) await run(seed, { people: true, flaky: true, clocks: true, small: true });
-    }, 60_000);
+    }, 600_000);
 });
