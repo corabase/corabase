@@ -370,7 +370,7 @@ Every finding names the check id (one of the fifteen `--list-checks` prints) and
       "applicable": true,
       "rls": "[\n    { operation: \"all\", ownerField: \"user_id\" }\n]",
       "snippet": "defineTable(\"todos\", {\n    // …columns, relations and the rest stay as they are…\n    rls: [ … ]\n});",
-      "note": "Corabase enables row-level security on every table it declares and compiles each rule into a policy … `ownerField` compiles to `<column>::text = cora.uid()` …"
+      "note": "Corabase enables row-level security on every table it declares and compiles each rule into a policy … `ownerField` compares the column with `cora.uid()` as the column's own type …"
     }
   }
 }
