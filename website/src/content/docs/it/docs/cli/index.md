@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ad9d3a3fad0dfd6
+sourceHash: d32ed1bd610cec8e
 title: Riferimento CLI di Corabase
 sidebar_label: CLI
 description: cora, la CLI di Corabase — comandi per l'inizializzazione del progetto, la generazione degli schemi, le migrazioni del database e la generazione dell'SDK.
@@ -132,7 +132,9 @@ Scrive l'entrypoint del backend e un `Dockerfile` nel progetto e ne converte il 
 
 Visualizzane un'anteprima con `cora eject --dry-run`, che elenca le modifiche senza applicare nulla. `--force` sostituisce un `backend/src/index.ts` o `env.ts` esistente, salvando il file corrente come `<name>.bak`.
 
-Il server sottoposto a eject mantiene i caricamenti locali nella directory `uploads/` del progetto, sia eseguito dal sorgente che compilato, esattamente come fa `cora dev`. Viene eseguito in `backend/`, quindi un `STORAGE_PATH` relativo lì viene letto da `backend/`.
+Il server sottoposto a eject legge le impostazioni che il tuo `.env` contiene già, compresi `CORABASE_PUSH` e i provider di accesso, in `backend/src/env.ts`. Alcune non le legge, come `CORABASE_METRICS`, `STORAGE_POLICIES` e `CORABASE_ROLE`: se una è impostata, un avviso all'avvio la nomina.
+
+Mantiene i caricamenti locali nella directory `uploads/` del progetto, sia eseguito dal sorgente che compilato, esattamente come fa `cora dev`. Viene eseguito in `backend/`, quindi un `STORAGE_PATH` relativo lì viene letto da `backend/`.
 
 ### `cora schema generate` / `cora schema stale`
 

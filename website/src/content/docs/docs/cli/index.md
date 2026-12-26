@@ -184,10 +184,10 @@ Preview it with `cora eject --dry-run`, which lists what would change and
 changes nothing. `--force` replaces an existing `backend/src/index.ts` or
 `env.ts`, keeping the current file as `<name>.bak`.
 
-The ejected server
-keeps local uploads in the project's `uploads/`, run from source or compiled, as
-`cora dev` does. It runs in `backend/`, so a relative `STORAGE_PATH` there is
-read from `backend/`.
+The ejected server reads the settings your `.env` already has, `CORABASE_PUSH` and the sign-in providers included, in `backend/src/env.ts`. A few it does not read, such as `CORABASE_METRICS`, `STORAGE_POLICIES` and `CORABASE_ROLE`: when one is set, a warning at boot names it.
+
+It keeps local uploads in the project's `uploads/`, as `cora dev` does. It runs in
+`backend/`, so a relative `STORAGE_PATH` there is read from `backend/`.
 
 ### `cora schema generate` / `cora schema stale`
 

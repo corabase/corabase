@@ -1,5 +1,5 @@
 ---
-sourceHash: 8ad9d3a3fad0dfd6
+sourceHash: d32ed1bd610cec8e
 title: Referencia de la CLI de Corabase
 sidebar_label: CLI
 description: cora, la CLI de Corabase — comandos para la inicialización de proyectos, generación de esquemas, migraciones de bases de datos y generación del SDK.
@@ -180,8 +180,9 @@ Previsualízalo con `cora eject --dry-run`, que lista lo que cambiaría y
 no modifica nada. `--force` reemplaza un `backend/src/index.ts` o
 `env.ts` existente, conservando el archivo actual como `<name>.bak`.
 
-El servidor expulsado (ejected)
-mantiene las subidas locales en `uploads/` del proyecto, ejecutado desde el código fuente o compilado, tal como
+El servidor expulsado (ejected) lee los ajustes que ya tiene tu `.env`, incluidos `CORABASE_PUSH` y los proveedores de inicio de sesión, en `backend/src/env.ts`. Unos pocos no los lee, como `CORABASE_METRICS`, `STORAGE_POLICIES` y `CORABASE_ROLE`: si alguno está definido, una advertencia al arrancar lo nombra.
+
+Mantiene las subidas locales en `uploads/` del proyecto, ejecutado desde el código fuente o compilado, tal como
 hace `cora dev`. Se ejecuta en `backend/`, por lo que un `STORAGE_PATH` relativo allí se
 lee desde `backend/`.
 
