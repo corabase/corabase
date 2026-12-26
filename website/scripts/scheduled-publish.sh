@@ -28,7 +28,11 @@ set -euo pipefail
 # launchd starts jobs with a near-empty environment, so every binary is either
 # absolute or on a PATH we set ourselves. Nothing here may rely on the
 # interactive shell's profile.
-export PATH="/Users/francesco/.nvm/versions/node/v22.23.2/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+#
+# The newest installed Node 22, not one version by name: the site builder raises
+# the version it accepts, and on 2026-12-22 a pinned 22.23.2 stopped the job.
+NODE_BIN=$(ls -d "$HOME"/.nvm/versions/node/v22.*/bin 2>/dev/null | sort -V | tail -1 || true)
+export PATH="${NODE_BIN:+$NODE_BIN:}/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 REPO="/Users/francesco/corabase"
 PUBLISH_ROOT="$HOME/.corabase-publish"
