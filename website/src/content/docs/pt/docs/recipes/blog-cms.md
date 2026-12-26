@@ -1,5 +1,5 @@
 ---
-sourceHash: bf04879de566ff75
+sourceHash: 14caaf0cea0278e1
 title: "Receita: CMS de Blog"
 sidebar_label: CMS de Blog
 description: Construa um CMS de blog completo com artigos, autores, categorias, edição de rich text e upload de imagens — tabelas em backend/schema, apresentação em frontend/src/cms.
@@ -11,6 +11,13 @@ Construa um backend de blog com:
 - **Artigos** com conteúdo em markdown e imagens de capa
 - **Autores** com perfis
 - **Categorias** com uma relação muitos-para-muitos (many-to-many)
+
+Comece com um projeto vazio. O template padrão tem suas próprias tabelas
+`authors` e `posts`, com outras colunas:
+
+```bash
+pnpm dlx @corabase/cli init my-blog --template blank
+```
 
 ## Tabelas
 
@@ -118,8 +125,24 @@ export const articles = defineTable("articles", {
 ```
 
 `rls: "inherit"` em autores e categorias assume o `defaultRls` que o seu
-`backend/schema/index.ts` exporta — no scaffold, todos leem e administradores
-escrevem.
+`backend/schema/index.ts` exporta. O template vazio não exporta nenhum, então adicione-o
+junto com as três tabelas:
+
+```ts no-verify
+// backend/schema/index.ts
+import type { DefaultRls } from "@corabase/server/schema";
+
+export { users } from "./users";
+export { authors } from "./authors";
+export { categories } from "./categories";
+export { articles } from "./articles";
+
+// Todos leem, administradores escrevem.
+export const defaultRls: DefaultRls = [
+    { operation: "select", access: "public" },
+    { operations: ["insert", "update", "delete"], roles: ["admin"] },
+];
+```
 
 ### Quem pode publicar
 
@@ -182,7 +205,7 @@ export const authorsCms = customizeTable<typeof authors>("authors", {
    `backend/schema/index.ts` — um `defineTable` que o index não exporta
    recusa a inicialização.
 2. Salve os arquivos de customização em `frontend/src/cms/` e adicione-os a
-   `<CorabaseCMS tableCustomizations={[articlesCms, authorsCms]}>` no `App.tsx`.
+   `<CorabaseCMS tableCustomizations={[usersCms, articlesCms, authorsCms]}>` no `App.tsx`.
 3. Com o `cora dev` em execução, isso é tudo: salvar regenera o schema,
    reinicia o backend, e a inicialização cria as tabelas, a tabela de junção e
    suas políticas de segurança em nível de linha (RLS). Fora do `cora dev`, apontando para o seu próprio

@@ -1,5 +1,5 @@
 ---
-sourceHash: bf04879de566ff75
+sourceHash: 14caaf0cea0278e1
 title: "Recette : CMS de Blog"
 sidebar_label: CMS de Blog
 description: Créez un CMS de blog complet avec articles, auteurs, catégories, édition en texte enrichi et téléversement d'images — tables dans backend/schema, présentation dans frontend/src/cms.
@@ -11,6 +11,13 @@ Créez un backend de blog avec :
 - Des **articles** avec contenu markdown et images de couverture
 - Des **auteurs** avec profils
 - Des **catégories** avec une relation plusieurs-à-plusieurs (many-to-many)
+
+Partez d'un projet vide. Le modèle par défaut a ses propres tables `authors` et
+`posts`, avec d'autres colonnes :
+
+```bash
+pnpm dlx @corabase/cli init my-blog --template blank
+```
 
 ## Tables
 
@@ -118,8 +125,24 @@ export const articles = defineTable("articles", {
 ```
 
 `rls: "inherit"` sur authors et categories reprend le `defaultRls` exporté par votre
-`backend/schema/index.ts` — dans le scaffold, tout le monde lit et les admins
-écrivent.
+`backend/schema/index.ts`. Le modèle vide n'en exporte aucun : ajoutez-le
+avec les trois tables :
+
+```ts no-verify
+// backend/schema/index.ts
+import type { DefaultRls } from "@corabase/server/schema";
+
+export { users } from "./users";
+export { authors } from "./authors";
+export { categories } from "./categories";
+export { articles } from "./articles";
+
+// Tout le monde lit, les admins écrivent.
+export const defaultRls: DefaultRls = [
+    { operation: "select", access: "public" },
+    { operations: ["insert", "update", "delete"], roles: ["admin"] },
+];
+```
 
 ### Qui peut publier
 
@@ -182,7 +205,7 @@ export const authorsCms = customizeTable<typeof authors>("authors", {
    `backend/schema/index.ts` — un `defineTable` non exporté par l'index
    empêchera le démarrage.
 2. Enregistrez les fichiers de personnalisation dans `frontend/src/cms/` et ajoutez-les à
-   `<CorabaseCMS tableCustomizations={[articlesCms, authorsCms]}>` dans `App.tsx`.
+   `<CorabaseCMS tableCustomizations={[usersCms, articlesCms, authorsCms]}>` dans `App.tsx`.
 3. Avec `cora dev` en cours d'exécution, c'est tout : la sauvegarde regénère le schéma,
    redémarre le backend, et le démarrage crée les tables, la table de jonction et
    leurs politiques de sécurité au niveau des lignes (RLS). En dehors de `cora dev`, sur votre propre
