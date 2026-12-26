@@ -199,7 +199,7 @@ export function BranchesView() {
                 detailOpen={selected !== undefined}
                 onBack={() => setSelectedBranch(null)}
                 list={<>
-                <div className={cls("flex items-center justify-between px-4 h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
+                <div className={cls("flex flex-wrap items-center justify-between px-4 min-h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
                     <div className="flex items-center gap-2">
                         <GitBranchIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark"/>
                         <Typography variant="subtitle2" className="font-semibold">{t("studio_tool_branches")}</Typography>
@@ -280,7 +280,7 @@ export function BranchesView() {
                 ) : (
                     <>
                         {/* Header */}
-                        <div className={cls("flex items-center justify-between px-5 h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
+                        <div className={cls("flex items-center justify-between px-5 min-h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
                             <div className="flex items-center gap-2.5 min-w-0">
                                 <div className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"/>
                                 <div className="flex items-center gap-2 min-w-0">

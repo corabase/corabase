@@ -359,7 +359,7 @@ message: e instanceof Error ? e.message : String(e) });
             detailOpen={selectedJob !== undefined}
             onBack={() => setSelectedId(null)}
             list={<>
-                <div className={cls("flex items-center justify-between px-4 h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
+                <div className={cls("flex flex-wrap items-center justify-between px-4 min-h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
                     <div className="flex items-center gap-2">
                         <ClockIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark"/>
                         <Typography variant="subtitle2" className="font-semibold">{t("studio_tool_cron")}</Typography>
@@ -404,7 +404,7 @@ message: e instanceof Error ? e.message : String(e) });
                 ) : (
                     <>
                         {/* Header */}
-                        <div className={cls("flex items-center justify-between px-5 h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
+                        <div className={cls("flex items-center justify-between px-5 min-h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
                             <div className="flex items-center gap-3 min-w-0">
                                 <div className={cls("w-2.5 h-2.5 rounded-full", stateColors[selectedJob.state])}/>
                                 <div className="min-w-0">

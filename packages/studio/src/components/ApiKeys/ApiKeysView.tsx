@@ -280,7 +280,7 @@ function KeysPane({
                     detailOpen={selectedKey !== undefined}
                     onBack={() => setSelectedId(null)}
                     list={<>
-                        <div className={cls("flex items-center justify-between px-4 h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
+                        <div className={cls("flex flex-wrap items-center justify-between px-4 min-h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
                             <div className="flex items-center gap-2">
                                 <KeyRoundIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark"/>
                                 <Typography variant="subtitle2" className="font-semibold">{t("studio_tool_api_keys")}</Typography>
@@ -525,7 +525,7 @@ function KeyDetail({ apiKey, catalogue, revoking, onRevoke }: {
     return (
         <>
             {/* Header */}
-            <div className={cls("flex items-center justify-between px-5 h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
+            <div className={cls("flex items-center justify-between px-5 min-h-[44px] shrink-0 border-b bg-surface-sheet", defaultBorderMixin)}>
                 <div className="flex items-center gap-2.5 min-w-0">
                     <KeyRoundIcon size={iconSize.smallest} className="text-text-secondary dark:text-text-secondary-dark shrink-0"/>
                     <div className="flex items-center gap-2 min-w-0">

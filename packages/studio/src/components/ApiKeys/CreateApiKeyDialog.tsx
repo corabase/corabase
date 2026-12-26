@@ -150,7 +150,7 @@ function ScopeRow({ summary, choice, reach, options, draft, onToggle, onChoice, 
             {choice && targetKind && (
                 <div className="flex flex-wrap items-center gap-2 pl-9">
                     {reach === "all" && (
-                        <div className="w-52 shrink-0">
+                        <div className="w-52 max-w-full shrink-0">
                             <Select
                                 size="small"
                                 fullWidth
