@@ -2573,11 +2573,8 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
      */
     const provisionRlsRuntime = async (driverResult?: InitializedDriver): Promise<void> => {
         const db = requireProvisioningDb(driverResult);
-        const { RLS_BOOTSTRAP_STATEMENTS, RLS_RUNTIME_LOCK_SQL, rlsRuntimeIsCurrent, ensureRequestRoleFunction } = await import("./schema/rls-bootstrap-sql");
+        const { RLS_BOOTSTRAP_STATEMENTS, RLS_RUNTIME_LOCK_SQL, rlsRuntimeIsCurrent } = await import("./schema/rls-bootstrap-sql");
         const run = retryingConcurrentDdl(async (text: string) => sqlRows<Record<string, unknown>>(await db.execute(sql.raw(text))));
-        // `rls.policyTarget: "requestRole"` compiles every permissive policy
-        // against this function, so it has to be there before they are.
-        if (declaredRlsPolicyShape().policyTarget === "requestRole") await ensureRequestRoleFunction(run);
         // Nothing to replace: a `CREATE OR REPLACE` of an unchanged function
         // still rewrites it and invalidates every cached plan that calls it.
         if (await rlsRuntimeIsCurrent(run).catch(() => false)) return;
@@ -3094,6 +3091,16 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                 "SELECT to_regprocedure('cora.roles()') IS NOT NULL AS present"
             );
             if (!rows[0]?.present) await provisionRlsRuntime(driverResult);
+            // `rls.policyTarget: "requestRole"` compiles every permissive policy
+            // against `cora.is_request_role`. It is not among what the auth step
+            // or `provisionRlsRuntime` makes, so `cora.roles()` being there says
+            // nothing about it. Asked of the tables: they name their source.
+            if (tables.some(table => declaredRlsPolicyShape(table.descriptor.database ?? DEFAULT_DATA_SOURCE_KEY).policyTarget === "requestRole")) {
+                const { ensureRequestRoleFunction } = await import("./schema/rls-bootstrap-sql");
+                await ensureRequestRoleFunction(retryingConcurrentDdl(
+                    async (text: string) => (await queryable.query<Record<string, unknown>>(text)).rows
+                ));
+            }
             // The server-or-admin policies go TO cora_admin only where this
             // driver's admin switch is live; no driver, no switch, TO public.
             const internals = driverResult?.internals as PostgresDriverInternals | undefined;
