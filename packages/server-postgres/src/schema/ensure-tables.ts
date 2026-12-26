@@ -21,6 +21,7 @@
  * human reading a diff. So it may only ever do things that cannot lose data.
  * See `diff-plan.ts` for the whole of that argument.
  */
+import { viewFailure } from "./view-failure";
 import {
     declaredDatabaseExtensions,
     CORABASE_SCHEMA,
@@ -785,7 +786,7 @@ export async function ensureTables(
                 logger.warn(`[schema] ${message}`);
                 log?.(message);
             }
-            await client.query(views);
+            await client.query(views).catch((err: unknown) => { throw viewFailure(err); });
             log?.(`views: ${schema.views.map(view => view.qualified).join(", ")}`);
         }
         return { ...plan, deferredIndexes: leftToCaller, failures, indexBuilds };
