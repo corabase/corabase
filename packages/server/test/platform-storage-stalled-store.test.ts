@@ -17,9 +17,12 @@ let store: http.Server;
 let answer: http.RequestListener;
 let controller: PlatformStorageController;
 let lengths: (string | undefined)[];
+/** What takes an upload, in place of the store. */
+let put: ((init: RequestInit) => Promise<Response>) | undefined;
 
 beforeEach(async () => {
     lengths = [];
+    put = undefined;
     store = http.createServer((request, response) => {
         lengths.push(request.headers["content-length"]);
         answer(request, response);
@@ -30,7 +33,7 @@ beforeEach(async () => {
     const methods: Record<string, string> = { put: "PUT", get: "GET", head: "HEAD", list: "GET", delete: "DELETE" };
     const viaBroker: typeof fetch = async (input, init) => {
         const url = String(input);
-        if (!url.startsWith(BROKER)) return fetch(url, init);
+        if (!url.startsWith(BROKER)) return put && init?.method === "PUT" ? put(init) : fetch(url, init);
         const { ops }: { ops: { op: string; contentLength?: number }[] } = JSON.parse(String(init?.body));
         return Response.json({
             results: ops.map(op => ({
@@ -113,20 +116,36 @@ describe("platform storage and a transfer that is only slow", () => {
         expect(bytes).toBe(4 * MEGABYTE);
     });
 
-    it("sends an upload the store reads slowly, with its length", async () => {
-        STORE_LIMITS.idleMs = 1_000;
+    it("sends an upload with its length", async () => {
         let received = 0;
         answer = async (request, response) => {
-            for await (const chunk of request) {
-                if (!(chunk instanceof Buffer)) continue;
-                received += chunk.byteLength;
-                if (received % (256 * 1024) < chunk.byteLength) await wait(80);
-            }
+            for await (const chunk of request) if (chunk instanceof Buffer) received += chunk.byteLength;
             response.end();
         };
         await controller.putObject({ file: file(8 * MEGABYTE), key: "a.bin" });
         expect(received).toBe(8 * MEGABYTE);
         expect(lengths).toEqual([String(8 * MEGABYTE)]);
+    });
+
+    // Not over a socket: Linux holds megabytes of an upload on the way, so the
+    // last piece is handed over long before a slow store has read it.
+    it("sends an upload that is taken slowly, though it takes several times the limit", async () => {
+        STORE_LIMITS.idleMs = 1_000;
+        let received = 0;
+        put = async init => {
+            if (!(init.body instanceof ReadableStream)) throw new Error("not sent in pieces");
+            for await (const chunk of init.body) {
+                init.signal?.throwIfAborted();
+                received += chunk.byteLength;
+                if (received % (256 * 1024) === 0) await wait(80);
+            }
+            init.signal?.throwIfAborted();
+            return new Response(null);
+        };
+        const started = Date.now();
+        await controller.putObject({ file: file(8 * MEGABYTE), key: "a.bin" });
+        expect(Date.now() - started).toBeGreaterThan(2 * STORE_LIMITS.idleMs);
+        expect(received).toBe(8 * MEGABYTE);
     });
 
     it("sends an empty file, and hears a refusal that comes before the bytes are read", async () => {
