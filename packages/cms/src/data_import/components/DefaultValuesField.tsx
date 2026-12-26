@@ -77,7 +77,7 @@ function DefaultNumberField({ label, name, placeholder, value, onValueChange }: 
             aria-describedby={notANumber.error ? errorId : undefined}
             error={notANumber.error !== undefined}
             // A number as a number: handed "1", React rewrites the "1.0" being typed.
-            value={notANumber.held ? "" : typeof value === "number" ? value : String(value ?? "")}
+            value={notANumber.text ?? (typeof value === "number" ? value : String(value ?? ""))}
             placeholder={placeholder}
             onInput={onNumberInput}
             onBlur={onNumberBlur}

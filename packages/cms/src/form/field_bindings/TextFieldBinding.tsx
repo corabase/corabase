@@ -64,7 +64,7 @@ export function TextFieldBinding<T extends string | number>({
     // Over text that is no number it is handed the empty text the browser
     // reads there: the stored number would be written over what is typed.
     const { notANumber, onNumberInput, onNumberBlur } = useTextThatIsNoNumber(propertyKey, value, () => setValue(null));
-    const inputValue: string | number = notANumber.held ? "" : typeof value === "number" ? value : displayValue;
+    const inputValue: string | number = notANumber.text ?? (typeof value === "number" ? value : displayValue);
 
     const errorId = useId();
 

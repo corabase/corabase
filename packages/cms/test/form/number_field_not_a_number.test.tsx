@@ -99,6 +99,30 @@ const save = () => act(async () => { await formex.handleSubmit(); });
 const reason = () => screen.queryByText("Must be a number");
 
 describe("text in a number field that is no number", () => {
+    it.each([
+        { half: "-", then: "-0", more: "-05", reads: -5 },
+        { half: "1e", then: "1e1", more: "1e12", reads: 1e12 }
+    ])("keeps the text once it is a number: $then", async ({ then, more, reads }) => {
+        // The number reached the field a render after the half typed text was
+        // forgotten, and the one before it was written over what was typed:
+        // -0.5 was entered as 0.5, and 1e12 as 102.
+        open(12);
+        await typeNoNumber();
+        await typeText(then);
+        expect(input().value).toBe(then);
+        await typeText(more);
+        expect(input().value).toBe(more);
+        expect(formex.values.price).toBe(reads);
+    });
+
+    it("shows a number that comes back after another took its place", async () => {
+        open(12);
+        await typeNoNumber();
+        await act(async () => { formex.setFieldValue("price", 5); });
+        await act(async () => { formex.setFieldValue("price", 12); });
+        expect(input().value).toBe("12");
+    });
+
     it("stops the save, says why, and can be corrected", async () => {
         open(12);
         await typeNoNumber();

@@ -561,7 +561,7 @@ function NumberEntryInput({ propertyKey, label, value, disabled, setValue }: {
             aria-label={label}
             aria-describedby={notANumber.error ? errorId : undefined}
             placeholder={t("value_placeholder")}
-            value={notANumber.held ? "" : value as string | number | undefined}
+            value={notANumber.text ?? (value as string | number | undefined)}
             type="number"
             size="medium"
             disabled={disabled}
