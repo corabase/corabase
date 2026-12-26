@@ -303,6 +303,7 @@ export const FOREIGN_ENV_NAMES = [
     { name: "JWT_PRIVATE_KEY_NEW", why: "Your own variables, in the docs' examples" },
     { name: "JWT_PRIVATE_KEY_OLD", why: "Your own variables, in the docs' examples" },
     { name: "MY_TRANSPORT_URL", why: "Your own variables, in the docs' examples" },
+    { name: "ORDERS_WEBHOOK_URL", why: "Your own variables, in the docs' examples" },
     { name: "PRICING_API_KEY", why: "Your own variables, in the docs' examples" },
     { name: "SHOPIFY_TOKEN", why: "Your own variables, in the docs' examples" },
     { name: "SLACK_WEBHOOK_URL", why: "Your own variables, in the docs' examples" },
