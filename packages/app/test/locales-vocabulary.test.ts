@@ -19,6 +19,17 @@
  */
 import fs from "fs";
 import path from "path";
+import { de } from "../src/locales/de";
+import { en } from "../src/locales/en";
+import { es } from "../src/locales/es";
+import { fr } from "../src/locales/fr";
+import { hi } from "../src/locales/hi";
+import { it as italian } from "../src/locales/it";
+import { pt } from "../src/locales/pt";
+
+const bundles: Record<string, object> = {
+    "de.ts": de, "en.ts": en, "es.ts": es, "fr.ts": fr, "hi.ts": hi, "it.ts": italian, "pt.ts": pt
+};
 
 const localesDir = path.resolve(__dirname, "../src/locales");
 
@@ -62,5 +73,43 @@ n: i + 1 }))
             }).toEqual({ use: became,
 offenders: [] });
         });
+    });
+});
+
+/**
+ * One language, one way to say it. Two thirds of the German panel said "Sie"
+ * and the rest "du", the Spanish API-keys screen said "usted" where every other
+ * says "tú", and the Italian Studio called the same RLS policy "criterio" on
+ * one tab and "policy" on the next.
+ */
+const ONE_WAY: { file: string; word: RegExp; instead: string }[] = [
+    { file: "de.ts", word: /\b(du|dich|dir|dein|deine|deinen|deinem|deiner|deines)\b/i, instead: "Sie / Ihr" },
+    { file: "de.ts", word: /\bPolic(y|ies)\b/, instead: "Richtlinie" },
+    { file: "es.ts", word: /\b(usted|copie|cópiela|seleccione|introduzca|elija|pulse|inténtelo)\b/i, instead: "tú" },
+    { file: "it.ts", word: /\bcriteri?o?\b/i, instead: "policy" },
+    { file: "hi.ts", word: /पॉलिसी|पॉलिसि|स्तंभ|तालिका/, instead: "नीति, कॉलम, टेबल" },
+    { file: "hi.ts", word: /\((Discard|Cancel|User|Users|Property|Import|Export|Pages|Path|overwritten)\)/, instead: "the translation alone" }
+];
+
+describe("a language says a thing one way", () => {
+    it.each(ONE_WAY)("$file does not say $word", ({ file, word, instead }) => {
+        const offenders = Object.entries(bundles[file])
+            .filter(([, value]) => typeof value === "string" && word.test(value))
+            .map(([key, value]) => `${key}: ${value}`);
+        expect({ instead, offenders }).toEqual({ instead, offenders: [] });
+    });
+
+    // A text that sends someone to a control has to call it what the control says.
+    it.each(Object.keys(bundles))("%s names a control as it is labelled", (file) => {
+        const text = new Map<string, unknown>(Object.entries(bundles[file]));
+        expect(text.get("studio_logs_only_noise")).toContain(text.get("studio_logs_hide_noise"));
+        expect(text.get("studio_backups_schedule_paused")).toContain(text.get("studio_tool_cron"));
+    });
+
+    it("\"Cancel\" and \"Discard\", side by side in one dialog, are two words", () => {
+        for (const [file, bundle] of Object.entries(bundles)) {
+            const text = new Map<string, unknown>(Object.entries(bundle));
+            expect(`${file} ${text.get("discard")}`).not.toBe(`${file} ${text.get("cancel")}`);
+        }
     });
 });
