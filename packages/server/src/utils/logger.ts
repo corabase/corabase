@@ -711,8 +711,9 @@ function describeOneCause(value: unknown): string | undefined {
         : undefined;
     const code = typeof own.code === "string" ? own.code : undefined;
     // What a boot meets when its role may create no schema in the database: one
-    // an administrator made or restored, and still owns.
-    const locked = code === "42501" ? /^permission denied for database (.+)$/.exec(message ?? "")?.[1] : undefined;
+    // an administrator made or restored, and still owns. With the name in
+    // quotes it is the other refusal: the role may not connect at all.
+    const [, closed, locked] = (code === "42501" && /^permission denied for database (?:"(.+)"|(.+))$/.exec(message ?? "")) || [];
     // Only when the message does not already carry it. Node writes
     // `connect ECONNREFUSED 127.0.0.1:5432` and also sets `address`/`port`, and
     // repeating the endpoint reads like two different facts.
@@ -724,7 +725,8 @@ function describeOneCause(value: unknown): string | undefined {
         message ?? code,
         code && message ? `(${code})` : undefined,
         where,
-        locked && `— the role in DATABASE_URL cannot create a schema there. As an administrator: ALTER DATABASE "${locked}" OWNER TO <that role>;`
+        locked && `— the role in DATABASE_URL cannot create a schema there. As an administrator: ALTER DATABASE "${locked}" OWNER TO <that role>;`,
+        closed && `— the role in DATABASE_URL may not connect to it. As an administrator: GRANT CONNECT ON DATABASE "${closed}" TO <that role>;`
     ]
         .filter(Boolean);
     return parts.length > 0 ? parts.join(" ") : undefined;
