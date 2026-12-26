@@ -363,7 +363,7 @@ describe("a push that cannot finish", () => {
         expect(rows.map(row => row.qual).join()).toContain("owner");
     });
 
-    it("does not say that nothing was applied after it built an index", async () => {
+    it("says that an index it built stays, and builds none for a change that cannot be made", async () => {
         const project = await projects.create("prebuilt");
         const authors = `export const authors = defineTable("authors", { columns: { ${ID} }, rls: "admin-only" });`;
         const books = (kind: string, column = "") => `${authors}\nexport const books = defineTable("books", { columns: { ${ID}, s: ${kind}${column} }, relations: { author: rel.belongsTo(() => authors) }, rls: "admin-only" });`;
@@ -371,9 +371,21 @@ describe("a push that cannot finish", () => {
         await project.cora("db", "push");
         const { rows: [{ name }] } = await project.client.query("SELECT indexname AS name FROM pg_indexes WHERE tablename = 'books' AND indexdef LIKE '%(author_id)%'");
         await project.client.query(`DROP INDEX "${name}"`);
+        await project.client.query("INSERT INTO books (id, s) VALUES (1, 'longer than four')");
+
+        // A change no database could make: it stops before anything is built.
         project.schema(books("col.jsonb()"));
-        const failed = await project.tryCora("db", "push");
+        const impossible = await project.tryCora("db", "push");
+        expect(impossible.exitCode).toBe(1);
+        expect(impossible.output).toContain("none of the planned changes was applied");
+        expect(impossible.output).not.toContain("What it had already applied stays");
+        expect((await project.client.query("SELECT 1 FROM pg_indexes WHERE indexname = $1", [name])).rows).toEqual([]);
+
+        // One this table's rows refuse, which only the apply can find out.
+        project.schema(books("col.varchar({ length: 4 })"));
+        const failed = await project.tryCora("db", "push", "--allow-destructive");
         expect(failed.exitCode).toBe(1);
+        expect(failed.output).toContain("value too long");
         expect(failed.output).not.toContain("nothing in this push was applied");
         expect(failed.output.replace(/\s+/g, " ")).toContain(`What it had already applied stays: the index public.${name}`);
     });
