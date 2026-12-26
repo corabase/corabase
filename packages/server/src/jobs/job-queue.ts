@@ -727,8 +727,12 @@ export function createJobQueue(store: JobStore, options: JobQueueOptions = {}): 
         },
 
         register<P = unknown>(task: string, handler: JobHandler<P>): void {
-            if (handlers.has(task) && !SHARED_TASKS.has(task)) {
-                logger.warn(`[jobs] Task "${task}" was already registered; the later handler wins`);
+            if (handlers.has(task)) {
+                if (SHARED_TASKS.has(task)) {
+                    logger.info(`[jobs] Task "${task}" has a second handler, which gets each job first. Have it call WebhookDispatcher.deliverQueuedJob, which passes on the webhooks it does not know; one that keeps every job stops the webhooks made in Studio.`);
+                } else {
+                    logger.warn(`[jobs] Task "${task}" was already registered; the later handler wins`);
+                }
             }
             handlers.set(task, [handler as JobHandler<unknown>, ...handlers.get(task) ?? []]);
             // The store was asked about the tasks known then.

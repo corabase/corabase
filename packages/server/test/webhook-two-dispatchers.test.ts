@@ -21,6 +21,7 @@ beforeEach(() => {
         return new Response("ok");
     });
     jest.spyOn(logger, "warn").mockImplementation(() => undefined);
+    jest.spyOn(logger, "info").mockImplementation(() => undefined);
     jest.spyOn(logger, "error").mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -46,6 +47,8 @@ describe("a dispatcher registered over the built-in one", () => {
     it("is not reported as a handler that lost, since both keep their webhooks", () => {
         const { queue } = backendAndRecipe();
         expect(logger.warn).not.toHaveBeenCalled();
+        // One that keeps every job would take Studio's: the rule is said, once.
+        expect(jest.mocked(logger.info).mock.calls.filter(([line]) => line.includes("deliverQueuedJob"))).toHaveLength(1);
 
         queue.register("send-invoice", async () => undefined);
         queue.register("send-invoice", async () => undefined);
