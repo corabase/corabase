@@ -368,9 +368,9 @@ export interface TableJunction {
     table: string;
     /** Always `public`: the planner creates every junction there. */
     schema: string;
-    /** The two endpoints, in [source, target] order of the first declaring relation. */
+    /** The two endpoints, in [source, target] order of the first declaring relation, by slug. */
     endpoints: [TableJunctionSide, TableJunctionEndpoint];
-    /** Every table that declares a relation through this junction, in input order. */
+    /** Every table that declares a relation through this junction, by slug. */
     declaringSides: TableJunctionSide[];
     /**
      * The junction's own columns beyond the two keys (`pivot`), merged across
@@ -393,15 +393,17 @@ export interface TableJunction {
  * table that links to it to resolve its junction. Filtering views out before
  * the call loses every junction into a view.
  *
- * Input order decides the endpoints' order and the sides' — sort by slug at
- * the boundary, as the planner does.
+ * The endpoints and the sides come in slug order, whatever order the
+ * descriptors arrive in. The derived rules are written in it, and a boot plans
+ * the `tables` array as the project wrote it while `db push` sorts it: each
+ * replaced the other's policies, on every start and every push.
  *
  * @group Policies
  */
 export function resolveTableJunctions(descriptors: readonly TableDescriptor[]): Map<string, TableJunction> {
     const bySlug = new Map(descriptors.map(descriptor => [descriptor.slug, descriptor]));
     const junctions = new Map<string, TableJunction>();
-    for (const descriptor of descriptors) {
+    for (const descriptor of [...descriptors].sort((a, b) => a.slug.localeCompare(b.slug))) {
         if (descriptor.kind === "view") continue;
         for (const relation of descriptor.relations) {
             if (relation.kind !== "manyToMany") continue;
