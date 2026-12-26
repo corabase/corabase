@@ -325,3 +325,22 @@ describe("trimSnippetLead — the mark has to survive a narrow column", () => {
         }
     });
 });
+
+describe("text whose accents are characters of their own, and other scripts", () => {
+    const marked = (text: string, ...terms: string[]) =>
+        splitOnTerms(text, terms).map(s => s.hit ? `[${s.text}]` : s.text).join("");
+
+    it("marks the word that was found, not the letters beside it", () => {
+        // As a Mac's file names and some keyboards write them: "é" is "e" and a mark.
+        expect(marked("Cafe\u0301 Ne\u0301stor Lo\u0301pez", "lopez")).toBe("Cafe\u0301 Ne\u0301stor [Lo\u0301pez]");
+        expect(marked("Cafe\u0301 con leche", "cafe")).toBe("[Cafe\u0301] con leche");
+        // A Korean syllable folds into its letters, an Arabic one into a letter and a mark.
+        expect(marked("한국 서울 지점", "서울")).toBe("한국 [서울] 지점");
+        expect(marked("آخر مقهى", "مقهى")).toBe("آخر [مقهى]");
+        expect(marked("🎉 İstanbul ofisi", "ofisi")).toBe("🎉 İstanbul [ofisi]");
+    });
+
+    it("does not start a word after a vowel sign", () => {
+        expect(marked("किताब", "ताब")).toBe("किताब");
+    });
+});
