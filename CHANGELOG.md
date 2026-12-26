@@ -502,7 +502,17 @@
 
 - **In new projects, the page no longer jumps, or shows a pale strip, while the first spinner turns.** In an existing one, add `w-full` to the classes of `<div id="root">` in `frontend/index.html`.
 
-- **A number field refuses text that is no number** instead of saving it as empty, and `.5` in a table cell is a half, not 5.
+- **What you type while a record is saving stays in the form,** counts as unsaved and is sent by the next save. It was lost. After a new record is saved, the focus and the caret stay in the field, and pressing Save again no longer opens the browser's own dialog.
+
+- **A number field refuses text that is no number** instead of saving it as empty, also in key-value fields, number filters and the defaults of an import, and `.5` in a table cell is a half, not 5. Phones show the number keyboard in cells that take no negative value.
+
+- **An upload or a save that cannot reach the server says so in words,** where it showed the server's address and "Failed to fetch". Upload limits are given in KB or MB.
+
+- **An app's own top bar or drawer is drawn around the page,** where it was inside it. A component in `shell.drawer` gets what the built-in drawer has: 72 px wide while it is collapsed, open on hover, and a menu button on phones. To start with it open, set `defaultDrawerOpen`.
+
+- **Arabic and Hebrew values are written from the right,** and long ones are cut at their end. Search marks the right letters in accented, Korean and Arabic text, and half an emoji is no longer shown as an initial.
+
+- **The page declares the language of the panel** in `<html lang>`, and a project's own plural wording is also used at a count of one.
 
 - **A field keeps the focus when the record is saved with ⌘S.** What you typed next was lost.
 
@@ -510,7 +520,7 @@
 
 - **The panel's translations address people one way and use one name per thing.** The built-in admin role is described in the panel's language, and counts of one are written in the singular.
 
-- **Accessibility.** Screen readers hear that a text or number field is required, and how many rows a search or filter found. A switch shows its state in forced-colours mode, and secondary text in Studio is readable in dark mode.
+- **Accessibility.** Screen readers hear that a text or number field is required, and how many rows a search or filter found. A switch shows its state in forced-colours mode, and secondary text in Studio is readable in dark mode. A refused sign-in and the progress of an upload are read out, and Studio's lists and the collapsed menu stay readable at large browser text.
 
 ### Security
 
@@ -573,6 +583,8 @@
 - **"Use another account" on the MCP consent page no longer submits the first account.** Disconnect, "sign out everywhere" and password changes also end an MCP sign-in or token refresh that is under way, and approving an application again with less access ends the wider access it had.
 - **Anonymous registrations can no longer block new MCP clients for good.** When the table of 5,000 clients is full, registrations over an hour old that nobody approved are removed.
 - **rls-check reports a policy that is true for everyone however it is written,** such as `auth.uid() IS NULL OR …` or `COALESCE(true, false)`, and judges a policy granted to a group role for every role in the group. An open policy is no longer lowered to medium because of a `RESTRICTIVE` policy that is itself always true.
+
+- **Editing a storage policy in Studio keeps all of it.** The path segment that a claim is compared with was dropped from a rule that also has a value: whoever held that value could then open every folder. A priority of 0 became 100, and a role with a comma in its name became two. If you edited such a policy in Studio, open it and check it.
 
 - **A rule that counts rows holds for bulk writes.** "Keep one owner" or "three at most", written with a function, was asked once for all the rows of a bulk create or update and of a delete by filter: any number came in, and the last owner could go. Under a rule that calls a function of yours, each row is asked after the one before it. Such batches are slower.
 
