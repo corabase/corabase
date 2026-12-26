@@ -59,6 +59,13 @@ describe("the self-hosted server's environment", () => {
         expect(names.filter(name => !env.has(name) && !(name in NOT_PASSED) && !own.has(name))).toEqual([]);
     });
 
+    // Compose reads `S3_ENDPOINT=    # Required for R2` as an endpoint named
+    // "# Required for R2"; `cora dev` reads it as empty.
+    it("no empty setting in .env.example has a comment behind it", () => {
+        const lines = read("templates/template/.env.example").split("\n");
+        expect(lines.filter(line => /^#?\s*[A-Z][A-Z0-9_]*=\s+#/.test(line))).toEqual([]);
+    });
+
     it("the ejected stack reads all of .env, and overrides what is only true of a laptop", () => {
         const compose = read(EJECTED);
         expect(compose).toContain("\n    env_file: .env\n");
