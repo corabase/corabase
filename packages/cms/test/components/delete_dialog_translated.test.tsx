@@ -72,7 +72,7 @@ describe("DeleteEntityDialog, in German", () => {
         renderInGerman(rows[0], "unlink");
 
         expect(await screen.findByText("Products aus diesem Datensatz entfernen?")).toBeTruthy();
-        expect(screen.getByText("Es bleibt in Products und steht anderen Datensätzen weiterhin zur Verfügung.")).toBeTruthy();
+        expect(screen.getByText("Der Eintrag bleibt in Products und steht anderen Datensätzen weiterhin zur Verfügung.")).toBeTruthy();
         expect(screen.getByRole("button", { name: "Entfernen" })).toBeTruthy();
     });
 });
