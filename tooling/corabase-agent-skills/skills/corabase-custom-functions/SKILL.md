@@ -92,11 +92,15 @@ would:
 
 ```typescript
 // backend/functions/send-invoice.ts
-import { defineFunction, requireAuth } from "@corabase/server/functions";
+import { defineFunction, getUser, requireAuth } from "@corabase/server/functions";
 
 export default defineFunction((app, { corabase }) => {
     app.post("/", requireAuth, async (c) => {
-        const { orderId, email } = await c.req.json();
+        // The caller's own address, never one from the body: a function that
+        // mails whoever the request names sends spam from your domain.
+        const email = getUser(c)?.email;
+        if (!email) return c.json({ error: "Your account has no email" }, 400);
+        const { orderId } = await c.req.json();
 
         await corabase.email.send({
             to: email,
@@ -389,8 +393,8 @@ a header the caller wrote; pass `key` to count per user, room or anything else (
 import { corabase } from "@corabase/server/functions";
 
 await corabase.dataAsAdmin.table("orders").find({ where: { status: ["==", "paid"] } });
-// `storage` is undefined when the deployment configured none — check it
-// before you rely on it.
+// `storage` is always present. With none configured, its calls are refused
+// with `STORAGE_NOT_CONFIGURED`.
 await corabase.storage.putObject({ key, file });  // → storageUrl (gs://|s3://|local://)
 await corabase.email.send({ to, subject, html: "<p>Thanks for your order.</p>" });
 ```

@@ -5,7 +5,7 @@ description: Guide for sending outbound HTTP webhooks on entity changes in a Cor
 
 # Corabase Webhooks
 
-> **IMPORTANT FOR AGENTS**: The `WebhookDispatcher` is a **standalone service class** exported from `@corabase/server`. It is **not** auto-wired into the backend init pipeline — you must instantiate it yourself and call `onEntityChange()` (or `enqueueEntityChange()`) from your application code (e.g. table hooks, custom functions, or cron jobs). Do NOT look for a `webhooks` key in `CorabaseBackendConfig`.
+> **IMPORTANT FOR AGENTS**: There are two ways to send webhooks. One made in **Studio → Webhooks** is stored in `cora.webhooks`, and the server delivers it with no code. For webhooks defined in code, instantiate `WebhookDispatcher` from `@corabase/server` yourself and call `onEntityChange()` (or `enqueueEntityChange()`) from table hooks, custom functions or cron jobs. Do not do both for one receiver: it would get every event twice. There is no `webhooks` key in `CorabaseBackendConfig`.
 
 > **IMPORTANT FOR AGENTS**: Webhooks are **outbound** HTTP POST requests sent by your Corabase backend to external URLs. They are NOT inbound endpoints. To receive webhooks FROM external services, use Corabase custom functions instead (see `corabase-custom-functions` skill).
 
@@ -180,8 +180,8 @@ interface WebhookConfig {
 | `url` | `string` | ✅ | — | The endpoint URL that receives the POST request. |
 | `secret` | `string` | ❌ | `undefined` | HMAC-SHA256 signing secret. When set, `X-Webhook-Signature` header is included. |
 | `headers` | `Record<string, string>` | ❌ | `undefined` | Custom headers merged into every outbound request (e.g. `Authorization`). |
-| `events` | `string[]` | ✅ | — | Event types to match. Values: `"INSERT"`, `"UPDATE"`, `"DELETE"`. |
-| `table` | `string` | ✅ | — | The database table name to match against. |
+| `events` | `string[]` | ✅ | — | Event types to match. Values: `"INSERT"`, `"UPDATE"`, `"DELETE"`, or `"*"` for all. |
+| `table` | `string` | ✅ | — | The database table name to match against, or `"*"` for every table of the project's own. |
 | `enabled` | `boolean` | ✅ | — | Whether this webhook is active. Disabled webhooks are filtered out by `setWebhooks()`. |
 
 ## WebhookDeliveryResult Interface
@@ -507,7 +507,7 @@ Trigger webhooks from a custom function endpoint:
 
 ```typescript
 // backend/functions/process-payment.ts
-import { defineFunction, requireAuth, lazyResource } from "@corabase/server/functions";
+import { defineFunction, requireAdmin, requireAuth, lazyResource } from "@corabase/server/functions";
 // `WebhookDispatcher` is host machinery, so it comes from the package root —
 // which is also why a function that uses it is a Node function.
 import { WebhookDispatcher } from "@corabase/server";
@@ -530,7 +530,8 @@ const dispatcherFor = lazyResource((environment) => {
 });
 
 export default defineFunction((app, { corabase }) => {
-    app.post("/process-payment", requireAuth, async (c) => {
+    // The amount comes from the request, so only a trusted caller may record it.
+    app.post("/process-payment", requireAuth, requireAdmin, async (c) => {
         const dispatcher = dispatcherFor(c);
         const { orderId, amount } = await c.req.json();
 

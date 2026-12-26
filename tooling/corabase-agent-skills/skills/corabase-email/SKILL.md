@@ -457,11 +457,16 @@ if (corabase.email.isConfigured()) {
 
 ```typescript
 // functions/send-report.ts
-import { defineFunction, requireAuth } from "@corabase/server/functions";
+import { escapeHtml } from "@corabase/server";
+import { defineFunction, getUser, requireAuth } from "@corabase/server/functions";
 
 export default defineFunction((app, { corabase }) => {
     app.post("/", requireAuth, async (c) => {
-        const { email, reportData } = await c.req.json();
+        // The caller's own address, never one from the body: a function that
+        // mails whoever the request names sends spam from your domain.
+        const email = getUser(c)?.email;
+        if (!email) return c.json({ error: "Your account has no email" }, 400);
+        const { reportData } = await c.req.json();
 
         // `corabase.email` always exists server-side — when SMTP is not
         // configured its `send()` throws, so ask whether it can actually send.
@@ -472,7 +477,7 @@ export default defineFunction((app, { corabase }) => {
         await corabase.email.send({
             to: email,
             subject: "Your Monthly Report",
-            html: `<h1>Report</h1><pre>${JSON.stringify(reportData, null, 2)}</pre>`
+            html: `<h1>Report</h1><pre>${escapeHtml(JSON.stringify(reportData, null, 2))}</pre>`
         });
 
         return c.json({ success: true, message: "Report sent" });
