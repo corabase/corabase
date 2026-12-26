@@ -219,6 +219,32 @@ export function CorabaseI18nProvider({
         }
     }, [locale]);
 
+    // The page's own `lang`, while the panel's language stands in its place.
+    // A screen reader picks its voice by it, and the browser its hyphenation
+    // and spelling. The English a panel starts in is not written: nobody chose
+    // it, and the site around the panel may be in another language.
+    useLayoutEffect(() => {
+        const instance = i18nRef.current;
+        if (!instance || !ready) return undefined;
+        const page = document.documentElement;
+        const before = page.getAttribute("lang");
+        let written: string | undefined;
+        const write = () => {
+            const language = instance.resolvedLanguage ?? instance.language;
+            if (written === undefined && language === "en") return;
+            page.setAttribute("lang", language);
+            written = language;
+        };
+        write();
+        instance.on("languageChanged", write);
+        return () => {
+            instance.off("languageChanged", write);
+            if (written === undefined || page.getAttribute("lang") !== written) return;
+            if (before === null) page.removeAttribute("lang");
+            else page.setAttribute("lang", before);
+        };
+    }, [ready]);
+
     // Studio's texts, for a tool opened later. Without an event (`silent`):
     // nothing on screen shows one yet, and a new `t` would have Studio
     // register its tools again and take down the one being opened.
