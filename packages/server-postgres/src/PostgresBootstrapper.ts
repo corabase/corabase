@@ -2647,6 +2647,10 @@ export function createPostgresBootstrapper(pgConfig: PostgresDriverConfig): Back
         async initializeDriver(config: unknown): Promise<InitializedDriver> {
             const init = config as DatabaseAdapterInitConfig;
             const opened = await openDriver(effectiveConfig(init.dataSourceKey), init, { policiesFollow: true });
+            if (pendingIndexBuild) {
+                const { stopIndexBuildWith } = await import("./schema/deferred-index-build");
+                stopIndexBuildWith(opened.internals.realtimeService, pendingIndexBuild);
+            }
             // The boot announces the connection's posture; `openCorabase` does not.
             if (opened.internals.rlsEnforcement) logger.info(opened.internals.rlsEnforcement);
             // A server is what serves requests as the restricted role, so it is
@@ -2973,8 +2977,11 @@ schemaHealthCheck: () => probeAuthSchema(db, resolveAuthSchema(authDescriptor)) 
                     lockTimeoutMs: BOOT_LOCK_TIMEOUT_MS,
                     delayMs: DEFERRED_INDEX_BUILD_DELAY_MS
                 });
-                const internals = driverResult?.internals as PostgresDriverInternals | undefined;
-                if (internals) stopIndexBuildWith(internals.realtimeService, pendingIndexBuild);
+                // Before the driver is open there is nothing to stop it with:
+                // the managed runtime hands this step a bare connection, and a
+                // server of your own nothing. `initializeDriver` takes it then.
+                const internals = driverResult?.internals as Partial<PostgresDriverInternals> | undefined;
+                if (internals?.realtimeService) stopIndexBuildWith(internals.realtimeService, pendingIndexBuild);
             }
             return { applied: plan.actions.length - plan.failures.length };
         },

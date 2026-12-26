@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { PGlite } from "@electric-sql/pglite";
-import { col, defineTable } from "@corabase/types";
+import { col, defineTable, type InitializedDriver } from "@corabase/types";
 import { compileSchema } from "@corabase/common";
 import { createPostgresBootstrapper } from "../src/PostgresBootstrapper";
 import { pgliteNodePg } from "./helpers/spg-b-pglite-node-pg";
@@ -78,5 +78,26 @@ describe("the background index builds of a backend", () => {
         const { before, shutdown } = await booted();
         await shutdown();
         expect(await indexesMinutesLater()).toEqual(before);
+    });
+
+    // A server's boot adds the missing tables, columns and indexes before it
+    // opens the driver. The managed runtime hands that step the connection it
+    // opened and nothing else; a server of your own hands it nothing.
+    it.each([
+        ["the connection alone", (connection: ReturnType<typeof pgliteNodePg>) => ({ internals: { db: connection } } as InitializedDriver)],
+        ["no driver at all", () => undefined]
+    ])("belong to the driver opened after them, when the schema step was given %s", async (_name, before) => {
+        const tables = compileSchema([authors, posts]);
+        const connection = pgliteNodePg(pglite);
+        const bootstrapper = createPostgresBootstrapper({ connection });
+        await pglite.exec("CREATE TABLE public.authors (id integer PRIMARY KEY); CREATE TABLE public.posts (id integer PRIMARY KEY, title text)");
+        jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate", "queueMicrotask", "performance"] });
+        await bootstrapper.ensureTableSchema!(tables, before(connection));
+        const driver = await bootstrapper.initializeDriver({ tables, introspectCollections: false, provision: true, realtime: false });
+        const realtime = await bootstrapper.initializeRealtime!({}, driver);
+        const atBoot = await indexes();
+        expect(atBoot.filter(name => name.startsWith("posts_title"))).toEqual([]);
+        await realtime!.destroy!();
+        expect(await indexesMinutesLater()).toEqual(atBoot);
     });
 });
