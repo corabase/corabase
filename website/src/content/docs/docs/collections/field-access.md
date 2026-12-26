@@ -109,7 +109,7 @@ results and [history](#history) snapshots.
 
 A relation's value is its related rows, so a relation you cannot read is
 withheld whole. `?include=` leaves it out of the row, with its `_count`, from
-every door: REST, the SDK, `.listen()`, and nested includes one level down.
+every door: REST, the SDK, `.listen()`, and nested includes at every level.
 Naming it anywhere else is refused like a field (see [Queries](#queries)).
 
 ### Queries
@@ -144,12 +144,12 @@ GET /api/data/staff?salary=gt.100000
 Without this the value is readable one predicate at a time: twenty requests is a
 binary search over a salary.
 
-The error **names the field**. That is a decision, not an oversight: the
-published OpenAPI document lists every column of every table — it is
-served off the app, not off the authenticated data router — so field names are
-already public. Hiding the name here would protect nothing and would answer a
-caller's genuine typo with "unknown field", sending them to look for a spelling
-mistake that is not there. **Field names are public; field values are not.**
+The error **names the field**, so a caller who may not read `salary` can learn
+that the column exists, though never a value. A genuine typo gets "unknown
+field" instead, so the two are not confused. By default the OpenAPI document and
+`GET /api/schema/tables` leave the column out for that caller;
+`enableSwagger: true` publishes every column name but the `.private()` ones to
+everyone. If the name itself must stay secret, use `.private()`.
 
 Except a `.private()` column's. OpenAPI, `describe_table` and the generated
 SDK leave it out, so its name is not public, and "not readable" would confirm it
@@ -238,9 +238,9 @@ you an admin". So the read rule is applied to each stored snapshot too: the entr
 is still listed, with who changed it and when, and the withheld columns are gone
 from its `values`.
 
-Reverting is unaffected. The revert route reads the stored entry server-side, so a
-caller can restore a version whose every field they cannot see — exactly as they
-can already overwrite a row without reading all of it.
+A revert follows the same rule: a column the caller cannot read is not restored.
+It keeps its current value, and `meta.dropped_fields` does not name it. To restore
+a whole version, revert as a caller who can read every column.
 
 ## What the CMS shows
 
@@ -258,8 +258,10 @@ not — so a **role** rule does not change them. A `.private()` column is absent
 from all three, and a `.readOnly()` one from `Insert` and `Update`. The
 [inferred types](/docs/schema/types/) follow the same rule.
 
-The OpenAPI document states the rule rather than pretending to be per-caller.
-Each restricted column carries `x-corabase-access`:
+By default each caller gets the OpenAPI document of the tables and columns they
+are described, so a column their roles cannot read is not in it. An
+administrator, or everyone with `enableSwagger: true`, sees the restricted
+columns too. Each one carries `x-corabase-access`:
 
 ```json
 "salary": {

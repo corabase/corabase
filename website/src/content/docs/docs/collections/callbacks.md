@@ -240,8 +240,8 @@ column holds. History
 masked as the row does.
 
 Rows embedded in another table's response — an `include`, a relation ref's
-values, the rows a realtime frame carries for a relation — are masked one
-level deep with the **target** table's `afterRead`. The order is global, then
+values, the rows a realtime frame carries for a relation — are masked at
+every level the include loaded, each with the **target** table's `afterRead`. The order is global, then
 table, then column `.transform({ afterRead })`. A realtime service with no
 driver to run the hooks refuses frames for a table that has them, rather than
 send them unmasked.
@@ -411,7 +411,7 @@ combines its global and table tiers:
 | `beforeQuery` | ANDed: every set sees the caller's query, and a row must pass every narrowing |
 | `beforeDelete` | Any `false` vetoes the delete; every set still runs |
 | `afterSave`, `afterDelete` | Run in order, each awaited; a throw stops the rest |
-| `afterSaveError` | Run in order; a throw does not stop the next set, and the first error is rethrown at the end |
+| `afterSaveError`, `afterCommit` | Run in order; a throw does not stop the next set. Once all have run, the first error is rethrown, or an `AggregateError` when more than one threw |
 
 A hook is in the result only if some set has it, and an `undefined` set is
 skipped. A set written apart from its table, like `auditTrail` above, is typed

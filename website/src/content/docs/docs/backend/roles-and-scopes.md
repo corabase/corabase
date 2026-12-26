@@ -220,7 +220,9 @@ export default defineFunction((app) => {
 
 A key holding `project:deploy:p1` passes for `p1` and gets `403 SCOPE_MISSING`
 for any other project. It also needs `functions:invoke`, or
-`functions:invoke:<name>` for this function, to reach the function at all.
+`functions:invoke:<name>` for this function, to reach the function at all. A
+function that names the scope in `admitScopes` lets such a key in without it: see
+[Custom Functions](/docs/backend/custom-functions/#scopes-and-app-scopes).
 `hasScope(c, scope, target)` and `getScopes(c)` answer the same question inside a
 handler.
 

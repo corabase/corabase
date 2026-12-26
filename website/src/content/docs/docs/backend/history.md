@@ -196,7 +196,9 @@ POST /api/data/:slug/:entityId/history/:historyId/revert
 Writes the entry's `values` back to the row through the normal save path, so the
 revert is itself recorded as an `update`. It writes only the fields that differ from the row now. It answers the saved row under `data`
 and `meta.reverted_from`, the entry's id. A revert never writes a column the caller
-cannot read: those keep their current value.
+cannot read: those keep their current value. If the entry changes a column the caller
+can read but whose `access.write` they do not satisfy, the whole revert is refused with
+`400 FIELD_NOT_WRITABLE` and nothing is written.
 
 An entry holds a `numeric` as the API serves it, a number exact to about 15 significant
 digits. Reverting a longer one stores the rounded value: to restore it exactly, write

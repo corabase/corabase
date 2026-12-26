@@ -316,7 +316,7 @@ new keys, and reading the table stays empty. On the server:
 - **Realtime subscribers are told as usual.** Each one re-reads the table under
   its own rules, so an administrator's open list shows the new row.
 
-An upsert (`?on_conflict=`, `upsert: true`) has to read the row it may replace,
+An upsert (`?onConflict=`, `upsert: true`) has to read the row it may replace,
 so it stays refused in both forms.
 
 ## Cross-table batches
