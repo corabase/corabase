@@ -39,8 +39,10 @@ export function VirtualTableNumberInput(props: {
     updateValue: (newValue: (number | null), digits?: string) => void;
     focused: boolean;
     disabled: boolean;
+    /** The keyboard a phone opens. An iPhone's number keyboards have no minus. */
+    inputMode?: "numeric" | "decimal";
 }) {
-    const { name, align = "left", value, updateValue, focused, disabled } = props;
+    const { name, align = "left", value, updateValue, focused, disabled, inputMode } = props;
     // Not `value && …`: 0 is a value, and it used to render as an empty cell.
     const propValue = typeof value === "number" || typeof value === "string" ? value : null;
     const propStringValue = propValue?.toString() ?? "";
@@ -115,6 +117,7 @@ export function VirtualTableNumberInput(props: {
             ref={inputRef}
             aria-label={name}
             disabled={disabled}
+            inputMode={inputMode}
             className={cls("w-full p-0 m-0 bg-transparent border-none outline-none font-mono tabular-nums", focusedDisabled)}
             style={{ textAlign: align }}
             value={internalValue ?? ""}

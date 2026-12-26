@@ -84,6 +84,16 @@ export function isStorageProperty(property: Property) {
     return false;
 }
 
+/**
+ * The keyboard a phone opens for the numbers of `property`. An iPhone's number
+ * keyboards have no minus, so where a negative value is accepted none is named.
+ */
+function numberKeyboardOf({ validation }: NumberProperty): "numeric" | "decimal" | undefined {
+    const refusesNegative = validation?.positive || (validation?.min ?? -1) >= 0 || (validation?.moreThan ?? -1) >= 0;
+    if (!refusesNegative) return undefined;
+    return validation?.integer ? "numeric" : "decimal";
+}
+
 export function getTableBindingForProperty(
     property: Property,
     selected: boolean
@@ -132,6 +142,7 @@ export function getTableBindingForProperty(
                         focused={selected}
                         disabled={disabled}
                         value={internalValue as number}
+                        inputMode={numberKeyboardOf(numberProperty)}
                         updateValue={(value, digits) => updateValue(digits ?? value)}
                     />
                 ),
