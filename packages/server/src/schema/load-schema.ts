@@ -169,9 +169,15 @@ function missingExtensionHint(error: unknown): string | undefined {
 function failedAt(error: unknown, dir: string): { file: string; line: string } | undefined {
     if (!(error instanceof Error) || !error.stack) return undefined;
     const real = fs.existsSync(dir) ? fs.realpathSync(dir) : dir;
+    const lines = error.stack.split("\n");
+    // An import of a name its module does not export has no frame: Node writes
+    // the importing file and line above the error instead.
+    const places = [/^(\S.*?):(\d+)$/.exec(lines[0])];
     // Past the message, which may quote a path of its own.
-    for (const frame of error.stack.split("\n").filter(line => /^\s+at /.test(line))) {
-        const match = /(?:\(|at (?:async )?)([^()]+?):(\d+):\d+\)?$/.exec(frame);
+    for (const frame of lines.filter(line => /^\s+at /.test(line))) {
+        places.push(/(?:\(|at (?:async )?)([^()]+?):(\d+):\d+\)?$/.exec(frame));
+    }
+    for (const match of places) {
         if (!match) continue;
         const named = match[1].replace(/\?.*$/, "");
         const file = named.startsWith("file:") ? fileURLToPath(named) : named;
