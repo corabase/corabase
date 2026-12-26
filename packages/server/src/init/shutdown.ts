@@ -1,5 +1,6 @@
 import { Server } from "http";
-import { Server as NetServer } from "net";
+import { Server as SecureServer } from "https";
+import { Server as NetServer, type Socket } from "net";
 import { RealtimeProvider } from "@corabase/types";
 import { logger } from "../utils/logger";
 import { drainBackgroundWork } from "../functions/wait-until";
@@ -180,6 +181,30 @@ const WORK_DRAIN_SHARE = 2 / 3;
 /** How long the connections open when a server stops may take to send their next request. */
 const HAND_OVER_MS = 1_000;
 
+/** How long a client may take, once the server stops, to read the rest of an answer that is written. */
+const SLOW_READER_MS = 5_000;
+
+/** The connections of each server given to {@link watchConnections}. */
+const connectionsOf = new WeakMap<NetServer, Set<Socket>>();
+
+/**
+ * Know which connections still have bytes of an answer to send when `server`
+ * stops. Node calls a connection idle from the moment its answer is handed to
+ * it, and `closeIdleConnections()` then cuts off a client that reads slowly.
+ */
+export function watchConnections(server: NetServer): void {
+    if (connectionsOf.has(server)) return;
+    const open = new Set<Socket>();
+    connectionsOf.set(server, open);
+    const add = (socket: Socket) => {
+        open.add(socket);
+        socket.once("close", () => open.delete(socket));
+    };
+    server.on("connection", add);
+    // Over TLS it is this one that holds what is still to be sent.
+    server.on("secureConnection", add);
+}
+
 /**
  * Stop accepting connections, and call back once the open ones have ended.
  *
@@ -189,7 +214,7 @@ const HAND_OVER_MS = 1_000;
  * a 502 on a deploy under load. A connection refused, it tries elsewhere.
  */
 function stopListening(server: Pick<Server, "close">, closed: () => void): void {
-    const close = server instanceof Server ? NetServer.prototype.close : server.close;
+    const close = server instanceof Server || server instanceof SecureServer ? NetServer.prototype.close : server.close;
     close.call(server, closed);
 }
 
@@ -202,8 +227,9 @@ function stopListening(server: Pick<Server, "close">, closed: () => void): void 
  */
 async function handOverConnections(server: Server, budgetMs: number): Promise<void> {
     if (process.env.NODE_ENV !== "production") return;
-    server.prependListener("request", (_request, response) => {
-        if (!response.headersSent) response.setHeader("Connection", "close");
+    server.prependListener("request", (request, response) => {
+        // HTTP/2 has no such header, and Node warns about it.
+        if (request.httpVersionMajor < 2 && !response.headersSent) response.setHeader("Connection", "close");
     });
     const connected = () => new Promise<number>(resolve => server.getConnections((err, count) => resolve(err ? 0 : count)));
     for (const until = Date.now() + budgetMs; Date.now() < until && await connected() > 0;) {
@@ -215,11 +241,18 @@ async function handOverConnections(server: Server, budgetMs: number): Promise<vo
  * End every idle connection until the server has closed. One whose response
  * finishes a moment from now — a stream just ended, a request in flight — is
  * idle then, and would hold the server open for the whole keep-alive timeout.
- * A connection still serving a request is never touched.
+ * A connection still serving a request is never touched, and while a client is
+ * still reading an answer none is, for `slowReaderMs` at most.
  */
-async function endIdleUntil(server: Server, closed: Promise<void>): Promise<void> {
-    server.closeIdleConnections?.();
-    const sweep = setInterval(() => server.closeIdleConnections?.(), 100);
+async function endIdleUntil(server: Server, closed: Promise<void>, slowReaderMs: number): Promise<void> {
+    const patientUntil = Date.now() + slowReaderMs;
+    const beingRead = () => [...connectionsOf.get(server) ?? []].some(socket => socket.writableLength > 0);
+    const endIdle = () => {
+        if (Date.now() < patientUntil && beingRead()) return;
+        server.closeIdleConnections?.();
+    };
+    endIdle();
+    const sweep = setInterval(endIdle, 100);
     sweep.unref();
     await closed;
     clearInterval(sweep);
@@ -227,10 +260,9 @@ async function endIdleUntil(server: Server, closed: Promise<void>): Promise<void
 
 /** Close a server that has nothing behind it — the static runtime's — without cutting a request off. */
 export async function drainHttpServer(server: Server): Promise<void> {
-    if (!server.listening) return;
     const closed = new Promise<void>(resolve => stopListening(server, resolve));
     await handOverConnections(server, HAND_OVER_MS);
-    await endIdleUntil(server, closed);
+    await endIdleUntil(server, closed, SLOW_READER_MS);
 }
 
 export function createShutdown(config: ShutdownConfig): (timeoutMs?: number) => Promise<void> {
@@ -413,7 +445,7 @@ export function createShutdown(config: ShutdownConfig): (timeoutMs?: number) => 
                     await finish();
                     return;
                 }
-                void endIdleUntil(server, serverClosed).then(() => {
+                void endIdleUntil(server, serverClosed, Math.min(SLOW_READER_MS, (timeLeft() ?? Infinity) / 2)).then(() => {
                     logger.info("HTTP server closed");
                     // 3b. Drain `waitUntil()` again. A request still in flight
                     // at step 1c had not handed over its work yet — the

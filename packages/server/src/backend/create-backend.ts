@@ -140,7 +140,7 @@ import { dbAdminRoutes } from "../baas/db-admin-routes";
 import { isCorabaseOwnTable, LEGACY_WEBHOOK_DELIVERY_TASK, WebhookDispatcher, WEBHOOK_DELIVERY_TASK, type QueuedWebhookDelivery } from "../services/webhook-service";
 import { loadOpenApiGenerator, mountOpenApiDocs, type OpenApiDocsAudience, type OpenApiGenerator } from "../init/docs";
 import { createHealthCheck } from "../init/health";
-import { createShutdown } from "../init/shutdown";
+import { createShutdown, watchConnections } from "../init/shutdown";
 import { createLiveSchemaRoutes, noRepositoryOff, readAccountIdentity } from "../api/live-schema-routes";
 import { uiConfigBounds } from "../ui-config/ui-config-bounds";
 import { deprecatedAlias } from "../api/mount";
@@ -5241,6 +5241,7 @@ async function buildCorabaseBackend(
         // for either is a listener nobody asked for on a port nobody routes to.
         // Attaching is serving, whether or not there is a socket to attach.
         announcements.serve();
+        watchConnections(server);
         if (!surfaces.realtime || !defaultBootstrapper.initializeWebsockets || !effectiveRealtimeService) return;
         if (realtimeAttached) {
             throw new Error("attachRealtime(): this backend's websocket is already attached to a server.");

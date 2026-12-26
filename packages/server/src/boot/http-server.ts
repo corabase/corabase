@@ -1,4 +1,5 @@
 import { createServer, type RequestListener, type Server, type ServerResponse } from "http";
+import { watchConnections } from "../init/shutdown";
 import { logger } from "../utils/logger";
 
 /**
@@ -71,8 +72,10 @@ export const IDLE_CONNECTION_MS = 130 * 1000;
 
 /** The runtime's HTTP server, with the bounds above. */
 export function createRuntimeHttpServer(listener: RequestListener, stalledReaderMs = STALLED_READER_MS): Server {
-    return createServer({ keepAliveTimeout: IDLE_CONNECTION_MS, maxHeaderSize: RUNTIME_MAX_HEADER_SIZE }, (request, response) => {
+    const server = createServer({ keepAliveTimeout: IDLE_CONNECTION_MS, maxHeaderSize: RUNTIME_MAX_HEADER_SIZE }, (request, response) => {
         endWhenNobodyReads(response, stalledReaderMs);
         listener(request, response);
     });
+    watchConnections(server);
+    return server;
 }
