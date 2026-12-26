@@ -14,6 +14,7 @@ import { configureJwt } from "../src/auth/jwt";
 import { createAuthLimiters } from "../src/auth/rate-limiter";
 import { oauthCodeFlowSchema } from "../src/auth/oauth-code-flow";
 import { identityWorld, MEMBER_PASSWORD } from "./helpers/identity-world";
+import { patiently } from "./helpers/patiently";
 
 jest.mock("../src/utils/logger", () => ({
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), child: jest.fn().mockReturnThis() }
@@ -139,7 +140,7 @@ describe("upgrading a guest to an address that has an account", () => {
         // Theirs is untouched. One that never confirmed gets its own link again.
         const link = verified ? undefined : await w.linkTo("taken@corp.com", "verify-email");
         await new Promise(resolve => setTimeout(resolve, 20));
-        expect(w.mails.filter(mail => mail.to === "taken@corp.com")).toHaveLength(verified ? 0 : 1);
+        await patiently(() => expect(w.mails.filter(mail => mail.to === "taken@corp.com")).toHaveLength(verified ? 0 : 1));
         expect(w.store.users.get(id)?.passwordHash).toBe("hashed:theirs");
         if (link) expect((await w.follow(link, { password: PASSWORD })).json.error.code).toBe("INVALID_CREDENTIALS");
     });

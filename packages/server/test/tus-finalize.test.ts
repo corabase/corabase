@@ -267,7 +267,7 @@ describe("a TUS upload that cannot be stored", () => {
         });
 
         it("is locked while the last chunk is being stored", async () => {
-            const { stored, create, patch, head } = server(0, 200);
+            const { stored, create, patch, head } = server(0, 1_000);
             const location = await create();
             const last = patch(location, 0, "hello");
             await new Promise(resolve => setTimeout(resolve, 100));

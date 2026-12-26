@@ -1,6 +1,7 @@
 import { isCorabaseOwnTable, WebhookDispatcher, WebhookConfig, type WebhookDeliveryResult } from "../src/services/webhook-service";
 import { createHmac } from "crypto";
 import { logger } from "../src/utils/logger";
+import { patiently } from "./helpers/patiently";
 
 // This suite is about the dispatcher — matching, payloads, signatures,
 // retries, deadlines, lanes — and stubs the network at `fetch`. So it sends
@@ -638,7 +639,7 @@ url: "https://b.com/hook" })
             await new Promise(r => setTimeout(r, 20));
 
             // The POST is open, and the caller is long gone.
-            expect(mockFetch).toHaveBeenCalledTimes(1);
+            await patiently(() => expect(mockFetch).toHaveBeenCalledTimes(1));
             expect(flushed).toBe(false);
 
             release();

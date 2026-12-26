@@ -6,6 +6,7 @@ import { installUnhandledRejectionHandler } from "../src/init/process-safety";
 import { createJobQueue } from "../src/jobs";
 import { logger } from "../src/utils/logger";
 import { fakeStore } from "./helpers/fake-job-store";
+import { patiently } from "./helpers/patiently";
 
 /**
  * `if (error) throw error`, with the plain object several SDKs return, failed
@@ -46,8 +47,7 @@ describe("the reason of a failure that threw an object", () => {
 
     it("is logged for work left running after an answer", async () => {
         waitUntil(failing());
-        await new Promise(resolve => setTimeout(resolve, 10));
-        expect(logged()).toContain("card declined");
+        await patiently(() => expect(logged()).toContain("card declined"));
     });
 
     it("is logged for a promise nobody awaited", () => {

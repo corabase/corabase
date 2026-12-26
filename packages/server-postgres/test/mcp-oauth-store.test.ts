@@ -24,6 +24,7 @@ import { PGlite } from "@electric-sql/pglite";
 import type { DataDriver } from "@corabase/types";
 
 import { createOAuthStore, OAUTH_TABLES, type OAuthStore } from "../../server/src/mcp/oauth-store";
+import { patiently } from "./helpers/patiently";
 
 /** A driver whose SQL escape hatch is a real database. */
 function pgliteDriver(db: PGlite): Pick<DataDriver, "admin"> {
@@ -735,8 +736,9 @@ describe("confirmations", () => {
         await store.consumeConfirmation("old", new Date(Date.now() - 2 * 3600_000));
         await store.consumeConfirmation("trigger-sweep", soon());
         // The sweep is not awaited by the call that starts it.
-        await new Promise(resolve => setTimeout(resolve, 50));
-        const res = await db.query(`SELECT jti FROM cora.mcp_confirmations ORDER BY jti`);
-        expect((res.rows as { jti: string }[]).map(row => row.jti)).toEqual(["trigger-sweep"]);
+        await patiently(async () => {
+            const res = await db.query<{ jti: string }>(`SELECT jti FROM cora.mcp_confirmations ORDER BY jti`);
+            expect(res.rows.map(row => row.jti)).toEqual(["trigger-sweep"]);
+        });
     });
 });

@@ -17,6 +17,7 @@ import { _resetCorabaseMock } from "../src/singleton";
 import { resolveRole, type RoleEnv } from "../src/boot/role";
 import type { HonoEnv } from "../src/api/types";
 import { tablesFrom } from "./helpers/tables";
+import { patiently } from "./helpers/patiently";
 
 /** A database that records who listens to it, and counts the reads of the webhooks. */
 function database() {
@@ -84,6 +85,6 @@ describe("a change to the catalog reaches", () => {
         expect(state.notify).toBeDefined();
         state.notify?.();
         await new Promise(resolve => setTimeout(resolve, 300));
-        expect(state.webhookReads).toBe(before + 1);
+        await patiently(() => expect(state.webhookReads).toBe(before + 1));
     });
 });

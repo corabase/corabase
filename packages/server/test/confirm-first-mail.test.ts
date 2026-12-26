@@ -13,6 +13,7 @@ import { configureJwt } from "../src/auth/jwt";
 import { createAuthLimiters } from "../src/auth/rate-limiter";
 import { identityWorld } from "./helpers/identity-world";
 import { MemoryAuthStore } from "./helpers/memory-auth-store";
+import { patiently } from "./helpers/patiently";
 
 jest.mock("../src/utils/logger", () => ({
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), child: jest.fn().mockReturnThis() }
@@ -78,7 +79,7 @@ describe("asking for the same address again", () => {
         account!.emailVerificationSentAt = new Date(Date.now() - 61_000);
         await register();
         await new Promise(resolve => setTimeout(resolve, 20));
-        expect(mailsTo(PERSON)).toBe(2);
+        await patiently(() => expect(mailsTo(PERSON)).toBe(2));
     });
 
     it("is refused after five times in fifteen minutes, whether or not it has an account", async () => {

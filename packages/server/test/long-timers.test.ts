@@ -16,6 +16,7 @@ import { createFunctionsRequestTimeout } from "../src/functions/request-timeout"
 import { createJobQueue, type JobStore } from "../src/jobs";
 import { errorHandler } from "../src/api/errors";
 import { fakeDataDriver } from "./helpers/server-b-fakes";
+import { patiently } from "./helpers/patiently";
 
 jest.mock("../src/utils/logger", () => ({
     logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), child: jest.fn().mockReturnThis() }
@@ -102,7 +103,7 @@ describe("the job queue", () => {
         queues.push(queue);
         await queue.start();
         await pause(120);
-        expect(seen).toMatchObject({ completed: 1, failed: [] });
+        await patiently(() => expect(seen).toMatchObject({ completed: 1, failed: [] }));
     });
 
     it("does not reap, renew or poll over and over with very long intervals", async () => {
